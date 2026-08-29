@@ -5,6 +5,13 @@ const path = require("path");
 
 const app = express();
 app.use(express.json({ limit: "256kb" }));
+app.use((req, res, next) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Allow-Headers", "Content-Type, X-NEXUS-Key");
+  res.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
 
 const PORT = Number(process.env.PORT || 3000);
 const IQ_IDENTIFIER = String(process.env.IQ_IDENTIFIER || "").trim();
@@ -72,6 +79,7 @@ let history = [];
 let operation = null;
 let lastFinalizedAt = 0;
 let lastScanBoundary = 0;
+let latestScan = null;
 
 let ws = null;
 let ssid = "";
@@ -649,13 +657,23 @@ function scan(boundary) {
     .filter(Boolean)
     .sort(sortOpportunities);
 
-  const scan = {
+  const scanState = {
+    event: "scan",
+    scannerId: "NEXUS-CLOUD-v1.1",
     timeframe: "M5",
     generatedAt: boundary,
     entryAt: boundary + M5,
+    receivedAt: now(),
     monitored: opportunities.length,
-    opportunities
+    opportunities,
+    minScore: MIN_SCORE_REAL,
+    minEdge: MIN_EDGE_REAL,
+    signalAccepted: false,
+    signalRejectedReason: null,
+    best: opportunities.find(o => eligible(o, false)) || null
   };
+
+  latestScan = scanState;
 
   if (operation?.status === "WAIT_G1") {
     const same = opportunities.find(o =>
@@ -664,21 +682,59 @@ function scan(boundary) {
     );
 
     if (same && eligible(same, true)) {
-      startG1(scan, same);
+      startG1(scanState, same);
+      latestScan = {
+        ...scanState,
+        signalAccepted: true,
+        best: same,
+        signalRejectedReason: null
+      };
     } else {
+      latestScan = {
+        ...scanState,
+        best: same || null,
+        signalRejectedReason: "g1_confirmation_failed"
+      };
       finalize("LOSS", "g1_confirmation_failed");
     }
     return;
   }
 
-  if (operation) return;
-  if (cooldownActive()) return;
+  if (operation) {
+    latestScan = {
+      ...scanState,
+      best: operation.status === "MG1" ? operation.g1 : operation.direct,
+      signalRejectedReason: "active_operation"
+    };
+    return;
+  }
+
+  if (cooldownActive()) {
+    latestScan = {
+      ...scanState,
+      signalRejectedReason: "signal_cooldown"
+    };
+    return;
+  }
 
   const best = opportunities.find(o => eligible(o, false));
-  if (best) startDirect(scan, best);
-  else console.log("Sem oportunidades");
-}
 
+  if (best) {
+    startDirect(scanState, best);
+    latestScan = {
+      ...scanState,
+      signalAccepted: true,
+      best,
+      signalRejectedReason: null
+    };
+  } else {
+    latestScan = {
+      ...scanState,
+      signalRejectedReason: "no_market_opportunity"
+    };
+    console.log("Sem oportunidades");
+  }
+}
 function payoutFromCommission(value) {
   let c = Number(value);
   if (!Number.isFinite(c)) return null;
@@ -976,6 +1032,40 @@ async function startIq() {
   });
 }
 
+
+function buildStats(rows = history) {
+  const finalized = rows.filter(x =>
+    ["WIN_DIRECT", "WIN_G1", "LOSS", "DRAW"].includes(String(x.result))
+  );
+
+  const direct = finalized.filter(x => x.result === "WIN_DIRECT").length;
+  const g1 = finalized.filter(x => x.result === "WIN_G1").length;
+  const losses = finalized.filter(x => x.result === "LOSS").length;
+  const draws = finalized.filter(x => x.result === "DRAW").length;
+  const resolved = direct + g1 + losses;
+
+  return {
+    winDirect: direct,
+    winG1: g1,
+    losses,
+    draws,
+    resolved,
+    accuracy: resolved
+      ? Number((((direct + g1) / resolved) * 100).toFixed(1))
+      : 0
+  };
+}
+
+function snapshotChart() {
+  const asset = operation?.asset || null;
+  if (!asset) return { asset: null, candles: [] };
+
+  return {
+    asset,
+    candles: (candles[asset] || []).slice(-44)
+  };
+}
+
 function apiAuth(req, res, next) {
   if (!API_KEY) return next();
 
@@ -1017,24 +1107,23 @@ app.get("/api/history", (req, res) => {
   res.json(history.slice(0, limit));
 });
 
-app.get("/api/stats", (req, res) => {
-  const finalized = history.filter(x =>
-    ["WIN_DIRECT", "WIN_G1", "LOSS", "DRAW"].includes(String(x.result))
-  );
+app.get("/api/stats", (req, res) => res.json(buildStats()));
 
-  const direct = finalized.filter(x => x.result === "WIN_DIRECT").length;
-  const g1 = finalized.filter(x => x.result === "WIN_G1").length;
-  const losses = finalized.filter(x => x.result === "LOSS").length;
-  const draws = finalized.filter(x => x.result === "DRAW").length;
-  const resolved = direct + g1 + losses;
 
+app.get("/api/snapshot", (req, res) => {
+  res.set("Cache-Control", "no-store");
   res.json({
-    winDirect: direct,
-    winG1: g1,
-    losses,
-    draws,
-    resolved,
-    accuracy: resolved ? Number((((direct + g1) / resolved) * 100).toFixed(1)) : 0
+    nexus: "online",
+    connected,
+    time: now(),
+    config,
+    operation,
+    cooldownUntil: lastFinalizedAt ? lastFinalizedAt + COOLDOWN_MS : 0,
+    history: history.slice(0, 200),
+    stats: buildStats(),
+    market,
+    radar: latestScan,
+    chart: snapshotChart()
   });
 });
 
@@ -1063,3 +1152,4 @@ app.listen(PORT, () => {
     scheduleReconnect();
   });
 });
+
