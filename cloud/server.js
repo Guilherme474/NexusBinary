@@ -1,0 +1,1540 @@
+const express = require("express");
+const WebSocket = require("ws");
+const fs = require("fs");
+const path = require("path");
+
+const app = express();
+app.use(express.json({ limit: "256kb" }));
+app.use((req, res, next) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Allow-Headers", "Content-Type, X-NEXUS-Key");
+  res.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
+
+const PORT = Number(process.env.PORT || 3000);
+const IQ_IDENTIFIER = String(process.env.IQ_IDENTIFIER || "").trim();
+const IQ_PASSWORD = String(process.env.IQ_PASSWORD || "");
+const API_KEY = String(process.env.NEXUS_API_KEY || "").trim();
+
+const LOGIN_URL = "https://auth.iqoption.com/api/v2/login";
+const WS_URL = "wss://iqoption.com/echo/websocket";
+
+const M1 = 60000;
+const M5 = 300000;
+const MIN_PAYOUT = 80;
+
+// M1 é mais ruidoso: filtros um pouco mais rígidos que no antigo M5.
+const MIN_SCORE_REAL = 90;
+const MIN_EDGE_REAL = 22;
+const MIN_SCORE_OTC = 90;
+const MIN_EDGE_OTC = 22;
+const G1_SCORE_REAL = 92;
+const G1_EDGE_REAL = 24;
+const G1_SCORE_OTC = 92;
+const G1_EDGE_OTC = 24;
+const COOLDOWN_MS = 5 * 60 * 1000;
+const RESULT_SETTLE_DELAY_MS = 4000;
+
+const ACTIVES = new Map([
+  // Mercado regular
+  [1, "EUR/USD"],
+  [2, "EUR/GBP"],
+  [3, "GBP/JPY"],
+  [4, "EUR/JPY"],
+  [5, "GBP/USD"],
+  [6, "USD/JPY"],
+  [8, "NZD/USD"],
+  [72, "USD/CHF"],
+  [99, "AUD/USD"],
+  [100, "USD/CAD"],
+  [101, "AUD/JPY"],
+  [102, "GBP/CAD"],
+  [103, "GBP/CHF"],
+  [104, "GBP/AUD"],
+  [105, "EUR/CAD"],
+  [106, "CHF/JPY"],
+  [107, "CAD/CHF"],
+  [108, "EUR/AUD"],
+  [212, "EUR/NZD"],
+
+  // OTC confirmados
+  [76, "EUR/USD-OTC"],
+  [77, "EUR/GBP-OTC"],
+  [78, "USD/CHF-OTC"],
+  [79, "EUR/JPY-OTC"],
+  [80, "NZD/USD-OTC"],
+  [81, "GBP/USD-OTC"],
+  [82, "EUR/RUB-OTC"],
+  [83, "USD/RUB-OTC"],
+  [84, "GBP/JPY-OTC"],
+  [85, "USD/JPY-OTC"],
+  [86, "AUD/CAD-OTC"]
+]);
+
+const ASSET_TO_ID = new Map([...ACTIVES].map(([id, name]) => [name, id]));
+const ASSETS = [...ACTIVES.values()];
+
+// O NEXUS também descobre automaticamente novos pares de moedas que a
+// própria IQ Option expuser no turbo/binary. Assim não dependemos apenas
+// de uma lista fixa quando a corretora acrescentar/retirar ativos.
+const CORE_CURRENCIES = new Set(["EUR","USD","GBP","JPY","AUD","CAD","CHF","NZD","RUB"]);
+
+function iqCodeToAsset(rawName) {
+  const raw = String(rawName || "")
+    .trim()
+    .toUpperCase()
+    .split(".")
+    .pop()
+    .replace(/_OTC$/, "-OTC");
+
+  const m = raw.match(/^([A-Z]{3})([A-Z]{3})(-OTC)?$/);
+  if (!m) return null;
+  if (!CORE_CURRENCIES.has(m[1]) || !CORE_CURRENCIES.has(m[2])) return null;
+
+  return `${m[1]}/${m[2]}${m[3] || ""}`;
+}
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const STATE_FILE = path.join(DATA_DIR, "nexus-state.json");
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const candles = Object.fromEntries(ASSETS.map(a => [a, []]));
+const market = Object.fromEntries(
+  ASSETS.map(a => [a, {
+    asset: a,
+    activeId: ASSET_TO_ID.get(a),
+    open: false,
+    payout: null,
+    isOtc: a.endsWith("-OTC"),
+    updatedAt: 0
+  }])
+);
+
+function registerActive(activeId, asset) {
+  const id = Number(activeId);
+  if (!Number.isFinite(id) || !asset) return false;
+
+  const existingId = ASSET_TO_ID.get(asset);
+  if (existingId !== undefined) return false;
+
+  ACTIVES.set(id, asset);
+  ASSET_TO_ID.set(asset, id);
+  ASSETS.push(asset);
+
+  if (!candles[asset]) candles[asset] = [];
+  if (!market[asset]) {
+    market[asset] = {
+      asset,
+      activeId: id,
+      open: false,
+      payout: null,
+      isOtc: asset.endsWith("-OTC"),
+      updatedAt: 0
+    };
+  }
+
+  console.log(`NEXUS • novo par descoberto: ${asset} (${id})`);
+  return true;
+}
+
+let config = {
+  otc: false,
+  mg1: false
+};
+
+let history = [];
+let operation = null;
+let lastFinalizedAt = 0;
+let lastScanBoundary = 0;
+let latestScan = null;
+
+let ws = null;
+let ssid = "";
+let connected = false;
+let reconnectTimer = null;
+let metaTimer = null;
+let reconnectAttempt = 0;
+let scanWatchdog = null;
+
+function now() {
+  return Date.now();
+}
+
+function normalizeEpochMs(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return n < 10000000000 ? n * 1000 : n;
+}
+
+function finite(v) {
+  // JS converte Number(null) para 0. Para preço isso é inválido e fazia
+  // CALL tender a WIN e PUT tender a LOSS. Rejeitamos valores vazios antes.
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function loadState() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+    if (raw && typeof raw === "object") {
+      if (raw.config && typeof raw.config === "object") {
+        config = {
+          otc: Boolean(raw.config.otc),
+          mg1: Boolean(raw.config.mg1)
+        };
+      }
+      if (Array.isArray(raw.history)) history = raw.history.slice(0, 2000);
+      if (raw.operation && typeof raw.operation === "object") operation = raw.operation;
+      lastFinalizedAt = Number(raw.lastFinalizedAt) || 0;
+    }
+  } catch {}
+}
+
+function saveState() {
+  const payload = {
+    config,
+    history: history.slice(0, 2000),
+    operation,
+    lastFinalizedAt,
+    savedAt: now()
+  };
+  const tmp = STATE_FILE + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(payload, null, 2));
+  fs.renameSync(tmp, STATE_FILE);
+}
+
+loadState();
+
+function upsertCandle(asset, c) {
+  const list = candles[asset];
+  if (!list) return;
+
+  const i = list.findIndex(x => x.from === c.from);
+  if (i >= 0) list[i] = c;
+  else list.push(c);
+
+  list.sort((a, b) => a.from - b.from);
+  candles[asset] = list.slice(-420);
+}
+
+function normalizeCandle(asset, row) {
+  const from = normalizeEpochMs(row.from);
+  const to = normalizeEpochMs(row.to || (from ? from + M1 : 0));
+  const open = finite(row.open);
+  const close = finite(row.close);
+  const high = finite(row.max ?? row.high);
+  const low = finite(row.min ?? row.low);
+
+  if (!from || !to || open === null || close === null || high === null || low === null) {
+    return null;
+  }
+
+  return {
+    asset,
+    from,
+    to,
+    open,
+    close,
+    high,
+    low,
+    volume: finite(row.volume) || 0
+  };
+}
+
+function emaLast(values, len) {
+  if (!Array.isArray(values) || values.length < len) return null;
+  const k = 2 / (len + 1);
+  let e = values.slice(0, len).reduce((a, b) => a + b, 0) / len;
+  for (let i = len; i < values.length; i++) {
+    e = values[i] * k + e * (1 - k);
+  }
+  return e;
+}
+
+function emaSeries(values, len) {
+  const out = Array(values.length).fill(null);
+  if (values.length < len) return out;
+
+  const k = 2 / (len + 1);
+  let e = values.slice(0, len).reduce((a, b) => a + b, 0) / len;
+  out[len - 1] = e;
+
+  for (let i = len; i < values.length; i++) {
+    e = values[i] * k + e * (1 - k);
+    out[i] = e;
+  }
+  return out;
+}
+
+function rsiLast(values, len = 14) {
+  if (values.length < len + 1) return null;
+
+  let gain = 0;
+  let loss = 0;
+
+  for (let i = values.length - len; i < values.length; i++) {
+    const d = values[i] - values[i - 1];
+    if (d > 0) gain += d;
+    else loss -= d;
+  }
+
+  if (loss === 0) return 100;
+  const rs = gain / loss;
+  return 100 - 100 / (1 + rs);
+}
+
+function macdHistLast(values) {
+  if (values.length < 40) return null;
+
+  const e12 = emaSeries(values, 12);
+  const e26 = emaSeries(values, 26);
+  const macd = [];
+
+  for (let i = 0; i < values.length; i++) {
+    if (e12[i] !== null && e26[i] !== null) macd.push(e12[i] - e26[i]);
+  }
+
+  if (macd.length < 10) return null;
+
+  const sig = emaSeries(macd, 9);
+  const m = macd.at(-1);
+  const s = sig.at(-1);
+  return m !== null && s !== null ? m - s : null;
+}
+
+function atrSeries(rows, len = 14) {
+  if (rows.length < 2) return [];
+
+  const tr = [];
+  for (let i = 1; i < rows.length; i++) {
+    const c = rows[i];
+    const prev = rows[i - 1];
+    tr.push(Math.max(
+      c.high - c.low,
+      Math.abs(c.high - prev.close),
+      Math.abs(c.low - prev.close)
+    ));
+  }
+
+  const out = Array(rows.length).fill(null);
+  if (tr.length < len) return out;
+
+  let a = tr.slice(0, len).reduce((x, y) => x + y, 0) / len;
+  out[len] = a;
+
+  for (let i = len; i < tr.length; i++) {
+    a = ((a * (len - 1)) + tr[i]) / len;
+    out[i + 1] = a;
+  }
+  return out;
+}
+
+function aggregateM5(rows) {
+  const map = new Map();
+
+  for (const c of rows) {
+    const key = Math.floor(c.from / M5) * M5;
+
+    if (!map.has(key)) {
+      map.set(key, {
+        from: key,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        count: 1
+      });
+    } else {
+      const b = map.get(key);
+      b.high = Math.max(b.high, c.high);
+      b.low = Math.min(b.low, c.low);
+      b.close = c.close;
+      b.count++;
+    }
+  }
+
+  return [...map.values()]
+    .filter(x => x.count === 5)
+    .sort((a, b) => a.from - b.from);
+}
+
+function scoreAsset(asset, boundary) {
+  const rows = (candles[asset] || [])
+    .filter(c => Number(c.to) <= boundary)
+    .slice(-260);
+
+  if (rows.length < 80) return null;
+
+  const closes = rows.map(x => x.close);
+  const last = rows.at(-1);
+  const prev = rows.at(-2);
+
+  const e9 = emaLast(closes, 9);
+  const e21 = emaLast(closes, 21);
+  const e50 = emaLast(closes, 50);
+  const e200 = emaLast(closes, 200);
+  const rsi = rsiLast(closes, 14);
+  const mh = macdHistLast(closes);
+
+  const atrs = atrSeries(rows, 14);
+  const atr = atrs.at(-1);
+  const recentAtr = atrs.filter(Number.isFinite).slice(-30);
+  const atrAvg = recentAtr.length
+    ? recentAtr.reduce((a, b) => a + b, 0) / recentAtr.length
+    : null;
+
+  const volOk = atr !== null && atrAvg !== null ? atr >= atrAvg * 0.62 : true;
+
+  const range = Math.max(last.high - last.low, 1e-10);
+  const body = Math.abs(last.close - last.open) / range;
+
+  const m5 = aggregateM5(rows);
+  const m5c = m5.map(x => x.close);
+  const m5e9 = emaLast(m5c, 9);
+  const m5e21 = emaLast(m5c, 21);
+  const m5rsi = rsiLast(m5c, 14);
+
+  const m5Up =
+    m5e9 !== null &&
+    m5e21 !== null &&
+    m5e9 > m5e21 &&
+    (m5rsi === null || m5rsi >= 50);
+
+  const m5Down =
+    m5e9 !== null &&
+    m5e21 !== null &&
+    m5e9 < m5e21 &&
+    (m5rsi === null || m5rsi <= 50);
+
+  let call = 0;
+  let put = 0;
+
+  if (e9 > e21) call += 18;
+  if (e9 < e21) put += 18;
+
+  if (last.close > e50) call += 13;
+  if (last.close < e50) put += 13;
+
+  if (e200 !== null && last.close > e200) call += 9;
+  if (e200 !== null && last.close < e200) put += 9;
+
+  if (rsi !== null && rsi >= 52 && rsi <= 70) call += 13;
+  if (rsi !== null && rsi >= 30 && rsi <= 48) put += 13;
+
+  if (mh !== null && mh > 0) call += 12;
+  if (mh !== null && mh < 0) put += 12;
+
+  if (last.close > last.open && body >= 0.34) call += 8;
+  if (last.close < last.open && body >= 0.34) put += 8;
+
+  if (last.close > prev.high) call += 8;
+  if (last.close < prev.low) put += 8;
+
+  if (m5Up) call += 19;
+  if (m5Down) put += 19;
+
+  const direction = call > put ? "CALL" : put > call ? "PUT" : "WAIT";
+  const confidence = Math.max(call, put);
+  const edge = Math.abs(call - put);
+
+  const confirmOk =
+    direction === "CALL" ? m5Up :
+    direction === "PUT" ? m5Down :
+    false;
+
+  const regimeOk = atr ? Math.abs(e9 - e21) >= atr * 0.12 : false;
+
+  const meta = market[asset];
+  const fresh = Number(last.to) > 0 && boundary - Number(last.to) <= M1;
+  const otcVolOk = meta.isOtc
+    ? (atr !== null && atrAvg !== null ? atr >= atrAvg * 0.72 : volOk)
+    : volOk;
+
+  // Métricas extras usadas SOMENTE para desempatar OTC 100/100.
+  // Quanto maior, mais alinhada e limpa está a tendência.
+  const emaStackAligned =
+    direction === "CALL"
+      ? (e9 > e21 && e21 > e50 && (e200 === null || e50 > e200))
+      : direction === "PUT"
+        ? (e9 < e21 && e21 < e50 && (e200 === null || e50 < e200))
+        : false;
+
+  const regimeStrength =
+    atr && Number.isFinite(atr) && atr > 0
+      ? Math.abs(e9 - e21) / atr
+      : 0;
+
+  const idealRsi =
+    direction === "CALL" ? 60 :
+    direction === "PUT" ? 40 :
+    50;
+
+  const rsiQuality =
+    rsi === null ? 0 :
+    Math.max(0, 1 - Math.abs(rsi - idealRsi) / 22);
+
+  const macdQuality =
+    mh === null || !atr || atr <= 0
+      ? 0
+      : Math.min(2, Math.abs(mh) / atr);
+
+  const candleQuality = Math.min(1, body);
+  const breakoutAligned =
+    direction === "CALL" ? last.close > prev.high :
+    direction === "PUT" ? last.close < prev.low :
+    false;
+
+  const precisionRank =
+    (confirmOk ? 35 : 0) +
+    (emaStackAligned ? 25 : 0) +
+    Math.min(15, regimeStrength * 10) +
+    (rsiQuality * 10) +
+    Math.min(8, macdQuality * 4) +
+    (candleQuality * 4) +
+    (breakoutAligned ? 3 : 0);
+
+  return {
+    asset,
+    timeframe: "M1",
+    direction,
+    confidence,
+    edge,
+    price: last.close,
+    rsi: rsi ?? 0,
+    volatilityOk: otcVolOk,
+    regimeOk: regimeOk && confirmOk,
+    dataFresh: fresh,
+    open: meta.open === true,
+    payout: Number.isFinite(Number(meta.payout)) ? Number(meta.payout) : null,
+    isOtc: Boolean(meta.isOtc),
+    trend: direction === "CALL" ? "Alta" : direction === "PUT" ? "Baixa" : "Lateral",
+    momentum: confidence >= 90 ? "Muito forte" : confidence >= 84 ? "Forte" : "Moderado",
+    confirm: confirmOk ? "M5 OK" : "M5 contra",
+    trendAligned: Boolean(confirmOk && emaStackAligned),
+    regimeStrength,
+    rsiQuality,
+    precisionRank
+  };
+}
+
+function thresholds(o, g1 = false) {
+  if (g1) {
+    return o.isOtc
+      ? { score: G1_SCORE_OTC, edge: G1_EDGE_OTC }
+      : { score: G1_SCORE_REAL, edge: G1_EDGE_REAL };
+  }
+
+  return o.isOtc
+    ? { score: MIN_SCORE_OTC, edge: MIN_EDGE_OTC }
+    : { score: MIN_SCORE_REAL, edge: MIN_EDGE_REAL };
+}
+
+function eligible(o, g1 = false) {
+  if (!o) return false;
+  if (o.open !== true) return false;
+  if (Number(o.payout) < MIN_PAYOUT) return false;
+  if (o.isOtc && !config.otc) return false;
+  if (!["CALL", "PUT"].includes(o.direction)) return false;
+  if (o.volatilityOk === false || o.regimeOk === false || o.dataFresh === false) return false;
+
+  const r = Number(o.rsi);
+  if (Number.isFinite(r)) {
+    if (o.direction === "CALL" && !(r >= 50 && r <= 72)) return false;
+    if (o.direction === "PUT" && !(r >= 28 && r <= 50)) return false;
+  }
+
+  const t = thresholds(o, g1);
+  return Number(o.confidence) >= t.score && Number(o.edge) >= t.edge;
+}
+
+function otc100Candidate(o) {
+  if (!o || !o.isOtc) return false;
+  if (!config.otc) return false;
+  if (o.open !== true) return false;
+  if (Number(o.payout) < MIN_PAYOUT) return false;
+  if (o.dataFresh === false) return false;
+  if (!["CALL", "PUT"].includes(o.direction)) return false;
+
+  // 100/100 significa que todos os componentes do score apontaram
+  // para a mesma direção, inclusive a confirmação M5.
+  return Number(o.confidence) >= 100;
+}
+
+function sortOtc100Precision(a, b) {
+  return (Number(b.precisionRank) || 0) - (Number(a.precisionRank) || 0) ||
+    (b.trendAligned === true ? 1 : 0) - (a.trendAligned === true ? 1 : 0) ||
+    (Number(b.regimeStrength) || 0) - (Number(a.regimeStrength) || 0) ||
+    (Number(b.edge) || 0) - (Number(a.edge) || 0) ||
+    (Number(b.payout) || 0) - (Number(a.payout) || 0);
+}
+
+function sortOpportunities(a, b) {
+  const ae = eligible(a) ? 1 : 0;
+  const be = eligible(b) ? 1 : 0;
+
+  return be - ae ||
+    (Number(b.confidence) || 0) - (Number(a.confidence) || 0) ||
+    (Number(b.edge) || 0) - (Number(a.edge) || 0);
+}
+
+function candleForEntry(rows, entryAt) {
+  return rows.find(c => c.from === entryAt) ||
+    rows.find(c => c.from <= entryAt && c.to > entryAt) ||
+    null;
+}
+
+function candleForExpiry(rows, expiryAt) {
+  return rows.find(c => c.to === expiryAt) ||
+    rows.filter(c => c.to <= expiryAt).at(-1) ||
+    null;
+}
+
+function tradeResult(direction, entry, exit) {
+  const dir = String(direction || "").toUpperCase();
+  if (entry === exit) return "DRAW";
+  if (dir === "CALL") return exit > entry ? "WIN" : "LOSS";
+  if (dir === "PUT") return exit < entry ? "WIN" : "LOSS";
+  return "DRAW";
+}
+
+function recordOperation() {
+  if (!operation) return;
+
+  const rec = {
+    id: operation.id,
+    asset: operation.asset,
+    direction: operation.direction,
+    market: operation.market,
+    isOtc: operation.isOtc,
+    payout: operation.payout,
+    timeframe: operation.direct?.timeframe || "M1",
+    status: operation.status,
+    result: operation.finalResult || "PENDING",
+    direct: operation.direct,
+    g1: operation.g1 || null,
+    createdAt: operation.createdAt,
+    finalizedAt: operation.finalizedAt || null
+  };
+
+  const i = history.findIndex(x => x.id === rec.id);
+  if (i >= 0) history[i] = rec;
+  else history.unshift(rec);
+
+  history = history.slice(0, 2000);
+  saveState();
+}
+
+function startDirect(scan, o) {
+  const id = `OP-${scan.entryAt}`;
+
+  operation = {
+    id,
+    status: "DIRECT",
+    asset: o.asset,
+    direction: o.direction,
+    market: o.isOtc ? "OTC" : "REGULAR",
+    isOtc: Boolean(o.isOtc),
+    payout: o.payout,
+    createdAt: now(),
+    direct: {
+      id: `${id}-D`,
+      stage: "DIRECT",
+      asset: o.asset,
+      direction: o.direction,
+      timeframe: "M1",
+      confidence: o.confidence,
+      edge: o.edge,
+      payout: o.payout,
+      price: o.price,
+      rsi: o.rsi,
+      trend: o.trend,
+      momentum: o.momentum,
+      confirm: o.confirm,
+      isOtc: Boolean(o.isOtc),
+      generatedAt: scan.generatedAt,
+      entryAt: scan.entryAt,
+      expiryAt: scan.entryAt + M1,
+      entryPrice: null,
+      exitPrice: null,
+      result: "PENDING"
+    },
+    g1: null,
+    finalResult: null
+  };
+
+  recordOperation();
+  console.log("NEXUS SIGNAL", operation.asset, operation.direction, operation.payout + "%");
+}
+
+function startG1(scan, o) {
+  if (!operation || operation.status !== "WAIT_G1") return;
+
+  // G1 é SEMPRE a vela imediatamente seguinte à entrada direta.
+  // Ex.: direto 16:05 -> fecha 16:06 -> G1 entra 16:06 e fecha 16:07.
+  const g1EntryAt = Number(operation.waitG1Since || operation.direct?.expiryAt || scan.generatedAt);
+
+  operation.status = "MG1";
+  operation.g1 = {
+    id: `${operation.id}-G1`,
+    stage: "MG1",
+    asset: operation.asset,
+    direction: operation.direction,
+    timeframe: "M1",
+    confidence: o.confidence,
+    edge: o.edge,
+    payout: o.payout,
+    price: o.price,
+    rsi: o.rsi,
+    trend: o.trend,
+    momentum: o.momentum,
+    confirm: o.confirm,
+    isOtc: Boolean(o.isOtc),
+    generatedAt: scan.generatedAt,
+    entryAt: g1EntryAt,
+    expiryAt: g1EntryAt + M1,
+    entryPrice: null,
+    exitPrice: null,
+    result: "PENDING"
+  };
+
+  recordOperation();
+  console.log("NEXUS G1", operation.asset, operation.direction, new Date(g1EntryAt).toISOString());
+}
+
+function finalize(result, reason = null) {
+  if (!operation) return;
+
+  operation.status = "FINALIZED";
+  operation.finalResult = result;
+  operation.finalizedAt = now();
+  operation.reason = reason || null;
+
+  lastFinalizedAt = operation.finalizedAt;
+  recordOperation();
+
+  console.log("NEXUS RESULT", operation.asset, result);
+  operation = null;
+  saveState();
+}
+
+function resolveOperation() {
+  if (!operation) return false;
+  if (!["DIRECT", "MG1"].includes(operation.status)) return false;
+
+  const stage = operation.status === "MG1" ? operation.g1 : operation.direct;
+  if (!stage) return false;
+
+  const entryAt = Number(stage.entryAt);
+  const expiryAt = Number(stage.expiryAt);
+  const rows = candles[stage.asset] || [];
+
+  // REGRA DE RESULTADO DO NEXUS:
+  // 1) preço de referência = fechamento da vela que TERMINOU no horário da entrada;
+  // 2) preço final = fechamento da vela seguinte, que TERMINOU no expiryAt;
+  // 3) CALL ganha se final > referência; PUT ganha se final < referência; igual = DRAW.
+  //
+  // Ex.: entrada 15:11 no M1:
+  // referência = close da vela 15:10 -> 15:11
+  // final      = close da vela 15:11 -> 15:12
+
+  const referenceCandle = rows
+    .filter(c => Number(c.to) === entryAt)
+    .sort((a, b) => Number(b.from) - Number(a.from))[0];
+
+  const resultCandle = rows
+    .filter(c => Number(c.to) === expiryAt)
+    .sort((a, b) => Number(b.from) - Number(a.from))[0];
+
+  // Congela o preço exato de referência assim que ele estiver disponível.
+  // IMPORTANTE: null não pode virar 0.
+  const savedReference = finite(stage.entryPrice);
+  if (referenceCandle && savedReference === null) {
+    const referenceClose = finite(referenceCandle.close);
+    if (referenceClose !== null) {
+      stage.entryPrice = referenceClose;
+      stage.referenceCandleFrom = Number(referenceCandle.from);
+      stage.referenceCandleTo = Number(referenceCandle.to);
+      recordOperation();
+    }
+  }
+
+  // Só julga depois do fechamento/consolidação da vela de resultado.
+  if (now() < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
+  if (!referenceCandle || !resultCandle) return false;
+
+  const nextCandleStarted = rows.some(c => Number(c.from) >= expiryAt);
+  if (!nextCandleStarted && now() < expiryAt + 15000) return false;
+
+  const entry = finite(stage.entryPrice) ?? finite(referenceCandle.close);
+  const exit = finite(resultCandle.close);
+
+  if (entry === null || exit === null) return false;
+
+  stage.referencePrice = entry;
+  stage.finalPrice = exit;
+  stage.resultRule = "PREVIOUS_CLOSE_VS_NEXT_CLOSE";
+  stage.resultCandleFrom = Number(resultCandle.from);
+  stage.resultCandleTo = Number(resultCandle.to);
+
+  const r = tradeResult(stage.direction, entry, exit);
+  stage.entryPrice = entry;
+  stage.exitPrice = exit;
+  stage.result = r;
+  stage.resultTimestamp = expiryAt;
+
+  if (operation.status === "DIRECT") {
+    operation.direct = stage;
+
+    if (r === "WIN") {
+      finalize("WIN_DIRECT");
+      return true;
+    }
+
+    if (r === "DRAW") {
+      finalize("DRAW");
+      return true;
+    }
+
+    if (config.mg1 && now() - Number(stage.expiryAt) <= 90000) {
+      operation.status = "WAIT_G1";
+      operation.waitG1Since = stage.expiryAt;
+      recordOperation();
+
+      // Nova confirmação logo após o fechamento da entrada direta.
+      // O G1, se confirmado, entra na próxima vela M1.
+      const boundary = currentM1Boundary();
+      lastScanBoundary = Math.min(lastScanBoundary, boundary - 1);
+      setTimeout(() => {
+        try {
+          if (operation?.status === "WAIT_G1") {
+            scan(boundary);
+            lastScanBoundary = Math.max(lastScanBoundary, boundary);
+          }
+        } catch (e) {
+          console.error("Rescan G1 M1:", e.message);
+        }
+      }, 250);
+
+      return true;
+    }
+
+    finalize("LOSS", config.mg1 ? "g1_window_expired" : "g1_disabled");
+    return true;
+  }
+
+  operation.g1 = stage;
+
+  if (r === "WIN") finalize("WIN_G1");
+  else finalize("LOSS", r === "DRAW" ? "g1_draw" : "g1_loss");
+
+  return true;
+}
+
+function marketIsFresh(asset) {
+  const last = (candles[asset] || []).at(-1);
+  const lastTo = Number(last?.to || market[asset]?.lastCandleAt || 0);
+  return lastTo > 0 && now() - lastTo <= M1 * 2;
+}
+
+function eligibleAssets() {
+  const regularOpen = ASSETS.some(a =>
+    !market[a].isOtc &&
+    market[a].open === true &&
+    marketIsFresh(a) &&
+    Number(market[a].payout) >= MIN_PAYOUT
+  );
+
+  return ASSETS.filter(asset => {
+    const m = market[asset];
+
+    if (!m || m.open !== true || !marketIsFresh(asset) || Number(m.payout) < MIN_PAYOUT) {
+      return false;
+    }
+
+    if (m.isOtc) return config.otc;
+
+    // Se os pares regulares estiverem fechados, eles são ignorados.
+    return regularOpen;
+  });
+}
+
+function cooldownActive() {
+  return lastFinalizedAt > 0 && now() - lastFinalizedAt < COOLDOWN_MS;
+}
+
+function scan(boundary) {
+  if (!connected) return;
+
+  resolveOperation();
+
+  const assets = eligibleAssets();
+  const opportunities = assets
+    .map(a => scoreAsset(a, boundary))
+    .filter(Boolean)
+    .sort(sortOpportunities);
+
+  const scanState = {
+    event: "scan",
+    scannerId: "NEXUS-CLOUD-v2.6",
+    timeframe: "M1",
+    generatedAt: boundary,
+    entryAt: boundary + M1,
+    receivedAt: now(),
+    monitored: opportunities.length,
+    opportunities,
+    minScore: MIN_SCORE_REAL,
+    minEdge: MIN_EDGE_REAL,
+    signalAccepted: false,
+    signalRejectedReason: null,
+    best: opportunities.find(o => otc100Candidate(o)) ||
+      opportunities.find(o => !o.isOtc && eligible(o, false)) ||
+      null
+  };
+
+  latestScan = scanState;
+
+  if (operation?.status === "WAIT_G1") {
+    const g1EntryAt = Number(operation.waitG1Since || operation.direct?.expiryAt || boundary);
+
+    // Se já passou da vela imediatamente seguinte, não empurra o G1
+    // para 16:07, 16:08 etc. G1 atrasado não existe.
+    if (boundary > g1EntryAt) {
+      finalize("LOSS", "g1_window_missed");
+      latestScan = {
+        ...scanState,
+        best: null,
+        signalRejectedReason: "g1_window_missed"
+      };
+      return;
+    }
+
+    const sameAsset = opportunities.find(o => o.asset === operation.asset);
+    const sameDirection = sameAsset &&
+      sameAsset.direction === operation.direction &&
+      sameAsset.open === true &&
+      sameAsset.dataFresh !== false &&
+      Number(sameAsset.payout) >= MIN_PAYOUT &&
+      sameAsset.confirm === "M5 OK";
+
+    if (sameDirection) {
+      // A confirmação é feita no fechamento da direta e o G1 usa
+      // a própria vela que começa naquele instante.
+      startG1({...scanState, entryAt: g1EntryAt}, sameAsset);
+      latestScan = {
+        ...scanState,
+        entryAt: g1EntryAt,
+        signalAccepted: true,
+        best: sameAsset,
+        selectionMode: "G1_IMMEDIATE_NEXT_M1",
+        signalRejectedReason: null
+      };
+      return;
+    }
+
+    latestScan = {
+      ...scanState,
+      entryAt: g1EntryAt,
+      best: sameAsset || operation.direct || null,
+      signalRejectedReason: "g1_waiting_confirmation"
+    };
+    return;
+  }
+
+  if (operation) {
+    latestScan = {
+      ...scanState,
+      best: operation.status === "MG1" ? operation.g1 : operation.direct,
+      signalRejectedReason: "active_operation"
+    };
+    return;
+  }
+
+  const otc100 = opportunities
+    .filter(otc100Candidate)
+    .sort(sortOtc100Precision);
+
+  // REGRA OTC 100/100:
+  // se não existe operação ativa e apareceu OTC 100/100,
+  // ele NÃO é bloqueado pelo cooldown. Sobe para o cartão principal.
+  // Se houver 2 ou mais, escolhe o de maior precisão/tendência.
+  if (otc100.length > 0) {
+    const best = otc100[0];
+    startDirect(scanState, best);
+    latestScan = {
+      ...scanState,
+      signalAccepted: true,
+      best,
+      otc100Candidates: otc100.length,
+      selectionMode: otc100.length > 1
+        ? "OTC_100_PRECISION_TIEBREAK"
+        : "OTC_100_PRIORITY",
+      signalRejectedReason: null
+    };
+    return;
+  }
+
+  // O cooldown continua valendo para sinais que NÃO são OTC 100/100.
+  if (cooldownActive()) {
+    latestScan = {
+      ...scanState,
+      best: opportunities.find(o => !o.isOtc && eligible(o, false)) || null,
+      signalRejectedReason: "signal_cooldown"
+    };
+    return;
+  }
+
+  // REGRA DEFINITIVA DO OTC:
+  // só 100/100 entra no cartão principal.
+  // Qualquer OTC abaixo de 100 fica apenas no Radar.
+  // Mercado regular continua com os filtros normais.
+  const best = opportunities.find(o => !o.isOtc && eligible(o, false));
+
+  if (best) {
+    startDirect(scanState, best);
+    latestScan = {
+      ...scanState,
+      signalAccepted: true,
+      best,
+      otc100Candidates: 0,
+      selectionMode: "REGULAR_STANDARD_FILTER",
+      signalRejectedReason: null
+    };
+  } else {
+    latestScan = {
+      ...scanState,
+      best: null,
+      signalRejectedReason: opportunities.some(o => o.isOtc)
+        ? "otc_waiting_100"
+        : "no_market_opportunity"
+    };
+    console.log("Sem oportunidades");
+  }
+}
+function currentM1Boundary() {
+  return Math.floor(now() / M1) * M1;
+}
+
+function scanWatchdogTick() {
+  if (!connected) return;
+
+  resolveOperation();
+
+  const boundary = currentM1Boundary();
+  if (boundary <= 0) return;
+
+  // Roda no máximo uma vez por janela M1.
+  // Se ainda não havia dados suficientes, permite uma nova tentativa depois.
+  if (boundary > lastScanBoundary) {
+    const assetsWithHistory = ASSETS.filter(a => (candles[a] || []).length >= 80).length;
+    if (assetsWithHistory > 0) {
+      lastScanBoundary = boundary;
+      scan(boundary);
+    }
+  }
+}
+
+function startScanWatchdog() {
+  clearInterval(scanWatchdog);
+  scanWatchdog = setInterval(scanWatchdogTick, 5000);
+  setTimeout(scanWatchdogTick, 1500);
+}
+
+function payoutFromCommission(value) {
+  let c = Number(value);
+  if (!Number.isFinite(c)) return null;
+  if (c >= 0 && c <= 1) c *= 100;
+  return Math.round(Math.max(0, Math.min(100, 100 - c)));
+}
+
+function requestMarketMeta() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+  send({
+    name: "sendMessage",
+    msg: {
+      name: "get-initialization-data",
+      version: "3.0",
+      body: {}
+    },
+    request_id: "nexus-market-meta"
+  });
+}
+
+function subscribeCommission() {
+  send({
+    name: "subscribeMessage",
+    msg: {
+      name: "commission-changed",
+      params: {
+        routingFilters: {
+          instrument_type: "turbo-option"
+        }
+      },
+      version: "1.0"
+    },
+    request_id: "nexus-turbo-commission"
+  });
+}
+
+function subscribeActive(activeId, asset) {
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  send({
+    name: "subscribeMessage",
+    msg: {
+      name: "candle-generated",
+      params: {
+        routingFilters: {
+          active_id: activeId,
+          size: 60
+        }
+      }
+    },
+    request_id: `sub-${activeId}`
+  });
+
+  send({
+    name: "sendMessage",
+    msg: {
+      name: "get-candles",
+      version: "2.0",
+      body: {
+        active_id: activeId,
+        size: 60,
+        to: nowSec,
+        count: 360
+      }
+    },
+    request_id: `hist-${activeId}-${asset.replace("/", "")}`
+  });
+}
+
+function subscribeMarket() {
+  for (const [activeId, asset] of ACTIVES.entries()) {
+    subscribeActive(activeId, asset);
+  }
+}
+
+function send(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(obj));
+  }
+}
+
+function emitInitialization(msg) {
+  const turbo = msg?.turbo;
+  const actives = turbo?.actives;
+  if (!actives) return;
+
+  // Descobre automaticamente pares regulares e OTC formados pelas principais
+  // moedas que a IQ Option realmente estiver oferecendo nesta sessão.
+  for (const [idRaw, a] of Object.entries(actives)) {
+    const activeId = Number(idRaw);
+    const asset = iqCodeToAsset(a?.name);
+    if (!asset) continue;
+
+    if (registerActive(activeId, asset)) {
+      subscribeActive(activeId, asset);
+    }
+  }
+
+  for (const [activeId, asset] of ACTIVES.entries()) {
+    const a = actives[String(activeId)];
+    if (!a) continue;
+
+    const enabled = Boolean(a.enabled);
+    const suspended = Boolean(a.is_suspended);
+    const commission = a?.option?.profit?.commission;
+    const payout = payoutFromCommission(commission);
+
+    market[asset] = {
+      ...market[asset],
+      open: enabled && !suspended,
+      payout: payout !== null ? payout : market[asset].payout,
+      updatedAt: now()
+    };
+  }
+}
+
+function emitCommission(msg) {
+  const activeId = Number(msg?.active_id);
+  const asset = ACTIVES.get(activeId);
+  if (!asset) return;
+
+  const payout = payoutFromCommission(msg?.commission?.value);
+  if (payout === null) return;
+
+  market[asset] = {
+    ...market[asset],
+    payout,
+    updatedAt: now()
+  };
+}
+
+function handleHistory(root) {
+  const requestId = String(root.request_id || "");
+  const m = requestId.match(/^hist-(\d+)-/);
+  if (!m) return;
+
+  const activeId = Number(m[1]);
+  const asset = ACTIVES.get(activeId);
+  if (!asset) return;
+
+  const rows = Array.isArray(root.msg?.candles)
+    ? root.msg.candles
+    : Array.isArray(root.msg?.data)
+    ? root.msg.data
+    : Array.isArray(root.msg)
+    ? root.msg
+    : [];
+
+  for (const row of rows) {
+    const c = normalizeCandle(asset, row);
+    if (c) upsertCandle(asset, c);
+  }
+
+  resolveOperation();
+}
+
+function handleLiveCandle(msg) {
+  const activeId = Number(msg?.active_id);
+  const asset = ACTIVES.get(activeId);
+  if (!asset) return;
+
+  const c = normalizeCandle(asset, msg);
+  if (!c) return;
+
+  const before = candles[asset]?.at(-1)?.from || 0;
+  upsertCandle(asset, c);
+
+  // Receber candle AO VIVO é evidência objetiva de que este ativo está negociando.
+  // Isso evita depender apenas do initialization-data para o campo open.
+  market[asset] = {
+    ...market[asset],
+    open: true,
+    updatedAt: now(),
+    lastCandleAt: Number(c.to) || now()
+  };
+
+  resolveOperation();
+
+  if (c.from > before && c.from % M1 === 0 && c.from > lastScanBoundary) {
+    const currentBoundary = Math.floor(now() / M1) * M1;
+
+    if (c.from >= currentBoundary - M1 && c.from <= currentBoundary + M1) {
+      lastScanBoundary = c.from;
+      setTimeout(() => scan(c.from), 850);
+    }
+  }
+}
+
+function handleSocketMessage(raw) {
+  let root;
+  try {
+    root = JSON.parse(String(raw));
+  } catch {
+    return;
+  }
+
+  const name = String(root.name || "");
+
+  if (!connected && ["profile", "timeSync", "heartbeat"].includes(name)) {
+    connected = true;
+    reconnectAttempt = 0;
+    subscribeMarket();
+    requestMarketMeta();
+    subscribeCommission();
+
+    clearInterval(metaTimer);
+    metaTimer = setInterval(requestMarketMeta, 5 * 60 * 1000);
+    startScanWatchdog();
+
+    console.log("NEXUS Cloud • IQ Option conectada");
+  }
+
+  if (name === "initialization-data") {
+    emitInitialization(root.msg || {});
+    return;
+  }
+
+  if (name === "commission-changed") {
+    emitCommission(root.msg || {});
+    return;
+  }
+
+  if (name === "candles") {
+    handleHistory(root);
+    return;
+  }
+
+  if (name === "candle-generated") {
+    handleLiveCandle(root.msg || {});
+  }
+}
+
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+
+  const delays = [2000, 4000, 8000, 15000, 30000];
+  const delay = delays[Math.min(reconnectAttempt, delays.length - 1)];
+  reconnectAttempt++;
+
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    startIq().catch(err => {
+      console.error("Reconexão:", err.message);
+      scheduleReconnect();
+    });
+  }, delay);
+}
+
+async function login() {
+  if (!IQ_IDENTIFIER || !IQ_PASSWORD) {
+    throw new Error("Configure IQ_IDENTIFIER e IQ_PASSWORD na nuvem.");
+  }
+
+  const body = new URLSearchParams();
+  body.set("identifier", IQ_IDENTIFIER);
+  body.set("password", IQ_PASSWORD);
+
+  const response = await fetch(LOGIN_URL, {
+    method: "POST",
+    headers: {
+      "Accept": "application/json",
+      "Content-Type": "application/x-www-form-urlencoded",
+      "User-Agent": "NEXUS-Cloud/1.0"
+    },
+    body
+  });
+
+  const raw = await response.text();
+  let json = {};
+  try { json = raw ? JSON.parse(raw) : {}; } catch {}
+
+  if (!response.ok) {
+    throw new Error(`IQ Option recusou o login (HTTP ${response.status}).`);
+  }
+
+  const token = String(json.ssid || json?.data?.ssid || "");
+  if (!token) {
+    throw new Error(json.message || json.description || "SSID não recebido.");
+  }
+
+  return token;
+}
+
+async function startIq() {
+  if (ws) {
+    try { ws.close(); } catch {}
+    ws = null;
+  }
+
+  connected = false;
+  clearInterval(metaTimer);
+  metaTimer = null;
+
+  ssid = await login();
+
+  ws = new WebSocket(WS_URL, {
+    headers: {
+      Origin: "https://iqoption.com",
+      "User-Agent": "NEXUS-Cloud/1.0"
+    }
+  });
+
+  ws.on("open", () => {
+    send({ name: "ssid", msg: ssid });
+  });
+
+  ws.on("message", handleSocketMessage);
+
+  ws.on("close", () => {
+    connected = false;
+    clearInterval(metaTimer);
+    metaTimer = null;
+    clearInterval(scanWatchdog);
+    scanWatchdog = null;
+    console.log("IQ Option desconectada • tentando reconectar");
+    scheduleReconnect();
+  });
+
+  ws.on("error", err => {
+    connected = false;
+    console.error("WebSocket:", err.message);
+  });
+}
+
+
+function buildStats(rows = history) {
+  const finalized = rows.filter(x =>
+    ["WIN_DIRECT", "WIN_G1", "LOSS", "DRAW"].includes(String(x.result))
+  );
+
+  const direct = finalized.filter(x => x.result === "WIN_DIRECT").length;
+  const g1 = finalized.filter(x => x.result === "WIN_G1").length;
+  const losses = finalized.filter(x => x.result === "LOSS").length;
+  const draws = finalized.filter(x => x.result === "DRAW").length;
+  const resolved = direct + g1 + losses;
+
+  return {
+    winDirect: direct,
+    winG1: g1,
+    losses,
+    draws,
+    resolved,
+    accuracy: resolved
+      ? Number((((direct + g1) / resolved) * 100).toFixed(1))
+      : 0
+  };
+}
+
+function snapshotChart() {
+  const asset = operation?.asset || null;
+  if (!asset) return { asset: null, candles: [] };
+
+  return {
+    asset,
+    candles: (candles[asset] || []).slice(-44)
+  };
+}
+
+function apiAuth(req, res, next) {
+  if (!API_KEY) return next();
+
+  const got = String(
+    req.headers["x-nexus-key"] ||
+    req.query.key ||
+    ""
+  );
+
+  if (got !== API_KEY) {
+    return res.status(401).json({ error: "unauthorized" });
+  }
+
+  next();
+}
+
+app.get("/health", (req, res) => {
+  const knownPayout = ASSETS.filter(a => Number.isFinite(Number(market[a]?.payout))).length;
+  const payout80 = ASSETS.filter(a => Number(market[a]?.payout) >= MIN_PAYOUT).length;
+  const fresh = ASSETS.filter(a => marketIsFresh(a)).length;
+  const openFresh = ASSETS.filter(a => market[a]?.open === true && marketIsFresh(a)).length;
+  const eligibleNow = eligibleAssets().length;
+  const historyReady = ASSETS.filter(a => (candles[a] || []).length >= 80).length;
+
+  res.set("Cache-Control", "no-store");
+  res.json({
+    nexus: "online",
+    iq: connected,
+    time: now(),
+    config,
+    diagnostics: {
+      strategy: "M1_ENTRY_M5_CONFIRM",
+      resultRule: "PREVIOUS_CLOSE_VS_NEXT_CLOSE_NULL_SAFE",
+      g1TimingRule: "IMMEDIATE_NEXT_M1",
+      otcFilterMode: "OTC_ONLY_100_WITH_PRECISION_TIEBREAK",
+      cooldownMinutes: 5,
+      entryTimeframe: "M1",
+      confirmationTimeframe: "M5",
+      trackedAssets: ASSETS.length,
+      trackedRegular: ASSETS.filter(a => !market[a]?.isOtc).length,
+      trackedOtc: ASSETS.filter(a => market[a]?.isOtc).length,
+      historyReady,
+      fresh,
+      openFresh,
+      knownPayout,
+      payout80,
+      eligibleNow,
+      radarMonitored: Number(latestScan?.monitored || 0),
+      radarGeneratedAt: Number(latestScan?.generatedAt || 0),
+      radarReason: latestScan?.signalRejectedReason || null,
+      lastScanBoundary
+    }
+  });
+});
+app.use("/api", apiAuth);
+
+app.get("/api/state", (req, res) => {
+  res.json({
+    connected,
+    config,
+    operation,
+    cooldownUntil: lastFinalizedAt ? lastFinalizedAt + COOLDOWN_MS : 0,
+    time: now()
+  });
+});
+
+app.get("/api/history", (req, res) => {
+  const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 100));
+  res.json(history.slice(0, limit));
+});
+
+app.get("/api/stats", (req, res) => res.json(buildStats()));
+
+
+app.get("/api/snapshot", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({
+    nexus: "online",
+    connected,
+    time: now(),
+    config,
+    operation,
+    cooldownUntil: lastFinalizedAt ? lastFinalizedAt + COOLDOWN_MS : 0,
+    history: history.slice(0, 200),
+    stats: buildStats(),
+    market,
+    radar: latestScan,
+    chart: snapshotChart()
+  });
+});
+
+app.get("/api/market", (req, res) => {
+  res.json(market);
+});
+
+app.post("/api/config", (req, res) => {
+  const previous = { ...config };
+
+  if (typeof req.body?.otc === "boolean") config.otc = req.body.otc;
+  if (typeof req.body?.mg1 === "boolean") config.mg1 = req.body.mg1;
+
+  saveState();
+
+  const changed = previous.otc !== config.otc || previous.mg1 !== config.mg1;
+
+  // Se o usuário acabou de ligar/desligar OTC ou G1, não esperamos
+  // até o próximo fechamento M1 para atualizar o Radar.
+  if (changed && connected) {
+    const boundary = currentM1Boundary();
+    lastScanBoundary = Math.min(lastScanBoundary, boundary - 1);
+    setTimeout(() => {
+      try {
+        scan(boundary);
+        lastScanBoundary = Math.max(lastScanBoundary, boundary);
+      } catch (e) {
+        console.error("Rescan após configuração:", e.message);
+      }
+    }, 200);
+  }
+
+  res.json({ ok: true, config });
+});
+
+app.post("/api/rescan", (req, res) => {
+  const boundary = Math.floor(now() / M1) * M1;
+  scan(boundary);
+  res.json({ ok: true, operation });
+});
+
+app.listen(PORT, () => {
+  console.log(`NEXUS Cloud ouvindo na porta ${PORT}`);
+
+  startIq().catch(err => {
+    console.error("Inicialização IQ Option:", err.message);
+    scheduleReconnect();
+  });
+});
