@@ -33,13 +33,13 @@ jobs:
           printf '%s' "$NEXUS_KEYSTORE_B64" | base64 --decode > "$GITHUB_WORKSPACE/nexus-release.jks"
           test -s "$GITHUB_WORKSPACE/nexus-release.jks"
 
-      - name: Extrair projeto NEXUS v6.3.5
+      - name: Extrair projeto NEXUS v6.3.7
         run: |
-          rm -rf NexusBinary_v6_3_5
-          unzip -q NexusBinary_v6_3_5_Project.zip
+          rm -rf NexusBinary_v6_3_7
+          unzip -q NexusBinary_v6_3_7_Project.zip
 
       - name: Compilar APK RELEASE assinado
-        working-directory: NexusBinary_v6_3_5
+        working-directory: NexusBinary_v6_3_7
         env:
           NEXUS_KEYSTORE_PATH: ${{ github.workspace }}/nexus-release.jks
           NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
@@ -53,13 +53,13 @@ jobs:
         shell: bash
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --verbose NexusBinary_v6_3_5/app/build/outputs/apk/release/app-release.apk
-          cp NexusBinary_v6_3_5/app/build/outputs/apk/release/app-release.apk NEXUS-Binary-v6.3.5.apk
+          "$APKSIGNER" verify --verbose NexusBinary_v6_3_7/app/build/outputs/apk/release/app-release.apk
+          cp NexusBinary_v6_3_7/app/build/outputs/apk/release/app-release.apk NEXUS-Binary-v6.3.7.apk
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-Binary-v6.3.5-SIGNED
-          path: NEXUS-Binary-v6.3.5.apk
+          name: NEXUS-Binary-v6.3.7-SIGNED
+          path: NEXUS-Binary-v6.3.7.apk
           if-no-files-found: error
           retention-days: 30
