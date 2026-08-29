@@ -33,32 +33,33 @@ jobs:
           printf '%s' "$NEXUS_KEYSTORE_B64" | base64 --decode > "$GITHUB_WORKSPACE/nexus-release.jks"
           test -s "$GITHUB_WORKSPACE/nexus-release.jks"
 
-      - name: Extrair projeto NEXUS v6.2
+      - name: Extrair projeto NEXUS v6.3
         run: |
-          rm -rf NexusBinary_v6_2
-          unzip -q NexusBinary_v6_2_Project.zip
+          rm -rf NexusBinary_v6_3
+          unzip -q NexusBinary_v6_3_Project.zip
 
       - name: Compilar APK RELEASE assinado
-        working-directory: NexusBinary_v6_2
+        working-directory: NexusBinary_v6_3
         env:
           NEXUS_KEYSTORE_PATH: ${{ github.workspace }}/nexus-release.jks
           NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
+          NEXUS_CLOUD_API_KEY: ${{ secrets.NEXUS_CLOUD_API_KEY }}
         run: |
           test -n "$NEXUS_KEYSTORE_PASSWORD" || { echo "Secret NEXUS_KEYSTORE_PASSWORD ausente"; exit 1; }
+          test -n "$NEXUS_CLOUD_API_KEY" || { echo "Secret NEXUS_CLOUD_API_KEY ausente"; exit 1; }
           gradle :app:assembleRelease --stacktrace
 
       - name: Verificar assinatura do APK
         shell: bash
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --verbose NexusBinary_v6_2/app/build/outputs/apk/release/app-release.apk
-          cp NexusBinary_v6_2/app/build/outputs/apk/release/app-release.apk NEXUS-Binary-v6.2.apk
+          "$APKSIGNER" verify --verbose NexusBinary_v6_3/app/build/outputs/apk/release/app-release.apk
+          cp NexusBinary_v6_3/app/build/outputs/apk/release/app-release.apk NEXUS-Binary-v6.3.apk
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-Binary-v6.2-SIGNED
-          path: NEXUS-Binary-v6.2.apk
+          name: NEXUS-Binary-v6.3-SIGNED
+          path: NEXUS-Binary-v6.3.apk
           if-no-files-found: error
           retention-days: 30
-
