@@ -33,15 +33,15 @@ jobs:
           printf '%s' "$NEXUS_KEYSTORE_B64" | base64 --decode > "$GITHUB_WORKSPACE/nexus-release.jks"
           test -s "$GITHUB_WORKSPACE/nexus-release.jks"
 
-      - name: Extrair projeto NEXUS v6.7.38
+      - name: Extrair projeto NEXUS v6.7.39
         shell: bash
         run: |
-          rm -rf NexusBinary_v6_7_38
-          unzip -q NexusBinary_v6_7_38_Project.zip
-          test -d NexusBinary_v6_7_38 || { echo "Pasta NexusBinary_v6_7_38 não encontrada"; exit 1; }
+          rm -rf NexusBinary_v6_7_39
+          unzip -q NexusBinary_v6_7_39_Project.zip
+          test -d NexusBinary_v6_7_39 || { echo "Pasta NexusBinary_v6_7_39 não encontrada"; exit 1; }
 
       - name: Compilar APK RELEASE assinado
-        working-directory: NexusBinary_v6_7_38
+        working-directory: NexusBinary_v6_7_39
         env:
           NEXUS_KEYSTORE_PATH: ${{ github.workspace }}/nexus-release.jks
           NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
@@ -57,22 +57,22 @@ jobs:
       - name: Localizar APK gerado
         shell: bash
         run: |
-          APK_PATH=$(find NexusBinary_v6_7_38/app/build/outputs/apk -type f -name "*.apk" | head -1)
+          APK_PATH=$(find NexusBinary_v6_7_39/app/build/outputs/apk -type f -name "*.apk" | head -1)
           test -n "$APK_PATH" || { echo "Nenhum APK encontrado"; exit 1; }
-          cp "$APK_PATH" NEXUS-Binary-v6.7.38.apk
-          test -s NEXUS-Binary-v6.7.38.apk
+          cp "$APK_PATH" NEXUS-Binary-v6.7.39.apk
+          test -s NEXUS-Binary-v6.7.39.apk
 
       - name: Verificar assinatura do APK
         shell: bash
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -n "$APKSIGNER" || { echo "apksigner não encontrado"; exit 1; }
-          "$APKSIGNER" verify --verbose NEXUS-Binary-v6.7.38.apk
+          "$APKSIGNER" verify --verbose NEXUS-Binary-v6.7.39.apk
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-Binary-v6.7.38-SIGNED
-          path: NEXUS-Binary-v6.7.38.apk
+          name: NEXUS-Binary-v6.7.39-SIGNED
+          path: NEXUS-Binary-v6.7.39.apk
           if-no-files-found: error
           retention-days: 30
