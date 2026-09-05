@@ -1,14 +1,16 @@
-name: Build NEXUS v6.7.44
+name: Build NEXUS Signed APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ main ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Baixar repositório
         uses: actions/checkout@v4
 
       - name: Configurar Java 17
@@ -17,124 +19,99 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Gradle
+      - name: Configurar Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Localizar projeto ZIP
-        shell: bash
-        run: |
-          ZIP=$(find . -maxdepth 2 -type f \
-            -name 'NexusBinary_v6_7_44_Project.zip' | head -1)
-
-          if [ -z "$ZIP" ]; then
-            echo "ZIP v6.7.44 não encontrado"
-            exit 1
-          fi
-
-          echo "ZIP encontrado: $ZIP"
-          echo "PROJECT_ZIP=$ZIP" >> "$GITHUB_ENV"
-
-      - name: Extrair projeto
-        shell: bash
-        run: |
-          rm -rf build-project
-          mkdir -p build-project
-
-          unzip -q "$PROJECT_ZIP" -d build-project
-
-          echo "Conteúdo extraído:"
-          find build-project -maxdepth 3 -type f | head -100
-
-      - name: Encontrar raiz do projeto Android
-        shell: bash
-        run: |
-          SETTINGS=$(find build-project -type f \
-            -name 'settings.gradle*' | head -1)
-
-          if [ -z "$SETTINGS" ]; then
-            echo "settings.gradle não encontrado"
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$SETTINGS")
-
-          echo "Projeto encontrado em: $PROJECT_DIR"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      - name: Restaurar keystore
+      - name: Restaurar chave de assinatura NEXUS
         shell: bash
         env:
           NEXUS_KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_B64 }}
         run: |
-          if [ -z "$NEXUS_KEYSTORE_B64" ]; then
-            echo "Secret NEXUS_KEYSTORE_B64 não configurado"
+          test -n "$NEXUS_KEYSTORE_B64" || {
+            echo "Secret NEXUS_KEYSTORE_B64 ausente"
             exit 1
-          fi
+          }
 
-          printf '%s' "$NEXUS_KEYSTORE_B64" \
-            | base64 --decode \
-            > nexus-release.jks
+          printf '%s' "$NEXUS_KEYSTORE_B64" | base64 --decode \
+            > "$GITHUB_WORKSPACE/nexus-release.jks"
 
-          test -s nexus-release.jks
+          test -s "$GITHUB_WORKSPACE/nexus-release.jks"
 
-      - name: Compilar APK Release
+      - name: Extrair projeto NEXUS v6.7.44
+        shell: bash
+        run: |
+          rm -rf NexusBinary_v6_7_44
+
+          unzip -q NexusBinary_v6_7_44_Project.zip
+
+          test -d NexusBinary_v6_7_44 || {
+            echo "Pasta NexusBinary_v6_7_44 não encontrada"
+            exit 1
+          }
+
+      - name: Compilar APK RELEASE assinado
+        working-directory: NexusBinary_v6_7_44
         env:
           NEXUS_KEYSTORE_PATH: ${{ github.workspace }}/nexus-release.jks
           NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
           NEXUS_CLOUD_API_KEY: ${{ secrets.NEXUS_CLOUD_API_KEY }}
           NEXUS_API_KEY: ${{ secrets.NEXUS_API_KEY }}
         run: |
-          if [ -z "$NEXUS_KEYSTORE_PASSWORD" ]; then
-            echo "Secret NEXUS_KEYSTORE_PASSWORD não configurado"
+          test -n "$NEXUS_KEYSTORE_PASSWORD" || {
+            echo "Secret NEXUS_KEYSTORE_PASSWORD ausente"
             exit 1
-          fi
+          }
 
-          CLOUD_KEY="${NEXUS_CLOUD_API_KEY:-$NEXUS_API_KEY}"
+          CLOUD_KEY="${NEXUS_CLOUD_API_KEY:-${NEXUS_API_KEY:-}}"
 
-          if [ -z "$CLOUD_KEY" ]; then
-            echo "Secret NEXUS_CLOUD_API_KEY ou NEXUS_API_KEY não configurado"
+          test -n "$CLOUD_KEY" || {
+            echo "Secret NEXUS_CLOUD_API_KEY/NEXUS_API_KEY ausente"
             exit 1
-          fi
+          }
 
           export NEXUS_CLOUD_API_KEY="$CLOUD_KEY"
 
-          cd "$PROJECT_DIR"
-
           gradle :app:assembleRelease --stacktrace
 
-      - name: Encontrar APK
+      - name: Localizar APK gerado
         shell: bash
         run: |
-          APK=$(find "$PROJECT_DIR/app/build/outputs/apk" \
-            -type f -name '*.apk' | head -1)
+          APK_PATH=$(find \
+            NexusBinary_v6_7_44/app/build/outputs/apk \
+            -type f \
+            -name "*.apk" \
+            | head -1)
 
-          if [ -z "$APK" ]; then
-            echo "APK não foi gerado"
+          test -n "$APK_PATH" || {
+            echo "Nenhum APK encontrado"
             exit 1
-          fi
+          }
 
-          echo "APK encontrado: $APK"
+          cp "$APK_PATH" NEXUS-Binary-v6.7.44.apk
 
-          cp "$APK" "$GITHUB_WORKSPACE/NEXUS-Binary-v6.7.44.apk"
+          test -s NEXUS-Binary-v6.7.44.apk
 
-      - name: Verificar APK
+      - name: Verificar assinatura do APK
         shell: bash
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
-            -type f -name apksigner \
-            | sort -V | tail -1)
+            -type f \
+            -name apksigner \
+            | sort -V \
+            | tail -1)
 
-          if [ -z "$APKSIGNER" ]; then
+          test -n "$APKSIGNER" || {
             echo "apksigner não encontrado"
             exit 1
-          fi
+          }
 
-          "$APKSIGNER" verify --verbose \
-            "$GITHUB_WORKSPACE/NEXUS-Binary-v6.7.44.apk"
+          "$APKSIGNER" verify \
+            --verbose \
+            NEXUS-Binary-v6.7.44.apk
 
-      - name: Disponibilizar APK
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: NEXUS-Binary-v6.7.44-SIGNED
