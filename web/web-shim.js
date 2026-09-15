@@ -61,7 +61,23 @@
     }
     return out;
   }
-  async function poll(){if(!running||polling)return;polling=true;try{const raw=await request('/web-api/snapshot?t='+Date.now());const p=releaseStaleLiveOperation(raw);void maybeRescan(p);failures=0;lastGoodSnapshot=p;window.NexusCloud?.onStatus?.({online:true,iq:!!p.connected,snapshotReady:true,http:200,message:'NEXUS Cloud sincronizado'});window.NexusCloud?.onSnapshot?.(p)}catch(e){failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'})}finally{polling=false}}
+  async function poll(){
+    if(!running||polling)return;polling=true;
+    try{
+      const raw=await request('/web-api/snapshot?t='+Date.now());
+      const p=releaseStaleLiveOperation(raw);void maybeRescan(p);failures=0;lastGoodSnapshot=p;
+      window.NexusCloud?.onStatus?.({online:true,iq:!!p.connected,snapshotReady:true,http:200,message:'NEXUS Cloud sincronizado'});
+      window.NexusCloud?.onSnapshot?.(p);
+    }catch(e){
+      if(e?.payload?.error==='access_required'){
+        failures=0;pause();
+        const a=e.payload.access||{};
+        callbackJson('NexusSecureTrialStatus',{ok:true,active:false,accessAllowed:false,accessType:a.type||'NONE',consumed:Boolean(a.consumed),startedAt:Number(a.startedAt||0),endsAt:Number(a.endsAt||0)});
+        return;
+      }
+      failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'});
+    }finally{polling=false}
+  }
   function start(){if(running)return;running=true;failures=0;poll();timer=setInterval(poll,1000)}
   function pause(){running=false;if(timer){clearInterval(timer);timer=null}}
   async function syncConfig(){try{await request('/web-api/config','POST',{marketMode,timeframe,recovery,notifications});await poll()}catch(e){}}
