@@ -7,7 +7,15 @@
   "scope":"/",
   "display":"standalone",
   "orientation":"portrait",
-  "background_color":"#050b14",
-  "theme_color":"#07101c",
-  "lang":"pt-BR"
+  "background_color":"#000000",
+  "theme_color":"#000000",
+  "lang":"pt-BR",
+  "icons":[
+    {
+      "src":"/icon.svg",
+      "sizes":"any",
+      "type":"image/svg+xml",
+      "purpose":"any maskable"
+    }
+  ]
 }
