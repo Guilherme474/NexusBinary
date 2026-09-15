@@ -625,45 +625,16 @@ function getUserPrefs(uid) {
     userPreferences[uid] = defaultUserPrefs();
     persistUserPreferences();
   }
-
-  const stored = userPreferences[uid] || defaultUserPrefs();
-  const current = normalizeUserPrefs(stored);
-  const pendingRecovery = String(stored.pendingRecovery || "").toUpperCase();
-
-  if (["NONE","G1","G2"].includes(pendingRecovery) && pendingRecovery !== current.recovery) {
-    const active = ensureProfileEngine(current);
-    if (!active.operation && !active.queuedDirect) {
-      const promoted = { ...current, recovery: pendingRecovery };
-      userPreferences[uid] = promoted;
-      persistUserPreferences();
-      return promoted;
-    }
-    return { ...current, pendingRecovery };
-  }
-
-  return current;
+  return normalizeUserPrefs(userPreferences[uid]);
 }
 
 function setUserPrefs(uid, patch) {
-  const current = getUserPrefs(uid);
-  const requested = normalizeUserPrefs(patch, current);
-  const active = ensureProfileEngine(current);
-
-  // Recovery is immutable for a sequence already PREPARING/DIRECT/G1/G2.
-  // A click on Sem Gale/G1/G2 becomes the preference for the NEXT sequence.
-  if ((active.operation || active.queuedDirect) && requested.recovery !== current.recovery) {
-    const deferred = {
-      ...current,
-      pendingRecovery: requested.recovery
-    };
-    userPreferences[uid] = deferred;
-    persistUserPreferences();
-    return deferred;
-  }
-
-  userPreferences[uid] = requested;
+  // recovery é preferência de VISUALIZAÇÃO do histórico.
+  // O motor de execução é sempre G2 e não muda quando o usuário toca no seletor.
+  const next = normalizeUserPrefs(patch, getUserPrefs(uid));
+  userPreferences[uid] = next;
   persistUserPreferences();
-  return requested;
+  return next;
 }
 
 let config = {
@@ -761,16 +732,22 @@ function engineData(tf, prefs = null) {
 // Accounts keep independent preferences. Identical immutable profiles share deterministic results.
 function profileKey(prefs) {
   const p = normalizeUserPrefs(prefs);
-  return `${p.timeframe}:${p.marketMode}:${p.recovery}`;
+  // Recovery NÃO faz parte da identidade do motor. Sem Gale/G1/G2 são apenas
+  // projeções de histórico; a execução real sempre percorre até G2.
+  return `${p.timeframe}:${p.marketMode}`;
 }
 function ensureProfileEngine(prefs) {
   const p = normalizeUserPrefs(prefs), key = profileKey(p);
   if (!engines[key]) engines[key] = {
-    prefs:{timeframe:p.timeframe,marketMode:p.marketMode,recovery:p.recovery},
+    prefs:{timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G2"},
     operation:null,queuedDirect:null,latestScan:null,pairRecovery:{},
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0
   };
+  // Mesmo após carregar estado antigo, a execução desse perfil é sempre G2.
+  engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G2"};
+  if (engines[key].operation) engines[key].operation.recoveryMode = "G2";
+  if (engines[key].queuedDirect) engines[key].queuedDirect.recoveryMode = "G2";
   return engines[key];
 }
 function currentEnginePrefs() {
@@ -840,10 +817,9 @@ function strategyDuration() {
 }
 
 function recoveryMode() {
-  const configured = currentEnginePrefs().recovery;
-  const raw = operation?.recoveryMode || configured || (config.mg1 ? "G1" : "NONE");
-  const r = String(raw).toUpperCase();
-  return ["NONE", "G1", "G2"].includes(r) ? r : "NONE";
+  // Regra operacional fixa do NEXUS: toda sequência pode recuperar até G2.
+  // O seletor Sem Gale/G1/G2 existe somente para projetar o histórico.
+  return "G2";
 }
 
 function recoveryAllows(stageNumber) {
@@ -882,11 +858,27 @@ function loadState() {
       }
       if (Array.isArray(raw.history)) history = raw.history.slice(0, HISTORY_RETENTION).map(sanitizeLegacyDraw);
       if (raw.engines && typeof raw.engines === "object") {
+        // Migra perfis antigos separados por recovery para um único motor por
+        // timeframe + mercado. Se houver mais de um ativo legado, preserva o
+        // mais recente e impede que trocar Sem Gale/G1/G2 crie outro motor.
+        const migratedProfiles = new Map();
         for (const [key,src] of Object.entries(raw.engines)) {
-          if (/^(M1|M5):(REGULAR|OTC|BOTH):(NONE|G1|G2)$/.test(key) && src?.prefs && profileKey(src.prefs) === key) {
-            engines[key] = {...ensureProfileEngine(src.prefs),...src};
-            if (engines[key].operation?.status === "FINALIZED") engines[key].operation = null;
-          }
+          const m = String(key).match(/^(M1|M5):(REGULAR|OTC|BOTH)(?::(NONE|G1|G2))?$/);
+          if (!m || !src || typeof src !== "object") continue;
+          const p = normalizeUserPrefs(src.prefs || {timeframe:m[1],marketMode:m[2],recovery:"G2"});
+          const destKey = `${p.timeframe}:${p.marketMode}`;
+          const prev = migratedProfiles.get(destKey);
+          const srcEntry = Number(src.operation?.direct?.entryAt || src.operation?.createdAt || 0);
+          const prevEntry = Number(prev?.operation?.direct?.entryAt || prev?.operation?.createdAt || 0);
+          if (!prev || srcEntry >= prevEntry) migratedProfiles.set(destKey, src);
+        }
+        for (const [destKey,src] of migratedProfiles) {
+          const [tf,mode] = destKey.split(":");
+          const base = ensureProfileEngine({timeframe:tf,marketMode:mode,recovery:"G2"});
+          engines[destKey] = {...base,...src,prefs:{timeframe:tf,marketMode:mode,recovery:"G2"}};
+          if (engines[destKey].operation) engines[destKey].operation.recoveryMode = "G2";
+          if (engines[destKey].queuedDirect) engines[destKey].queuedDirect.recoveryMode = "G2";
+          if (String(engines[destKey].operation?.status || "").toUpperCase() === "FINALIZED") engines[destKey].operation = null;
         }
         for (const tf of ["M1", "M5"]) {
           const src = raw.engines[tf];
@@ -3796,7 +3788,6 @@ function filterHistoryRows(rows = history, filters = {}) {
   const base = rows.filter(row => {
     const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
     const rowMarket = (row?.isOtc || String(row?.market || "").toUpperCase() === "OTC") ? "OTC" : "REGULAR";
-    if (row.profileKey && recovery !== "ALL" && row.recoveryMode !== recovery) return false;
     return (tf === "ALL" || rowTf === tf) && (marketFilter === "ALL" || rowMarket === marketFilter);
   });
   if (recovery === "ALL") return base;
@@ -4146,10 +4137,12 @@ function radarForUser(scanState, prefs) {
 
 function userSnapshot(prefs) {
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
-  const userRows = historyForProfile(rowsForDate(saoPauloDateKey()),prefs);
+  const userRows = filterHistoryRows(rowsForDate(saoPauloDateKey()),{
+    timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode==="BOTH"?"ALL":prefs.marketMode
+  });
   return {
     nexus:"online",
-    version:"3.20.47",
+    version:"3.20.48",
     module:"Isolated timeframe/market/recovery engines",
     connected,
     time:now(),
@@ -4288,8 +4281,11 @@ app.get("/web-api/history",async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   const prefs=getUserPrefs(user.uid),date=validDateKey(req.query.date)||saoPauloDateKey();
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
-  const rows=filterHistoryRows(historyForProfile(rowsForDate(date),prefs),{
-    timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode==="BOTH"?"ALL":prefs.marketMode
+  const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
+  const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
+  const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],prefs.marketMode==="BOTH"?"ALL":prefs.marketMode);
+  const rows=filterHistoryRows(rowsForDate(date),{
+    timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
     hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays()});
@@ -4316,7 +4312,7 @@ app.post("/api/account/device/bind",async(req,res)=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.20.47 — Confirmed results + isolated strategy profiles ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.20.48 — Fixed G2 engine + projected recovery history ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
