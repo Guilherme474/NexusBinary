@@ -39,24 +39,13 @@ jobs:
           from pathlib import Path
           p=Path('web/index.html')
           s=p.read_text()
-          s=s.replace('<title>NEXUS Binary</title>', '<title>NEXUS Binary</title>\n<link rel="manifest" href="manifest.webmanifest">')
-          s=s.replace('<script src="history-backfill.js?v=6746"></script>', '<script src="web-shim.js?v=1"></script>\n<script src="history-backfill.js?v=6746"></script>')
+          if 'manifest.webmanifest' not in s:
+              s=s.replace('<title>NEXUS Binary</title>', '<title>NEXUS Binary</title>\n<link rel="manifest" href="manifest.webmanifest">')
+          if 'web-shim.js' not in s:
+              s=s.replace('<script src="history-backfill.js?v=6746"></script>', '<script src="web-shim.js?v=6747"></script>\n<script src="history-backfill.js?v=6746"></script>')
           p.write_text(s)
           PY
-          cat > web/web-shim.js <<'EOF'
-          // Browser compatibility layer. The visual interface remains the original APK frontend.
-          (function(){
-            if(window.NexusAndroid) return;
-            const noop=()=>{};
-            window.NexusAndroid={
-              setCloudAuthToken:noop,setCloudConfig:noop,setCloudStrategy:noop,setCloudStrategyMode:noop,
-              setPushEnabled:noop,startCloud:noop,pauseCloud:noop,requestCloudSync:noop,notifySignal:noop,
-              connectIqOption:noop,forgetIqOptionSession:noop,clearCloudHistoryDate:noop,requestCloudHistoryPage:noop,
-              activateTrialSecure:noop,checkTrialSecure:noop,bindAccountSecure:noop,requestHistoryBackfill:noop
-            };
-            if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
-          })();
-          EOF
+          test -f web/web-shim.js || { echo 'Protected web bridge missing'; exit 1; }
       - name: Commit exact UI
         shell: bash
         run: |
