@@ -629,10 +629,14 @@ function getUserPrefs(uid) {
 }
 
 function setUserPrefs(uid, patch) {
-  // recovery é preferência de VISUALIZAÇÃO do histórico.
-  // O motor de execução é sempre G2 e não muda quando o usuário toca no seletor.
+  // recovery e timeframe selecionados pertencem à interface. A execução mantém
+  // M1 e M5 ativos em paralelo; recovery operacional continua sempre G2.
   const next = normalizeUserPrefs(patch, getUserPrefs(uid));
   userPreferences[uid] = next;
+
+  ensureProfileEngine({ ...next, timeframe:"M1", recovery:"G2" });
+  ensureProfileEngine({ ...next, timeframe:"M5", recovery:"G2" });
+
   persistUserPreferences();
   return next;
 }
@@ -758,7 +762,16 @@ function currentEnginePrefs() {
 function requestedEngineKeys() {
   const keys = new Set();
   for (const prefs of Object.values(userPreferences)) {
-    ensureProfileEngine(prefs); keys.add(profileKey(prefs));
+    const p = normalizeUserPrefs(prefs);
+
+    // M1 e M5 são motores permanentes e independentes. O timeframe escolhido
+    // na interface serve apenas para visualizar/configurar a tela; sair do site
+    // ou deixar M5 selecionado não pode desligar o M1 (e vice-versa).
+    for (const tf of ["M1","M5"]) {
+      const enginePrefs = { ...p, timeframe: tf, recovery: "G2" };
+      ensureProfileEngine(enginePrefs);
+      keys.add(profileKey(enginePrefs));
+    }
   }
   return keys;
 }
@@ -4399,7 +4412,7 @@ app.post("/api/account/device/bind",async(req,res)=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.20.51 — M5 anti-silence fallback ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.20.52 — Persistent parallel M1/M5 engines ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
