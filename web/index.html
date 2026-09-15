@@ -7,7 +7,7 @@
 <title>NEXUS Binary</title>
 <link rel="manifest" href="manifest.webmanifest">
 
-<link href="styles.css?v=6736" rel="stylesheet"/></head>
+<link href="styles.css?v=6800" rel="stylesheet"/></head>
 <body class="nexus-booting access-locked">
 <div class="ambient ambient-a"></div>
 <div class="ambient ambient-b"></div>
@@ -309,7 +309,7 @@
 <section class="auto-scanner glass auto-scanner-v36">
 <div class="auto-head">
 <div><span class="kicker">RADAR AUTOMÁTICO</span><b hidden="" id="bestNow"></b></div>
-<div class="auto-tags"><span id="scannerCount">-- PARES</span><span id="scannerTf">M1</span><span class="timing-pill" id="timingGuard">NO TEMPO</span></div>
+<div class="auto-tags"><span id="scannerCount">-- PARES</span><span id="scannerTf">M1</span><span class="engine-state" id="engineStatusM1">M1 --</span><span class="engine-state" id="engineStatusM5">M5 --</span><span class="timing-pill" id="timingGuard">NO TEMPO</span></div>
 </div>
 <div class="scanner-grid" id="scannerGrid"></div>
 </section>
@@ -362,14 +362,14 @@
 <div class="glass timeframe-card">
 <h3>Estratégia ativa</h3>
 <div class="strategy-readout"><div><span>TIMEFRAME</span><b id="activeStrategyTf">M1</b></div><div><span>RECUPERAÇÃO</span><b id="activeStrategyRecovery">SEM GALE</b></div></div>
-<p id="timeframeNote">O Radar, o histórico e as notificações seguem esta configuração.</p>
+<p id="timeframeNote">M1 e M5 continuam ativos no Cloud; esta seleção define o que você está visualizando.</p>
 </div>
 </section>
 <section class="view" id="settings">
 <div class="section-heading"><div><p class="mini-title">NEXUS</p><h2>Ajustes</h2></div></div>
 <div class="glass settings-card toggles">
 <h3>Operação</h3>
-<div class="toggle-row"><div><b>Notificações</b><span>Entrada, Gale e resultado</span></div><label class="switch"><input checked="" id="notifToggle" type="checkbox"/><span></span></label></div>
+<div class="toggle-row"><div><b>Notificações</b><span>Entrada, G1, G2 e resultado mesmo fora da tela</span></div><label class="switch"><input checked="" id="notifToggle" type="checkbox"/><span></span></label></div>
 <div class="strategy-picker market-picker">
 <div class="strategy-picker-head"><b>Tipo de mercado</b><span>Escolha onde o NEXUS pode operar</span></div>
 <div class="segmented market-mode" id="marketModePicker">
@@ -386,7 +386,7 @@
 </div>
 </div>
 <div class="strategy-picker">
-<div class="strategy-picker-head"><b>Recuperação</b><span>Defina até onde o NEXUS pode recuperar</span></div>
+<div class="strategy-picker-head"><b>Recuperação</b><span>Escolha como o histórico deve considerar a sequência</span></div>
 <div class="segmented recovery" id="recoveryPicker">
 <button class="selected" data-recovery="NONE" type="button">Sem Gale</button>
 <button data-recovery="G1" type="button">G1</button>
@@ -425,10 +425,11 @@
 <div class="toast" id="toast"></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="web-shim.js?v=6747"></script>
+<script src="web-shim.js?v=6800"></script>
 <script src="history-backfill.js?v=6746"></script>
-<script src="app.js?v=6746"></script>
+<script src="app.js?v=6800"></script>
 </body>
 </html>
