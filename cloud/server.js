@@ -91,7 +91,7 @@ async function sendFcmTokenMessage(token, notification, data = {}) {
     token:String(token),
     notification,
     data:Object.fromEntries(Object.entries(data).map(([k,v])=>[k,String(v ?? "")])),
-    webpush:{notification:{...notification,icon:"/icons/icon-192.png",badge:"/icons/icon-192.png"}}
+    webpush:{notification}
   }});
   await httpsJson(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`, {
     headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json","Content-Length":Buffer.byteLength(payload)}
@@ -149,15 +149,14 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
     if (seenAt && Date.now() - seenAt < PUSH_DEDUP_TTL_MS) return false;
     sentPushEvents.set(pushKey, Date.now());
     for (const [key, at] of sentPushEvents) if (Date.now() - at >= PUSH_DEDUP_TTL_MS) sentPushEvents.delete(key);
+    const kind=String(stage||"ENTRY").toUpperCase();
+    // Web/PWA recebe o evento independentemente do tópico legado do APK.
+    void sendNexusWebPush(kind, asset, direction, entryAt, timeframe);
     const sa = readFirebaseServiceAccount();
     if (!sa?.project_id) return false;
-    if (!FCM_TOPIC) {
-      void sendNexusWebPush(String(stage||"ENTRY").toUpperCase(), asset, direction, entryAt, timeframe);
-      return true;
-    }
+    if (!FCM_TOPIC) return true;
     const token = await getFcmAccessToken();
     if (!token) return false;
-    const kind=String(stage||"ENTRY").toUpperCase();
     const galeLabel=kind==="G1"?"G1":kind==="G2"?"G2":"";
     const title=galeLabel?`NEXUS • ${galeLabel}`:"NEXUS • SINAL CONFIRMADO";
     const body=`${asset} • ${String(timeframe).toUpperCase()} • ${galeLabel?galeLabel+" • ":""}${direction} • ${nexusEntryTime(entryAt)}`;
@@ -171,7 +170,6 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }
     }, payload);
     console.log("NEXUS PUSH", stage, asset, direction, nexusEntryTime(entryAt));
-    void sendNexusWebPush(kind, asset, direction, entryAt, timeframe);
     return true;
   } catch (err) {
     console.error("NEXUS PUSH falhou:", err.message);
