@@ -4683,15 +4683,26 @@ async function webTrialActivate(req,res){
   const rec={uid:user.uid,deviceFingerprint:fp,publicKey,firstSeenAt:nowMs,lastSeenAt:nowMs,startedAt:nowMs,
     endsAt:nowMs+DEVICE_TRIAL_DAYS*24*60*60*1000,trialConsumedAt:nowMs,status:"TRIAL"};
   deviceTrials[fp]=rec;deviceTrials[uidKey]={...rec,deviceFingerprint:fp};persistDeviceTrials();
+  commercialAccessCache.delete(user.uid);
   res.json({ok:true,...accessStatus(user.uid,fp)});
 }
 async function webAccessStatus(req,res){
   const user=await requireFirebaseUser(req,res);if(!user)return;
   const deviceId=String(req.query.deviceId||"").trim();
   if(deviceId.length<8||deviceId.length>256)return res.status(400).json({ok:false,error:"invalid_device"});
-  const fp=deviceHash(deviceId),status=accessStatus(user.uid,fp);
+  const fp=deviceHash(deviceId),trialStatus=accessStatus(user.uid,fp);
   if(deviceTrials[fp]){deviceTrials[fp].lastSeenAt=Date.now();persistDeviceTrials();}
-  res.json({ok:true,...status});
+  const entitlement=await commercialAccessStatus(user);
+  res.json({
+    ok:true,
+    ...trialStatus,
+    active:Boolean(entitlement.allowed),
+    accessAllowed:Boolean(entitlement.allowed),
+    accessType:entitlement.type,
+    plan:entitlement.plan||null,
+    endsAt:Number(entitlement.endsAt||trialStatus.endsAt||0),
+    startedAt:Number(entitlement.startedAt||trialStatus.startedAt||0)
+  });
 }
 async function webAccountBind(req,res){
   const user=await requireFirebaseUser(req,res);if(!user)return;
@@ -4717,8 +4728,8 @@ app.post("/web-api/access/trial/activate",rateLimit("trial_activate",6,3600000),
 app.get("/web-api/access/status",webAccessStatus);
 app.post("/web-api/account/device/bind",rateLimit("device_bind",12,3600000),webAccountBind);
 
-app.get("/web-api/snapshot",serveUserSnapshot);
-app.post("/web-api/rescan",rescanForUser);
+app.get("/web-api/snapshot",requireCommercialAccess,serveUserSnapshot);
+app.post("/web-api/rescan",requireCommercialAccess,rescanForUser);
 app.post("/web-api/config",saveUserConfig);
 app.get("/web-api/config",async(req,res)=>{
   const user=await requireFirebaseUser(req,res);
@@ -4753,10 +4764,15 @@ app.post("/web-api/push/unregister",async(req,res)=>{
 });
 
 app.get("/web-api/health",async(req,res)=>{
-  const user=await requireFirebaseUser(req,res);
-  if(user)res.set("Cache-Control","no-store").json({ok:true,nexus:"online",preferences:"isolated"});
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const access=await commercialAccessStatus(user);
+  res.set("Cache-Control","no-store").json({ok:true,nexus:"online",preferences:"isolated",access});
 });
-app.get("/web-api/history",async(req,res)=>{
+app.get("/web-api/access/entitlement",async(req,res)=>{
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  res.set("Cache-Control","no-store").json({ok:true,access:await commercialAccessStatus(user)});
+});
+app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   const prefs=getUserPrefs(user.uid),date=validDateKey(req.query.date)||saoPauloDateKey();
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
@@ -4771,7 +4787,7 @@ app.get("/web-api/history",async(req,res)=>{
     hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays()});
 });
 
-app.post("/web-api/history/clear",async(req,res)=>{
+app.post("/web-api/history/clear",requireCommercialAccess,async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   if(String(req.body?.confirm||"")!=="CLEAR_HISTORY")return res.status(400).json({ok:false,error:"confirmation_required"});
   const prefs=getUserPrefs(user.uid);
