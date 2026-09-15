@@ -1,4 +1,4 @@
-const CACHE='nexus-web-v6.7.54';
+const CACHE='nexus-web-v6.7.55';
 const SHELL=['/','/index.html','/styles.css','/app.js','/web-shim.js','/firebase-config.js','/manifest.webmanifest'];
 self.addEventListener('install',event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).catch(()=>{}));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
