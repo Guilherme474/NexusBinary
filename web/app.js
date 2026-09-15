@@ -1700,11 +1700,23 @@ window.NexusCloud={
       const btn=$('clearHistory');
       if(payload?.ok){
         historyBackfillGeneration++;
-        saveRealHistory([]);
+        const clearedDate=String(payload?.date||historySelectedDate||cloudTodayKey||saoPauloDateKey());
+        const clearedTf=String(payload?.timeframe||selectedTimeframe||'M1').toUpperCase();
+        const preserved=new Set((Array.isArray(payload?.preservedIds)?payload.preservedIds:[]).map(String));
+        saveRealHistory(getRealHistory().filter(row=>{
+          const rowTf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
+          const sameScope=historyRowDateKey(row)===clearedDate&&rowTf===clearedTf;
+          return !sameScope||preserved.has(String(row?.id||''));
+        }));
+        cloudPagedHistory=cloudPagedHistory.filter(row=>{
+          const rowTf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
+          const sameScope=historyRowDateKey(row)===clearedDate&&rowTf===clearedTf;
+          return !sameScope||preserved.has(String(row?.id||''));
+        });
         cloudStatsMatrix=null;cloudHistoryStats=null;resetHistoryPaging();
         localStorage.removeItem('nexusCloudLastFinalSeen');
         renderHistory();requestMoreHistory();
-        toast('Histórico do dia limpo');
+        toast(`Histórico ${clearedTf} do dia limpo`);
       }else{
         toast('Não foi possível limpar');
       }
