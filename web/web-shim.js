@@ -13,7 +13,6 @@
   function refreshExplicitMode(){const saved=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();if(['REGULAR','OTC','BOTH'].includes(saved))marketMode=saved;}
   window.NexusAndroid={
     setCloudAuthToken(v){authToken=String(v||'').trim();if(!authToken)pause()},
-    // Legacy setters never downgrade an explicit REGULAR/OTC/BOTH choice.
     setCloudConfig(otc,mg1){refreshExplicitMode();recovery=mg1?'G1':'NONE';syncConfig()},
     setCloudStrategy(otc,tf,rec){refreshExplicitMode();timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();syncConfig()},
     setCloudStrategyMode(mode,tf,rec){const explicit=String(mode||'BOTH').toUpperCase();marketMode=['REGULAR','OTC','BOTH'].includes(explicit)?explicit:'BOTH';localStorage.setItem('nexusMarketMode',marketMode);timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();syncConfig()},
@@ -25,5 +24,25 @@
     clearCloudHistoryDate(){},activateTrialSecure(){},checkTrialSecure(){},bindAccountSecure(){}
   };
   if(window.firebase?.auth){firebase.auth().onAuthStateChanged(async u=>{if(u){authToken=await u.getIdToken();refreshExplicitMode();await syncConfig();start()}else{authToken='';pause()}})}
+
+  // Web UX: when changing the history date, keep the previous cards/list painted
+  // during the short Cloud request instead of flashing a false 0 x 0 state.
+  // The real selected date still changes immediately; the new payload replaces
+  // the preserved view as soon as NexusCloud.onHistoryPage renders it.
+  setTimeout(()=>{
+    try{
+      if(typeof window.selectHistoryDate!=='function'||typeof window.requestMoreHistory!=='function')return;
+      const original=window.selectHistoryDate;
+      window.selectHistoryDate=function(date,load=true){
+        const ids=['histRate','histWinDirect','histWinG1','histWinG2','histLoss','histRateVisible','histWin','histLossVisible','histScore','todaySignals','todayWins','accuracy','avgScore','historyList','historyLoadMeta'];
+        const saved=new Map();
+        for(const id of ids){const el=document.getElementById(id);if(el)saved.set(id,{html:el.innerHTML,hidden:el.hidden});}
+        original(date,false);
+        for(const [id,state] of saved){const el=document.getElementById(id);if(el){el.innerHTML=state.html;el.hidden=state.hidden;}}
+        if(load)window.requestMoreHistory();
+      };
+    }catch(e){}
+  },0);
+
   if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 })();
