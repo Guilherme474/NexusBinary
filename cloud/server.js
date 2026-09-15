@@ -823,6 +823,7 @@ async function verifyFirebaseIdToken(token) {
 }
 
 async function requireFirebaseUser(req, res) {
+  if(req.nexusUser)return req.nexusUser;
   try {
     const gate=consumeRate(req,"firebase_auth",300,60000);
     if(!gate.ok){
@@ -838,12 +839,94 @@ async function requireFirebaseUser(req, res) {
       return null;
     }
     const decoded = await verifyFirebaseIdToken(token);
-    return { uid: decoded.sub, decoded };
+    req.nexusUser={uid:decoded.sub,decoded};
+    return req.nexusUser;
   } catch (err) {
     securityLog("firebase_token_invalid",req,{reason:String(err?.message||"invalid").slice(0,80)});
     res.status(401).json({ ok:false, error:"invalid_firebase_token" });
     return null;
   }
+}
+
+const COMMERCIAL_ACCESS_CACHE_MS=60000;
+const COMMERCIAL_ACCESS_STALE_MS=10*60*1000;
+const commercialAccessCache=new Map();
+const ENV_ADMIN_UIDS=new Set(String(process.env.NEXUS_ADMIN_UIDS||"").split(",").map(x=>x.trim()).filter(Boolean));
+
+function subscriptionEndAt(doc){
+  for(const key of ["endsAt","currentPeriodEnd","expiresAt","validUntil"]){
+    const n=Number(doc?.[key]||0);
+    if(Number.isFinite(n)&&n>0)return n;
+  }
+  return 0;
+}
+async function commercialAccessStatus(user){
+  const uid=String(user?.uid||"");
+  if(!uid)return {allowed:false,type:"NONE",endsAt:0};
+
+  if(user?.decoded?.admin===true||String(user?.decoded?.role||"").toLowerCase()==="admin"||ENV_ADMIN_UIDS.has(uid)){
+    return {allowed:true,type:"ADMIN",endsAt:0};
+  }
+
+  const trial=deviceTrials["uid:"+uid];
+  if(Number(trial?.endsAt||0)>Date.now()){
+    return {allowed:true,type:"TRIAL",startedAt:Number(trial.startedAt||0),endsAt:Number(trial.endsAt||0)};
+  }
+
+  const nowMs=Date.now(),cached=commercialAccessCache.get(uid);
+  if(cached&&nowMs<Number(cached.expiresAt||0))return cached.value;
+
+  try{
+    const [adminDoc,subDoc]=await Promise.all([
+      firestoreDocument("admins",uid),
+      firestoreDocument("subscriptions",uid)
+    ]);
+
+    if(adminDoc?.active===true&&String(adminDoc?.role||"").toLowerCase()==="admin"){
+      const value={allowed:true,type:"ADMIN",endsAt:0};
+      commercialAccessCache.set(uid,{value,expiresAt:nowMs+COMMERCIAL_ACCESS_CACHE_MS,staleUntil:nowMs+COMMERCIAL_ACCESS_STALE_MS});
+      return value;
+    }
+
+    const subStatus=String(subDoc?.status||"").toLowerCase();
+    const activeFlag=subDoc?.active===true||["active","trialing"].includes(subStatus);
+    const endsAt=subscriptionEndAt(subDoc);
+    if(activeFlag&&(!endsAt||endsAt>nowMs)){
+      const value={allowed:true,type:"SUBSCRIPTION",plan:String(subDoc?.plan||subDoc?.product||"PREMIUM"),endsAt};
+      commercialAccessCache.set(uid,{value,expiresAt:nowMs+COMMERCIAL_ACCESS_CACHE_MS,staleUntil:nowMs+COMMERCIAL_ACCESS_STALE_MS});
+      return value;
+    }
+
+    const value={
+      allowed:false,
+      type:trial?.trialConsumedAt||trial?.startedAt?"EXPIRED":"NONE",
+      startedAt:Number(trial?.startedAt||0),
+      endsAt:Number(trial?.endsAt||0),
+      consumed:Boolean(trial?.trialConsumedAt||trial?.startedAt)
+    };
+    commercialAccessCache.set(uid,{value,expiresAt:nowMs+COMMERCIAL_ACCESS_CACHE_MS,staleUntil:nowMs+COMMERCIAL_ACCESS_STALE_MS});
+    return value;
+  }catch(err){
+    if(cached?.value?.allowed&&nowMs<Number(cached.staleUntil||0)){
+      return {...cached.value,degraded:true};
+    }
+    console.error("NEXUS ACCESS Firestore:",String(err?.message||err));
+    return {
+      allowed:false,type:trial?.trialConsumedAt||trial?.startedAt?"EXPIRED":"NONE",
+      startedAt:Number(trial?.startedAt||0),endsAt:Number(trial?.endsAt||0),
+      consumed:Boolean(trial?.trialConsumedAt||trial?.startedAt),degraded:true
+    };
+  }
+}
+async function requireCommercialAccess(req,res,next){
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const access=await commercialAccessStatus(user);
+  req.nexusAccess=access;
+  if(!access.allowed){
+    securityLog("commercial_access_required",req,{uidHash:crypto.createHash("sha256").update(user.uid).digest("hex").slice(0,12),type:access.type});
+    return res.status(403).json({ok:false,error:"access_required",access});
+  }
+  next();
 }
 
 function getUserPrefs(uid) {
