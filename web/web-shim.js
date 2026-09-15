@@ -9,7 +9,7 @@
   function start(){if(running)return;running=true;poll();timer=setInterval(poll,500)}
   function pause(){running=false;if(timer){clearInterval(timer);timer=null}}
   async function syncConfig(){try{await request('/web-api/config','POST',{marketMode,timeframe,recovery});await poll()}catch(e){}}
-  async function history(offset,date,callback){try{let u='/web-api/history?limit=500&offset='+Math.max(0,Number(offset)||0);if(date)u+='&date='+encodeURIComponent(date);const p=await request(u);if(callback&&typeof window[callback]==='function')window[callback](p);else window.NexusCloud?.onHistoryPage?.(p)}catch(e){if(callback&&typeof window[callback]==='function')window[callback]({error:'network',rows:[]})}}
+  async function history(offset,limit,tf,rec,market,date,callback){try{let u='/web-api/history?limit='+Math.max(1,Math.min(500,Number(limit)||250))+'&offset='+Math.max(0,Number(offset)||0);if(date)u+='&date='+encodeURIComponent(date);const p=await request(u);if(callback&&typeof window[callback]==='function')window[callback](p);else window.NexusCloud?.onHistoryPage?.(p)}catch(e){const p={error:'network',rows:[],offset:Number(offset)||0,total:0,hasMore:false,date:date||''};if(callback&&typeof window[callback]==='function')window[callback](p);else window.NexusCloud?.onHistoryPage?.(p)}}
   window.NexusAndroid={
     setCloudAuthToken(v){authToken=String(v||'').trim();if(!authToken)pause()},
     setCloudConfig(otc,mg1){marketMode=otc?'BOTH':'REGULAR';recovery=mg1?'G1':'NONE';syncConfig()},
@@ -17,7 +17,9 @@
     setCloudStrategyMode(mode,tf,rec){marketMode=String(mode||'BOTH').toUpperCase();timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();syncConfig()},
     setPushEnabled(){},startCloud:start,pauseCloud:pause,requestCloudSync:poll,
     notifySignal(title,body){try{if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
-    connectIqOption(){},forgetIqOptionSession(){},requestCloudHistoryPage(offset,date){history(offset,date)},requestHistoryBackfill(offset,date,callback){history(offset,date,callback)},
+    connectIqOption(){},forgetIqOptionSession(){},
+    requestCloudHistoryPage(offset,limit,tf,rec,market,date){history(offset,limit,tf,rec,market,date)},
+    requestHistoryBackfill(offset,date,callback){history(offset,500,timeframe,recovery,'ALL',date,callback)},
     clearCloudHistoryDate(){},activateTrialSecure(){},checkTrialSecure(){},bindAccountSecure(){}
   };
   if(window.firebase?.auth){firebase.auth().onAuthStateChanged(async u=>{if(u){authToken=await u.getIdToken();await syncConfig();start()}else{authToken='';pause()}})}
