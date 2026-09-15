@@ -1819,6 +1819,12 @@ function startDirect(scan, o) {
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
+
+  const expectedId = operationId(scan.entryAt);
+  if (history.some(row => String(row?.id || "") === String(expectedId))) {
+    console.warn(`NEXUS ${strategyTimeframe()} • DIRECT duplicado bloqueado: ${expectedId}`);
+    return false;
+  }
   lastG1PreviewAt = 0;
   operation = buildDirectOperation(scan, o);
   recordOperation();
@@ -3773,14 +3779,30 @@ function projectHistoryRow(row, recovery = "G2") {
   return { ...row, recoveryMode: rec, strategyRecovery: rec, result };
 }
 
+function normalizedProfileKeyFromRow(row) {
+  const raw = String(row?.profileKey || "").toUpperCase();
+  const m = raw.match(/^(M1|M5):(REGULAR|OTC|BOTH)(?::(?:NONE|G1|G2))?$/);
+  if (m) return `${m[1]}:${m[2]}`;
+  return "";
+}
+
 function historyForProfile(rows,prefs) {
-  // Histórico pertence à conta/timeframe/mercado, não ao botão de recovery que
-  // estiver selecionado agora. Cada linha preserva seu recoveryMode de nascimento.
+  // Recovery é somente visualização. O histórico real precisa continuar preso
+  // ao ÚNICO motor timeframe+mercado da conta, para não misturar sinais criados
+  // por perfis REGULAR/OTC/BOTH diferentes no mesmo horário.
+  const wantedKey = profileKey(prefs);
   const tf = String(prefs?.timeframe || "M1").toUpperCase();
   const mode = String(prefs?.marketMode || "BOTH").toUpperCase();
+
   return rows.filter(row => {
     const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
     if (rowTf !== tf) return false;
+
+    const rowKey = normalizedProfileKeyFromRow(row);
+    if (rowKey) return rowKey === wantedKey;
+
+    // Legado sem profileKey: mantém apenas o que é compatível com o mercado
+    // atual. Registros novos sempre carregam profileKey e caem no gate acima.
     const rowOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC";
     if (mode === "REGULAR" && rowOtc) return false;
     if (mode === "OTC" && !rowOtc) return false;
@@ -4143,12 +4165,12 @@ function radarForUser(scanState, prefs) {
 
 function userSnapshot(prefs) {
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
-  const userRows = filterHistoryRows(rowsForDate(saoPauloDateKey()),{
+  const userRows = filterHistoryRows(historyForProfile(rowsForDate(saoPauloDateKey()),prefs),{
     timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode==="BOTH"?"ALL":prefs.marketMode
   });
   return {
     nexus:"online",
-    version:"3.20.48",
+    version:"3.20.49",
     module:"Isolated timeframe/market/recovery engines",
     connected,
     time:now(),
@@ -4290,7 +4312,8 @@ app.get("/web-api/history",async(req,res)=>{
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
   const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],prefs.marketMode==="BOTH"?"ALL":prefs.marketMode);
-  const rows=filterHistoryRows(rowsForDate(date),{
+  const scopedPrefs={...prefs,timeframe:viewTf};
+  const rows=filterHistoryRows(historyForProfile(rowsForDate(date),scopedPrefs),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
@@ -4318,7 +4341,7 @@ app.post("/api/account/device/bind",async(req,res)=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.20.48 — Fixed G2 engine + projected recovery history ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.20.49 — Single signal per profile slot ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
