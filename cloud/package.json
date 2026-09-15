@@ -4,7 +4,7 @@
   "private": true,
   "main": "server.js",
   "scripts": {
-    "start": "node -r ./ws-error-guard.js server.js",
+    "start": "node -r ./web-gateway.js -r ./ws-error-guard.js server.js",
     "test": "node test-server.cjs"
   },
   "engines": {
@@ -14,5 +14,5 @@
     "express": "^5.1.0",
     "ws": "^8.18.0"
   },
-  "nexusDeployRevision": "2026-09-15-iq-ws-deadlock-guard"
+  "nexusDeployRevision": "2026-09-15-web-gateway-restored"
 }
