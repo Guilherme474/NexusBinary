@@ -89,6 +89,7 @@ for(const tf of ['M1','M5']){
 
         enterEngine(profileKey(input));
         operation=null;queuedDirect=null;lastTimedEntryAt=0;lastSequenceEndAt=0;lastFinalizedAt=0;pairRecovery={};
+        history=history.filter(row=>String(row?.profileKey||'')!==String(activeEngineKey));
         const allowed=input.marketMode==='REGULAR'?'TEST':'TEST-OTC';
         const disallowed=input.marketMode==='REGULAR'?'TEST-OTC':'TEST';
 
@@ -139,6 +140,7 @@ run(`{
   setUserPrefs('proof',prefs);
   enterEngine(profileKey(prefs));
   operation=null;queuedDirect=null;
+  history=history.filter(row=>String(row?.profileKey||'')!==String(activeEngineKey));
   const at=Math.floor(testTime/M1)*M1+M1;
   assert(startDirect({generatedAt:testTime,entryAt:at,timeframe:'M1'},candidate('TEST-OTC')));
   const id=operation.id, stage=operation.direct;
