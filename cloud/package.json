@@ -4,7 +4,8 @@
   "private": true,
   "main": "server.js",
   "scripts": {
-    "start": "node -r ./account-device-bind.js server.js"
+    "start": "node server.js",
+    "test": "node test-server.cjs"
   },
   "engines": {
     "node": ">=20"
