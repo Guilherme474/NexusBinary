@@ -646,7 +646,17 @@ function updateHistoryScoreCards(){
 }
 function renderHistory(){
   updateHistoryScoreCards();
-  const all=(demoMode?getDemoHistory():mergedRealHistory()).filter(historyMatchesStrategy).filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
+  const executionMarketMode=String(localStorage.getItem('nexusMarketMode')||'BOTH').toUpperCase();
+  const all=(demoMode?getDemoHistory():mergedRealHistory())
+    .filter(historyMatchesStrategy)
+    .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate)
+    // Se o M1 está configurado somente para OTC, o histórico M1 também fica
+    // restrito aos sinais OTC. Registros de mercado aberto antigos não entram
+    // na lista nem nas estatísticas desse modo.
+    .filter(x=>{
+      if(selectedTimeframe!=='M1'||executionMarketMode!=='OTC')return true;
+      return Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
+    });
   const scoped=historyMarketFilter==='ALL'?all:all.filter(x=>(x.isOtc||x.market==='OTC'?'OTC':'REGULAR')===historyMarketFilter);
   const finals=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'];
   // PENDING já exibido pertence ao histórico persistente do Cloud e não pode sumir só porque outro PREPARAR virou a operação ativa.
