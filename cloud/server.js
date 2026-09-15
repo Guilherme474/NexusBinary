@@ -248,6 +248,15 @@ function requestIp(req) {
   const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
   return forwarded || String(req.socket?.remoteAddress || req.ip || "unknown");
 }
+function requestRateSubject(req,scope=""){
+  if(scope==="firebase_auth")return "ip:"+requestIp(req);
+  const auth=String(req.headers.authorization||"");
+  if(auth.startsWith("Bearer ")){
+    const token=auth.slice(7).trim();
+    if(token)return "tok:"+crypto.createHash("sha256").update(token).digest("hex").slice(0,24);
+  }
+  return "ip:"+requestIp(req);
+}
 function securityLog(event, req, extra = {}) {
   const payload = {
     level:"security",
@@ -263,7 +272,7 @@ function securityLog(event, req, extra = {}) {
 }
 function consumeRate(req, scope, max, windowMs) {
   const t = Date.now();
-  const key = `${scope}|${requestIp(req)}`;
+  const key = `${scope}|${requestRateSubject(req,scope)}`;
   let rec = rateWindows.get(key);
   if (!rec || t >= rec.resetAt) rec = { count:0, resetAt:t + windowMs };
   rec.count += 1;
@@ -863,6 +872,23 @@ async function verifyFirebaseIdToken(token) {
   return payload;
 }
 
+const firebaseTokenCache=new Map();
+function cachedFirebaseToken(token){
+  const key=crypto.createHash("sha256").update(String(token)).digest("hex");
+  const rec=firebaseTokenCache.get(key);
+  if(rec&&Date.now()<Number(rec.expiresAt||0))return rec.decoded;
+  if(rec)firebaseTokenCache.delete(key);
+  return null;
+}
+function cacheFirebaseToken(token,decoded){
+  const key=crypto.createHash("sha256").update(String(token)).digest("hex");
+  const tokenExp=Number(decoded?.exp||0)*1000;
+  firebaseTokenCache.set(key,{decoded,expiresAt:Math.min(tokenExp||Date.now()+30000,Date.now()+30000)});
+  if(firebaseTokenCache.size>5000){
+    const t=Date.now();for(const [k,v] of firebaseTokenCache)if(t>=Number(v.expiresAt||0))firebaseTokenCache.delete(k);
+  }
+}
+
 async function requireFirebaseUser(req, res) {
   if(req.nexusUser)return req.nexusUser;
   try {
@@ -879,7 +905,8 @@ async function requireFirebaseUser(req, res) {
       res.status(401).json({ ok:false, error:"firebase_token_required" });
       return null;
     }
-    const decoded = await verifyFirebaseIdToken(token);
+    const decoded = cachedFirebaseToken(token) || await verifyFirebaseIdToken(token);
+    if(!cachedFirebaseToken(token))cacheFirebaseToken(token,decoded);
     req.nexusUser={uid:decoded.sub,decoded};
     return req.nexusUser;
   } catch (err) {
@@ -4560,8 +4587,8 @@ function userSnapshot(prefs,uid=null) {
   });
   return {
     nexus:"online",
-    version:"3.21.0",
-    module:"Isolated timeframe/market/recovery engines",
+    version:"3.22.0",
+    module:"Commercial Web/PWA • hardened parallel M1/M5 engines",
     connected,
     time:now(),
     config:{
