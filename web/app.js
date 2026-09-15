@@ -1492,11 +1492,9 @@ function applyCloudLiveView(s,strictTf=false){
   const currentMarketMode=marketMode();
   const opMarketAllowed=!rawOp||currentMarketMode==='BOTH'||(currentMarketMode==='OTC'?opIsOtc:!opIsOtc);
   const opStatus=String(rawOp?.status||'').toUpperCase();
-  const opRecoveryAllowed=!rawOp
-    || selectedRecovery==='G2'
-    || (selectedRecovery==='G1'&&!['WAIT_G2','MG2'].includes(opStatus))
-    || (selectedRecovery==='NONE'&&!['WAIT_G1','MG1','WAIT_G2','MG2'].includes(opStatus));
-  const op=(opMarketAllowed&&opRecoveryAllowed)?rawOp:null;
+  // O recovery do sinal ativo é imutável desde o nascimento da operação.
+  // Trocar Sem Gale/G1/G2 altera somente a próxima sequência.
+  const op=opMarketAllowed?rawOp:null;
   nexusOperation=op;
   if(op){
     localStorage.setItem(OPERATION_KEY,JSON.stringify(op));
