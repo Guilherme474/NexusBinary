@@ -178,12 +178,90 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
 }
 
 const app = express();
-app.use(express.json({ limit: "256kb" }));
-app.use((req, res, next) => {
-  res.set("Access-Control-Allow-Origin", "*");
-  res.set("Access-Control-Allow-Headers", "Content-Type, X-NEXUS-Key, Authorization");
-  res.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  if (req.method === "OPTIONS") return res.sendStatus(204);
+app.disable("x-powered-by");
+app.use(express.json({ limit: "64kb", strict: true }));
+
+const DEFAULT_WEB_ORIGINS = [
+  "https://nexusbinary.up.railway.app",
+  "https://nexusbinary-production.up.railway.app"
+];
+const EXTRA_WEB_ORIGINS = String(process.env.NEXUS_ALLOWED_ORIGINS || "")
+  .split(",").map(x=>x.trim()).filter(Boolean);
+const ALLOWED_WEB_ORIGINS = new Set([...DEFAULT_WEB_ORIGINS, ...EXTRA_WEB_ORIGINS]);
+const rateWindows = new Map();
+
+function requestIp(req) {
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return forwarded || String(req.socket?.remoteAddress || req.ip || "unknown");
+}
+function securityLog(event, req, extra = {}) {
+  const payload = {
+    level:"security",
+    event,
+    at:Date.now(),
+    requestId:req?.nexusRequestId || null,
+    method:req?.method || null,
+    path:req?.path || req?.url || null,
+    ipHash:crypto.createHash("sha256").update(requestIp(req)).digest("hex").slice(0,16),
+    ...extra
+  };
+  console.warn(JSON.stringify(payload));
+}
+function consumeRate(req, scope, max, windowMs) {
+  const t = Date.now();
+  const key = `${scope}|${requestIp(req)}`;
+  let rec = rateWindows.get(key);
+  if (!rec || t >= rec.resetAt) rec = { count:0, resetAt:t + windowMs };
+  rec.count += 1;
+  rateWindows.set(key, rec);
+  if (rateWindows.size > 5000) {
+    for (const [k,v] of rateWindows) if (t >= Number(v.resetAt||0)) rateWindows.delete(k);
+  }
+  return { ok:rec.count <= max, remaining:Math.max(0,max-rec.count), resetAt:rec.resetAt };
+}
+function rateLimit(scope, max, windowMs) {
+  return (req,res,next) => {
+    const r = consumeRate(req,scope,max,windowMs);
+    res.set("X-RateLimit-Limit",String(max));
+    res.set("X-RateLimit-Remaining",String(r.remaining));
+    if (!r.ok) {
+      res.set("Retry-After",String(Math.max(1,Math.ceil((r.resetAt-Date.now())/1000))));
+      securityLog("rate_limit",req,{scope});
+      return res.status(429).json({ok:false,error:"too_many_requests"});
+    }
+    next();
+  };
+}
+function allowedWebOrigin(origin) {
+  if (!origin) return true;
+  if (ALLOWED_WEB_ORIGINS.has(origin)) return true;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  return false;
+}
+
+app.use((req,res,next)=>{
+  req.nexusRequestId = String(req.headers["x-request-id"] || crypto.randomUUID()).slice(0,128);
+  res.set("X-Request-Id",req.nexusRequestId);
+  res.set("X-Content-Type-Options","nosniff");
+  res.set("Referrer-Policy","no-referrer");
+  res.set("X-Frame-Options","DENY");
+  res.set("Permissions-Policy","camera=(), microphone=(), geolocation=()");
+  res.set("Cross-Origin-Resource-Policy","same-site");
+  res.set("Cache-Control","no-store");
+  if (String(req.headers["x-forwarded-proto"]||"").toLowerCase()==="https") {
+    res.set("Strict-Transport-Security","max-age=31536000; includeSubDomains");
+  }
+  const origin=String(req.headers.origin||"");
+  if (origin && allowedWebOrigin(origin)) {
+    res.set("Access-Control-Allow-Origin",origin);
+    res.set("Vary","Origin");
+  }
+  res.set("Access-Control-Allow-Headers","Content-Type, Authorization, X-NEXUS-Key, X-Request-Id");
+  res.set("Access-Control-Allow-Methods","GET, POST, OPTIONS");
+  if (req.method==="OPTIONS") {
+    if (origin && !allowedWebOrigin(origin)) return res.status(403).end();
+    return res.status(204).end();
+  }
   next();
 });
 
@@ -248,9 +326,15 @@ function cleanB64(v) { return String(v || "").replace(/\s+/g, ""); }
 function verifyDeviceSignature(publicKeyB64, challenge, signatureB64) {
   try {
     const pub = crypto.createPublicKey({ key: Buffer.from(cleanB64(publicKeyB64), "base64"), format: "der", type: "spki" });
-    const verifier = crypto.createVerify("SHA256");
-    verifier.update(String(challenge)); verifier.end();
-    return verifier.verify(pub, Buffer.from(cleanB64(signatureB64), "base64"));
+    const signature = Buffer.from(cleanB64(signatureB64), "base64");
+    for (const dsaEncoding of ["ieee-p1363", "der"]) {
+      try {
+        const verifier = crypto.createVerify("SHA256");
+        verifier.update(String(challenge)); verifier.end();
+        if (verifier.verify({ key: pub, dsaEncoding }, signature)) return true;
+      } catch (_) {}
+    }
+    return false;
   } catch (_) { return false; }
 }
 function accessRecord(uid, fp) {
@@ -686,15 +770,23 @@ async function verifyFirebaseIdToken(token) {
 
 async function requireFirebaseUser(req, res) {
   try {
+    const gate=consumeRate(req,"firebase_auth",300,60000);
+    if(!gate.ok){
+      securityLog("firebase_auth_rate_limit",req);
+      res.status(429).json({ok:false,error:"too_many_requests"});
+      return null;
+    }
     const auth = String(req.headers.authorization || "");
     const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
     if (!token) {
+      securityLog("firebase_token_missing",req);
       res.status(401).json({ ok:false, error:"firebase_token_required" });
       return null;
     }
     const decoded = await verifyFirebaseIdToken(token);
     return { uid: decoded.sub, decoded };
   } catch (err) {
+    securityLog("firebase_token_invalid",req,{reason:String(err?.message||"invalid").slice(0,80)});
     res.status(401).json({ ok:false, error:"invalid_firebase_token" });
     return null;
   }
@@ -4012,98 +4104,29 @@ function snapshotChart(tf = config.timeframe, prefs = null) {
 }
 
 function apiAuth(req, res, next) {
-  if (!API_KEY) return next();
-
-  const got = String(
-    req.headers["x-nexus-key"] ||
-    req.query.key ||
-    ""
-  );
-
-  if (got !== API_KEY) {
-    return res.status(401).json({ error: "unauthorized" });
+  if (!API_KEY) {
+    securityLog("legacy_api_closed",req);
+    return res.status(503).json({ ok:false, error:"legacy_api_disabled" });
   }
 
+  const got = String(req.headers["x-nexus-key"] || "");
+  const expected = Buffer.from(API_KEY);
+  const received = Buffer.from(got);
+  const valid = expected.length === received.length && crypto.timingSafeEqual(expected,received);
+  if (!valid) {
+    securityLog("legacy_api_unauthorized",req);
+    return res.status(401).json({ ok:false, error:"unauthorized" });
+  }
   next();
 }
 
-app.get("/health", (req, res) => {
-  const knownPayout = ASSETS.filter(a => Number.isFinite(Number(market[a]?.payout))).length;
-  const payout80 = ASSETS.filter(a => Number(market[a]?.payout) >= MIN_PAYOUT).length;
-  const fresh = ASSETS.filter(a => marketIsFresh(a)).length;
-  const openFresh = ASSETS.filter(a => market[a]?.open === true && marketIsFresh(a)).length;
-  const eligibleNow = eligibleAssets().length;
-  const historyReady = ASSETS.filter(a => (candles[a] || []).length >= 80).length;
-
-  res.set("Cache-Control", "no-store");
+app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
-    nexus: "online",
-    version: "3.20.41",
-    module: "Parallel M1/M5 + Daily History + Strategy Replay + Market Mode",
-    iq: connected,
-    time: now(),
-    config,
-    diagnostics: {
-      strategy: "PARALLEL_M1_M5_BEST_PAIR_RECOVERY_NONE_G1_G2",
-      cloudVersion: "3.20.41",
-      reversalGuardEnabled: REVERSAL_GUARD_ENABLED,
-      reversalGuardBlockScore: REVERSAL_GUARD_BLOCK_SCORE,
-      reversalBlockedLastScan: Number(engineData(config.timeframe).latestScan?.reversalGuard?.blockedCount || 0),
-      resultRule: "TIMEFRAME_FROM_PREVIOUS_CLOSE_VS_ENTRY_CANDLE_CLOSE",
-      directDirectionRule: "ANALYSIS_CHOOSES_BEST_PAIR_AND_DIRECTION_ON_3M_OR_5M_SLOT",
-      g1TimingRule: "KEEP_DIRECT_DIRECTION_NO_CUTOFF",
-      otcFilterMode: "OTC_VISIBLE_BY_FRESH_CANDLE__SIGNAL_REQUIRES_PAYOUT",
-      regularMarketRule: "FRESH_M1_CANDLE_ONLY_NO_OPEN_OR_PAYOUT_DEPENDENCY",
-      slotRetryMode: "M1_WATCHDOG_3M__M5_NATIVE_CANDLE_TRIGGER_5M",
-      watchdogIntervalMs: SCAN_WATCHDOG_INTERVAL_MS,
-      feedStaleMs: FEED_STALE_MS,
-      operationDataTimeoutMs: OPERATION_DATA_TIMEOUT_MS,
-      signalIntervalMinutes: config.timeframe === "M5" ? 5 : 3,
-      entryTimeframe: config.timeframe,
-      confirmationTimeframe: config.timeframe==="M5"?"M15":"M5",
-      trackedAssets: ASSETS.length,
-      trackedRegular: ASSETS.filter(a => !market[a]?.isOtc).length,
-      trackedOtc: ASSETS.filter(a => market[a]?.isOtc).length,
-      freshRegular: [...new Set(ACTIVES.values())].filter(a => !market[a]?.isOtc && marketIsFresh(a)).length,
-      freshOtc: [...new Set(ACTIVES.values())].filter(a => market[a]?.isOtc && marketIsFresh(a)).length,
-      usableRegular: [...new Set(ACTIVES.values())].filter(a => !market[a]?.isOtc && regularMarketUsable(a)).length,
-      usableOtc: [...new Set(ACTIVES.values())].filter(a => market[a]?.isOtc && otcMarketUsable(a)).length,
-      historyReady,
-      fresh,
-      openFresh,
-      knownPayout,
-      payout80,
-      eligibleNow,
-      radarMonitored: Number(engineData(config.timeframe).latestScan?.monitored || 0),
-      radarRegularMonitored: Number(engineData(config.timeframe).latestScan?.regularMonitored || 0),
-      radarOtcMonitored: Number(engineData(config.timeframe).latestScan?.otcMonitored || 0),
-      radarCandidates: Number(engineData(config.timeframe).latestScan?.candidateCount || 0),
-      radarGeneratedAt: Number(engineData(config.timeframe).latestScan?.generatedAt || 0),
-      radarReason: engineData(config.timeframe).latestScan?.signalRejectedReason || null,
-      lastScanBoundary: engineData(config.timeframe).lastScanBoundary,
-      quarantinedPairs: Object.keys(engineData(config.timeframe).pairRecovery||{}).filter(a=>Boolean(engineData(config.timeframe).pairRecovery?.[a]?.blocked)).length,
-      recoveryWinsRequired: RECOVERY_WINS_REQUIRED,
-      lastTimedEntryAt: engineData(config.timeframe).lastTimedEntryAt,
-      engines: {
-        M1: {
-          lastScanBoundary: Number(engineData("M1").lastScanBoundary || 0),
-          radarGeneratedAt: Number(engineData("M1").latestScan?.generatedAt || 0),
-          monitored: Number(engineData("M1").latestScan?.monitored || 0),
-          operation: engineData("M1").operation?.status || null
-        },
-        M5: {
-          lastScanBoundary: Number(engineData("M5").lastScanBoundary || 0),
-          radarGeneratedAt: Number(engineData("M5").latestScan?.generatedAt || 0),
-          monitored: Number(engineData("M5").latestScan?.monitored || 0),
-          operation: engineData("M5").operation?.status || null,
-          queuedDirect: engineData("M5").queuedDirect?.id || null,
-          nativeBuffers: [...new Set(ACTIVES.values())].filter(a => Array.isArray(candlesM5[a])).length,
-          historyReady80: [...new Set(ACTIVES.values())].filter(a => (candlesM5[a] || []).length >= 80).length,
-          candlesTotal: [...new Set(ACTIVES.values())].reduce((n,a) => n + (candlesM5[a] || []).length, 0),
-          lastReason: engineData("M5").latestScan?.signalRejectedReason || null
-        }
-      }
-    }
+    ok:true,
+    nexus:"online",
+    version:"3.22.0",
+    iq:Boolean(connected),
+    time:now()
   });
 });
 app.use("/api", apiAuth);
@@ -4478,13 +4501,85 @@ app.post("/api/rescan", rescanForUser);
 // Web and Android now use the same authenticated configuration and execution state.
 app.use("/web-api",(req,res,next)=>{
   const origin=String(req.headers.origin||"");
-  if (/^https:\/\/[a-z0-9-]+\.up\.railway\.app$/i.test(origin)) res.set("Access-Control-Allow-Origin",origin);
-  res.set("Vary","Origin");
-  res.set("Access-Control-Allow-Headers","Authorization, Content-Type");
-  res.set("Access-Control-Allow-Methods","GET, POST, OPTIONS");
-  if (req.method === "OPTIONS") return res.status(204).end();
-  next();
+  if(origin && !allowedWebOrigin(origin)){
+    securityLog("web_origin_blocked",req,{origin:origin.slice(0,160)});
+    return res.status(403).json({ok:false,error:"origin_not_allowed"});
+  }
+  const limit=req.method==="GET" ? 240 : 90;
+  return rateLimit(req.method==="GET"?"web_read":"web_write",limit,60000)(req,res,next);
 });
+async function webDeviceChallenge(req,res){
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const deviceId=String(req.body?.deviceId||"").trim();
+  const publicKey=cleanB64(req.body?.publicKey);
+  if(deviceId.length<8||deviceId.length>256||publicKey.length<32||publicKey.length>4096){
+    return res.status(400).json({ok:false,error:"invalid_device"});
+  }
+  const fp=deviceHash(deviceId);
+  const challenge=crypto.randomBytes(32).toString("base64url");
+  deviceChallenges.set(`${user.uid}|${fp}`,{challenge,publicKey,expiresAt:Date.now()+DEVICE_CHALLENGE_TTL_MS});
+  for(const [k,v] of deviceChallenges)if(Date.now()>Number(v.expiresAt||0))deviceChallenges.delete(k);
+  res.json({ok:true,challenge,deviceFingerprint:fp,...accessStatus(user.uid,fp)});
+}
+async function webTrialActivate(req,res){
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const deviceId=String(req.body?.deviceId||"").trim();
+  const publicKey=cleanB64(req.body?.publicKey);
+  const challenge=String(req.body?.challenge||"");
+  const signature=cleanB64(req.body?.signature);
+  if(!deviceId||!publicKey||!challenge||!signature)return res.status(400).json({ok:false,error:"invalid_request"});
+  const fp=deviceHash(deviceId);
+  const pending=deviceChallenges.get(`${user.uid}|${fp}`);
+  if(!pending||pending.expiresAt<Date.now()||pending.challenge!==challenge||pending.publicKey!==publicKey){
+    securityLog("trial_challenge_rejected",req);
+    return res.status(401).json({ok:false,error:"challenge_expired"});
+  }
+  deviceChallenges.delete(`${user.uid}|${fp}`);
+  if(!verifyDeviceSignature(publicKey,challenge,signature)){
+    securityLog("trial_device_proof_invalid",req);
+    return res.status(401).json({ok:false,error:"invalid_device_proof"});
+  }
+  const existing=deviceTrials[fp],uidKey="uid:"+user.uid,accountExisting=deviceTrials[uidKey];
+  if(existing?.trialConsumedAt||existing?.startedAt)return res.status(409).json({ok:false,error:"trial_already_used",...accessStatus(user.uid,fp)});
+  if(accountExisting?.trialConsumedAt||accountExisting?.startedAt)return res.status(409).json({ok:false,error:"trial_already_used_account",...accessStatus(user.uid,fp)});
+  const nowMs=Date.now();
+  const rec={uid:user.uid,deviceFingerprint:fp,publicKey,firstSeenAt:nowMs,lastSeenAt:nowMs,startedAt:nowMs,
+    endsAt:nowMs+DEVICE_TRIAL_DAYS*24*60*60*1000,trialConsumedAt:nowMs,status:"TRIAL"};
+  deviceTrials[fp]=rec;deviceTrials[uidKey]={...rec,deviceFingerprint:fp};persistDeviceTrials();
+  res.json({ok:true,...accessStatus(user.uid,fp)});
+}
+async function webAccessStatus(req,res){
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const deviceId=String(req.query.deviceId||"").trim();
+  if(deviceId.length<8||deviceId.length>256)return res.status(400).json({ok:false,error:"invalid_device"});
+  const fp=deviceHash(deviceId),status=accessStatus(user.uid,fp);
+  if(deviceTrials[fp]){deviceTrials[fp].lastSeenAt=Date.now();persistDeviceTrials();}
+  res.json({ok:true,...status});
+}
+async function webAccountBind(req,res){
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const deviceId=String(req.body?.deviceId||"").trim(),publicKey=cleanB64(req.body?.publicKey);
+  if(deviceId.length<8||deviceId.length>256||publicKey.length<32||publicKey.length>4096){
+    return res.status(400).json({ok:false,error:"invalid_device"});
+  }
+  const fp=deviceHash(deviceId),existing=accountBindings[fp];
+  if(existing?.uid&&existing.uid!==user.uid){
+    securityLog("device_secondary_account_blocked",req);
+    return res.status(409).json({ok:false,error:"secondary_account_not_allowed"});
+  }
+  const rec={uid:user.uid,deviceFingerprint:fp,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
+    firstBoundAt:Number(existing?.firstBoundAt||now()),lastSeenAt:now()};
+  try{
+    const next={...accountBindings,[fp]:rec},tmp=ACCOUNT_LEDGER_FILE+".tmp";
+    fs.writeFileSync(tmp,JSON.stringify(next,null,2));fs.renameSync(tmp,ACCOUNT_LEDGER_FILE);accountBindings=next;
+    res.json({ok:true,deviceFingerprint:fp});
+  }catch(e){res.status(500).json({ok:false,error:"device_bind_failed"});}
+}
+app.post("/web-api/device/challenge",rateLimit("device_challenge",12,600000),webDeviceChallenge);
+app.post("/web-api/access/trial/activate",rateLimit("trial_activate",6,3600000),webTrialActivate);
+app.get("/web-api/access/status",webAccessStatus);
+app.post("/web-api/account/device/bind",rateLimit("device_bind",12,3600000),webAccountBind);
+
 app.get("/web-api/snapshot",serveUserSnapshot);
 app.post("/web-api/rescan",rescanForUser);
 app.post("/web-api/config",saveUserConfig);
@@ -4567,8 +4662,16 @@ app.post("/api/account/device/bind",async(req,res)=>{
   } catch(e){res.status(500).json({ok:false,error:"device_bind_failed"});}
 });
 
+process.on("unhandledRejection",err=>{
+  console.error(JSON.stringify({level:"fatal",event:"unhandled_rejection",at:Date.now(),message:String(err?.message||err).slice(0,500)}));
+});
+process.on("uncaughtException",err=>{
+  console.error(JSON.stringify({level:"fatal",event:"uncaught_exception",at:Date.now(),message:String(err?.message||err).slice(0,500)}));
+  setTimeout(()=>process.exit(1),50);
+});
+
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.21.0 — Hardened engines + watchdog + Web push ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.22.0 — Commercial security hardening ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
