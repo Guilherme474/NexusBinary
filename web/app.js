@@ -996,7 +996,7 @@ function syncPushPreference(showToast=false){
   const enabled=$('notifToggle').checked;
   localStorage.setItem('nexusNotif',enabled?'1':'0');
   try{
-    if(window.NexusAndroid&&typeof NexusAndroid.setPushEnabled==='function')NexusAndroid.setPushEnabled(enabled);
+    if(window.NexusAndroid&&typeof NexusAndroid.setPushEnabled==='function')NexusAndroid.setPushEnabled(enabled,showToast);
   }catch(e){}
   if(showToast)toast(enabled?'Notificações ativadas':'Notificações desativadas');
 }
@@ -1008,7 +1008,7 @@ setRecoveryMode(selectedRecovery,false);
 pendingMg1=null;localStorage.removeItem('nexusPendingMG1');
 $('connectRelayBtn').onclick=()=>connectRelay(false);
 $('demoBtn').onclick=()=>{intentionalDemo=true;stopRelayPolling();setMode(false);toast('Modo demonstração ativado');};
-$('bellBtn').onclick=()=>toast('NEXUS alerta CALL/PUT, horário e resultado');
+$('bellBtn').onclick=()=>{if(!$('notifToggle').checked){$('notifToggle').checked=true;syncPushPreference(true);}else toast('Notificações NEXUS ativas');};
 
 function randomOpportunity(a){const r=Math.random(),dir=r<.44?'CALL':r<.88?'PUT':'WAIT',conf=dir==='WAIT'?Math.floor(48+Math.random()*22):Math.floor(66+Math.random()*31),edge=Math.floor(5+Math.random()*28);return{asset:a.name,timeframe:selectedTimeframe,direction:dir,confidence:conf,edge,price:a.price,rsi:40+Math.random()*25,trend:dir==='CALL'?'Alta':dir==='PUT'?'Baixa':'Lateral',momentum:conf>=90?'Muito forte':conf>=82?'Forte':'Moderado',confirm:conf>=90?'6/7':conf>=82?'5/7':'4/7',volatilityOk:Math.random()>.08};}
 function runDemoScan(manual=false){
@@ -1592,6 +1592,17 @@ function applyCloudLiveView(s,strictTf=false){
   }
 }
 
+function paintEngineStatuses(status){
+  for(const tf of ['M1','M5']){
+    const el=$('engineStatus'+tf);if(!el)continue;
+    const s=status?.[tf]||{};
+    const state=String(s.state||'OFFLINE').toUpperCase();
+    el.textContent=`${tf} ${state==='SCANNING'||state==='DIRECT'||state==='MG1'||state==='MG2'||state==='WAIT_G1'||state==='WAIT_G2'?'ATIVO':state==='RECOVERING'?'RECUPERANDO':'OFF'}`;
+    el.classList.remove('active','recovering','offline');
+    el.classList.add(state==='RECOVERING'?'recovering':s.active?'active':'offline');
+  }
+}
+
 function applyCloudSnapshot(s){
   if(!s||s.nexus!=='online')return;
   const reconnected=!cloudLastSnapshotAt||Date.now()-cloudLastSnapshotAt>=7000;
@@ -1602,6 +1613,7 @@ function applyCloudSnapshot(s){
   syncServerClock(Number(s.time)||Date.now());
   cloudSetOnline(true,Boolean(s.connected));
   cacheCloudTimeframes(s);
+  paintEngineStatuses(s.engineStatus);
 
   if(s.config){
     // v6.7.26: preferências explícitas do aparelho/usuário são a autoridade.
