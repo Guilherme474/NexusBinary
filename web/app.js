@@ -623,7 +623,7 @@ function resetHistoryPaging(){
 }
 function requestMoreHistory(){
   if(demoMode||cloudHistoryPageLoading)return;
-  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize o APK para carregar mais');return;}
+  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
   try{NexusAndroid.requestCloudHistoryPage(cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
 }
@@ -1001,7 +1001,7 @@ function syncPushPreference(showToast=false){
   if(showToast)toast(enabled?'Notificações ativadas':'Notificações desativadas');
 }
 $('notifToggle').onchange=()=>syncPushPreference(true);
-// Sincroniza a preferência salva também após atualização/reabertura do APK.
+// Sincroniza a preferência salva também após atualização/reabertura da Web/PWA.
 syncPushPreference(false);
 setStrategyTf(selectedTimeframe,false);
 setRecoveryMode(selectedRecovery,false);
