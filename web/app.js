@@ -513,14 +513,46 @@ function recoveryLabel(mode){
 function projectHistoryForRecovery(row,recovery=selectedRecovery){
   if(!row)return row;
   const rec=String(recovery||'NONE').toUpperCase();
-  const canonical=String(row?.result||row?.finalResult||'PENDING').toUpperCase();
-  const finals=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'];
-  // Resultado FINAL é autoridade do Cloud e deve ser idêntico em todos os aparelhos.
-  // A preferência local de recuperação muda apenas os controles/estratégia, nunca reescreve o histórico recebido.
-  if(finals.includes(canonical)){
-    return {...row,result:canonical,finalResult:canonical,phase:'FINALIZED',status:'FINALIZED'};
+  const d=String(row?.direct?.result||'').toUpperCase();
+  const g1=String(row?.g1?.result||'').toUpperCase();
+  const g2=String(row?.g2?.result||'').toUpperCase();
+  const original=String(row?.result||row?.finalResult||'PENDING').toUpperCase();
+  let result='PENDING';
+
+  // O motor sempre executa até G2. Este seletor muda somente a forma como a
+  // mesma sequência é enxergada no histórico.
+  if(d==='WIN') result='WIN_DIRECT';
+  else if(d==='DRAW') result='DRAW';
+  else if(d==='LOSS'){
+    if(rec==='NONE') result='LOSS';
+    else if(g1==='WIN') result='WIN_G1';
+    else if(g1==='DRAW') result='DRAW';
+    else if(g1==='LOSS'){
+      if(rec==='G1') result='LOSS';
+      else if(g2==='WIN') result='WIN_G2';
+      else if(g2==='DRAW') result='DRAW';
+      else if(g2==='LOSS') result='LOSS';
+    }
   }
-  return {...row,result:'PENDING',finalResult:'PENDING',recoveryMode:row?.recoveryMode||rec};
+
+  // Compatibilidade com linhas antigas já finalizadas mesmo se algum estágio
+  // não tiver sido persistido completo.
+  if(result==='PENDING'&&['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(original)){
+    if(rec==='NONE') result=original==='WIN'||original==='WIN_DIRECT'?'WIN_DIRECT':original==='DRAW'?'DRAW':'LOSS';
+    else if(rec==='G1') result=original==='WIN_G2'?'LOSS':original;
+    else result=original;
+  }
+
+  const finalized=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(result);
+  return {
+    ...row,
+    result,
+    finalResult:finalized?result:'PENDING',
+    recoveryMode:rec,
+    strategyRecovery:rec,
+    phase:finalized?'FINALIZED':String(row?.phase||row?.status||''),
+    status:finalized?'FINALIZED':row?.status
+  };
 }
 
 function saoPauloDateKey(ts=Date.now()){
