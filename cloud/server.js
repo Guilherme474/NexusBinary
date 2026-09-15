@@ -4758,12 +4758,17 @@ async function webAccountBind(req,res){
     securityLog("device_secondary_account_blocked",req);
     return res.status(409).json({ok:false,error:"secondary_account_not_allowed"});
   }
+  const otherDevices=Object.values(accountBindings).filter(x=>x?.uid===user.uid&&String(x?.deviceFingerprint||"")!==fp);
+  if(!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT){
+    securityLog("account_device_limit",req,{count:otherDevices.length,max:MAX_DEVICES_PER_ACCOUNT});
+    return res.status(409).json({ok:false,error:"account_device_limit_reached",maxDevices:MAX_DEVICES_PER_ACCOUNT});
+  }
   const rec={uid:user.uid,deviceFingerprint:fp,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
     firstBoundAt:Number(existing?.firstBoundAt||now()),lastSeenAt:now()};
   try{
     const next={...accountBindings,[fp]:rec},tmp=ACCOUNT_LEDGER_FILE+".tmp";
     fs.writeFileSync(tmp,JSON.stringify(next,null,2));fs.renameSync(tmp,ACCOUNT_LEDGER_FILE);accountBindings=next;
-    res.json({ok:true,deviceFingerprint:fp});
+    res.json({ok:true,deviceFingerprint:fp,maxDevices:MAX_DEVICES_PER_ACCOUNT});
   }catch(e){res.status(500).json({ok:false,error:"device_bind_failed"});}
 }
 app.post("/web-api/device/challenge",rateLimit("device_challenge",12,600000),webDeviceChallenge);
@@ -4849,6 +4854,7 @@ app.post("/web-api/history/clear",requireCommercialAccess,async(req,res)=>{
 });
 
 const ACCOUNT_LEDGER_FILE=path.join(DATA_DIR,"nexus-device-accounts.json");
+const MAX_DEVICES_PER_ACCOUNT=Math.max(1,Math.min(5,Number(process.env.NEXUS_MAX_DEVICES_PER_ACCOUNT)||2));
 let accountBindings={};
 try {
   if(fs.existsSync(ACCOUNT_LEDGER_FILE))accountBindings=JSON.parse(fs.readFileSync(ACCOUNT_LEDGER_FILE,"utf8"));
@@ -4859,6 +4865,8 @@ app.post("/api/account/device/bind",async(req,res)=>{
   if(deviceId.length<8||deviceId.length>256||!publicKey)return res.status(400).json({ok:false,error:"invalid_device"});
   const fp=deviceHash(deviceId),existing=accountBindings[fp];
   if(existing?.uid&&existing.uid!==user.uid)return res.status(409).json({ok:false,error:"secondary_account_not_allowed"});
+  const otherDevices=Object.values(accountBindings).filter(x=>x?.uid===user.uid&&String(x?.deviceFingerprint||"")!==fp);
+  if(!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT)return res.status(409).json({ok:false,error:"account_device_limit_reached",maxDevices:MAX_DEVICES_PER_ACCOUNT});
   const rec={uid:user.uid,deviceFingerprint:fp,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
     firstBoundAt:Number(existing?.firstBoundAt||now()),lastSeenAt:now()};
   try {
