@@ -82,6 +82,62 @@ function nexusEntryTime(epochMs) {
   } catch (_) { return "--:--"; }
 }
 
+async function sendFcmTokenMessage(token, notification, data = {}) {
+  const sa = readFirebaseServiceAccount();
+  if (!sa?.project_id || !token) return false;
+  const accessToken = await getFcmAccessToken();
+  if (!accessToken) return false;
+  const payload = JSON.stringify({message:{
+    token:String(token),
+    notification,
+    data:Object.fromEntries(Object.entries(data).map(([k,v])=>[k,String(v ?? "")])),
+    webpush:{notification:{...notification,icon:"/icons/icon-192.png",badge:"/icons/icon-192.png"}}
+  }});
+  await httpsJson(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`, {
+    headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json","Content-Length":Buffer.byteLength(payload)}
+  }, payload);
+  return true;
+}
+
+function webPushTargetsForSignal(asset, timeframe) {
+  const isOtc = String(asset || "").toUpperCase().endsWith("-OTC");
+  const tf = String(timeframe || "M1").toUpperCase();
+  const targets = [];
+  for (const [uid, record] of Object.entries(webPushTokens)) {
+    const prefs = getUserPrefs(uid);
+    if (prefs.notifications === false || String(prefs.timeframe).toUpperCase() !== tf) continue;
+    if (prefs.marketMode === "OTC" && !isOtc) continue;
+    if (prefs.marketMode === "REGULAR" && isOtc) continue;
+    for (const token of Array.isArray(record?.tokens) ? record.tokens : []) if (token) targets.push({uid,token});
+  }
+  return targets;
+}
+
+async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "") {
+  const tf = String(timeframe || "M1").toUpperCase();
+  const gale = kind === "G1" ? "G1" : kind === "G2" ? "G2" : "";
+  const title = kind === "RESULT"
+    ? `NEXUS • ${result}`
+    : gale ? `NEXUS • ${gale}` : "NEXUS • SINAL CONFIRMADO";
+  const body = kind === "RESULT"
+    ? `${asset} • ${tf} • ${direction} • ${result}`
+    : `${asset} • ${tf} • ${gale ? gale + " • " : ""}${direction} • ${nexusEntryTime(entryAt)}`;
+
+  for (const target of webPushTargetsForSignal(asset, tf)) {
+    try {
+      await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,entryAt,result,title,body});
+    } catch (err) {
+      const code = String(err?.message || "");
+      if (/UNREGISTERED|registration-token-not-registered|404/.test(code)) {
+        const rec = webPushTokens[target.uid];
+        if (rec?.tokens) rec.tokens = rec.tokens.filter(x=>x!==target.token);
+      }
+      console.error("NEXUS WEB PUSH falhou:", code);
+    }
+  }
+  persistWebPushTokens();
+}
+
 async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1") {
   try {
     // Os dois motores geram histórico em paralelo, mas o push acompanha o
@@ -94,7 +150,11 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
     sentPushEvents.set(pushKey, Date.now());
     for (const [key, at] of sentPushEvents) if (Date.now() - at >= PUSH_DEDUP_TTL_MS) sentPushEvents.delete(key);
     const sa = readFirebaseServiceAccount();
-    if (!sa?.project_id || !FCM_TOPIC) return false;
+    if (!sa?.project_id) return false;
+    if (!FCM_TOPIC) {
+      void sendNexusWebPush(String(stage||"ENTRY").toUpperCase(), asset, direction, entryAt, timeframe);
+      return true;
+    }
     const token = await getFcmAccessToken();
     if (!token) return false;
     const kind=String(stage||"ENTRY").toUpperCase();
@@ -111,6 +171,7 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }
     }, payload);
     console.log("NEXUS PUSH", stage, asset, direction, nexusEntryTime(entryAt));
+    void sendNexusWebPush(kind, asset, direction, entryAt, timeframe);
     return true;
   } catch (err) {
     console.error("NEXUS PUSH falhou:", err.message);
@@ -136,6 +197,26 @@ const API_KEY = String(process.env.NEXUS_API_KEY || "").trim();
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const STATE_FILE = path.join(DATA_DIR, "nexus-state.json");
 const HISTORY_DIR = path.join(DATA_DIR, "history-daily");
+const WEB_PUSH_TOKENS_FILE = path.join(DATA_DIR, "nexus-web-push-tokens.json");
+const WEB_PUSH_VAPID_KEY = String(process.env.NEXUS_WEB_VAPID_KEY || "").trim();
+let webPushTokens = {};
+try {
+  if (fs.existsSync(WEB_PUSH_TOKENS_FILE)) {
+    const raw = JSON.parse(fs.readFileSync(WEB_PUSH_TOKENS_FILE, "utf8"));
+    if (raw && typeof raw === "object") webPushTokens = raw;
+  }
+} catch (err) {
+  console.error("NEXUS WEB PUSH load:", err.message);
+}
+function persistWebPushTokens() {
+  try {
+    const tmp = WEB_PUSH_TOKENS_FILE + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(webPushTokens, null, 2));
+    fs.renameSync(tmp, WEB_PUSH_TOKENS_FILE);
+  } catch (err) {
+    console.error("NEXUS WEB PUSH save:", err.message);
+  }
+}
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // v3.20.42 — Device-bound trial protection. The trial authority lives on the Cloud;
@@ -248,6 +329,8 @@ const OPERATION_HISTORY_RETRY_INTERVAL_MS = 4000;
 const OPERATION_DATA_TIMEOUT_MS = 30000;
 const STALE_OPERATION_RELEASE_M1_MS = 3 * M1;
 const STALE_OPERATION_RELEASE_M5_MS = 10 * M1;
+const ENGINE_SCAN_STALL_M1_MS = 6 * M1;
+const ENGINE_SCAN_STALL_M5_MS = 20 * M1;
 
 // NEXUS Cloud v3.20.35 — M5 OTC Feed Gate
 // - M1 mantém a grade de 3 minutos; M5 usa a grade estratégica de 15 minutos.
@@ -746,7 +829,8 @@ function ensureProfileEngine(prefs) {
     prefs:{timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G2"},
     operation:null,queuedDirect:null,latestScan:null,pairRecovery:{},
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
-    lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0
+    lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
+    lastTickAt:0,lastScanAt:0,watchdogRecoveries:0
   };
   // Mesmo após carregar estado antigo, a execução desse perfil é sempre G2.
   engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G2"};
@@ -1962,7 +2046,11 @@ function finalize(result, reason = null) {
   recordOperation();
 
   const finishedAsset = operation.asset;
+  const finishedDirection = operation.direction;
+  const finishedTf = operation.direct?.timeframe || strategyTimeframe();
+  const finishedEntryAt = operation.direct?.entryAt || operation.createdAt || now();
   console.log("NEXUS RESULT", finishedAsset, result);
+  void sendNexusWebPush("RESULT", finishedAsset, finishedDirection, finishedEntryAt, finishedTf, result);
   if (result === "LOSS") quarantinePair(finishedAsset, reason || "final_loss");
 
   operation = null;
@@ -2512,6 +2600,7 @@ function cooldownActive() {
 
 function scan(boundary, { allowEntry = true } = {}) {
   if (!connected) return;
+  if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
 
   resolveRecoveryTests();
   resolveOperation();
@@ -3061,6 +3150,7 @@ function m5FreshResolveOperation() {
 
 function m5FreshScan(boundary) {
   if (!connected) return;
+  if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
   if (!operation && !engineAcceptsNewSignals()) return;
   // v3.20.40: FINALIZED é histórico, não operação ativa.
   // Auto-limpa qualquer estado residual antes de aplicar o active_operation gate.
@@ -3334,18 +3424,34 @@ function reconcileExpiredHistoryRows() {
 
 function scanWatchdogTick() {
   if (!connected) return;
-  // Resultado é responsabilidade do Cloud, não do APK. Reconciliamos primeiro
-  // qualquer PENDING expirado que tenha ficado órfão de um motor ativo.
+
   reconcileExpiredHistoryRows();
-  // Os dois timeframes são processados em todo tick. Uma operação M5 nunca
-  // bloqueia M1 e vice-versa.
-  for (const tf of runnableEngineKeys()) {
+  const tickAt = now();
+
+  // M1 e M5 são supervisionados pelo Cloud, independentemente do navegador.
+  // Se um motor livre ficar sem varrer por tempo anormal, rearmamos somente
+  // a fronteira de scan. Operações PENDING continuam preservadas/reconciliadas.
+  for (const key of runnableEngineKeys()) {
     try {
-      enterEngine(tf);
+      enterEngine(key);
+      const state = engines[activeEngineKey];
+      if (state) {
+        state.lastTickAt = tickAt;
+        const tf = strategyTimeframe();
+        const stallLimit = tf === "M5" ? ENGINE_SCAN_STALL_M5_MS : ENGINE_SCAN_STALL_M1_MS;
+        const lastScan = Number(state.lastScanAt || state.latestScan?.receivedAt || state.latestScan?.generatedAt || 0);
+        if (!operation && !queuedDirect && lastScan > 0 && tickAt - lastScan > stallLimit) {
+          lastScanBoundary = 0;
+          state.lastScanBoundary = 0;
+          state.watchdogRecoveries = Number(state.watchdogRecoveries || 0) + 1;
+          console.warn(`NEXUS ${activeEngineKey} • watchdog rearmou scanner após silêncio`);
+        }
+      }
+
       if (strategyTimeframe() === "M5") m5FreshTick();
       else scanEngineTick();
     } catch (e) {
-      console.error(`NEXUS ${tf} watchdog:`, e.message);
+      console.error(`NEXUS ${key} watchdog:`, e.message);
     } finally {
       syncActiveEngine();
     }
@@ -3876,6 +3982,26 @@ function buildStatsMatrix(rowsSource = history) {
   return out;
 }
 
+function engineStatusForUser(tf, prefs) {
+  const normalizedTf = String(tf).toUpperCase() === "M5" ? "M5" : "M1";
+  const state = engineData(normalizedTf, {...prefs,timeframe:normalizedTf});
+  const tickAt = Number(state?.lastTickAt || 0);
+  const scanAt = Number(state?.lastScanAt || state?.latestScan?.receivedAt || state?.latestScan?.generatedAt || 0);
+  const stallLimit = normalizedTf === "M5" ? ENGINE_SCAN_STALL_M5_MS : ENGINE_SCAN_STALL_M1_MS;
+  const stale = connected && scanAt > 0 && now() - scanAt > stallLimit;
+  const op = state?.queuedDirect || state?.operation || null;
+  return {
+    timeframe: normalizedTf,
+    active: Boolean(connected && !stale),
+    state: !connected ? "OFFLINE" : stale ? "RECOVERING" : op ? String(op.status || "ACTIVE").toUpperCase() : "SCANNING",
+    operationId: op?.id || null,
+    lastTickAt: tickAt,
+    lastScanAt: scanAt,
+    lastScanBoundary: Number(state?.lastScanBoundary || 0),
+    watchdogRecoveries: Number(state?.watchdogRecoveries || 0)
+  };
+}
+
 function snapshotChart(tf = config.timeframe, prefs = null) {
   const state = engineData(tf, prefs);
   const opAsset = state.operation?.asset || null;
@@ -4233,7 +4359,7 @@ function userSnapshot(prefs) {
   });
   return {
     nexus:"online",
-    version:"3.20.50",
+    version:"3.21.0",
     module:"Isolated timeframe/market/recovery engines",
     connected,
     time:now(),
@@ -4273,7 +4399,11 @@ function userSnapshot(prefs) {
       M5:radarForUser(engineData("M5",prefs).latestScan,prefs)
     },
     chart:snapshotChart(tf,prefs),
-    charts:{M1:snapshotChart("M1",prefs),M5:snapshotChart("M5",prefs)}
+    charts:{M1:snapshotChart("M1",prefs),M5:snapshotChart("M5",prefs)},
+    engineStatus:{
+      M1:engineStatusForUser("M1",prefs),
+      M5:engineStatusForUser("M5",prefs)
+    }
   };
 }
 
@@ -4364,6 +4494,33 @@ app.get("/web-api/config",async(req,res)=>{
   const user=await requireFirebaseUser(req,res);
   if(user)res.set("Cache-Control","no-store").json({ok:true,config:getUserPrefs(user.uid)});
 });
+app.get("/web-api/push-config",async(req,res)=>{
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  res.set("Cache-Control","no-store").json({ok:true,enabled:Boolean(WEB_PUSH_VAPID_KEY),vapidKey:WEB_PUSH_VAPID_KEY});
+});
+app.post("/web-api/push/register",async(req,res)=>{
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const token=String(req.body?.token||"").trim();
+  if(token.length<32||token.length>4096)return res.status(400).json({ok:false,error:"invalid_push_token"});
+  const prev=webPushTokens[user.uid]&&typeof webPushTokens[user.uid]==="object"?webPushTokens[user.uid]:{tokens:[]};
+  const tokens=[token,...(Array.isArray(prev.tokens)?prev.tokens:[]).filter(x=>x&&x!==token)].slice(0,5);
+  webPushTokens[user.uid]={tokens,updatedAt:now()};
+  persistWebPushTokens();
+  res.set("Cache-Control","no-store").json({ok:true});
+});
+app.post("/web-api/push/unregister",async(req,res)=>{
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const token=String(req.body?.token||"").trim();
+  const prev=webPushTokens[user.uid];
+  if(prev?.tokens){
+    prev.tokens=prev.tokens.filter(x=>x!==token);
+    prev.updatedAt=now();
+    if(!prev.tokens.length)delete webPushTokens[user.uid];
+    persistWebPushTokens();
+  }
+  res.set("Cache-Control","no-store").json({ok:true});
+});
+
 app.get("/web-api/health",async(req,res)=>{
   const user=await requireFirebaseUser(req,res);
   if(user)res.set("Cache-Control","no-store").json({ok:true,nexus:"online",preferences:"isolated"});
@@ -4412,7 +4569,7 @@ app.post("/api/account/device/bind",async(req,res)=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.20.52 — Persistent parallel M1/M5 engines ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.21.0 — Hardened engines + watchdog + Web push ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
