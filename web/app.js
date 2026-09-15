@@ -650,11 +650,10 @@ function renderHistory(){
   const all=(demoMode?getDemoHistory():mergedRealHistory())
     .filter(historyMatchesStrategy)
     .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate)
-    // Se o M1 está configurado somente para OTC, o histórico M1 também fica
-    // restrito aos sinais OTC. Registros de mercado aberto antigos não entram
-    // na lista nem nas estatísticas desse modo.
+    // Quando a configuração está somente em OTC, o histórico do timeframe
+    // selecionado (M1 ou M5) também fica restrito aos sinais OTC.
     .filter(x=>{
-      if(selectedTimeframe!=='M1'||executionMarketMode!=='OTC')return true;
+      if(executionMarketMode!=='OTC')return true;
       return Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
     });
   const scoped=historyMarketFilter==='ALL'?all:all.filter(x=>(x.isOtc||x.market==='OTC'?'OTC':'REGULAR')===historyMarketFilter);
