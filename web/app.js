@@ -2089,15 +2089,30 @@ function nexusSecureTrialStatus(raw){
     const r=typeof raw==='string'?JSON.parse(raw):raw||{};
     const u=nexusFirebaseAuth?.currentUser;
     if(!u)return;
-    if(r.ok&&r.active&&r.startedAt){
-      localStorage.setItem(accessTrialKey(u.uid),JSON.stringify({uid:u.uid,startedAt:Number(r.startedAt),endsAt:Number(r.endsAt||0),server:true}));
-      if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&!nexusHasAdminAccess())accessUnlock({silent:true});
+
+    if(r.ok&&(r.active===true||r.accessAllowed===true)){
+      const accessType=String(r.accessType||'TRIAL').toUpperCase();
+      const startedAt=Number(r.startedAt||Date.now());
+      const endsAt=Number(r.endsAt||0);
+      localStorage.setItem(accessTrialKey(u.uid),JSON.stringify({uid:u.uid,startedAt,endsAt,server:true,accessType}));
+      localStorage.setItem(NEXUS_ACCESS_SESSION_KEY,'1');
+      accessPaintAccount();
+      accessUnlock({silent:true});
       return;
     }
+
+    const expired=Boolean(r.consumed)||(Number(r.endsAt||0)>0&&Date.now()>=Number(r.endsAt));
     const t=accessTrial();
     if(t?.server===true)localStorage.removeItem(accessTrialKey(u.uid));
     localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);
-    if(!nexusHasAdminAccess()){accessPauseCloud();accessSetGate(true);accessShowView('accessHome');accessSwitchPane('login');}
+    accessPauseCloud();accessSetGate(true);accessSetAuthPending(false);
+
+    if(expired||String(r.accessType||'').toUpperCase()==='EXPIRED'){
+      openSubscriptionScreen();
+      toast('Seu acesso terminou • escolha um plano para continuar');
+    }else{
+      accessOpenTrial();
+    }
   }catch(e){
     localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);
     accessPauseCloud();accessSetGate(true);
