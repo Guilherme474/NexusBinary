@@ -2,7 +2,7 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD='https://nexusbinary-production.up.railway.app';
-  const WEB_VERSION='6.7.51';
+  const WEB_VERSION='6.7.52';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'BOTH').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historyGeneration=0;
   let lastRescanAt=0,rescanBusy=false;
@@ -93,16 +93,6 @@
 
   setTimeout(()=>{
     try{
-      if(typeof window.projectHistoryForRecovery==='function'){
-        const canonicalProject=window.projectHistoryForRecovery;
-        window.projectHistoryForRecovery=function(row,selected){
-          if(!row)return row;
-          const wanted=String(selected||localStorage.getItem('nexusRecoveryMode')||recovery||'NONE').toUpperCase();
-          const rowRecovery=String(row?.recoveryMode||row?.strategyRecovery||'NONE').toUpperCase();
-          if(rowRecovery!==wanted)return {...row,result:'HIDDEN_BY_RECOVERY',finalResult:'HIDDEN_BY_RECOVERY'};
-          return canonicalProject(row,wanted);
-        };
-      }
       if(typeof window.selectHistoryDate==='function'&&typeof window.requestMoreHistory==='function'){
         const original=window.selectHistoryDate;
         window.selectHistoryDate=function(date,load=true){const ids=['histRate','histWinDirect','histWinG1','histWinG2','histLoss','histRateVisible','histWin','histLossVisible','histScore','todaySignals','todayWins','accuracy','avgScore','historyList','historyLoadMeta'];const saved=new Map();for(const id of ids){const el=document.getElementById(id);if(el)saved.set(id,{html:el.innerHTML,hidden:el.hidden})}original(date,false);for(const [id,state] of saved){const el=document.getElementById(id);if(el){el.innerHTML=state.html;el.hidden=state.hidden}}if(load)window.requestMoreHistory()};
