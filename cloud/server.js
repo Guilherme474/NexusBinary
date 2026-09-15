@@ -246,6 +246,8 @@ const FEED_RECONNECT_COOLDOWN_MS = 30000;
 const OPERATION_HISTORY_RETRY_AFTER_MS = 4000;
 const OPERATION_HISTORY_RETRY_INTERVAL_MS = 4000;
 const OPERATION_DATA_TIMEOUT_MS = 30000;
+const STALE_OPERATION_RELEASE_M1_MS = 3 * M1;
+const STALE_OPERATION_RELEASE_M5_MS = 10 * M1;
 
 // NEXUS Cloud v3.20.35 — M5 OTC Feed Gate
 // - M1 mantém a grade de 3 minutos; M5 usa a grade estratégica de 15 minutos.
@@ -1535,11 +1537,39 @@ function confirmedStagePrices(stage) {
 }
 function waitForResultData(stage) {
   if (!operation || !stage) return false;
+
+  const tf = String(stage.timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
+  const expiryAt = Number(stage.expiryAt || 0);
+  const staleAfter = tf === "M5" ? STALE_OPERATION_RELEASE_M5_MS : STALE_OPERATION_RELEASE_M1_MS;
+
   if (!operation.awaitingData) {
     operation.awaitingData = true;
     operation.reason = "awaiting_confirmed_candles";
     recordOperation();
   }
+
+  // Candle ausente/atrasado nunca vira DRAW. Quando a operação já passou muito
+  // do prazo seguro, preservamos o registro como PENDING e liberamos somente o
+  // lock do motor. O reconciliador de histórico continua tentando confirmar o
+  // resultado quando os candles exatos chegarem.
+  if (expiryAt > 0 && now() >= expiryAt + staleAfter) {
+    const releasedId = operation.id;
+    operation.awaitingData = true;
+    operation.reason = "stale_operation_released_pending_reconciliation";
+    recordOperation();
+
+    if (tf === "M5") {
+      lastSequenceEndAt = Math.max(Number(lastSequenceEndAt) || 0, expiryAt);
+    }
+
+    operation = null;
+    lastG1PreviewAt = 0;
+    lastOperationHistoryRequestAt = 0;
+    saveState();
+    console.warn(`NEXUS ${tf} • operação órfã liberada sem fabricar resultado: ${releasedId}`);
+    return true;
+  }
+
   return false;
 }
 
@@ -4059,18 +4089,24 @@ async function saveUserConfig(req,res) {
 }
 app.post("/api/config",saveUserConfig);
 
-app.post("/api/rescan", async (req,res) => {
+async function rescanForUser(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
   const prefs = getUserPrefs(user.uid);
   ensureProfileEngine(prefs);
   try {
     enterEngine(profileKey(prefs));
-    if (prefs.timeframe === "M5") m5FreshScan(m5FreshBoundary());
-    else scan(currentStrategyBoundary());
+    if (prefs.timeframe === "M5") {
+      m5FreshTick();
+      if (!operation) m5FreshScan(m5FreshBoundary());
+    } else {
+      scanEngineTick();
+      if (!operation) scan(currentStrategyBoundary());
+    }
   } finally { leaveEngine(); }
-  res.json({ok:true,operation:engineData(prefs.timeframe,prefs).operation});
-});
+  res.set("Cache-Control","no-store").json({ok:true,operation:engineData(prefs.timeframe,prefs).operation});
+}
+app.post("/api/rescan", rescanForUser);
 
 // Web and Android now use the same authenticated configuration and execution state.
 app.use("/web-api",(req,res,next)=>{
@@ -4083,6 +4119,7 @@ app.use("/web-api",(req,res,next)=>{
   next();
 });
 app.get("/web-api/snapshot",serveUserSnapshot);
+app.post("/web-api/rescan",rescanForUser);
 app.post("/web-api/config",saveUserConfig);
 app.get("/web-api/config",async(req,res)=>{
   const user=await requireFirebaseUser(req,res);
