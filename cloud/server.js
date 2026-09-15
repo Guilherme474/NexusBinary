@@ -625,14 +625,45 @@ function getUserPrefs(uid) {
     userPreferences[uid] = defaultUserPrefs();
     persistUserPreferences();
   }
-  return normalizeUserPrefs(userPreferences[uid]);
+
+  const stored = userPreferences[uid] || defaultUserPrefs();
+  const current = normalizeUserPrefs(stored);
+  const pendingRecovery = String(stored.pendingRecovery || "").toUpperCase();
+
+  if (["NONE","G1","G2"].includes(pendingRecovery) && pendingRecovery !== current.recovery) {
+    const active = ensureProfileEngine(current);
+    if (!active.operation && !active.queuedDirect) {
+      const promoted = { ...current, recovery: pendingRecovery };
+      userPreferences[uid] = promoted;
+      persistUserPreferences();
+      return promoted;
+    }
+    return { ...current, pendingRecovery };
+  }
+
+  return current;
 }
 
 function setUserPrefs(uid, patch) {
-  const next = normalizeUserPrefs(patch, getUserPrefs(uid));
-  userPreferences[uid] = next;
+  const current = getUserPrefs(uid);
+  const requested = normalizeUserPrefs(patch, current);
+  const active = ensureProfileEngine(current);
+
+  // Recovery is immutable for a sequence already PREPARING/DIRECT/G1/G2.
+  // A click on Sem Gale/G1/G2 becomes the preference for the NEXT sequence.
+  if ((active.operation || active.queuedDirect) && requested.recovery !== current.recovery) {
+    const deferred = {
+      ...current,
+      pendingRecovery: requested.recovery
+    };
+    userPreferences[uid] = deferred;
+    persistUserPreferences();
+    return deferred;
+  }
+
+  userPreferences[uid] = requested;
   persistUserPreferences();
-  return next;
+  return requested;
 }
 
 let config = {
@@ -3745,8 +3776,18 @@ function projectHistoryRow(row, recovery = "G2") {
 }
 
 function historyForProfile(rows,prefs) {
-  // Profile IDs prevent a second engine's operation at the same slot from replacing this one.
-  return rows.filter(row=>!row.profileKey || row.profileKey === profileKey({...prefs,timeframe:row.timeframe || row.direct?.timeframe}));
+  // Histórico pertence à conta/timeframe/mercado, não ao botão de recovery que
+  // estiver selecionado agora. Cada linha preserva seu recoveryMode de nascimento.
+  const tf = String(prefs?.timeframe || "M1").toUpperCase();
+  const mode = String(prefs?.marketMode || "BOTH").toUpperCase();
+  return rows.filter(row => {
+    const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
+    if (rowTf !== tf) return false;
+    const rowOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC";
+    if (mode === "REGULAR" && rowOtc) return false;
+    if (mode === "OTC" && !rowOtc) return false;
+    return true;
+  });
 }
 function filterHistoryRows(rows = history, filters = {}) {
   const tf = normalizeHistoryFilter(filters.timeframe, ["ALL", "M1", "M5"], "ALL");
@@ -4061,9 +4102,9 @@ function operationForUser(op, prefs) {
   const isOtc = Boolean(op?.isOtc) || String(op?.asset || "").toUpperCase().endsWith("-OTC");
   if (mode === "REGULAR" && isOtc) return null;
   if (mode === "OTC" && !isOtc) return null;
-  const status = String(op.status || "");
-  if (prefs.recovery === "NONE" && ["WAIT_G1","MG1","WAIT_G2","MG2"].includes(status)) return null;
-  if (prefs.recovery === "G1" && ["WAIT_G2","MG2"].includes(status)) return null;
+
+  // Recovery belongs to the operation from the instant it was created.
+  // Changing the selector must never hide, downgrade or reroute an active G1/G2.
   return op;
 }
 
@@ -4248,7 +4289,7 @@ app.get("/web-api/history",async(req,res)=>{
   const prefs=getUserPrefs(user.uid),date=validDateKey(req.query.date)||saoPauloDateKey();
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
   const rows=filterHistoryRows(historyForProfile(rowsForDate(date),prefs),{
-    timeframe:prefs.timeframe,recovery:prefs.recovery,market:prefs.marketMode==="BOTH"?"ALL":prefs.marketMode
+    timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode==="BOTH"?"ALL":prefs.marketMode
   });
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
     hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays()});
