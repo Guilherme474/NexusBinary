@@ -10,12 +10,12 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <meta name="apple-mobile-web-app-title" content="NEXUS">
 
-<link href="styles.css?v=6800" rel="stylesheet"/></head>
+<link href="styles.css?v=6900" rel="stylesheet"/></head>
 <body class="nexus-booting access-locked">
 <div class="ambient ambient-a"></div>
 <div class="ambient ambient-b"></div>
 <div class="noise"></div>
-<!-- NEXUS ACCESS & TRIAL • prévia local preparada para Firebase -->
+<!-- NEXUS ACCESS & TRIAL • validação segura pelo NEXUS Cloud -->
 <div aria-label="Acesso NEXUS" class="access-gate auth-pending" id="accessGate">
   <div class="access-auth-loading" id="accessAuthLoading">
     <div class="access-auth-brand" aria-label="Binary Intelligence NEXUS">
@@ -139,7 +139,7 @@
 <div><i>✓</i><span><b>Histórico e performance</b><small>WIN, LOSS, G1 e estatísticas da operação.</small></span></div>
 <div><i>✓</i><span><b>Experiência completa</b><small>Use o fluxo principal antes de escolher um plano.</small></span></div>
 </div>
-<div class="access-rule"><i>◇</i><span>Esta versão já deixa o fluxo pronto para o controle por servidor. A validação real de conta, dispositivo e prazo será ligada ao Firebase na próxima etapa.</span></div>
+<div class="access-rule"><i>◇</i><span>Conta, dispositivo e período de acesso são validados pelo NEXUS Cloud. O teste gratuito só pode ser ativado uma vez por conta/dispositivo.</span></div>
 <button class="access-primary" id="accessActivateTrial" type="button">ATIVAR MEUS 2 DIAS GRÁTIS <b>→</b></button>
 <button class="access-secondary access-view-plans" id="accessViewPlans" type="button">VER PLANOS E PREÇOS</button>
 <button class="access-text-action" id="accessTrialLogin" type="button">VOLTAR AO LOGIN</button>
@@ -150,7 +150,7 @@
 <div class="access-success-icon">✓</div>
 <span class="access-kicker">ACESSO LIBERADO</span>
 <h2>Seu teste está pronto.</h2>
-<p>Você já pode entrar no NEXUS. Nesta prévia, a ativação é local; o prazo real será validado pelo servidor quando conectarmos o Firebase.</p>
+<p>Você já pode entrar no NEXUS. O período gratuito foi registrado e será validado pelo NEXUS Cloud a cada acesso.</p>
 <div class="access-success-days"><b>2 DIAS</b><span>teste gratuito</span></div>
 <button class="access-primary" id="accessEnterApp" type="button">ENTRAR NO NEXUS <b>→</b></button>
 </div>
@@ -409,9 +409,9 @@
 </details>
 <div hidden="" id="relayStatus"></div><input hidden="" id="relayEndpoint"/><input hidden="" id="relayClientKey"/><button hidden="" id="connectRelayBtn"></button><button hidden="" id="demoBtn"></button>
 <div class="glass settings-card nexus-account-card">
-<div class="account-card-head"><div><span class="kicker">ACESSO</span><h3>Conta NEXUS</h3></div><span class="account-preview-badge" id="nexusAccountBadge">PRÉVIA</span></div>
-<div class="account-row"><span>Conta</span><b id="nexusAccountEmail">Acesso local</b></div>
-<div class="account-row"><span>Status</span><b id="nexusAccountStatus">Teste de interface</b></div>
+<div class="account-card-head"><div><span class="kicker">ACESSO</span><h3>Conta NEXUS</h3></div><span class="account-preview-badge" id="nexusAccountBadge">PROTEGIDO</span></div>
+<div class="account-row"><span>Conta</span><b id="nexusAccountEmail">Conta NEXUS</b></div>
+<div class="account-row"><span>Status</span><b id="nexusAccountStatus">Verificando acesso</b></div>
 <button class="subscription-manage-btn" id="manageSubscriptionBtn" type="button"><span><b>Gerenciar assinatura</b><small>Ver planos, preços e período de acesso</small></span><strong>→</strong></button>
 <button class="ghost-btn account-logout" id="nexusLogoutBtn" type="button">Sair da conta</button>
 </div>
@@ -431,8 +431,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="web-shim.js?v=6800"></script>
-<script src="history-backfill.js?v=6746"></script>
-<script src="app.js?v=6800"></script>
+<script src="web-shim.js?v=6900"></script>
+<script src="history-backfill.js?v=6900"></script>
+<script src="app.js?v=6900"></script>
 </body>
 </html>
