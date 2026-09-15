@@ -4070,26 +4070,51 @@ app.get("/api/history", async (req, res) => {
   });
 });
 
+function clearHistoryByTimeframe(dateValue, timeframeValue) {
+  const date = validDateKey(dateValue) || saoPauloDateKey();
+  const timeframe = normalizeHistoryFilter(timeframeValue, ["ALL","M1","M5"], "ALL");
+  const activeIds = new Set(
+    Object.values(engines)
+      .flatMap(e=>[e.operation?.id,e.queuedDirect?.id])
+      .filter(Boolean)
+      .map(String)
+  );
+
+  const before = rowsForDate(date);
+  const shouldDelete = row => {
+    if (!row?.id || activeIds.has(String(row.id))) return false;
+    const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
+    return historyRowDateKey(row) === date && (timeframe === "ALL" || rowTf === timeframe);
+  };
+
+  const removedIds = new Set(before.filter(shouldDelete).map(row=>String(row.id)));
+  history = history.filter(row => !removedIds.has(String(row?.id || "")));
+
+  const remaining = before.filter(row => !removedIds.has(String(row?.id || "")));
+  const file = dailyHistoryFile(date);
+  try {
+    if (remaining.length) writeDailyHistory(date, remaining);
+    else if (file && fs.existsSync(file)) fs.unlinkSync(file);
+  } catch (_) {}
+
+  historyResetOperationId = null;
+  saveState();
+
+  return {
+    ok:true,
+    removed:removedIds.size,
+    date,
+    timeframe,
+    operationPreserved:[...activeIds].some(id=>remaining.some(row=>String(row?.id||"")===id)),
+    preservedIds:[...activeIds]
+  };
+}
+
 app.post("/api/history/clear", (req, res) => {
   if (String(req.body?.confirm || "") !== "CLEAR_HISTORY") {
     return res.status(400).json({ ok: false, error: "confirmation_required" });
   }
-  const date = validDateKey(req.body?.date) || saoPauloDateKey();
-  const activeIds = new Set(Object.values(engines).flatMap(e=>[e.operation?.id,e.queuedDirect?.id]).filter(Boolean).map(String));
-  const before = rowsForDate(date);
-  history = history.filter(row => historyRowDateKey(row) !== date || activeIds.has(String(row?.id || "")));
-  const file = dailyHistoryFile(date);
-  try { if (file && fs.existsSync(file)) fs.unlinkSync(file); } catch (_) {}
-  for (const engine of Object.values(engines)) {
-    const op = engine.operation;
-    if (op?.id && historyRowDateKey({ ...op, direct: op.direct }) === date) {
-      const rec = history.find(x => String(x?.id) === String(op.id));
-      if (rec) archiveHistoryRecord(rec);
-    }
-  }
-  historyResetOperationId = null;
-  saveState();
-  res.json({ ok: true, removed: before.filter(x => !activeIds.has(String(x?.id || ""))).length, date, operationPreserved: activeIds.size > 0 });
+  res.json(clearHistoryByTimeframe(req.body?.date, req.body?.timeframe || "ALL"));
 });
 
 app.get("/api/stats", (req, res) => {
@@ -4170,7 +4195,7 @@ function userSnapshot(prefs) {
   });
   return {
     nexus:"online",
-    version:"3.20.49",
+    version:"3.20.50",
     module:"Isolated timeframe/market/recovery engines",
     connected,
     time:now(),
@@ -4320,6 +4345,14 @@ app.get("/web-api/history",async(req,res)=>{
     hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays()});
 });
 
+app.post("/web-api/history/clear",async(req,res)=>{
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  if(String(req.body?.confirm||"")!=="CLEAR_HISTORY")return res.status(400).json({ok:false,error:"confirmation_required"});
+  const prefs=getUserPrefs(user.uid);
+  const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
+  res.set("Cache-Control","no-store").json(clearHistoryByTimeframe(req.body?.date,timeframe));
+});
+
 const ACCOUNT_LEDGER_FILE=path.join(DATA_DIR,"nexus-device-accounts.json");
 let accountBindings={};
 try {
@@ -4341,7 +4374,7 @@ app.post("/api/account/device/bind",async(req,res)=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.20.49 — Single signal per profile slot ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.20.50 — Timeframe-scoped history clear ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
