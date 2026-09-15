@@ -1657,8 +1657,8 @@ function directInverseCandidate(o) {
   };
 }
 
-function recentPendingOperationForActiveProfile() {
-  if (!activeEngineKey) return null;
+function recentPendingRowsForActiveProfile() {
+  if (!activeEngineKey) return [];
   const tf = strategyTimeframe();
   const maxAge = tf === "M5" ? 30 * M1 : 12 * M1;
   const cutoff = now() - maxAge;
@@ -1667,17 +1667,54 @@ function recentPendingOperationForActiveProfile() {
       row &&
       String(row.profileKey || "") === String(activeEngineKey) &&
       String(row.result || "PENDING").toUpperCase() === "PENDING" &&
-      String(row.status || "").toUpperCase() !== "FINALIZED" &&
+      !["FINALIZED","CANCELLED"].includes(String(row.status || "").toUpperCase()) &&
       Number(row.createdAt || row.direct?.generatedAt || row.direct?.entryAt || 0) >= cutoff &&
       row.direct
     )
-    .sort((a,b)=>Number(b.direct?.entryAt||b.createdAt||0)-Number(a.direct?.entryAt||a.createdAt||0))[0] || null;
+    .sort((a,b)=>Number(a.direct?.entryAt||a.createdAt||0)-Number(b.direct?.entryAt||b.createdAt||0));
+}
+
+function cancelOverlappingPendingRecord(op, keepId) {
+  if (!op?.id || String(op.id) === String(keepId)) return false;
+  const cancelled = {
+    ...op,
+    status: "CANCELLED",
+    finalResult: "VOID",
+    finalizedAt: now(),
+    awaitingData: false,
+    reason: "overlapping_sequence_cancelled"
+  };
+  recordOperationObject(cancelled);
+  return true;
 }
 
 function restorePendingOperationForActiveProfile() {
-  if (operation) return true;
-  const row = recentPendingOperationForActiveProfile();
-  if (!row) return false;
+  const rows = recentPendingRowsForActiveProfile();
+  if (!rows.length) return Boolean(operation);
+
+  // A sequência mais antiga ainda PENDING é a autoridade. Um DIRECT posterior
+  // criado antes de ela finalizar é inválido e não pode tomar o lugar dela.
+  const row = rows[0];
+  const keepId = String(row.id);
+
+  if (operation && String(operation.id) !== keepId) {
+    const currentEntry = Number(operation.direct?.entryAt || operation.createdAt || 0);
+    const keepEntry = Number(row.direct?.entryAt || row.createdAt || 0);
+    if (!keepEntry || (currentEntry && currentEntry <= keepEntry)) return true;
+    cancelOverlappingPendingRecord(operation, keepId);
+    operation = null;
+  }
+
+  // Remove do histórico qualquer segundo PENDING recente que tenha nascido
+  // enquanto a sequência escolhida ainda estava aberta.
+  for (const extra of rows.slice(1)) {
+    cancelOverlappingPendingRecord({
+      ...extra,
+      finalResult: null
+    }, keepId);
+  }
+
+  if (operation && String(operation.id) === keepId) return true;
 
   operation = {
     id: row.id,
@@ -1700,7 +1737,7 @@ function restorePendingOperationForActiveProfile() {
     waitG2Since: row.waitG2Since || row.g1?.expiryAt || null
   };
   saveState();
-  console.warn(`NEXUS ${strategyTimeframe()} • operação PENDING restaurada antes de novo DIRECT: ${operation.id}`);
+  console.warn(`NEXUS ${strategyTimeframe()} • sequência PENDING restaurada e exclusividade aplicada: ${operation.id}`);
   return true;
 }
 
