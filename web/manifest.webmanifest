@@ -1,1 +1,13 @@
-{"name":"NEXUS Binary","short_name":"NEXUS","start_url":"/","display":"standalone","background_color":"#050b14","theme_color":"#07101c"}
+{
+  "id":"/",
+  "name":"NEXUS Binary",
+  "short_name":"NEXUS",
+  "description":"NEXUS Binary Intelligence",
+  "start_url":"/",
+  "scope":"/",
+  "display":"standalone",
+  "orientation":"portrait",
+  "background_color":"#050b14",
+  "theme_color":"#07101c",
+  "lang":"pt-BR"
+}
