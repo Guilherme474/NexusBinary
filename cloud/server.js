@@ -876,8 +876,14 @@ function loadState() {
           const [tf,mode] = destKey.split(":");
           const base = ensureProfileEngine({timeframe:tf,marketMode:mode,recovery:"G2"});
           engines[destKey] = {...base,...src,prefs:{timeframe:tf,marketMode:mode,recovery:"G2"}};
-          if (engines[destKey].operation) engines[destKey].operation.recoveryMode = "G2";
-          if (engines[destKey].queuedDirect) engines[destKey].queuedDirect.recoveryMode = "G2";
+          if (engines[destKey].operation) {
+            engines[destKey].operation.recoveryMode = "G2";
+            engines[destKey].operation.profileKey = destKey;
+          }
+          if (engines[destKey].queuedDirect) {
+            engines[destKey].queuedDirect.recoveryMode = "G2";
+            engines[destKey].queuedDirect.profileKey = destKey;
+          }
           if (String(engines[destKey].operation?.status || "").toUpperCase() === "FINALIZED") engines[destKey].operation = null;
         }
         for (const tf of ["M1", "M5"]) {
