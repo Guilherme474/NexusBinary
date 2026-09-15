@@ -76,6 +76,60 @@ async function getFcmAccessToken() {
   return fcmAccessToken;
 }
 
+let firestoreAccessToken=null;
+let firestoreAccessTokenExpiresAt=0;
+async function getFirestoreAccessToken(){
+  if(firestoreAccessToken&&Date.now()<firestoreAccessTokenExpiresAt-60000)return firestoreAccessToken;
+  const sa=readFirebaseServiceAccount();
+  if(!sa?.client_email||!sa?.private_key||!sa?.project_id)return null;
+  const nowSec=Math.floor(Date.now()/1000);
+  const header=base64Url(JSON.stringify({alg:"RS256",typ:"JWT"}));
+  const claims=base64Url(JSON.stringify({
+    iss:sa.client_email,
+    scope:"https://www.googleapis.com/auth/datastore",
+    aud:"https://oauth2.googleapis.com/token",
+    iat:nowSec,
+    exp:nowSec+3600
+  }));
+  const unsigned=`${header}.${claims}`;
+  const signer=crypto.createSign("RSA-SHA256");signer.update(unsigned);signer.end();
+  const signature=signer.sign(sa.private_key,"base64").replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
+  const assertion=`${unsigned}.${signature}`;
+  const form=new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion}).toString();
+  const token=await httpsJson("https://oauth2.googleapis.com/token",{
+    headers:{"Content-Type":"application/x-www-form-urlencoded","Content-Length":Buffer.byteLength(form)}
+  },form);
+  firestoreAccessToken=token.access_token;
+  firestoreAccessTokenExpiresAt=Date.now()+Number(token.expires_in||3600)*1000;
+  return firestoreAccessToken;
+}
+function firestoreScalar(v){
+  if(!v||typeof v!=="object")return null;
+  if(Object.prototype.hasOwnProperty.call(v,"booleanValue"))return Boolean(v.booleanValue);
+  if(Object.prototype.hasOwnProperty.call(v,"stringValue"))return String(v.stringValue);
+  if(Object.prototype.hasOwnProperty.call(v,"integerValue"))return Number(v.integerValue);
+  if(Object.prototype.hasOwnProperty.call(v,"doubleValue"))return Number(v.doubleValue);
+  if(Object.prototype.hasOwnProperty.call(v,"timestampValue"))return Date.parse(v.timestampValue);
+  if(Object.prototype.hasOwnProperty.call(v,"nullValue"))return null;
+  return null;
+}
+async function firestoreDocument(collection,docId){
+  const sa=readFirebaseServiceAccount();
+  if(!sa?.project_id)return null;
+  const accessToken=await getFirestoreAccessToken();
+  if(!accessToken)return null;
+  const url=`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/databases/(default)/documents/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}`;
+  try{
+    const doc=await httpsJson(url,{method:"GET",headers:{Authorization:`Bearer ${accessToken}`}});
+    const out={};
+    for(const [k,v] of Object.entries(doc?.fields||{}))out[k]=firestoreScalar(v);
+    return out;
+  }catch(err){
+    if(/^HTTP 404\b/.test(String(err?.message||"")))return null;
+    throw err;
+  }
+}
+
 function nexusEntryTime(epochMs) {
   try {
     return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(Number(epochMs)));
