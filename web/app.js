@@ -1963,10 +1963,12 @@ async function nexusRefreshAdmin(user){
 function nexusHasAdminAccess(){return nexusIsAdmin===true||localStorage.getItem('nexusAdminV1')==='1'}
 function accessPaintAccount(){
   const a=accessAccount(),t=accessTrial(),isAdmin=nexusHasAdminAccess();
+  const accessType=String(t?.accessType||'').toUpperCase();
+  const premium=accessType==='SUBSCRIPTION';
   if($('nexusAccountEmail'))$('nexusAccountEmail').textContent=a?.email||'Conta NEXUS';
-  if($('nexusAccountStatus'))$('nexusAccountStatus').textContent=isAdmin?'Administrador • acesso permanente':(t?.startedAt?'Teste ativado':'Conta autenticada');
+  if($('nexusAccountStatus'))$('nexusAccountStatus').textContent=isAdmin?'Administrador • acesso permanente':premium?'Assinatura ativa':(t?.startedAt?'Teste ativado':'Conta autenticada');
   if($('nexusAccountBadge')){
-    $('nexusAccountBadge').textContent=isAdmin?'ADMIN':(t?.startedAt?'TESTE':'CONTA');
+    $('nexusAccountBadge').textContent=isAdmin?'ADMIN':premium?'PREMIUM':(t?.startedAt?'TESTE':'CONTA');
     $('nexusAccountBadge').classList.toggle('is-admin',isAdmin);
   }
   if(a?.email&&$('accessLoginEmail')&&!$('accessLoginEmail').value)$('accessLoginEmail').value=a.email;
@@ -2018,6 +2020,10 @@ async function accessCreateAccount(){
         try{await cred.user.delete()}catch(e){try{await nexusFirebaseAuth.signOut()}catch(_){} }
         toast('Este aparelho já está vinculado a outra conta NEXUS. Entre na conta original ou recupere a senha.');accessSwitchPane('login');return;
       }
+      if(binding.error==='account_device_limit_reached'){
+        try{await cred.user.delete()}catch(e){try{await nexusFirebaseAuth.signOut()}catch(_){} }
+        toast('Esta conta atingiu o limite de dispositivos permitidos.');accessSwitchPane('login');return;
+      }
       toast('Não foi possível validar o aparelho agora. Verifique a internet e tente entrar novamente.');return;
     }
     accessSaveAccount({uid:cred.user.uid,name,email:cred.user.email||email,createdAt:Date.now()});
@@ -2040,10 +2046,10 @@ window.NexusAccountBindResult=function(raw){
   let result={ok:false,error:'invalid_response'};
   try{result=typeof raw==='string'?JSON.parse(raw):raw||result}catch(e){}
   const done=nexusAccountBindResolver;nexusAccountBindResolver=null;if(done){done(result);return}
-  if(result.error==='secondary_account_not_allowed'){
+  if(result.error==='secondary_account_not_allowed'||result.error==='account_device_limit_reached'){
     localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);accessPauseCloud();accessSetGate(true);accessSwitchPane('login');
     try{if(nexusFirebaseAuth)nexusFirebaseAuth.signOut()}catch(e){}
-    toast('Este aparelho pertence a outra conta NEXUS. Entre na conta original ou recupere a senha.');
+    toast(result.error==='account_device_limit_reached'?'Esta conta atingiu o limite de dispositivos permitidos.':'Este aparelho pertence a outra conta NEXUS. Entre na conta original ou recupere a senha.');
   }
 };
 async function accessLogin(){
