@@ -1,0 +1,107 @@
+name: Fix NEXUS result confirmation
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/fix-result-confirmation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch-server:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Patch server result timeout handling
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path('cloud/server.js')
+          s = p.read_text(encoding='utf-8')
+
+          old_m1 = '''  // Não transforma ausência de dados em LOSS. Depois da tolerância, encerra como DRAW
+  // técnico para liberar a máquina de estados e não bloquear os próximos slots.
+  if (t >= expiryAt + OPERATION_DATA_TIMEOUT_MS) {
+    console.warn(
+      `NEXUS • operação destravada sem dados suficientes: ${stage.asset} ` +
+      `(${operation.status})`
+    );
+    finalize("DRAW", "result_data_timeout");
+    return true;
+  }
+'''
+          new_m1 = '''  // Ausência/atraso de candle NÃO é resultado. Mantém PENDING e continua
+  // buscando o histórico até existir referência + candle de resultado válidos.
+  // DRAW só pode nascer de preços realmente iguais em tradeResult().
+  if (t >= expiryAt + OPERATION_DATA_TIMEOUT_MS) {
+    if (!operation.resultDataWaitingSince) operation.resultDataWaitingSince = t;
+    operation.resultDataStatus = "AWAITING_CONFIRMED_CANDLES";
+    recordOperation();
+    if (t - lastOperationHistoryRequestAt >= OPERATION_HISTORY_RETRY_INTERVAL_MS) {
+      lastOperationHistoryRequestAt = t;
+      requestOperationHistory(stage.asset);
+    }
+    if (t - Number(operation.lastResultReconnectAt || 0) >= FEED_RECONNECT_COOLDOWN_MS) {
+      operation.lastResultReconnectAt = t;
+      forceIqReconnect("result_candle_missing");
+    }
+    return false;
+  }
+'''
+
+          old_m5 = '''  // Se os candles necessários não chegarem, não deixa uma operação antiga
+  // bloquear o motor M5 indefinidamente. DRAW técnico libera a máquina de estados.
+  if (t >= expiryAt + OPERATION_DATA_TIMEOUT_MS) {
+    console.warn(
+      `NEXUS M5 • operação destravada sem dados suficientes: ${stage.asset} ` +
+      `(${operation.status})`
+    );
+    finalize("DRAW", "m5_result_data_timeout");
+    return true;
+  }
+'''
+          new_m5 = '''  // Ausência/atraso de candle NÃO é resultado. Mantém PENDING e continua
+  // buscando o histórico M5 até confirmar os preços. DRAW só é empate real.
+  if (t >= expiryAt + OPERATION_DATA_TIMEOUT_MS) {
+    if (!operation.resultDataWaitingSince) operation.resultDataWaitingSince = t;
+    operation.resultDataStatus = "AWAITING_CONFIRMED_CANDLES";
+    recordOperation();
+    if (t - lastOperationHistoryRequestAt >= OPERATION_HISTORY_RETRY_INTERVAL_MS) {
+      lastOperationHistoryRequestAt = t;
+      requestOperationHistory(stage.asset);
+    }
+    if (t - Number(operation.lastResultReconnectAt || 0) >= FEED_RECONNECT_COOLDOWN_MS) {
+      operation.lastResultReconnectAt = t;
+      forceIqReconnect("m5_result_candle_missing");
+    }
+    return false;
+  }
+'''
+
+          if old_m1 not in s:
+            raise SystemExit('M1 timeout block not found; refusing unsafe patch')
+          if old_m5 not in s:
+            raise SystemExit('M5 timeout block not found; refusing unsafe patch')
+
+          s = s.replace(old_m1, new_m1, 1).replace(old_m5, new_m5, 1)
+          s = s.replace('version: "3.20.41",', 'version: "3.20.46",', 1)
+          s = s.replace('cloudVersion: "3.20.41",', 'cloudVersion: "3.20.46",', 1)
+          s = s.replace('version: "3.20.43",', 'version: "3.20.46",', 1)
+          s = s.replace('NEXUS Cloud v3.20.43 — M5 Native Candle Trigger', 'NEXUS Cloud v3.20.46 — Confirmed Result Candles', 1)
+          p.write_text(s, encoding='utf-8')
+      - name: Validate JavaScript syntax
+        run: node --check cloud/server.js
+      - name: Commit patch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cloud/server.js
+          git diff --cached --quiet && exit 0
+          git commit -m "Require confirmed candles before publishing operation result"
+          git push origin main
