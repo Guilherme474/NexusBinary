@@ -77,6 +77,7 @@ for(const tf of ['M1','M5']){
   for(const mode of ['OTC','REGULAR','BOTH']){
     for(const viewRecovery of ['NONE','G1','G2']){
       context.input={timeframe:tf,marketMode:mode,recovery:viewRecovery};
+      context.caseIndex=cases;
       run(`{
         const prefs=setUserPrefs('alice',input);
         assert.equal(prefs.recovery,input.recovery);
@@ -91,7 +92,7 @@ for(const tf of ['M1','M5']){
         const allowed=input.marketMode==='REGULAR'?'TEST':'TEST-OTC';
         const disallowed=input.marketMode==='REGULAR'?'TEST-OTC':'TEST';
 
-        const entryAt=Math.floor(testTime/strategyDuration())*strategyDuration()+strategyDuration()+cases*strategyDuration();
+        const entryAt=Math.floor(testTime/strategyDuration())*strategyDuration()+strategyDuration()+caseIndex*strategyDuration();
         const started=startDirect({generatedAt:testTime,entryAt,timeframe:input.timeframe},candidate(allowed));
         assert.equal(started,true,'start direct '+profileKey(input));
         assert(operation,'operation exists');
@@ -116,7 +117,7 @@ for(const tf of ['M1','M5']){
 
         // Canonical G2 row projects correctly for NONE/G1/G2.
         const row={
-          id:'projection-'+cases,profileKey:profileKey(input),timeframe:input.timeframe,
+          id:'projection-'+caseIndex,profileKey:profileKey(input),timeframe:input.timeframe,
           asset:allowed,isOtc:allowed.endsWith('-OTC'),market:allowed.endsWith('-OTC')?'OTC':'REGULAR',
           result:'WIN_G2',direct:{result:'LOSS'},g1:{result:'LOSS'},g2:{result:'WIN'}
         };
