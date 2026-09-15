@@ -1,1 +1,434 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050b14"><title>NEXUS Binary</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script></head><body><div class="app-shell"><header class="top"><div class="brand"><div class="logo">N</div><div><small>BINARY INTELLIGENCE</small><h1>NEXUS <b>•</b></h1></div></div><div class="top-actions"><span id="connection" class="connection">DESCONECTADO</span><button class="bell">♧</button></div></header><section id="login" class="access"><div class="access-logo">N</div><p class="kicker">BINARY INTELLIGENCE</p><h2>Bem-vindo ao NEXUS</h2><p class="muted">Entre com sua conta para acessar a inteligência NEXUS.</p><label>E-MAIL</label><input id="email" type="email" autocomplete="email" placeholder="seu@email.com"><label>SENHA</label><input id="password" type="password" autocomplete="current-password" placeholder="••••••••"><button id="loginBtn" class="primary">ENTRAR</button><p id="loginError" class="error"></p></section><main id="dashboard" hidden><section class="view active" id="radarView"><div class="scanner-head"><span class="pulse"></span><strong>SCANNER ATIVO</strong><span class="cloud">NEXUS CLOUD</span></div><article class="hero-card"><div class="signal-head"><div class="signal-icon">◆</div><h2 id="signalTitle">SEM<br>OPORTUNIDADES</h2><span class="pill">M1</span><span class="pill">--%</span><span class="wait">AGUARDAR</span></div><div class="next"><div><small>PRÓXIMA ENTRADA</small><strong id="entry">--:--</strong></div><div><small>PRÓXIMA LEITURA</small><strong>00:30</strong></div></div><div class="info"><small>STATUS</small><strong id="status">Analisando Gráfico...</strong></div><div class="split"><div><small>EXPIRAÇÃO</small><strong>1 minuto</strong></div><div><small>REFERÊNCIA</small><strong>--</strong></div></div><div class="chart"><svg viewBox="0 0 600 190" preserveAspectRatio="none"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16d8f2" stop-opacity=".28"/><stop offset="1" stop-color="#16d8f2" stop-opacity="0"/></linearGradient></defs><path d="M0 150 L40 130 L80 145 L120 120 L160 128 L200 90 L240 100 L280 60 L320 72 L360 110 L400 122 L440 116 L480 140 L520 85 L560 72 L600 82 L600 190 L0 190Z" fill="url(#g)"/><polyline points="0,150 40,130 80,145 120,120 160,128 200,90 240,100 280,60 320,72 360,110 400,122 440,116 480,140 520,85 560,72 600,82" fill="none" stroke="#26d6ef" stroke-width="4"/></svg></div><div class="indicators"><span><i></i>Tendência <b>--</b></span><span><i></i>Momentum <b>--</b></span><span><i class="yellow"></i>RSI <b>--</b></span><span><i></i>Confirmação <b>--</b></span></div><p class="waiting">Aguardando sinal</p></article><article class="sub-card"><p class="kicker">RADAR AUTOMÁTICO</p><h3>Monitoramento em tempo real</h3><p class="muted">O NEXUS Cloud analisa os ativos e envia apenas oportunidades compatíveis com sua configuração.</p></article></section><section class="view" id="historyView"><div class="page-title"><div><p class="kicker">OPERAÇÕES</p><h2>Histórico</h2></div><button>Limpar dia</button></div><article class="filter-card"><small>DATA DO HISTÓRICO</small><strong>15/09/2026⌄</strong></article><div class="filter-grid"><article><small>TIMEFRAME</small><strong>M1</strong></article><article><small>RECUPERAÇÃO</small><strong>G2</strong></article></div><div class="tabs"><button class="on">Todos</button><button>Mercado</button><button>OTC</button></div><article class="score-card" id="score">WIN 0 • LOSS 0 • PLACAR 0 x 0</article><div id="history" class="history-list"></div></section><section class="view" id="performanceView"><div class="page-title"><div><p class="kicker">ANÁLISE</p><h2>Performance</h2></div></div><article class="hero-card"><p class="kicker">DESEMPENHO NEXUS</p><h2>Estatísticas da estratégia</h2><p class="muted">Resultados sincronizados diretamente com o NEXUS Cloud.</p><div class="metric-grid"><div><small>WIN RATE</small><strong>--%</strong></div><div><small>OPERAÇÕES</small><strong>--</strong></div><div><small>WIN</small><strong class="green">--</strong></div><div><small>LOSS</small><strong class="pink">--</strong></div></div></article></section><section class="view" id="settingsView"><div class="page-title"><div><p class="kicker">NEXUS</p><h2>Ajustes</h2></div></div><article class="hero-card"><p class="kicker">ESTRATÉGIA</p><h3>Fonte de mercado</h3><select id="market"><option value="OTC">Somente OTC</option><option value="REGULAR">Somente Mercado</option><option value="ALL">Todos</option></select><div class="setting-row"><span>Timeframe</span><b>M1</b></div><div class="setting-row"><span>Recuperação</span><b>G2</b></div></article><article class="sub-card"><p class="kicker">ACESSO</p><h3>Conta NEXUS</h3><p class="muted">Sua sessão e preferências ficam sincronizadas com o Cloud.</p></article></section></main><nav id="bottomNav" class="bottom-nav" hidden><button data-view="radar" class="active"><span>⌂</span>Radar</button><button data-view="history"><span>▥</span>Histórico</button><button data-view="performance"><span>↗</span>Performance</button><button data-view="settings"><span>⚙</span>Ajustes</button></nav></div><script src="app.js"></script><script>const nav=document.getElementById('bottomNav');const login=document.getElementById('login');const dash=document.getElementById('dashboard');const obs=new MutationObserver(()=>{nav.hidden=dash.hidden});obs.observe(dash,{attributes:true});document.querySelectorAll('.bottom-nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.bottom-nav button').forEach(x=>x.classList.remove('active'));b.classList.add('active');document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));document.getElementById(b.dataset.view+'View').classList.add('active')});</script></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" name="viewport"/>
+<meta content="#05070d" name="theme-color"/>
+<title>NEXUS Binary</title>
+<link rel="manifest" href="manifest.webmanifest">
+
+<link href="styles.css?v=6736" rel="stylesheet"/></head>
+<body class="nexus-booting access-locked">
+<div class="ambient ambient-a"></div>
+<div class="ambient ambient-b"></div>
+<div class="noise"></div>
+<!-- NEXUS ACCESS & TRIAL • prévia local preparada para Firebase -->
+<div aria-label="Acesso NEXUS" class="access-gate auth-pending" id="accessGate">
+  <div class="access-auth-loading" id="accessAuthLoading">
+    <div class="access-auth-brand" aria-label="Binary Intelligence NEXUS">
+      <div class="brand-mark access-auth-brand-mark">
+        <svg aria-hidden="true" role="img" viewbox="0 0 72 72">
+          <defs>
+            <lineargradient gradientunits="userSpaceOnUse" id="nexusBootSilver" x1="10" x2="45" y1="10" y2="55">
+              <stop offset="0" stop-color="#FFFFFF"></stop><stop offset=".5" stop-color="#CBD3DB"></stop><stop offset="1" stop-color="#657280"></stop>
+            </lineargradient>
+            <lineargradient gradientunits="userSpaceOnUse" id="nexusBootBlue" x1="25" x2="62" y1="25" y2="62">
+              <stop offset="0" stop-color="#27BAFF"></stop><stop offset=".55" stop-color="#087CFF"></stop><stop offset="1" stop-color="#2544D8"></stop>
+            </lineargradient>
+          </defs>
+          <path d="M13 56V21L28 12L48 25V37L28 24L24 27V56Z" fill="url(#nexusBootSilver)"></path>
+          <path d="M24 37L44 50L51 46V19L59 25V54L44 63L24 50Z" fill="url(#nexusBootBlue)"></path>
+          <path d="M24 27L28 24L44 35V46L24 33Z" fill="#0B1724"></path>
+        </svg>
+      </div>
+      <div class="access-auth-brand-copy"><div class="eyebrow">BINARY INTELLIGENCE</div><div class="brand">NEXUS<span>•</span></div></div>
+    </div>
+    <div class="access-auth-spinner"></div><div class="access-auth-text">Verificando acesso…</div>
+  </div>
+<div class="access-shell">
+<header class="access-topbar">
+<div class="brand-wrap">
+<div aria-label="Nexus" class="brand-mark">
+<svg aria-hidden="true" role="img" viewbox="0 0 72 72">
+<defs>
+<lineargradient gradientunits="userSpaceOnUse" id="nexusAccessSilver" x1="10" x2="45" y1="10" y2="55">
+<stop offset="0" stop-color="#FFFFFF"></stop>
+<stop offset=".5" stop-color="#CBD3DB"></stop>
+<stop offset="1" stop-color="#657280"></stop>
+</lineargradient>
+<lineargradient gradientunits="userSpaceOnUse" id="nexusAccessBlue" x1="25" x2="62" y1="25" y2="62">
+<stop offset="0" stop-color="#27BAFF"></stop>
+<stop offset=".55" stop-color="#087CFF"></stop>
+<stop offset="1" stop-color="#2544D8"></stop>
+</lineargradient>
+</defs>
+<path d="M13 56V21L28 12L48 25V37L28 24L24 27V56Z" fill="url(#nexusAccessSilver)"></path>
+<path d="M24 37L44 50L51 46V19L59 25V54L44 63L24 50Z" fill="url(#nexusAccessBlue)"></path>
+<path d="M24 27L28 24L44 35V46L24 33Z" fill="#0B1724"></path>
+</svg>
+</div>
+<div><div class="eyebrow">BINARY INTELLIGENCE</div><div class="brand">NEXUS<span>•</span></div></div>
+</div>
+<div class="access-secure"><i></i><span>ACESSO PROTEGIDO</span></div>
+</header>
+<div class="access-scroll">
+<section class="access-view active" id="accessHome">
+<div class="access-hero glass">
+<div class="access-live"><i></i>NEXUS CLOUD ACCESS</div>
+<h1>Inteligência.<br/><em>Precisão. Controle.</em></h1>
+<p>Seu acesso ao ecossistema NEXUS começa aqui.</p>
+<div class="access-mini-grid">
+<div><span>⌁</span><b>Radar NEXUS</b><small>Análise contínua</small></div>
+<div><span>◎</span><b>Sinais filtrados</b><small>Entradas validadas</small></div>
+<div><span>◈</span><b>Acesso individual</b><small>Conta protegida</small></div>
+</div>
+</div>
+<div class="access-auth glass">
+<div class="access-tabs">
+<button class="active" id="accessLoginTab" type="button">ENTRAR</button>
+<button id="accessSignupTab" type="button">CRIAR CONTA</button>
+</div>
+<div class="access-pane active" id="accessLoginPane">
+<span class="access-kicker">ÁREA RESTRITA</span>
+<h2>Bem-vindo ao NEXUS</h2>
+<p>Entre com sua conta para acessar a plataforma.</p>
+<label>E-mail</label>
+<div class="access-field"><input autocomplete="email" id="accessLoginEmail" placeholder="seuemail@exemplo.com" type="email"/><span>✉</span></div>
+<label>Senha</label>
+<div class="access-field"><input autocomplete="current-password" id="accessLoginPassword" placeholder="Digite sua senha" type="password"/><button class="access-eye" data-password="accessLoginPassword" type="button">◉</button></div>
+<div class="access-form-tools">
+<label class="access-check"><input checked="" id="accessRemember" type="checkbox"/> Manter conectado</label>
+<button class="access-link" id="accessForgot" type="button">ESQUECI MINHA SENHA</button>
+</div>
+<button class="access-primary" id="accessLoginBtn" type="button">ENTRAR NO NEXUS <b>→</b></button>
+<div class="access-or"><span>novo por aqui?</span></div>
+<button class="access-secondary" id="accessGoSignup" type="button">CRIAR MINHA CONTA</button>
+<button aria-label="Criar conta para testar o NEXUS por 2 dias grátis" class="access-trial-hint" id="accessTrialSignupBtn" type="button">
+<span class="access-trial-icon">2</span>
+<span class="access-trial-copy"><b>2 dias grátis</b><small>Crie sua conta para liberar o teste.</small></span>
+<span class="access-trial-arrow">→</span>
+</button>
+</div>
+<div class="access-pane" id="accessSignupPane">
+<span class="access-kicker">NOVO ACESSO</span>
+<h2>Crie sua conta</h2>
+<p>Faça seu cadastro. Criar a conta não inicia o período grátis.</p>
+<label>Nome</label>
+<div class="access-field"><input autocomplete="name" id="accessSignupName" placeholder="Seu nome" type="text"/><span>◇</span></div>
+<label>E-mail</label>
+<div class="access-field"><input autocomplete="email" id="accessSignupEmail" placeholder="seuemail@exemplo.com" type="email"/><span>✉</span></div>
+<label>Senha</label>
+<div class="access-field"><input autocomplete="new-password" id="accessSignupPassword" placeholder="Crie uma senha" type="password"/><button class="access-eye" data-password="accessSignupPassword" type="button">◉</button></div>
+<label>Confirmar senha</label>
+<div class="access-field"><input autocomplete="new-password" id="accessSignupConfirm" placeholder="Digite novamente" type="password"/><button class="access-eye" data-password="accessSignupConfirm" type="button">◉</button></div>
+<div class="access-info"><i>◇</i><span><b>Cadastro separado do teste.</b> Após criar a conta, você escolhe quando ativar os 2 dias.</span></div>
+<button class="access-primary" id="accessCreateBtn" type="button">CRIAR CONTA <b>→</b></button>
+<div class="access-or"><span>já possui conta?</span></div>
+<button class="access-secondary" id="accessGoLogin" type="button">VOLTAR PARA ENTRAR</button>
+</div>
+</div>
+</section>
+<section class="access-view" id="accessTrial">
+<div class="access-trial glass">
+<button class="access-back" id="accessTrialBack" type="button">← VOLTAR</button>
+<div class="access-trial-head">
+<div class="access-live green"><i></i>TESTE GRATUITO NEXUS</div>
+<h2>Conheça o NEXUS<br/><em>por 2 dias.</em></h2>
+<p id="accessTrialAccount">Conta pronta para ativação.</p>
+</div>
+<div class="access-days">
+<strong>2</strong>
+<div><b>DIAS DE ACESSO GRÁTIS</b><span>A contagem começa somente após a ativação.</span></div>
+</div>
+<div class="access-trial-features">
+<div><i>✓</i><span><b>Radar automático</b><small>Acompanhe as oportunidades selecionadas pelo NEXUS.</small></span></div>
+<div><i>✓</i><span><b>Sinais em tempo real</b><small>Direção, horário, expiração, força e status.</small></span></div>
+<div><i>✓</i><span><b>Histórico e performance</b><small>WIN, LOSS, G1 e estatísticas da operação.</small></span></div>
+<div><i>✓</i><span><b>Experiência completa</b><small>Use o fluxo principal antes de escolher um plano.</small></span></div>
+</div>
+<div class="access-rule"><i>◇</i><span>Esta versão já deixa o fluxo pronto para o controle por servidor. A validação real de conta, dispositivo e prazo será ligada ao Firebase na próxima etapa.</span></div>
+<button class="access-primary" id="accessActivateTrial" type="button">ATIVAR MEUS 2 DIAS GRÁTIS <b>→</b></button>
+<button class="access-secondary access-view-plans" id="accessViewPlans" type="button">VER PLANOS E PREÇOS</button>
+<button class="access-text-action" id="accessTrialLogin" type="button">VOLTAR AO LOGIN</button>
+</div>
+</section>
+<section class="access-view" id="accessActivated">
+<div class="access-success glass">
+<div class="access-success-icon">✓</div>
+<span class="access-kicker">ACESSO LIBERADO</span>
+<h2>Seu teste está pronto.</h2>
+<p>Você já pode entrar no NEXUS. Nesta prévia, a ativação é local; o prazo real será validado pelo servidor quando conectarmos o Firebase.</p>
+<div class="access-success-days"><b>2 DIAS</b><span>teste gratuito</span></div>
+<button class="access-primary" id="accessEnterApp" type="button">ENTRAR NO NEXUS <b>→</b></button>
+</div>
+</section>
+</div>
+<footer class="access-footer">NEXUS • BINARY INTELLIGENCE • ACCESS SYSTEM</footer>
+</div>
+</div>
+
+<div aria-hidden="true" class="subscription-overlay" id="subscriptionOverlay">
+  <div class="subscription-shell">
+    <header class="subscription-topbar">
+      <button aria-label="Voltar" class="subscription-back" id="subscriptionBack" type="button">←</button>
+      <div>
+        <span class="subscription-kicker">NEXUS PREMIUM</span>
+        <h2>Escolha seu plano</h2>
+      </div>
+      <span class="subscription-secure">ACESSO PREMIUM</span>
+    </header>
+
+    <div class="subscription-scroll">
+      <section class="subscription-hero glass">
+        <div class="subscription-live"><i></i>ACESSO COMPLETO AO NEXUS</div>
+        <h1>Seu Radar.<br/><em>Seu plano.</em></h1>
+        <p>Todos os planos liberam os mesmos recursos. Escolha apenas o período que faz mais sentido para você.</p>
+      </section>
+
+      <section class="subscription-plans">
+        <article class="subscription-plan glass" data-plan-card="monthly">
+          <div class="subscription-plan-head">
+            <div><span>MENSAL</span><h3>Flexível</h3></div>
+            <span class="subscription-plan-tag">SEM FIDELIDADE</span>
+          </div>
+          <div class="subscription-price"><strong>R$ 89,90</strong><span>/mês</span></div>
+          <p>Cobrança mensal para quem quer começar sem compromisso de longo prazo.</p>
+          <button class="subscription-plan-btn" data-plan="monthly" data-price="89.90" type="button">ASSINAR MENSAL <b>→</b></button>
+        </article>
+
+        <article class="subscription-plan glass" data-plan-card="quarterly">
+          <div class="subscription-plan-head">
+            <div><span>TRIMESTRAL</span><h3>Mais economia</h3></div>
+            <span class="subscription-save">ECONOMIZE R$ 29,80</span>
+          </div>
+          <div class="subscription-price"><strong>R$ 239,90</strong><span>/3 meses</span></div>
+          <div class="subscription-equivalent">equivale a R$ 79,97/mês</div>
+          <button class="subscription-plan-btn" data-plan="quarterly" data-price="239.90" type="button">ASSINAR TRIMESTRAL <b>→</b></button>
+        </article>
+<article class="subscription-plan subscription-featured glass" data-plan-card="annual">
+          <div class="subscription-best">MELHOR CUSTO-BENEFÍCIO</div>
+          <div class="subscription-plan-head">
+            <div><span>ANUAL</span><h3>Plano recomendado</h3></div>
+            <span class="subscription-save">ECONOMIZE R$ 328,90</span>
+          </div>
+          <div class="subscription-price"><strong>R$ 749,90</strong><span>/ano</span></div>
+          <div class="subscription-equivalent">equivale a R$ 62,49/mês</div>
+          <button class="subscription-plan-btn primary" data-plan="annual" data-price="749.90" type="button">ASSINAR ANUAL <b>→</b></button>
+        </article>
+      </section>
+
+      <section class="subscription-includes glass">
+        <span class="subscription-kicker">INCLUSO EM TODOS OS PLANOS</span>
+        <div class="subscription-feature-grid">
+          <div><i>✓</i><span><b>Radar M1 e M5</b><small>Análise contínua na nuvem</small></span></div>
+          <div><i>✓</i><span><b>Sem Gale, G1 e G2</b><small>Escolha sua recuperação</small></span></div>
+          <div><i>✓</i><span><b>Mercado, OTC ou Ambos</b><small>Filtro individual por conta</small></span></div>
+          <div><i>✓</i><span><b>Histórico e performance</b><small>Acompanhe os resultados do NEXUS</small></span></div>
+          <div><i>✓</i><span><b>Notificações em tempo real</b><small>Entradas e recuperações</small></span></div>
+          <div><i>✓</i><span><b>Acesso individual</b><small>Preferências separadas por conta</small></span></div>
+        </div>
+      </section>
+
+      <div class="subscription-note">
+        <b>Aviso</b>
+        <span>O NEXUS é uma ferramenta de análise e sinais. Resultados anteriores não garantem resultados futuros.</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="app-shell" id="app">
+<header class="topbar">
+<div class="brand-wrap">
+<div aria-label="Nexus" class="brand-mark">
+<svg aria-hidden="true" role="img" viewbox="0 0 72 72">
+<defs>
+<lineargradient gradientunits="userSpaceOnUse" id="nexusSilver" x1="10" x2="45" y1="10" y2="55">
+<stop offset="0" stop-color="#FFFFFF"></stop>
+<stop offset=".5" stop-color="#CBD3DB"></stop>
+<stop offset="1" stop-color="#657280"></stop>
+</lineargradient>
+<lineargradient gradientunits="userSpaceOnUse" id="nexusBlue" x1="25" x2="62" y1="25" y2="62">
+<stop offset="0" stop-color="#27BAFF"></stop>
+<stop offset=".55" stop-color="#087CFF"></stop>
+<stop offset="1" stop-color="#2544D8"></stop>
+</lineargradient>
+</defs>
+<path d="M13 56V21L28 12L48 25V37L28 24L24 27V56Z" fill="url(#nexusSilver)"></path>
+<path d="M24 37L44 50L51 46V19L59 25V54L44 63L24 50Z" fill="url(#nexusBlue)"></path>
+<path d="M24 27L28 24L44 35V46L24 33Z" fill="#0B1724"></path>
+</svg>
+</div>
+<div><div class="eyebrow">BINARY INTELLIGENCE</div><div class="brand">NEXUS<span>•</span></div></div>
+</div>
+<div class="status-cluster">
+<div class="top-clock"><b id="clock">--:--:--</b></div>
+<div class="pill" id="modePill"><i></i><span>RECONECTANDO</span></div>
+<button aria-label="Notificações" class="icon-btn" id="bellBtn">
+<svg viewbox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path></svg><span class="dot"></span>
+</button>
+</div>
+</header>
+<main>
+<section class="view active" id="home">
+<div class="home-status">
+<div class="status-live-dot"><span></span></div>
+<div class="status-copy"><b id="scannerTitle">SCANNER ATIVO</b><span id="scannerSubtitle"></span></div>
+<b class="feed-off" id="feedLabel">IQ OPTION</b>
+</div>
+<section class="signal-card glass wait signal-card-v36" id="signalCard">
+<div class="signal-top signal-top-v36">
+<div>
+<div class="asset-title"><span id="assetFlag">◆</span><b class="idle-name" id="assetName">SEM OPORTUNIDADES</b><small id="timeframe">M1</small><small id="assetPayout">--%</small></div>
+</div>
+<div class="direction-badge wait" id="directionBadge"><span>AGUARDAR</span></div>
+</div>
+<div class="entry-focus">
+<div class="entry-main">
+<span id="radarEntryLabel">PRÓXIMA ENTRADA</span>
+<b id="radarEntryTime">--:--</b>
+<small id="radarEntryMeta">Aguardando sinal válido</small>
+</div>
+<div class="entry-countdown">
+<span id="countdownLabel">PRÓXIMA LEITURA</span>
+<b id="countdown">00:42</b>
+</div>
+</div>
+<div class="signal-core">
+<div class="score-wrap">
+<div class="score-ring" id="scoreRing"><div class="score-inner"><b id="confidence">--</b><span>/100</span><small>FORÇA</small></div></div>
+</div>
+<div class="core-metrics">
+<div class="metric primary-state"><span>STATUS</span><b id="entryText">Analisando Gráfico...</b></div>
+<div class="metric"><span>EXPIRAÇÃO</span><b id="expiryText">5 minutos</b></div>
+<div class="metric"><span>REFERÊNCIA</span><b id="priceText">--</b></div>
+</div>
+</div>
+<div class="chart-panel chart-panel-v36">
+<div class="chart-head"><span id="chartLabel">PREÇO • IQ OPTION</span><span id="priceChange">--</span></div>
+<canvas height="140" id="priceChart"></canvas>
+</div>
+<div class="filters filters-v36">
+<div class="filter ok"><i></i><span>Tendência</span><b id="trendValue">--</b></div>
+<div class="filter ok"><i></i><span>Momentum</span><b id="momentumValue">--</b></div>
+<div class="filter neutral"><i></i><span>RSI</span><b id="rsiValue">--</b></div>
+<div class="filter ok"><i></i><span>Confirmação</span><b id="confirmValue">--</b></div>
+</div>
+<span class="signal-time-clean" id="signalTime">Aguardando sinal</span>
+</section>
+<section class="auto-scanner glass auto-scanner-v36">
+<div class="auto-head">
+<div><span class="kicker">RADAR AUTOMÁTICO</span><b hidden="" id="bestNow"></b></div>
+<div class="auto-tags"><span id="scannerCount">-- PARES</span><span id="scannerTf">M1</span><span class="timing-pill" id="timingGuard">NO TEMPO</span></div>
+</div>
+<div class="scanner-grid" id="scannerGrid"></div>
+</section>
+<div hidden="" id="assetRow"></div>
+<button hidden="" id="scanBtn"></button>
+</section>
+<section class="view" id="history">
+<div class="section-heading"><div><p class="mini-title">OPERAÇÕES</p><h2>Histórico</h2></div><button class="ghost-btn" id="clearHistory">Limpar dia</button></div>
+<div class="history-date-bar glass">
+<div class="history-date-title"><span>DATA DO HISTÓRICO</span></div>
+<input id="historyDate" type="date" aria-label="Escolher data do histórico">
+</div>
+<div class="history-strategy-bar glass">
+<div><span>TIMEFRAME</span><b id="historyStrategyTf">M1</b></div>
+<div><span>RECUPERAÇÃO</span><b id="historyStrategyRecovery">SEM GALE</b></div>
+</div>
+<div class="history-market-filter" id="historyMarketFilter">
+<button class="selected" data-history-market="ALL">Todos</button>
+<button data-history-market="REGULAR">Mercado</button>
+<button data-history-market="OTC">OTC</button>
+</div>
+<div class="history-summary glass history-summary-compact">
+<div><span>WIN RATE</span><b id="histRateVisible">--</b></div>
+<div><span>WIN</span><b class="call-text" id="histWin">0</b></div>
+<div><span>LOSS</span><b class="put-text" id="histLossVisible">0</b></div>
+<div class="history-score-card">
+<span>PLACAR</span>
+<b id="histScore">0 x 0</b>
+</div>
+</div>
+<!-- Mantidos ocultos para compatibilidade com o cálculo interno do histórico. -->
+<div class="history-legacy-stats" aria-hidden="true">
+<b id="histRate">--</b>
+<b id="histWinDirect">0</b>
+<div id="histWinG1Card"><b id="histWinG1">0</b></div>
+<div id="histWinG2Card"><b id="histWinG2">0</b></div>
+<b id="histLoss">0</b>
+</div>
+<div class="history-list" id="historyList"></div>
+<div class="history-load-wrap"><button class="ghost-btn" id="loadMoreHistory" type="button">Carregar mais</button><span id="historyLoadMeta"></span></div>
+</section>
+<section class="view" id="analytics">
+<div class="section-heading"><div><p class="mini-title">RESULTADOS</p><h2>Performance</h2></div><div class="pill" id="analyticsMode"><i></i><span>RECONECTANDO</span></div></div>
+<div class="stats-grid analytics-stats">
+<div class="stat glass"><span id="accuracyLabel">Precisão demo</span><b id="accuracy">--</b><small id="accuracySource">Simulação local</small></div>
+<div class="stat glass"><span>Sinais concluídos</span><b id="todaySignals">0</b><small id="todayWins">0 WIN • 0 LOSS</small></div>
+<div class="stat glass"><span>Feed</span><b id="feedHealth">RECONECTANDO</b><small id="lastEvent">Aguardando IQ Option</small></div>
+</div>
+<div class="glass insight-card"><span class="kicker">FORÇA MÉDIA</span><b><span id="avgScore">--</span><span>/100</span></b><p id="scoreDescription">Média dos sinais concluídos.</p></div>
+<div class="glass timeframe-card">
+<h3>Estratégia ativa</h3>
+<div class="strategy-readout"><div><span>TIMEFRAME</span><b id="activeStrategyTf">M1</b></div><div><span>RECUPERAÇÃO</span><b id="activeStrategyRecovery">SEM GALE</b></div></div>
+<p id="timeframeNote">O Radar, o histórico e as notificações seguem esta configuração.</p>
+</div>
+</section>
+<section class="view" id="settings">
+<div class="section-heading"><div><p class="mini-title">NEXUS</p><h2>Ajustes</h2></div></div>
+<div class="glass settings-card toggles">
+<h3>Operação</h3>
+<div class="toggle-row"><div><b>Notificações</b><span>Entrada, Gale e resultado</span></div><label class="switch"><input checked="" id="notifToggle" type="checkbox"/><span></span></label></div>
+<div class="strategy-picker market-picker">
+<div class="strategy-picker-head"><b>Tipo de mercado</b><span>Escolha onde o NEXUS pode operar</span></div>
+<div class="segmented market-mode" id="marketModePicker">
+<button data-market-mode="REGULAR" type="button">Mercado</button>
+<button data-market-mode="OTC" type="button">OTC</button>
+<button class="selected" data-market-mode="BOTH" type="button">Ambos</button>
+</div>
+</div>
+<div class="strategy-picker">
+<div class="strategy-picker-head"><b>Timeframe</b><span>Escolha o tempo gráfico das entradas</span></div>
+<div class="segmented" id="timeframePicker">
+<button class="selected" data-strategy-tf="M1" type="button">M1</button>
+<button data-strategy-tf="M5" type="button">M5</button>
+</div>
+</div>
+<div class="strategy-picker">
+<div class="strategy-picker-head"><b>Recuperação</b><span>Defina até onde o NEXUS pode recuperar</span></div>
+<div class="segmented recovery" id="recoveryPicker">
+<button class="selected" data-recovery="NONE" type="button">Sem Gale</button>
+<button data-recovery="G1" type="button">G1</button>
+<button data-recovery="G2" type="button">G2</button>
+</div>
+</div>
+</div>
+<details class="glass advanced-settings">
+<summary>Fonte de mercado</summary>
+<div class="advanced-body">
+<div class="connection-msg" id="iqStatus">CONECTANDO AO NEXUS CLOUD…</div>
+<div class="connection-msg" id="connectionMsg">IQ Option • processamento 24h na nuvem</div>
+<div class="server-health"><span>Cloud</span><b id="clockSkew">--</b></div>
+<input hidden="" id="iqEmail"/><input hidden="" id="iqPassword"/>
+<button hidden="" id="connectIqBtn"></button><button hidden="" id="disconnectIqBtn"></button>
+</div>
+</details>
+<div hidden="" id="relayStatus"></div><input hidden="" id="relayEndpoint"/><input hidden="" id="relayClientKey"/><button hidden="" id="connectRelayBtn"></button><button hidden="" id="demoBtn"></button>
+<div class="glass settings-card nexus-account-card">
+<div class="account-card-head"><div><span class="kicker">ACESSO</span><h3>Conta NEXUS</h3></div><span class="account-preview-badge" id="nexusAccountBadge">PRÉVIA</span></div>
+<div class="account-row"><span>Conta</span><b id="nexusAccountEmail">Acesso local</b></div>
+<div class="account-row"><span>Status</span><b id="nexusAccountStatus">Teste de interface</b></div>
+<button class="subscription-manage-btn" id="manageSubscriptionBtn" type="button"><span><b>Gerenciar assinatura</b><small>Ver planos, preços e período de acesso</small></span><strong>→</strong></button>
+<button class="ghost-btn account-logout" id="nexusLogoutBtn" type="button">Sair da conta</button>
+</div>
+<div class="risk-note"><b>Aviso</b><span>Scores e resultados anteriores não garantem resultado futuro.</span></div>
+</section>
+</main>
+<nav class="bottom-nav">
+<button class="nav-item active" data-view="home"><svg viewbox="0 0 24 24"><path d="M3 11 12 4l9 7v9H4z"></path><path d="M9 20v-6h6v6"></path></svg><span>Radar</span></button>
+<button class="nav-item" data-view="history"><svg viewbox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"></path></svg><span>Histórico</span></button>
+<button class="nav-item" data-view="analytics"><svg viewbox="0 0 24 24"><path d="M4 18 9 12l4 3 7-9"></path><path d="M17 6h3v3"></path></svg><span>Performance</span></button>
+<button class="nav-item" data-view="settings"><svg viewbox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z"></path><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1a1.7 1.7 0 0 0 1.1 1.6 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.16.36.46.7.8.9.34.2.72.3 1.1.3h.1v4h-.1a1.7 1.7 0 0 0-1.9.8Z"></path></svg><span>Ajustes</span></button>
+</nav>
+</div>
+<div class="toast" id="toast"></div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="web-shim.js?v=1"></script>
+<script src="history-backfill.js?v=6746"></script>
+<script src="app.js?v=6746"></script>
+</body>
+</html>
