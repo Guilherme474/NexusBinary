@@ -4,7 +4,7 @@
   "private": true,
   "main": "server.js",
   "scripts": {
-    "start": "node -r ./result-finalization-guard.js -r ./account-device-bind.js server.js"
+    "start": "node -r ./account-device-bind.js server.js"
   },
   "engines": {
     "node": ">=20"
