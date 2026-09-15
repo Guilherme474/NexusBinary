@@ -2,13 +2,21 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD='https://nexusbinary-production.up.railway.app';
-  const WEB_VERSION='6.8.1';
+  const WEB_VERSION='6.9.0';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'BOTH').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historyGeneration=0;
   let lastRescanAt=0,rescanBusy=false;
   let notifications=localStorage.getItem('nexusNotif')!=='0',messaging=null,webPushToken='';
   const token=async()=>{if(authToken)return authToken;const u=window.firebase?.auth?.().currentUser;if(!u)throw new Error('login_required');return u.getIdToken();};
-  async function request(path,method='GET',body=null){const t=await token();const opt={method,headers:{Authorization:'Bearer '+t,Accept:'application/json'},cache:'no-store'};if(body!==null){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const r=await fetch(CLOUD+path,opt);if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}
+  async function request(path,method='GET',body=null){
+    const t=await token();
+    const opt={method,headers:{Authorization:'Bearer '+t,Accept:'application/json','X-Request-Id':crypto.randomUUID?.()||String(Date.now())},cache:'no-store'};
+    if(body!==null){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
+    const r=await fetch(CLOUD+path,opt);
+    let payload=null;try{payload=await r.json()}catch(e){}
+    if(!r.ok){const err=new Error(String(payload?.error||('HTTP '+r.status)));err.status=r.status;err.payload=payload||{ok:false,error:'http_'+r.status};throw err}
+    return payload;
+  }
   async function maybeRescan(snapshot){
     const t=Date.now();
     if(rescanBusy||t-lastRescanAt<2500)return;
@@ -54,7 +62,7 @@
     return out;
   }
   async function poll(){if(!running||polling)return;polling=true;try{const raw=await request('/web-api/snapshot?t='+Date.now());const p=releaseStaleLiveOperation(raw);void maybeRescan(p);failures=0;lastGoodSnapshot=p;window.NexusCloud?.onStatus?.({online:true,iq:!!p.connected,snapshotReady:true,http:200,message:'NEXUS Cloud sincronizado'});window.NexusCloud?.onSnapshot?.(p)}catch(e){failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'})}finally{polling=false}}
-  function start(){if(running)return;running=true;failures=0;poll();timer=setInterval(poll,500)}
+  function start(){if(running)return;running=true;failures=0;poll();timer=setInterval(poll,1000)}
   function pause(){running=false;if(timer){clearInterval(timer);timer=null}}
   async function syncConfig(){try{await request('/web-api/config','POST',{marketMode,timeframe,recovery,notifications});await poll()}catch(e){}}
 
@@ -119,6 +127,47 @@
     }
   }
   function refreshExplicitMode(){const saved=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();if(['REGULAR','OTC','BOTH'].includes(saved))marketMode=saved;}
+  const DEVICE_ID_KEY='nexusWebDeviceIdV1';
+  const SECURITY_DB='nexus-security-v1';
+  const SECURITY_STORE='deviceKeys';
+  function bytesToB64(buf){let s='';for(const b of new Uint8Array(buf))s+=String.fromCharCode(b);return btoa(s)}
+  function openSecurityDb(){
+    return new Promise((resolve,reject)=>{
+      const req=indexedDB.open(SECURITY_DB,1);
+      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains(SECURITY_STORE))db.createObjectStore(SECURITY_STORE)};
+      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('indexeddb_failed'));
+    });
+  }
+  async function securityDbGet(key){
+    const db=await openSecurityDb();
+    return new Promise((resolve,reject)=>{const tx=db.transaction(SECURITY_STORE,'readonly'),q=tx.objectStore(SECURITY_STORE).get(key);q.onsuccess=()=>resolve(q.result||null);q.onerror=()=>reject(q.error);tx.oncomplete=()=>db.close()});
+  }
+  async function securityDbPut(key,value){
+    const db=await openSecurityDb();
+    return new Promise((resolve,reject)=>{const tx=db.transaction(SECURITY_STORE,'readwrite');tx.objectStore(SECURITY_STORE).put(value,key);tx.oncomplete=()=>{db.close();resolve(true)};tx.onerror=()=>{db.close();reject(tx.error)}});
+  }
+  async function ensureDeviceIdentity(){
+    if(!window.crypto?.subtle||!window.indexedDB)throw new Error('secure_storage_unavailable');
+    let deviceId=String(localStorage.getItem(DEVICE_ID_KEY)||'');
+    if(!deviceId){deviceId=crypto.randomUUID();localStorage.setItem(DEVICE_ID_KEY,deviceId)}
+    const saved=await securityDbGet('identity');
+    if(saved?.deviceId===deviceId&&saved?.publicKey&&saved?.privateKey)return saved;
+
+    const generated=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+    const publicKey=bytesToB64(await crypto.subtle.exportKey('spki',generated.publicKey));
+    const privateJwk=await crypto.subtle.exportKey('jwk',generated.privateKey);
+    const privateKey=await crypto.subtle.importKey('jwk',privateJwk,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+    const identity={deviceId,publicKey,privateKey,createdAt:Date.now()};
+    await securityDbPut('identity',identity);
+    return identity;
+  }
+  async function signDeviceChallenge(identity,challenge){
+    const sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},identity.privateKey,new TextEncoder().encode(String(challenge)));
+    return bytesToB64(sig);
+  }
+  function callbackJson(name,payload){
+    try{if(typeof window[name]==='function')window[name](JSON.stringify(payload||{ok:false,error:'unknown'}))}catch(e){}
+  }
   window.NexusAndroid={
     setCloudAuthToken(v){authToken=String(v||'').trim();if(!authToken)pause()},
     setCloudConfig(otc,mg1){refreshExplicitMode();const saved=String(localStorage.getItem('nexusRecoveryMode')||'').toUpperCase();recovery=['NONE','G1','G2'].includes(saved)?saved:(mg1?'G1':'NONE');syncConfig()},
@@ -137,7 +186,31 @@
       }catch(e){
         window.NexusCloud?.onHistoryCleared?.({ok:false,error:'network'});
       }
-    },activateTrialSecure(){},checkTrialSecure(){},bindAccountSecure(){}
+    },
+    async bindAccountSecure(){
+      try{
+        const id=await ensureDeviceIdentity();
+        const r=await request('/web-api/account/device/bind','POST',{deviceId:id.deviceId,publicKey:id.publicKey});
+        callbackJson('NexusAccountBindResult',r);
+      }catch(e){callbackJson('NexusAccountBindResult',e.payload||{ok:false,error:String(e.message||'device_bind_failed')})}
+    },
+    async checkTrialSecure(){
+      try{
+        const id=await ensureDeviceIdentity();
+        const r=await request('/web-api/access/status?deviceId='+encodeURIComponent(id.deviceId));
+        callbackJson('NexusSecureTrialStatus',r);
+      }catch(e){callbackJson('NexusSecureTrialStatus',e.payload||{ok:false,error:String(e.message||'trial_status_failed')})}
+    },
+    async activateTrialSecure(){
+      try{
+        const id=await ensureDeviceIdentity();
+        const challenge=await request('/web-api/device/challenge','POST',{deviceId:id.deviceId,publicKey:id.publicKey});
+        if(!challenge?.challenge)throw new Error('challenge_failed');
+        const signature=await signDeviceChallenge(id,challenge.challenge);
+        const r=await request('/web-api/access/trial/activate','POST',{deviceId:id.deviceId,publicKey:id.publicKey,challenge:challenge.challenge,signature});
+        callbackJson('NexusSecureTrialResult',r);
+      }catch(e){callbackJson('NexusSecureTrialResult',e.payload||{ok:false,error:String(e.message||'trial_activation_failed')})}
+    }
   };
   if(window.firebase?.auth){firebase.auth().onAuthStateChanged(async u=>{if(u){authToken=await u.getIdToken();refreshExplicitMode();await syncConfig();start();void ensureWebPush(false)}else{authToken='';pause();lastGoodSnapshot=null}})}
 
