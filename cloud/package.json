@@ -14,5 +14,5 @@
     "express": "^5.1.0",
     "ws": "^8.18.0"
   },
-  "nexusDeployRevision": "2026-09-15-web-gateway-restored"
+  "nexusDeployRevision": "2026-09-15-stale-operation-recovery-2"
 }
