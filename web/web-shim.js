@@ -2,7 +2,7 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD='https://nexusbinary-production.up.railway.app';
-  const WEB_VERSION='6.7.47';
+  const WEB_VERSION='6.7.48';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'BOTH').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   const token=async()=>{if(authToken)return authToken;const u=window.firebase?.auth?.().currentUser;if(!u)throw new Error('login_required');return u.getIdToken();};
   async function request(path,method='GET',body=null){const t=await token();const opt={method,headers:{Authorization:'Bearer '+t,Accept:'application/json'},cache:'no-store'};if(body!==null){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const r=await fetch(CLOUD+path,opt);if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}
@@ -26,14 +26,30 @@
   };
   if(window.firebase?.auth){firebase.auth().onAuthStateChanged(async u=>{if(u){authToken=await u.getIdToken();refreshExplicitMode();await syncConfig();start()}else{authToken='';pause();lastGoodSnapshot=null}})}
 
-  // Keep the previous history painted while another date is loading.
-  setTimeout(()=>{try{if(typeof window.selectHistoryDate!=='function'||typeof window.requestMoreHistory!=='function')return;const original=window.selectHistoryDate;window.selectHistoryDate=function(date,load=true){const ids=['histRate','histWinDirect','histWinG1','histWinG2','histLoss','histRateVisible','histWin','histLossVisible','histScore','todaySignals','todayWins','accuracy','avgScore','historyList','historyLoadMeta'];const saved=new Map();for(const id of ids){const el=document.getElementById(id);if(el)saved.set(id,{html:el.innerHTML,hidden:el.hidden})}original(date,false);for(const [id,state] of saved){const el=document.getElementById(id);if(el){el.innerHTML=state.html;el.hidden=state.hidden}}if(load)window.requestMoreHistory()}}catch(e){}},0);
+  setTimeout(()=>{
+    try{
+      // The selected recovery mode must filter BOTH score cards and visible rows.
+      // Cached rows from another strategy stay stored, but are hidden from the current history view.
+      if(typeof window.projectHistoryForRecovery==='function'){
+        const canonicalProject=window.projectHistoryForRecovery;
+        window.projectHistoryForRecovery=function(row,selected){
+          if(!row)return row;
+          const wanted=String(selected||recovery||'NONE').toUpperCase();
+          const rowRecovery=String(row?.recoveryMode||row?.strategyRecovery||'NONE').toUpperCase();
+          if(rowRecovery!==wanted)return {...row,result:'HIDDEN_BY_RECOVERY',finalResult:'HIDDEN_BY_RECOVERY'};
+          return canonicalProject(row,wanted);
+        };
+      }
+      if(typeof window.selectHistoryDate==='function'&&typeof window.requestMoreHistory==='function'){
+        const original=window.selectHistoryDate;
+        window.selectHistoryDate=function(date,load=true){const ids=['histRate','histWinDirect','histWinG1','histWinG2','histLoss','histRateVisible','histWin','histLossVisible','histScore','todaySignals','todayWins','accuracy','avgScore','historyList','historyLoadMeta'];const saved=new Map();for(const id of ids){const el=document.getElementById(id);if(el)saved.set(id,{html:el.innerHTML,hidden:el.hidden})}original(date,false);for(const [id,state] of saved){const el=document.getElementById(id);if(el){el.innerHTML=state.html;el.hidden=state.hidden}}if(load)window.requestMoreHistory()};
+      }
+    }catch(e){}
+  },0);
 
-  // Version marker for support/debugging without changing the original layout.
   window.NEXUS_WEB_VERSION=WEB_VERSION;
   document.documentElement.dataset.nexusWebVersion=WEB_VERSION;
   console.info('NEXUS Web v'+WEB_VERSION);
 
-  // PWA + immediate update activation. New deployments stop being held by an old service worker.
   if('serviceWorker'in navigator){navigator.serviceWorker.register('/sw.js?v='+WEB_VERSION,{updateViaCache:'none'}).then(reg=>{reg.update().catch(()=>{});setInterval(()=>reg.update().catch(()=>{}),60000)}).catch(()=>{});navigator.serviceWorker.addEventListener('controllerchange',()=>{if(sessionStorage.getItem('nexusSwReloaded')==='1')return;sessionStorage.setItem('nexusSwReloaded','1');location.reload()})}
 })();
