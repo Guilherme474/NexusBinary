@@ -26,7 +26,7 @@ const fakeFs={
 };
 const context={
   assert,
-  process:{env:{DATA_DIR:'/test'}},
+  process:{env:{DATA_DIR:'/test'},on(){},exit(){}},
   __dirname:'/test',
   Buffer,URL,URLSearchParams,
   setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},
@@ -185,6 +185,20 @@ run(`{
   assert.equal(history.some(x=>x.id==='m1-old'),false);
   assert.equal(history.some(x=>x.id==='m5-old'),true);
 `);
+
+// Web history clear is private to one user and never deletes canonical history.
+run(`{
+  const date=saoPauloDateKey(testTime);
+  history=[
+    {id:'shared-m1',timeframe:'M1',profileKey:'M1:OTC',asset:'TEST-OTC',isOtc:true,result:'WIN_DIRECT',direct:{timeframe:'M1',entryAt:testTime-5000,result:'WIN'}},
+    {id:'shared-m5',timeframe:'M5',profileKey:'M5:OTC',asset:'TEST-OTC',isOtc:true,result:'LOSS',direct:{timeframe:'M5',entryAt:testTime-5000,result:'LOSS'}}
+  ];
+  setUserHistoryClear('alice',date,'M1',[]);
+  assert.equal(history.length,2,'canonical history preserved');
+  assert.equal(applyUserHistoryClear(history,'alice',date,'M1').some(x=>x.id==='shared-m1'),false,'alice M1 hidden');
+  assert.equal(applyUserHistoryClear(history,'bob',date,'M1').some(x=>x.id==='shared-m1'),true,'bob still sees M1');
+  assert.equal(applyUserHistoryClear(history,'alice',date,'M5').some(x=>x.id==='shared-m5'),true,'alice M5 untouched');
+}`);
 
 // Engine status remains independently available for both timeframes.
 run(`{
