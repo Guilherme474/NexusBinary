@@ -742,6 +742,47 @@ function persistUserPreferences() {
 }
 
 
+const USER_HISTORY_CLEARS_FILE=path.join(DATA_DIR||".","nexus-user-history-clears.json");
+let userHistoryClears={};
+try{
+  if(fs.existsSync(USER_HISTORY_CLEARS_FILE)){
+    const raw=JSON.parse(fs.readFileSync(USER_HISTORY_CLEARS_FILE,"utf8"));
+    if(raw&&typeof raw==="object")userHistoryClears=raw;
+  }
+}catch(err){console.error("NEXUS USER HISTORY CLEARS load:",err.message)}
+function persistUserHistoryClears(){
+  try{
+    const tmp=USER_HISTORY_CLEARS_FILE+".tmp";
+    fs.writeFileSync(tmp,JSON.stringify(userHistoryClears,null,2));
+    fs.renameSync(tmp,USER_HISTORY_CLEARS_FILE);
+  }catch(err){console.error("NEXUS USER HISTORY CLEARS save:",err.message)}
+}
+function userHistoryClearKey(date,tf){return `${String(date)}|${String(tf).toUpperCase()}`}
+function userHistoryClearRecord(uid,date,tf){return userHistoryClears?.[uid]?.[userHistoryClearKey(date,tf)]||null}
+function applyUserHistoryClear(rows,uid,date,tf){
+  if(!uid)return rows;
+  const rec=userHistoryClearRecord(uid,date,tf);
+  if(!rec)return rows;
+  const cutoff=Number(rec.clearedAt||0);
+  const preserved=new Set((Array.isArray(rec.preservedIds)?rec.preservedIds:[]).map(String));
+  const wantedTf=String(tf||"M1").toUpperCase();
+  return rows.filter(row=>{
+    const rowTf=String(row?.timeframe||row?.direct?.timeframe||"M1").toUpperCase();
+    if(rowTf!==wantedTf)return true;
+    if(preserved.has(String(row?.id||"")))return true;
+    return historyRowEpoch(row)>cutoff;
+  });
+}
+function setUserHistoryClear(uid,date,tf,preservedIds=[]){
+  if(!userHistoryClears[uid]||typeof userHistoryClears[uid]!=="object")userHistoryClears[uid]={};
+  userHistoryClears[uid][userHistoryClearKey(date,tf)]={
+    clearedAt:now(),
+    preservedIds:[...new Set(preservedIds.filter(Boolean).map(String))]
+  };
+  persistUserHistoryClears();
+  return userHistoryClears[uid][userHistoryClearKey(date,tf)];
+}
+
 function defaultUserPrefs() {
   return { timeframe: "M1", recovery: "NONE", marketMode: "BOTH", notifications: true };
 }
@@ -4510,9 +4551,11 @@ function radarForUser(scanState, prefs) {
   };
 }
 
-function userSnapshot(prefs) {
+function userSnapshot(prefs,uid=null) {
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
-  const userRows = filterHistoryRows(historyForProfile(rowsForDate(saoPauloDateKey()),prefs),{
+  const today=saoPauloDateKey();
+  const profileRows=historyForProfile(rowsForDate(today),prefs);
+  const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe),{
     timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode==="BOTH"?"ALL":prefs.marketMode
   });
   return {
@@ -4568,7 +4611,7 @@ function userSnapshot(prefs) {
 async function serveUserSnapshot(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
-  res.set("Cache-Control","no-store").json(userSnapshot(getUserPrefs(user.uid)));
+  res.set("Cache-Control","no-store").json(userSnapshot(getUserPrefs(user.uid),user.uid));
 }
 app.get("/api/user-snapshot",serveUserSnapshot);
 
@@ -4780,7 +4823,8 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],prefs.marketMode==="BOTH"?"ALL":prefs.marketMode);
   const scopedPrefs={...prefs,timeframe:viewTf};
-  const rows=filterHistoryRows(historyForProfile(rowsForDate(date),scopedPrefs),{
+  const profileRows=historyForProfile(rowsForDate(date),scopedPrefs);
+  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
@@ -4791,8 +4835,17 @@ app.post("/web-api/history/clear",requireCommercialAccess,async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   if(String(req.body?.confirm||"")!=="CLEAR_HISTORY")return res.status(400).json({ok:false,error:"confirmation_required"});
   const prefs=getUserPrefs(user.uid);
+  const date=validDateKey(req.body?.date)||saoPauloDateKey();
   const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
-  res.set("Cache-Control","no-store").json(clearHistoryByTimeframe(req.body?.date,timeframe));
+  const scopedPrefs={...prefs,timeframe};
+  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe);
+  const state=engineData(timeframe,scopedPrefs);
+  const preservedIds=[state?.operation?.id,state?.queuedDirect?.id].filter(Boolean).map(String);
+  setUserHistoryClear(user.uid,date,timeframe,preservedIds);
+  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe);
+  const afterIds=new Set(after.map(x=>String(x?.id||"")));
+  const removed=before.filter(x=>!afterIds.has(String(x?.id||""))).length;
+  res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,operationPreserved:preservedIds.length>0,preservedIds});
 });
 
 const ACCOUNT_LEDGER_FILE=path.join(DATA_DIR,"nexus-device-accounts.json");
