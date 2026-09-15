@@ -68,10 +68,12 @@
         if(p!=='granted')return false;
       }
       const cfg=await request('/web-api/push-config');
-      if(!cfg?.enabled||!cfg?.vapidKey)return false;
+      if(!cfg?.enabled)return false;
       const reg=await navigator.serviceWorker.ready;
       messaging=messaging||firebase.messaging();
-      const tokenValue=await messaging.getToken({vapidKey:String(cfg.vapidKey),serviceWorkerRegistration:reg});
+      const options={serviceWorkerRegistration:reg};
+      if(cfg.vapidKey)options.vapidKey=String(cfg.vapidKey);
+      const tokenValue=await messaging.getToken(options);
       if(!tokenValue)return false;
       webPushToken=String(tokenValue);
       await request('/web-api/push/register','POST',{token:webPushToken});
