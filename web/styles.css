@@ -390,3 +390,5 @@ body.nexus-booting .access-gate{transition:none!important}
   .history-summary-compact span{font-size:5.8px;letter-spacing:.25px;white-space:nowrap}
   .history-summary-compact b{font-size:13px;white-space:nowrap}
 }
+
+.engine-state.active{color:var(--green)!important;border-color:rgba(56,243,164,.2)!important;background:rgba(56,243,164,.06)!important}.engine-state.recovering{color:var(--amber)!important;border-color:rgba(255,206,92,.22)!important;background:rgba(255,206,92,.06)!important}.engine-state.offline{color:var(--red)!important;border-color:rgba(255,77,125,.22)!important;background:rgba(255,77,125,.06)!important}
