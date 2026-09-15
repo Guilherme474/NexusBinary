@@ -71,6 +71,17 @@
       if(!cfg?.enabled)return false;
       const reg=await navigator.serviceWorker.ready;
       messaging=messaging||firebase.messaging();
+      if(!messaging.__nexusForegroundBound){
+        messaging.__nexusForegroundBound=true;
+        messaging.onMessage(payload=>{
+          try{
+            const n=payload?.notification||{},d=payload?.data||{};
+            const title=String(n.title||d.title||'NEXUS');
+            const body=String(n.body||d.body||'');
+            if(Notification.permission==='granted')new Notification(title,{body});
+          }catch(e){}
+        });
+      }
       const options={serviceWorkerRegistration:reg};
       if(cfg.vapidKey)options.vapidKey=String(cfg.vapidKey);
       const tokenValue=await messaging.getToken(options);
