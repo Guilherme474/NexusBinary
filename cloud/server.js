@@ -2813,7 +2813,8 @@ function m5FreshRows(asset, boundary, limit = 260) {
     .slice(-limit);
 }
 
-function m5FreshCandidate(asset, boundary) {
+function m5FreshCandidate(asset, boundary, options = {}) {
+  const relaxed = Boolean(options.relaxed);
   const rows = m5FreshRows(asset, boundary, 260);
   if (rows.length < 80) return null;
 
@@ -2897,8 +2898,20 @@ function m5FreshCandidate(asset, boundary) {
   const minScore = isOtc ? M5_MIN_SCORE_OTC : M5_MIN_SCORE_REGULAR;
   const minEdge = isOtc ? M5_MIN_EDGE_OTC : M5_MIN_EDGE_REGULAR;
   const scoreOk = confidence >= minScore && edge >= minEdge;
-  if (!confirmOk || !volatilityOk || !trendAligned || trendStrength < M5_MIN_TREND_STRENGTH ||
-      !macdAligned || !rsiOk || oppositeCandle || !scoreOk) return null;
+
+  if (!relaxed) {
+    if (!confirmOk || !volatilityOk || !trendAligned || trendStrength < M5_MIN_TREND_STRENGTH ||
+        !macdAligned || !rsiOk || oppositeCandle || !scoreOk) return null;
+  } else {
+    // Fallback anti-silêncio: só entra depois de um ciclo inteiro sem novo DIRECT.
+    // Continua exigindo confirmação M15, tendência, MACD, feed/mercado/payout e
+    // um mínimo de força; apenas afrouxa a faixa de RSI e os limiares extremos.
+    const fallbackScore = confidence >= (isOtc ? 74 : 72);
+    const fallbackEdge = edge >= 10;
+    const fallbackTrend = trendStrength >= 0.04;
+    if (!confirmOk || !volatilityOk || !trendAligned || !macdAligned ||
+        !fallbackTrend || !fallbackScore || !fallbackEdge || oppositeCandle) return null;
+  }
 
   const qualityScore = confidence + edge + Math.min(20, trendStrength * 40) + (payout !== null ? Math.min(10, payout / 10) : 0);
 
@@ -2924,7 +2937,7 @@ function m5FreshCandidate(asset, boundary) {
     trendStrength,
     macdAligned: true,
     rsiQuality: 1 - Math.min(1, Math.abs(rsi - (direction === 'CALL' ? 60 : 40)) / 20),
-    executionMode: 'M5_FRESH_ENGINE_32040_STRICT'
+    executionMode: relaxed ? 'M5_FRESH_ENGINE_32051_FALLBACK' : 'M5_FRESH_ENGINE_32040_STRICT'
   };
 }
 
@@ -3065,12 +3078,24 @@ function m5FreshScan(boundary) {
   if (Number(lastTimedEntryAt) === Number(scheduledEntryAt)) return;
 
   const liveAssets = [...new Set(ACTIVES.values())].filter(asset=>executionMarketAllowed({asset,isOtc:market[asset]?.isOtc}));
-  const opportunities = liveAssets
+  let opportunities = liveAssets
     .map(asset => m5FreshCandidate(asset, boundary))
     .filter(Boolean)
     .filter(executionMarketAllowed)
     .filter(o => !pairIsQuarantined(o.asset))
     .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
+
+  const silentFor = Number(lastSequenceEndAt) > 0 ? Number(scheduledEntryAt) - Number(lastSequenceEndAt) : 0;
+  let fallbackUsed = false;
+  if (!opportunities.length && silentFor >= M15) {
+    opportunities = liveAssets
+      .map(asset => m5FreshCandidate(asset, boundary, {relaxed:true}))
+      .filter(Boolean)
+      .filter(executionMarketAllowed)
+      .filter(o => !pairIsQuarantined(o.asset))
+      .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
+    fallbackUsed = opportunities.length > 0;
+  }
 
   // v3.20.43 — inversão EXCLUSIVA do M5.
   // A seleção continua sendo feita com a análise original, mas a direção
@@ -3085,7 +3110,7 @@ function m5FreshScan(boundary) {
     monitored:liveAssets.length, opportunities:invertedOpportunities, best,
     signalAccepted:false,
     signalRejectedReason: best ? null : 'no_m5_fresh_candidate',
-    selectionMode:'M5_FRESH_NATIVE_300_M15'
+    selectionMode:fallbackUsed?'M5_FRESH_NATIVE_300_M15_FALLBACK':'M5_FRESH_NATIVE_300_M15'
   };
 
   if (!best) return;
@@ -4374,7 +4399,7 @@ app.post("/api/account/device/bind",async(req,res)=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.20.50 — Timeframe-scoped history clear ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.20.51 — M5 anti-silence fallback ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
