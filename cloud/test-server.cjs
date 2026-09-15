@@ -7,8 +7,9 @@ const files = new Map();
 const routes = new Map();
 const app = {
   use(){},
-  get(p,f){routes.set('GET '+p,f)},
-  post(p,f){routes.set('POST '+p,f)},
+  disable(){},
+  get(p,...fns){routes.set('GET '+p,fns.at(-1))},
+  post(p,...fns){routes.set('POST '+p,fns.at(-1))},
   listen(){}
 };
 const express=()=>app;
@@ -198,4 +199,30 @@ run(`{
   assert.equal(a.active,true);assert.equal(b.active,true);
 `);
 
-console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status');
+const nodeCrypto=require('node:crypto');
+const pair=nodeCrypto.generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const challenge='nexus-web-device-proof-test';
+const signer=nodeCrypto.createSign('SHA256');signer.update(challenge);signer.end();
+const signature=signer.sign({key:pair.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64');
+context.securityPublicKey=pair.publicKey.export({format:'der',type:'spki'}).toString('base64');
+context.securityChallenge=challenge;
+context.securitySignature=signature;
+run(`{
+  assert.equal(verifyDeviceSignature(securityPublicKey,securityChallenge,securitySignature),true,'WebCrypto P-256 proof accepted');
+  assert.equal(verifyDeviceSignature(securityPublicKey,securityChallenge,Buffer.from('bad').toString('base64')),false,'invalid device proof rejected');
+  assert.equal(allowedWebOrigin('https://nexusbinary.up.railway.app'),true);
+  assert.equal(allowedWebOrigin('https://evil.example.com'),false);
+}`);
+
+const authReq={headers:{},query:{},socket:{remoteAddress:'127.0.0.1'},method:'GET',path:'/api/state'};
+const authRes={statusCode:200,body:null,status(c){this.statusCode=c;return this},json(v){this.body=v;return this}};
+context.authReq=authReq;context.authRes=authRes;
+run(`{
+  let passed=false;
+  apiAuth(authReq,authRes,()=>{passed=true});
+  assert.equal(passed,false);
+  assert.equal(authRes.statusCode,503);
+  assert.equal(authRes.body.error,'legacy_api_disabled');
+}`);
+
+console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default');
