@@ -1657,6 +1657,53 @@ function directInverseCandidate(o) {
   };
 }
 
+function recentPendingOperationForActiveProfile() {
+  if (!activeEngineKey) return null;
+  const tf = strategyTimeframe();
+  const maxAge = tf === "M5" ? 30 * M1 : 12 * M1;
+  const cutoff = now() - maxAge;
+  return history
+    .filter(row =>
+      row &&
+      String(row.profileKey || "") === String(activeEngineKey) &&
+      String(row.result || "PENDING").toUpperCase() === "PENDING" &&
+      String(row.status || "").toUpperCase() !== "FINALIZED" &&
+      Number(row.createdAt || row.direct?.generatedAt || row.direct?.entryAt || 0) >= cutoff &&
+      row.direct
+    )
+    .sort((a,b)=>Number(b.direct?.entryAt||b.createdAt||0)-Number(a.direct?.entryAt||a.createdAt||0))[0] || null;
+}
+
+function restorePendingOperationForActiveProfile() {
+  if (operation) return true;
+  const row = recentPendingOperationForActiveProfile();
+  if (!row) return false;
+
+  operation = {
+    id: row.id,
+    profileKey: row.profileKey || activeEngineKey,
+    status: String(row.status || "DIRECT").toUpperCase(),
+    asset: row.asset,
+    direction: row.direction,
+    market: row.market,
+    isOtc: Boolean(row.isOtc),
+    payout: row.payout,
+    recoveryMode: row.recoveryMode || currentEnginePrefs().recovery,
+    createdAt: row.createdAt || now(),
+    direct: row.direct,
+    g1: row.g1 || null,
+    g2: row.g2 || null,
+    finalResult: null,
+    awaitingData: Boolean(row.awaitingData),
+    reason: row.reason || null,
+    waitG1Since: row.waitG1Since || row.direct?.expiryAt || null,
+    waitG2Since: row.waitG2Since || row.g1?.expiryAt || null
+  };
+  saveState();
+  console.warn(`NEXUS ${strategyTimeframe()} • operação PENDING restaurada antes de novo DIRECT: ${operation.id}`);
+  return true;
+}
+
 function buildDirectOperation(scan, o) {
   const id = operationId(scan.entryAt);
   return {
@@ -1700,15 +1747,23 @@ function buildDirectOperation(scan, o) {
 }
 
 function startDirect(scan, o) {
+  // Uma sequência precisa terminar por completo antes de nascer outro DIRECT.
+  // Se o estado ativo tiver se perdido, restaura o PENDING recente do mesmo
+  // perfil em vez de sobrescrevê-lo com um novo sinal.
+  restorePendingOperationForActiveProfile();
+  if (operation || queuedDirect) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
   lastG1PreviewAt = 0;
   operation = buildDirectOperation(scan, o);
   recordOperation();
   void sendNexusPush("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe);
   console.log("NEXUS SIGNAL", operation.asset, operation.direction, operation.payout + "%");
+  return true;
 }
 
 function queueNextDirect(scan, o) {
+  restorePendingOperationForActiveProfile();
+  if (operation || queuedDirect) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
   if (strategyTimeframe() !== "M5") return false;
   const id = operationId(scan.entryAt);
@@ -2571,7 +2626,17 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   // Regra central mantida na v3.11: havendo ao menos um par disponível, o horário
   // decide que haverá sinal. A análise apenas escolhe par e direção.
-  startDirect({ ...scanState, entryAt: scheduledEntryAt }, best);
+  const started = startDirect({ ...scanState, entryAt: scheduledEntryAt }, best);
+  if (!started) {
+    latestScan = {
+      ...scanState,
+      signalAccepted: false,
+      signalRejectedReason: operation ? "active_operation" : "direct_start_blocked",
+      best: operation ? (operation.g2 || operation.g1 || operation.direct) : best
+    };
+    saveState();
+    return;
+  }
   lastTimedEntryAt = scheduledEntryAt;
   saveState();
 
@@ -2953,7 +3018,17 @@ function m5FreshScan(boundary) {
 
   if (!best) return;
 
-  startDirect({...latestScan, entryAt:scheduledEntryAt}, best);
+  const started = startDirect({...latestScan, entryAt:scheduledEntryAt}, best);
+  if (!started) {
+    latestScan = {
+      ...latestScan,
+      signalAccepted:false,
+      signalRejectedReason:operation ? 'active_operation' : 'direct_start_blocked',
+      best:operation ? (operation.g2 || operation.g1 || operation.direct) : best
+    };
+    saveState();
+    return;
+  }
   lastTimedEntryAt = scheduledEntryAt;
   latestScan = {...latestScan, signalAccepted:true, signalRejectedReason:null};
   saveState();
@@ -2961,6 +3036,7 @@ function m5FreshScan(boundary) {
 
 function m5FreshTick() {
   if (!connected) return;
+  restorePendingOperationForActiveProfile();
   // v3.20.40: limpa operação M5 já encerrada que tenha sobrevivido no estado.
   if (String(operation?.status || "").toUpperCase() === "FINALIZED") {
     operation = null;
@@ -3002,6 +3078,7 @@ function m5FreshTick() {
 function scanEngineTick() {
   if (!connected) return;
 
+  restorePendingOperationForActiveProfile();
   updateG1Preview();
   resolveRecoveryTests();
   resolveOperation();
