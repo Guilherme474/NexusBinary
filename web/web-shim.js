@@ -2,10 +2,11 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD='https://nexusbinary-production.up.railway.app';
-  const WEB_VERSION='6.7.56';
+  const WEB_VERSION='6.8.0';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'BOTH').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historyGeneration=0;
   let lastRescanAt=0,rescanBusy=false;
+  let notifications=localStorage.getItem('nexusNotif')!=='0',messaging=null,webPushToken='';
   const token=async()=>{if(authToken)return authToken;const u=window.firebase?.auth?.().currentUser;if(!u)throw new Error('login_required');return u.getIdToken();};
   async function request(path,method='GET',body=null){const t=await token();const opt={method,headers:{Authorization:'Bearer '+t,Accept:'application/json'},cache:'no-store'};if(body!==null){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const r=await fetch(CLOUD+path,opt);if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}
   async function maybeRescan(snapshot){
@@ -55,7 +56,35 @@
   async function poll(){if(!running||polling)return;polling=true;try{const raw=await request('/web-api/snapshot?t='+Date.now());const p=releaseStaleLiveOperation(raw);void maybeRescan(p);failures=0;lastGoodSnapshot=p;window.NexusCloud?.onStatus?.({online:true,iq:!!p.connected,snapshotReady:true,http:200,message:'NEXUS Cloud sincronizado'});window.NexusCloud?.onSnapshot?.(p)}catch(e){failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'})}finally{polling=false}}
   function start(){if(running)return;running=true;failures=0;poll();timer=setInterval(poll,500)}
   function pause(){running=false;if(timer){clearInterval(timer);timer=null}}
-  async function syncConfig(){try{await request('/web-api/config','POST',{marketMode,timeframe,recovery});await poll()}catch(e){}}
+  async function syncConfig(){try{await request('/web-api/config','POST',{marketMode,timeframe,recovery,notifications});await poll()}catch(e){}}
+
+  async function ensureWebPush(requestPermission=false){
+    try{
+      if(!notifications||!('serviceWorker'in navigator)||!window.firebase?.messaging)return false;
+      if(Notification.permission==='denied')return false;
+      if(Notification.permission==='default'){
+        if(!requestPermission)return false;
+        const p=await Notification.requestPermission();
+        if(p!=='granted')return false;
+      }
+      const cfg=await request('/web-api/push-config');
+      if(!cfg?.enabled||!cfg?.vapidKey)return false;
+      const reg=await navigator.serviceWorker.ready;
+      messaging=messaging||firebase.messaging();
+      const tokenValue=await messaging.getToken({vapidKey:String(cfg.vapidKey),serviceWorkerRegistration:reg});
+      if(!tokenValue)return false;
+      webPushToken=String(tokenValue);
+      await request('/web-api/push/register','POST',{token:webPushToken});
+      return true;
+    }catch(e){return false}
+  }
+  async function disableWebPush(){
+    try{
+      if(webPushToken)await request('/web-api/push/unregister','POST',{token:webPushToken});
+      if(messaging&&webPushToken)try{await messaging.deleteToken(webPushToken)}catch(e){}
+    }catch(e){}
+    webPushToken='';
+  }
   async function history(offset,limit,tf,rec,market,date,callback){
     const o=Math.max(0,Number(offset)||0),l=Math.min(500,Math.max(1,Number(limit)||250));
     const t=String(tf||timeframe||'M1').toUpperCase(),r=String(rec||recovery||'NONE').toUpperCase(),m=String(market||'ALL').toUpperCase();
@@ -82,7 +111,7 @@
     setCloudConfig(otc,mg1){refreshExplicitMode();const saved=String(localStorage.getItem('nexusRecoveryMode')||'').toUpperCase();recovery=['NONE','G1','G2'].includes(saved)?saved:(mg1?'G1':'NONE');syncConfig()},
     setCloudStrategy(otc,tf,rec){refreshExplicitMode();const nextTf=String(tf||timeframe).toUpperCase(),nextRec=String(rec||recovery).toUpperCase();if(nextTf!==timeframe||nextRec!==recovery)historyGeneration++;timeframe=nextTf;recovery=nextRec;syncConfig()},
     setCloudStrategyMode(mode,tf,rec){const explicit=String(mode||'BOTH').toUpperCase();marketMode=['REGULAR','OTC','BOTH'].includes(explicit)?explicit:'BOTH';localStorage.setItem('nexusMarketMode',marketMode);const nextTf=String(tf||timeframe).toUpperCase(),nextRec=String(rec||recovery).toUpperCase();if(nextTf!==timeframe||nextRec!==recovery)historyGeneration++;timeframe=nextTf;recovery=nextRec;syncConfig()},
-    setPushEnabled(){},startCloud:start,pauseCloud:pause,requestCloudSync:poll,
+    setPushEnabled(v,requestPermission=false){notifications=Boolean(v);syncConfig();if(notifications)void ensureWebPush(Boolean(requestPermission));else void disableWebPush()},startCloud:start,pauseCloud:pause,requestCloudSync:poll,
     notifySignal(title,body){try{if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
     connectIqOption(){},forgetIqOptionSession(){},
     requestCloudHistoryPage(offset,limit,tf,rec,market,date){history(offset,limit,tf,rec,market,date)},
@@ -97,7 +126,7 @@
       }
     },activateTrialSecure(){},checkTrialSecure(){},bindAccountSecure(){}
   };
-  if(window.firebase?.auth){firebase.auth().onAuthStateChanged(async u=>{if(u){authToken=await u.getIdToken();refreshExplicitMode();await syncConfig();start()}else{authToken='';pause();lastGoodSnapshot=null}})}
+  if(window.firebase?.auth){firebase.auth().onAuthStateChanged(async u=>{if(u){authToken=await u.getIdToken();refreshExplicitMode();await syncConfig();start();void ensureWebPush(false)}else{authToken='';pause();lastGoodSnapshot=null}})}
 
   setTimeout(()=>{
     try{
