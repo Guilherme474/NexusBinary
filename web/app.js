@@ -1008,7 +1008,7 @@ setRecoveryMode(selectedRecovery,false);
 pendingMg1=null;localStorage.removeItem('nexusPendingMG1');
 $('connectRelayBtn').onclick=()=>connectRelay(false);
 $('demoBtn').onclick=()=>{intentionalDemo=true;stopRelayPolling();setMode(false);toast('Modo demonstração ativado');};
-$('bellBtn').onclick=()=>{if(!$('notifToggle').checked){$('notifToggle').checked=true;syncPushPreference(true);}else toast('Notificações NEXUS ativas');};
+$('bellBtn').onclick=()=>{if(!$('notifToggle').checked)$('notifToggle').checked=true;syncPushPreference(true);};
 
 function randomOpportunity(a){const r=Math.random(),dir=r<.44?'CALL':r<.88?'PUT':'WAIT',conf=dir==='WAIT'?Math.floor(48+Math.random()*22):Math.floor(66+Math.random()*31),edge=Math.floor(5+Math.random()*28);return{asset:a.name,timeframe:selectedTimeframe,direction:dir,confidence:conf,edge,price:a.price,rsi:40+Math.random()*25,trend:dir==='CALL'?'Alta':dir==='PUT'?'Baixa':'Lateral',momentum:conf>=90?'Muito forte':conf>=82?'Forte':'Moderado',confirm:conf>=90?'6/7':conf>=82?'5/7':'4/7',volatilityOk:Math.random()>.08};}
 function runDemoScan(manual=false){
