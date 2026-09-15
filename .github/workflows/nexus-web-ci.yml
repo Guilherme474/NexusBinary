@@ -1,0 +1,36 @@
+name: NEXUS Web CI
+
+on:
+  push:
+    branches: [nexus-web]
+    paths:
+      - 'web/**'
+      - '.github/workflows/nexus-web-ci.yml'
+  pull_request:
+    branches: [nexus-web]
+    paths:
+      - 'web/**'
+      - '.github/workflows/nexus-web-ci.yml'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: JavaScript syntax
+        run: |
+          node --check web/app.js
+          node --check web/web-shim.js
+          node --check web/sw.js
+          node --check web/history-backfill.js
+      - name: Required Web files
+        run: |
+          test -s web/index.html
+          test -s web/styles.css
+          test -s web/manifest.webmanifest
+          grep -q "NEXUS_WEB_VERSION" web/web-shim.js
+          grep -q "engineStatusM1" web/index.html
+          grep -q "engineStatusM5" web/index.html
