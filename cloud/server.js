@@ -4494,7 +4494,8 @@ app.get("/web-api/config",async(req,res)=>{
 });
 app.get("/web-api/push-config",async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
-  res.set("Cache-Control","no-store").json({ok:true,enabled:Boolean(WEB_PUSH_VAPID_KEY),vapidKey:WEB_PUSH_VAPID_KEY});
+  const sa=readFirebaseServiceAccount();
+  res.set("Cache-Control","no-store").json({ok:true,enabled:Boolean(sa?.project_id),vapidKey:WEB_PUSH_VAPID_KEY||null});
 });
 app.post("/web-api/push/register",async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
