@@ -2,7 +2,7 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD='https://nexusbinary-production.up.railway.app';
-  const WEB_VERSION='6.7.53';
+  const WEB_VERSION='6.7.54';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'BOTH').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historyGeneration=0;
   let lastRescanAt=0,rescanBusy=false;
@@ -87,7 +87,15 @@
     connectIqOption(){},forgetIqOptionSession(){},
     requestCloudHistoryPage(offset,limit,tf,rec,market,date){history(offset,limit,tf,rec,market,date)},
     requestHistoryBackfill(offset,date,callback){history(offset,500,timeframe,recovery,'ALL',date,callback)},
-    clearCloudHistoryDate(){},activateTrialSecure(){},checkTrialSecure(){},bindAccountSecure(){}
+    async clearCloudHistoryDate(date){
+      try{
+        const tf=String(localStorage.getItem('nexusStrategyTf')||timeframe||'M1').toUpperCase();
+        const p=await request('/web-api/history/clear','POST',{confirm:'CLEAR_HISTORY',date,timeframe:tf});
+        window.NexusCloud?.onHistoryCleared?.(p);
+      }catch(e){
+        window.NexusCloud?.onHistoryCleared?.({ok:false,error:'network'});
+      }
+    },activateTrialSecure(){},checkTrialSecure(){},bindAccountSecure(){}
   };
   if(window.firebase?.auth){firebase.auth().onAuthStateChanged(async u=>{if(u){authToken=await u.getIdToken();refreshExplicitMode();await syncConfig();start()}else{authToken='';pause();lastGoodSnapshot=null}})}
 
