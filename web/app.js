@@ -492,12 +492,21 @@ function applySignal(s,{record=true,real=false}={}){
 }
 
 function getDemoHistory(){try{return JSON.parse(localStorage.getItem('nexusHistoryDemoV3')||'[]')}catch(e){return[]}}
-const REMOVED_HISTORY_M5_OTC_1450=1789581000000;
+const REMOVED_HISTORY_M5_OTC_1450=Date.parse('2026-09-16T14:50:00-03:00');
+const REMOVED_HISTORY_M1_REGULAR_CUTOFF=Date.parse('2026-09-16T12:06:59.999-03:00');
 function isRemovedHistoryRow(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
   const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
-  return tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000);
+
+  // Limpeza pontual: M5 OTC das 14:50.
+  if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
+
+  // Limpeza já aplicada no Cloud: M1 Mercado de 16/09/2026, 12:06 inclusive para trás.
+  // O filtro também remove cópias antigas que ainda existam no localStorage do aparelho.
+  if(tf==='M1'&&!isOtc&&at>0&&at<=REMOVED_HISTORY_M1_REGULAR_CUTOFF&&saoPauloDateKey(at)==='2026-09-16')return true;
+
+  return false;
 }
 function getRealHistory(){
   try{
