@@ -2962,13 +2962,30 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
 
   const products=Object.values(m.products||{});
   const available=products.filter(p=>productTradeableNow(p,{coverRecovery,timeframe:tf}));
-  if(!available.length)return false;
+  if(available.length){
+    const best=available.slice().sort((a,b)=>(Number(b.payout)||0)-(Number(a.payout)||0))[0];
+    m.payout=Number(best.payout);
+    m.preferredInstrumentType=best.instrumentType;
+    m.availableInstrumentTypes=available.map(p=>p.instrumentType);
+    return true;
+  }
 
-  const best=available.slice().sort((a,b)=>(Number(b.payout)||0)-(Number(a.payout)||0))[0];
-  m.payout=Number(best.payout);
-  m.preferredInstrumentType=best.instrumentType;
-  m.availableInstrumentTypes=available.map(p=>p.instrumentType);
-  return true;
+  // A resposta real da IQ para esta conta não inclui os pares REGULARES de FX
+  // nos catálogos binary/turbo/blitz/digital, embora os candles nativos M1/M5
+  // desses mesmos active_ids continuem chegando ao vivo. Nessa situação o
+  // catálogo não pode ser usado como prova de "fechado", pois ele simplesmente
+  // não representa esse mercado. O feed nativo recente volta a ser a autoridade
+  // operacional do REGULAR, como já era no motor estável anterior.
+  if(!m.isOtc){
+    const hasCatalogueEvidence=products.some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
+    if(!hasCatalogueEvidence){
+      m.availableInstrumentTypes=["regular-live-feed"];
+      m.preferredInstrumentType="regular-live-feed";
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function productTradeabilityDiagnostic(product, { coverRecovery = false, timeframe = "M1" } = {}) {
@@ -3077,6 +3094,16 @@ function assetTradeabilityDiagnostic(asset, timeframe = "M1", { coverRecovery = 
     result.reason = "available";
     result.availableInstrumentTypes = available.map(p => p.instrumentType);
     return result;
+  }
+
+  if(!result.isOtc){
+    const hasCatalogueEvidence=products.some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
+    if(!hasCatalogueEvidence){
+      result.usable=true;
+      result.reason="regular_live_feed_fallback";
+      result.availableInstrumentTypes=["regular-live-feed"];
+      return result;
+    }
   }
 
   const reasons = result.products.map(p => p.reason);
@@ -4885,7 +4912,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.27.0",
+    version:"3.27.1",
     iq:Boolean(connected),
     time:now(),
     iqRawDiagnostics,
@@ -5154,7 +5181,7 @@ function userSnapshot(prefs,uid=null) {
   });
   return {
     nexus:"online",
-    version:"3.27.0",
+    version:"3.27.1",
     module:"Commercial Web/PWA • 6 isolated engines (REGULAR/OTC/BOTH × M1/M5)",
     connected,
     time:now(),
@@ -5484,7 +5511,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.27.0 — current IQ instrument catalogue ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.27.1 — regular live-feed authority fallback ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
