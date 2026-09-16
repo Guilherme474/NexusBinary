@@ -1,0 +1,32 @@
+name: NEXUS Raw Live Diagnostics
+
+on:
+  push:
+    branches:
+      - diagnostic-raw-860fb7d5
+    paths:
+      - .github/workflows/raw-live-diagnostic.yml
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read live Cloud raw diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 --retry-delay 2 --max-time 20             https://nexusbinary-production.up.railway.app/health             -o health.json
+          python3 - <<'PY'
+          import json
+          with open("health.json","r",encoding="utf-8") as f:
+              d=json.load(f)
+          print("VERSION",d.get("version"))
+          print("IQ",d.get("iq"))
+          print("RAW",json.dumps(d.get("iqRawDiagnostics") or {},ensure_ascii=False,sort_keys=True))
+          diag=d.get("diagnostics") or {}
+          for group in ("regular","otc"):
+              for tf in ("M1","M5"):
+                  x=((diag.get(group) or {}).get(tf) or {})
+                  print("\n==",group.upper(),tf,"==")
+                  print(json.dumps(x,ensure_ascii=False,sort_keys=True))
+          PY
