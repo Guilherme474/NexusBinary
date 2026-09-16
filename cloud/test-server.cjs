@@ -92,8 +92,8 @@ for(const tf of ['M1','M5']){
         assert.equal(profileKey(prefs), input.timeframe+':'+input.marketMode);
 
         const keys=requestedEngineKeys();
-        assert(keys.includes('M1:'+input.marketMode),'M1 permanent engine');
-        assert(keys.includes('M5:'+input.marketMode),'M5 permanent engine');
+        assert(keys.has('M1:'+input.marketMode),'M1 permanent engine');
+        assert(keys.has('M5:'+input.marketMode),'M5 permanent engine');
 
         enterEngine(profileKey(input));
         operation=null;queuedDirect=null;lastTimedEntryAt=0;lastSequenceEndAt=0;lastFinalizedAt=0;pairRecovery={};repeatGuard=null;
