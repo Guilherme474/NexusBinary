@@ -537,7 +537,11 @@ const ASSETS = [...ACTIVES.values()];
 // de uma lista fixa quando a corretora acrescentar/retirar ativos.
 // A initialization-data da IQ é a fonte de verdade. A whitelist é ampla,
 // mas continua restrita a moedas fiat para não misturar cripto/índices.
-const CORE_CURRENCIES = new Set(["EUR","USD","GBP","JPY","AUD","CAD","CHF","NZD","RUB"]);
+const CORE_CURRENCIES = new Set([
+  "EUR","USD","GBP","JPY","AUD","CAD","CHF","NZD","RUB",
+  "ZAR","SGD","HKD","THB","ARS","DOP","COP","MXN","PEN","SAR",
+  "MYR","VND","NGN","PHP","BOB","CLP","BDT"
+]);
 
 function iqCodeToAsset(rawName) {
   const raw = String(rawName || "")
@@ -557,6 +561,14 @@ function iqCodeToAsset(rawName) {
 
   return `${m[1]}/${m[2]}${otc ? "-OTC" : ""}`;
 }
+
+const PREFERRED_OTC_FX = new Set([
+  "EUR/USD-OTC","USD/ZAR-OTC","USD/SGD-OTC","USD/HKD-OTC",
+  "EUR/THB-OTC","USD/THB-OTC","JPY/THB-OTC","USD/ARS-OTC",
+  "USD/DOP-OTC","USD/COP-OTC","USD/MXN-OTC","PEN/USD-OTC",
+  "USD/SAR-OTC","USD/MYR-OTC","USD/VND-OTC","USD/NGN-OTC",
+  "USD/PHP-OTC","USD/BOB-OTC","USD/CLP-OTC","USD/BDT-OTC"
+]);
 
 fs.mkdirSync(HISTORY_DIR, { recursive: true });
 
@@ -662,7 +674,9 @@ const market = Object.fromEntries(
     open: false,
     payout: null,
     isOtc: a.endsWith("-OTC"),
-    updatedAt: 0
+    updatedAt: 0,
+    listedNow: false,
+    listedAt: 0
   }])
 );
 
@@ -708,7 +722,9 @@ function registerActive(activeId, asset) {
       open: false,
       payout: null,
       isOtc: asset.endsWith("-OTC"),
-      updatedAt: 0
+      updatedAt: 0,
+      listedNow: false,
+      listedAt: 0
     };
   } else {
     market[asset].activeId = id;
@@ -2791,6 +2807,7 @@ function scheduleCoversRange(meta, startMs, endMs) {
 function platformTradeableNow(asset, { coverRecovery = false } = {}) {
   const m = market[asset];
   if (!m || !Number.isFinite(Number(m.activeId))) return false;
+  if (m.listedNow !== true) return false;
 
   const metaAge = now() - Number(m.metaUpdatedAt || 0);
   if (!Number.isFinite(metaAge) || metaAge < 0 || metaAge > MARKET_META_MAX_AGE_MS) return false;
@@ -3871,6 +3888,12 @@ function send(obj) {
 }
 
 function emitInitialization(msg) {
+  // A cada snapshot da IQ, zeramos a presença atual. Somente ativos realmente
+  // retornados pela lista vigente voltam a listedNow=true.
+  for (const asset of new Set(ACTIVES.values())) {
+    if (market[asset]) market[asset].listedNow = false;
+  }
+
   // A IQ Option pode distribuir ativos entre binary.actives e turbo.actives.
   // Usar apenas turbo fazia parte do universo (principalmente OTC, dependendo
   // da sessão) simplesmente não ser descoberta.
@@ -3912,6 +3935,8 @@ function emitInitialization(msg) {
     market[asset] = {
       ...market[asset],
       open: officiallyOpen,
+      listedNow: true,
+      listedAt: now(),
       schedule: Array.isArray(a?.schedule) ? a.schedule : market[asset]?.schedule,
       payout: payout !== null ? payout : market[asset].payout,
       metaUpdatedAt: now(),
@@ -4346,7 +4371,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.22.0",
+    version:"3.24.0",
     iq:Boolean(connected),
     time:now()
   });
@@ -4636,7 +4661,10 @@ function userSnapshot(prefs,uid=null) {
       freshRegular:[...new Set(ACTIVES.values())].filter(a => !market[a]?.isOtc && marketIsFresh(a)).length,
       freshOtc:[...new Set(ACTIVES.values())].filter(a => market[a]?.isOtc && marketIsFresh(a)).length,
       usableRegular:eligibleAssets().filter(a => !market[a]?.isOtc).length,
-      usableOtc:eligibleAssets().filter(a => market[a]?.isOtc).length
+      usableOtc:eligibleAssets().filter(a => market[a]?.isOtc).length,
+      listedNow:[...new Set(ACTIVES.values())].filter(a=>market[a]?.listedNow===true).length,
+      listedOtc:[...new Set(ACTIVES.values())].filter(a=>market[a]?.listedNow===true&&market[a]?.isOtc).length,
+      preferredOtcAvailable:[...PREFERRED_OTC_FX].filter(a=>market[a]?.listedNow===true&&platformTradeableNow(a))
     },
     radar:radarForUser(engineData(tf,prefs).latestScan,prefs),
     radars:{
@@ -4929,7 +4957,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.23.0 — Live IQ tradeability gate ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.24.0 — IQ live-list synchronized OTC universe ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
