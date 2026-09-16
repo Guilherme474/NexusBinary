@@ -2840,6 +2840,19 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
   const m = market[asset];
   if (!m || !Number.isFinite(Number(m.activeId))) return false;
 
+  // REGULAR e OTC seguem a mesma autoridade operacional:
+  // o ativo precisa existir AGORA na lista da IQ, estar oficialmente aberto,
+  // ter metadados recentes, payout válido e feed vivo no timeframe do motor.
+  if (m.listedNow !== true) return false;
+
+  const metaAge = now() - Number(m.metaUpdatedAt || 0);
+  const metaFresh = Number.isFinite(metaAge) && metaAge >= 0 && metaAge <= MARKET_META_MAX_AGE_MS;
+  if (!metaFresh) return false;
+  if (m.open !== true) return false;
+
+  const payout = knownPayout(m);
+  if (payout === null || payout < MIN_PAYOUT) return false;
+
   const tf = strategyTimeframe();
   const feedFresh = tf === "M5" ? m5MarketIsFresh(asset) : marketIsFresh(asset);
   if (!feedFresh) return false;
@@ -2853,28 +2866,8 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
     if (covers === false) return false;
   }
 
-  const metaAge = now() - Number(m.metaUpdatedAt || 0);
-  const metaFresh = Number.isFinite(metaAge) && metaAge >= 0 && metaAge <= MARKET_META_MAX_AGE_MS;
-
-  if (m.isOtc) {
-    // OTC acompanha rigidamente a lista instantânea da IQ: precisa estar
-    // anunciado agora, com metadados recentes, open=true e payout operável.
-    if (m.listedNow !== true || !metaFresh || m.open !== true) return false;
-    const payout = knownPayout(m);
-    return payout !== null && payout >= MIN_PAYOUT;
-  }
-
-  // Mercado regular: a agenda oficial + feed vivo são a autoridade principal.
-  // Na initialization-data da IQ o campo enabled/open pode oscilar ou chegar
-  // atrasado mesmo enquanto o par continua negociando. Se a agenda confirma
-  // a janela atual, não deixamos esse campo stale congelar todo o motor M1/M5.
-  if (scheduleNow === true) return true;
-
-  // Somente quando a IQ não forneceu agenda utilizável exigimos a presença
-  // instantânea e open=true como fallback fail-closed.
-  return m.listedNow === true && metaFresh && m.open === true;
+  return true;
 }
-
 function knownPayout(meta) {
   const raw = meta?.payout;
   if (raw === null || raw === undefined || raw === "") return null;
@@ -4442,7 +4435,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.25.2",
+    version:"3.25.3",
     iq:Boolean(connected),
     time:now()
   });
@@ -4700,7 +4693,7 @@ function userSnapshot(prefs,uid=null) {
   });
   return {
     nexus:"online",
-    version:"3.25.2",
+    version:"3.25.3",
     module:"Commercial Web/PWA • 6 isolated engines (REGULAR/OTC/BOTH × M1/M5)",
     connected,
     time:now(),
@@ -5030,7 +5023,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.25.2 — regular market schedule authority ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.25.3 — unified live IQ availability gate ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
