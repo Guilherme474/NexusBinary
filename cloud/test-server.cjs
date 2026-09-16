@@ -192,7 +192,25 @@ run(`{
   assert.equal(out.removed,1);
   assert.equal(history.some(x=>x.id==='m1-old'),false);
   assert.equal(history.some(x=>x.id==='m5-old'),true);
-`);
+}`);
+
+// Exact history-slot cleanup removes only the requested M5 OTC minute.
+run(`{
+  for (const e of Object.values(engines)) { e.operation=null; e.queuedDirect=null; }
+  const targetAt=Math.floor(testTime/M5)*M5;
+  const keepAt=targetAt+M5;
+  history=[
+    {id:'drop-1450',timeframe:'M5',profileKey:'M5:OTC',asset:'TEST-OTC',isOtc:true,market:'OTC',result:'PENDING',direct:{timeframe:'M5',entryAt:targetAt,result:'PENDING'}},
+    {id:'keep-next',timeframe:'M5',profileKey:'M5:OTC',asset:'TEST-OTC',isOtc:true,market:'OTC',result:'WIN_DIRECT',direct:{timeframe:'M5',entryAt:keepAt,result:'WIN'}},
+    {id:'keep-regular',timeframe:'M5',profileKey:'M5:REGULAR',asset:'TEST',isOtc:false,market:'REGULAR',result:'WIN_DIRECT',direct:{timeframe:'M5',entryAt:targetAt,result:'WIN'}}
+  ];
+  const date=saoPauloDateKey(targetAt);
+  const out=removeHistorySlot(date,'M5','OTC',targetAt);
+  assert.equal(out.removed,1);
+  assert.equal(history.some(x=>x.id==='drop-1450'),false);
+  assert.equal(history.some(x=>x.id==='keep-next'),true);
+  assert.equal(history.some(x=>x.id==='keep-regular'),true);
+}`);
 
 // Web history clear is private to one user and never deletes canonical history.
 run(`{
@@ -269,7 +287,7 @@ run(`{
   const a=engineStatusForUser('M1',{timeframe:'M1',marketMode:'OTC',recovery:'NONE'});
   const b=engineStatusForUser('M5',{timeframe:'M1',marketMode:'OTC',recovery:'NONE'});
   assert.equal(a.active,true);assert.equal(b.active,true);
-`);
+}`);
 
 run(`{
   enterEngine('M1:OTC');
