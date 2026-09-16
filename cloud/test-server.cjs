@@ -54,8 +54,9 @@ run(`
   ASSET_TO_ID.clear();
   ASSET_TO_ID.set('TEST',1);
   ASSET_TO_ID.set('TEST-OTC',2);
-  market.TEST={asset:'TEST',activeId:1,isOtc:false,open:true,payout:90,updatedAt:testTime,metaUpdatedAt:testTime,schedule:[],listedNow:true,listedAt:testTime};
-  market['TEST-OTC']={asset:'TEST-OTC',activeId:2,isOtc:true,open:true,payout:90,updatedAt:testTime,metaUpdatedAt:testTime,schedule:[],listedNow:true,listedAt:testTime};
+  const liveProduct=(type)=>({instrumentType:type,listedNow:true,open:true,payout:90,metaUpdatedAt:testTime,payoutUpdatedAt:testTime,listedAt:testTime,schedule:[]});
+  market.TEST={asset:'TEST',activeId:1,isOtc:false,open:true,payout:90,updatedAt:testTime,metaUpdatedAt:testTime,schedule:[],listedNow:true,listedAt:testTime,products:{'binary-option':liveProduct('binary-option')}};
+  market['TEST-OTC']={asset:'TEST-OTC',activeId:2,isOtc:true,open:true,payout:90,updatedAt:testTime,metaUpdatedAt:testTime,schedule:[],listedNow:true,listedAt:testTime,products:{'turbo-option':liveProduct('turbo-option')}};
   candles.TEST=[];candles['TEST-OTC']=[];
   candlesM5.TEST=[];candlesM5['TEST-OTC']=[];
 
@@ -254,49 +255,52 @@ run(`{
 
 run(`{
   enterEngine('M1:OTC');
-  market['TEST-OTC'].metaUpdatedAt=testTime;
-  market['TEST-OTC'].listedNow=true;
-  market['TEST-OTC'].open=true;
+
+  const otc=ensureProductState('TEST-OTC','turbo-option');
+  Object.assign(otc,{listedNow:true,open:true,payout:90,metaUpdatedAt:testTime,payoutUpdatedAt:testTime,schedule:[]});
+  refreshMarketAggregate('TEST-OTC');
   assert.equal(platformTradeableNow('TEST-OTC'),true,'open IQ OTC pair allowed');
-  market['TEST-OTC'].listedNow=false;
-  assert.equal(platformTradeableNow('TEST-OTC'),false,'pair absent from live IQ list blocked');
-  market['TEST-OTC'].listedNow=true;
-  market['TEST-OTC'].open=false;
-  assert.equal(platformTradeableNow('TEST-OTC'),false,'closed IQ OTC pair blocked');
-  market['TEST-OTC'].open=true;
-  market['TEST-OTC'].metaUpdatedAt=testTime-MARKET_META_MAX_AGE_MS-1;
-  assert.equal(platformTradeableNow('TEST-OTC'),false,'stale IQ availability blocked');
-  market['TEST-OTC'].metaUpdatedAt=testTime;
 
-  market.TEST.listedNow=true;
-  market.TEST.metaUpdatedAt=testTime;
-  market.TEST.open=true;
-  market.TEST.payout=90;
-  market.TEST.schedule=[{open:Math.floor((testTime-M1)/1000),close:Math.floor((testTime+10*M1)/1000)}];
-  assert.equal(platformTradeableNow('TEST'),true,'open IQ regular pair allowed');
+  otc.listedNow=false;refreshMarketAggregate('TEST-OTC');
+  assert.equal(platformTradeableNow('TEST-OTC'),false,'OTC absent from all live products blocked');
+  Object.assign(otc,{listedNow:true,open:false});refreshMarketAggregate('TEST-OTC');
+  assert.equal(platformTradeableNow('TEST-OTC'),false,'closed OTC product blocked');
+  Object.assign(otc,{open:true,metaUpdatedAt:testTime-MARKET_META_MAX_AGE_MS-1});refreshMarketAggregate('TEST-OTC');
+  assert.equal(platformTradeableNow('TEST-OTC'),false,'stale OTC product blocked');
+  Object.assign(otc,{metaUpdatedAt:testTime,payout:90});refreshMarketAggregate('TEST-OTC');
 
-  market.TEST.open=false;
-  assert.equal(platformTradeableNow('TEST'),false,'regular open=false blocked even inside schedule');
-  market.TEST.open=true;
+  enterEngine('M1:REGULAR');
+  const binary=ensureProductState('TEST','binary-option');
+  Object.assign(binary,{listedNow:true,open:true,payout:90,metaUpdatedAt:testTime,payoutUpdatedAt:testTime,schedule:[]});
+  refreshMarketAggregate('TEST');
+  assert.equal(platformTradeableNow('TEST'),true,'open binary regular pair allowed');
 
-  market.TEST.listedNow=false;
-  assert.equal(platformTradeableNow('TEST'),false,'regular pair absent from live IQ list blocked');
-  market.TEST.listedNow=true;
+  binary.open=false;refreshMarketAggregate('TEST');
+  assert.equal(platformTradeableNow('TEST'),false,'closed binary product blocks when no alternative exists');
 
-  market.TEST.metaUpdatedAt=testTime-MARKET_META_MAX_AGE_MS-1;
-  assert.equal(platformTradeableNow('TEST'),false,'regular stale IQ metadata blocked');
-  market.TEST.metaUpdatedAt=testTime;
+  const digital=ensureProductState('TEST','digital-option');
+  Object.assign(digital,{listedNow:true,open:true,payout:88,metaUpdatedAt:testTime,payoutUpdatedAt:testTime,schedule:[]});
+  refreshMarketAggregate('TEST');
+  assert.equal(platformTradeableNow('TEST'),true,'digital keeps pair operable when binary is closed');
+  assert.equal(market.TEST.preferredInstrumentType,'digital-option');
 
-  market.TEST.payout=null;
-  assert.equal(platformTradeableNow('TEST'),false,'regular missing payout blocked');
-  market.TEST.payout=MIN_PAYOUT-1;
-  assert.equal(platformTradeableNow('TEST'),false,'regular payout below minimum blocked');
-  market.TEST.payout=90;
+  digital.open=false;
+  const blitz=ensureProductState('TEST','blitz-option');
+  Object.assign(blitz,{listedNow:true,open:true,payout:86,metaUpdatedAt:testTime,payoutUpdatedAt:testTime,schedule:[]});
+  refreshMarketAggregate('TEST');
+  assert.equal(platformTradeableNow('TEST'),true,'blitz keeps pair operable when binary and digital are closed');
 
-  market.TEST.schedule=[{open:Math.floor((testTime-10*M1)/1000),close:Math.floor((testTime-M1)/1000)}];
-  assert.equal(platformTradeableNow('TEST'),false,'regular closed schedule blocked');
-  market.TEST.schedule=[];
+  blitz.payout=MIN_PAYOUT-1;refreshMarketAggregate('TEST');
+  assert.equal(platformTradeableNow('TEST'),false,'all open products below minimum or closed blocks pair');
 
+  Object.assign(binary,{listedNow:true,open:true,payout:90,metaUpdatedAt:testTime,schedule:[{open:Math.floor((testTime-10*M1)/1000),close:Math.floor((testTime-M1)/1000)}]});
+  refreshMarketAggregate('TEST');
+  assert.equal(platformTradeableNow('TEST'),false,'closed schedule blocks product even when open flag is true');
+
+  Object.assign(binary,{listedNow:true,open:true,payout:90,metaUpdatedAt:testTime,schedule:[]});
+  digital.listedNow=false;digital.open=false;
+  blitz.listedNow=false;blitz.open=false;
+  refreshMarketAggregate('TEST');
   leaveEngine();
 }`);
 
@@ -330,7 +334,28 @@ run(`{
   subscribeCommission();
   send=originalSend;
   const types=sent.map(x=>x?.msg?.params?.routingFilters?.instrument_type).sort();
-  assert.deepEqual(types,['binary-option','turbo-option'],'regular and turbo commission feeds subscribed');
+  assert.deepEqual(types,['binary-option','blitz-option','digital-option','turbo-option'],'all option commission feeds subscribed');
+}`);
+
+run(`{
+  enterEngine('M1:REGULAR');
+  const openFrom=Math.floor((testTime-M1)/1000),openTo=Math.floor((testTime+10*M1)/1000);
+
+  emitDigitalUnderlyings({underlying:[{underlying:'TEST',schedule:[{open:openFrom,close:openTo}],payout:0.87}]});
+  const digital=market.TEST.products['digital-option'];
+  assert.equal(digital.listedNow,true);
+  assert.equal(digital.open,true);
+  assert.equal(digital.payout,87);
+
+  emitBlitzInstruments({instruments:[{name:'TEST',active_id:1,schedule:[{open:openFrom,close:openTo}],payout:0.85,enabled:true}]});
+  const blitz=market.TEST.products['blitz-option'];
+  assert.equal(blitz.listedNow,true);
+  assert.equal(blitz.open,true);
+  assert.equal(blitz.payout,85);
+
+  emitCommission({active_id:1,commission:{value:0.12}},'nexus-digital-option-commission');
+  assert.equal(market.TEST.products['digital-option'].payout,88,'digital commission refreshes digital payout only');
+  leaveEngine();
 }`);
 
 const nodeCrypto=require('node:crypto');
