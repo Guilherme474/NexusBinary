@@ -578,6 +578,19 @@ function historyMatchesStrategy(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   return tf===selectedTimeframe;
 }
+function historyMatchesEngineProfile(x){
+  const mode=marketMode();
+  const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
+  const rawKey=String(x?.profileKey||'').toUpperCase();
+  const m=rawKey.match(/^(M1|M5):(REGULAR|OTC|BOTH)(?::(?:NONE|G1|G2))?$/);
+  if(m)return m[1]===tf&&m[1]===selectedTimeframe&&m[2]===mode;
+
+  // Compatibilidade apenas para registros antigos sem profileKey.
+  const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
+  if(mode==='REGULAR')return !isOtc;
+  if(mode==='OTC')return isOtc;
+  return true;
+}
 function refreshStrategyLabels(){
   if($('historyStrategyTf'))$('historyStrategyTf').textContent=selectedTimeframe;
   if($('historyStrategyRecovery'))$('historyStrategyRecovery').textContent=recoveryLabel(selectedRecovery);
@@ -646,16 +659,10 @@ function updateHistoryScoreCards(){
 }
 function renderHistory(){
   updateHistoryScoreCards();
-  const executionMarketMode=String(localStorage.getItem('nexusMarketMode')||'BOTH').toUpperCase();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
     .filter(historyMatchesStrategy)
-    .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate)
-    // Quando a configuração está somente em OTC, o histórico do timeframe
-    // selecionado (M1 ou M5) também fica restrito aos sinais OTC.
-    .filter(x=>{
-      if(executionMarketMode!=='OTC')return true;
-      return Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
-    });
+    .filter(historyMatchesEngineProfile)
+    .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
   const scoped=historyMarketFilter==='ALL'?all:all.filter(x=>(x.isOtc||x.market==='OTC'?'OTC':'REGULAR')===historyMarketFilter);
   const finals=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'];
   // PENDING já exibido pertence ao histórico persistente do Cloud e não pode sumir só porque outro PREPARAR virou a operação ativa.
@@ -965,13 +972,14 @@ function setRecoveryMode(mode,showToast=false){
 function syncCloudStrategy(){
   try{
     if(window.NexusAndroid&&typeof NexusAndroid.setCloudStrategyMode==='function'){
-      NexusAndroid.setCloudStrategyMode(marketMode(),selectedTimeframe,selectedRecovery);
+      return NexusAndroid.setCloudStrategyMode(marketMode(),selectedTimeframe,selectedRecovery);
     }else if(window.NexusAndroid&&typeof NexusAndroid.setCloudStrategy==='function'){
-      NexusAndroid.setCloudStrategy(otcEnabled(),selectedTimeframe,selectedRecovery);
+      return NexusAndroid.setCloudStrategy(otcEnabled(),selectedTimeframe,selectedRecovery);
     }else if(window.NexusAndroid&&typeof NexusAndroid.setCloudConfig==='function'){
-      NexusAndroid.setCloudConfig(otcEnabled(),selectedRecovery!=='NONE');
+      return NexusAndroid.setCloudConfig(otcEnabled(),selectedRecovery!=='NONE');
     }
   }catch(e){}
+  return null;
 }
 qsa('[data-strategy-tf]').forEach(b=>b.onclick=()=>setStrategyTf(b.dataset.strategyTf,true));
 qsa('[data-recovery]').forEach(b=>b.onclick=()=>setRecoveryMode(b.dataset.recovery,true));
@@ -982,13 +990,27 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   localStorage.setItem('nexusMarketMode',mode);
   localStorage.setItem('nexusOTC',mode==='REGULAR'?'0':'1');
   paintMarketMode();
+
+  // O histórico acompanha o MOTOR selecionado, não apenas o tipo do ativo.
+  // Limpa imediatamente qualquer página carregada do motor anterior.
+  historyMarketFilter='ALL';
+  qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',String(x.dataset.historyMarket||'ALL').toUpperCase()==='ALL'));
+  cloudHistoryStats=null;
+  cloudStatsMatrix=null;
+  resetHistoryPaging();
+  renderHistory();
+
   if(latestScan)renderScanner(latestScan);
-  // Reprocessa o último snapshot localmente para remover na hora qualquer
-  // sinal ativo que pertença ao mercado oposto.
   if(lastCloudRawSnapshot){
     try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}
   }
-  syncCloudStrategy();
+
+  const syncResult=syncCloudStrategy();
+  Promise.resolve(syncResult).finally(()=>{
+    resetHistoryPaging();
+    renderHistory();
+    requestMoreHistory();
+  });
   toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'Mercado + OTC');
 });
 $('notifToggle').checked=localStorage.getItem('nexusNotif')!=='0';
