@@ -2924,8 +2924,8 @@ function scheduleCoversRange(meta, startMs, endMs) {
   let valid = false;
   for (const row of schedule) {
     if (!row || typeof row !== "object") continue;
-    let openAt = Number(row.open ?? row.open_time ?? row.start ?? row.from);
-    let closeAt = Number(row.close ?? row.close_time ?? row.end ?? row.to);
+    let openAt = Number(Array.isArray(row) ? row[0] : (row.open ?? row.open_time ?? row.start ?? row.from));
+    let closeAt = Number(Array.isArray(row) ? row[1] : (row.close ?? row.close_time ?? row.end ?? row.to));
     if (!Number.isFinite(openAt) || !Number.isFinite(closeAt)) continue;
     if (openAt > 1e12) openAt = Math.floor(openAt / 1000);
     if (closeAt > 1e12) closeAt = Math.floor(closeAt / 1000);
@@ -3163,8 +3163,8 @@ function scheduleWindowOpen(meta, atMs = now()) {
 
   for (const row of schedule) {
     if (!row || typeof row !== "object") continue;
-    let openAt = Number(row.open ?? row.open_time ?? row.start ?? row.from);
-    let closeAt = Number(row.close ?? row.close_time ?? row.end ?? row.to);
+    let openAt = Number(Array.isArray(row) ? row[0] : (row.open ?? row.open_time ?? row.start ?? row.from));
+    let closeAt = Number(Array.isArray(row) ? row[1] : (row.close ?? row.close_time ?? row.end ?? row.to));
     if (!Number.isFinite(openAt) || !Number.isFinite(closeAt)) continue;
     if (openAt > 1e12) openAt = Math.floor(openAt / 1000);
     if (closeAt > 1e12) closeAt = Math.floor(closeAt / 1000);
@@ -4147,37 +4147,40 @@ function payoutFromCommission(value) {
 function requestMarketMeta() {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
 
+  // Current IQ instrument catalogue (binary/turbo/blitz).
   send({
     name: "sendMessage",
     msg: {
       name: "get-initialization-data",
-      version: "3.0",
+      version: "4.0",
       body: {}
     },
     request_id: "nexus-market-meta"
   });
 
-  // Digital tem lista própria de underlyings/schedules.
+  // Digital uses its own catalogue endpoint.
   send({
     name: "sendMessage",
     msg: {
-      name: "get-underlying-list",
-      version: "2.0",
-      body: { type:"digital-option" }
+      name: "digital-option-instruments.get-underlying-list",
+      version: "3.0",
+      body: { filter_suspended:true }
     },
     request_id: "nexus-digital-underlyings"
   });
 
-  // Blitz é consultado como instrumento separado.
-  send({
-    name: "sendMessage",
-    msg: {
-      name: "get-instruments",
-      version: "4.0",
-      body: { type:"blitz-option" }
-    },
-    request_id: "nexus-blitz-instruments"
-  });
+  // Payout/commission is supplied independently from the instrument catalogue.
+  for (const instrumentType of IQ_OPTION_PRODUCTS) {
+    send({
+      name: "sendMessage",
+      msg: {
+        name: "trading-settings.get-trading-group-params",
+        version: "2.0",
+        body: { instrument_type:instrumentType }
+      },
+      request_id: `nexus-profit-${instrumentType}`
+    });
+  }
 }
 
 function subscribeCommission() {
@@ -4261,13 +4264,15 @@ function emitInitialization(msg) {
   recordIqRawDiagnostic("initialization",msg,"nexus-market-meta");
   const sources = [
     ["binary-option", msg?.binary?.actives],
-    ["turbo-option", msg?.turbo?.actives]
+    ["turbo-option", msg?.turbo?.actives],
+    ["blitz-option", msg?.blitz?.actives]
   ].filter(([,x]) => x && typeof x === "object");
 
   if (!sources.length) return;
 
   resetProductListing("binary-option");
   resetProductListing("turbo-option");
+  resetProductListing("blitz-option");
 
   for (const [instrumentType, source] of sources) {
     for (const [idRaw, a] of Object.entries(source)) {
@@ -4281,8 +4286,8 @@ function emitInitialization(msg) {
       const product = ensureProductState(asset, instrumentType);
       if (!product) continue;
 
-      const enabled = Boolean(a?.enabled);
-      const suspended = Boolean(a?.is_suspended);
+      const enabled = a?.enabled !== false;
+      const suspended = a?.is_suspended === true;
       const commission = a?.option?.profit?.commission;
       const payout = payoutFromCommission(commission);
       const schedule = Array.isArray(a?.schedule) ? a.schedule : [];
@@ -4322,15 +4327,25 @@ function emitDigitalUnderlyings(msg) {
     : [];
 
   for (const row of rows) {
-    const asset = iqCodeToAsset(row?.underlying || row?.name || row?.ticker || row?.symbol);
-    if (!asset || !market[asset]) continue;
+    const activeId = Number(row?.active_id ?? row?.activeId ?? row?.id);
+    let asset = Number.isFinite(activeId) ? ACTIVES.get(activeId) : null;
+    if (!asset) asset = iqCodeToAsset(row?.underlying || row?.name || row?.ticker || row?.symbol);
+    if (!asset) continue;
+
+    if (Number.isFinite(activeId) && ACTIVES.get(activeId) !== asset) {
+      const changed=registerActive(activeId,asset);
+      if(changed) subscribeActive(activeId,asset);
+    }
+    if (!market[asset]) continue;
+
     const product = ensureProductState(asset,"digital-option");
     const schedule = Array.isArray(row?.schedule) ? row.schedule : [];
     const scheduleOpen = scheduleWindowOpen({schedule});
+    const enabled = row?.enabled !== false && row?.is_suspended !== true;
     Object.assign(product,{
       listedNow:true,
       listedAt:now(),
-      open:scheduleOpen === true || (scheduleOpen === null && row?.enabled === true && row?.is_suspended !== true),
+      open:enabled && (scheduleOpen === null ? true : scheduleOpen),
       schedule,
       metaUpdatedAt:now()
     });
@@ -4343,6 +4358,36 @@ function emitDigitalUnderlyings(msg) {
     refreshMarketAggregate(asset);
   }
   for (const asset of new Set(ACTIVES.values())) refreshMarketAggregate(asset);
+}
+
+function emitTradingGroupParams(msg, requestId="") {
+  const type=String(requestId||"").match(/^nexus-profit-(turbo-option|binary-option|digital-option|blitz-option)$/)?.[1] || "";
+  if(!type) return;
+
+  const rows = type === "digital-option"
+    ? (Array.isArray(msg?.spot_profits) ? msg.spot_profits : [])
+    : (Array.isArray(msg?.commissions) ? msg.commissions : []);
+
+  for(const row of rows){
+    const activeId=Number(row?.active_id ?? row?.activeId);
+    const asset=ACTIVES.get(activeId);
+    if(!asset || !market[asset]) continue;
+
+    let payout=null;
+    if(type==="digital-option"){
+      const raw=Number(row?.profit);
+      if(Number.isFinite(raw)) payout=raw<=1?Math.round(raw*100):Math.round(raw);
+    } else {
+      payout=payoutFromCommission(row?.value);
+    }
+    if(payout===null) continue;
+
+    const product=ensureProductState(asset,type);
+    if(!product) continue;
+    product.payout=payout;
+    product.payoutUpdatedAt=now();
+    refreshMarketAggregate(asset);
+  }
 }
 
 function emitBlitzInstruments(msg) {
@@ -4547,6 +4592,11 @@ function handleSocketMessage(raw) {
 
   if (String(root.request_id || "") === "nexus-blitz-instruments") {
     emitBlitzInstruments(root.msg || {});
+    return;
+  }
+
+  if (/^nexus-profit-(turbo-option|binary-option|digital-option|blitz-option)$/.test(String(root.request_id || ""))) {
+    emitTradingGroupParams(root.msg || {}, root.request_id || "");
     return;
   }
 
@@ -4835,7 +4885,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.26.2",
+    version:"3.27.0",
     iq:Boolean(connected),
     time:now(),
     iqRawDiagnostics,
@@ -5104,7 +5154,7 @@ function userSnapshot(prefs,uid=null) {
   });
   return {
     nexus:"online",
-    version:"3.26.2",
+    version:"3.27.0",
     module:"Commercial Web/PWA • 6 isolated engines (REGULAR/OTC/BOTH × M1/M5)",
     connected,
     time:now(),
@@ -5434,7 +5484,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.26.2 — raw IQ diagnostics ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.27.0 — current IQ instrument catalogue ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
