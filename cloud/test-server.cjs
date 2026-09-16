@@ -179,7 +179,7 @@ run(`{
   assert.equal(staleRow.result,'PENDING');
   assert.equal(staleRow.reason,'stale_operation_released_pending_reconciliation');
   leaveEngine();
-`);
+}`);
 
 // History clearing is timeframe scoped and preserves active IDs.
 run(`{
@@ -208,6 +208,18 @@ run(`{
   assert.equal(applyUserHistoryClear(history,'alice',date,'M5').some(x=>x.id==='shared-m5'),true,'alice M5 untouched');
 }`);
 
+// Legacy BOTH and specific market records for the same slot must collapse to one signal.
+run(`{
+  const at=testTime-9000;
+  const rows=[
+    {id:'legacy-both',timeframe:'M1',profileKey:'M1:BOTH',asset:'TEST-OTC',isOtc:true,market:'OTC',result:'WIN_DIRECT',direct:{timeframe:'M1',entryAt:at,result:'WIN'}},
+    {id:'specific-otc',timeframe:'M1',profileKey:'M1:OTC',asset:'TEST-OTC',isOtc:true,market:'OTC',result:'WIN_DIRECT',direct:{timeframe:'M1',entryAt:at,result:'WIN'}}
+  ];
+  const scoped=historyForProfile(rows,{timeframe:'M1',marketMode:'OTC',recovery:'G2'});
+  assert.equal(scoped.length,1,'one signal per timeframe/market slot');
+  assert.equal(scoped[0].id,'specific-otc','specific market profile wins over legacy BOTH');
+}`);
+
 // History clear is isolated by selected market engine as well as timeframe.
 run(`{
   const date=saoPauloDateKey(testTime);
@@ -222,12 +234,12 @@ run(`{
   assert.equal(otc.some(x=>x.id==='otc-m1'),true,'OTC profile remains visible');
 }`);
 
-// All six execution profiles are permanent and independent of the UI selection.
+// Four execution profiles are permanent and independent of the UI selection.
 run(`{
-  setUserPrefs('six',{timeframe:'M1',marketMode:'OTC',recovery:'G2'});
-  const expected=['M1:REGULAR','M5:REGULAR','M1:OTC','M5:OTC','M1:BOTH','M5:BOTH'].sort();
+  setUserPrefs('four',{timeframe:'M1',marketMode:'OTC',recovery:'G2'});
+  const expected=['M1:REGULAR','M5:REGULAR','M1:OTC','M5:OTC'].sort();
   assert.deepEqual([...requestedEngineKeys()].sort(),expected);
-  setUserPrefs('six',{timeframe:'M5',marketMode:'REGULAR',recovery:'NONE'});
+  setUserPrefs('four',{timeframe:'M5',marketMode:'REGULAR',recovery:'NONE'});
   assert.deepEqual([...requestedEngineKeys()].sort(),expected,'UI selection cannot stop engines');
 }`);
 
