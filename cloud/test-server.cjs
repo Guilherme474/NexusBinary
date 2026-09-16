@@ -89,7 +89,7 @@ for(const tf of ['M1','M5']){
         assert(keys.includes('M5:'+input.marketMode),'M5 permanent engine');
 
         enterEngine(profileKey(input));
-        operation=null;queuedDirect=null;lastTimedEntryAt=0;lastSequenceEndAt=0;lastFinalizedAt=0;pairRecovery={};
+        operation=null;queuedDirect=null;lastTimedEntryAt=0;lastSequenceEndAt=0;lastFinalizedAt=0;pairRecovery={};repeatGuard=null;
         history=history.filter(row=>String(row?.profileKey||'')!==String(activeEngineKey));
         const allowed=input.marketMode==='REGULAR'?'TEST':'TEST-OTC';
         const disallowed=input.marketMode==='REGULAR'?'TEST-OTC':'TEST';
@@ -140,7 +140,7 @@ run(`{
   const prefs={timeframe:'M1',marketMode:'OTC',recovery:'NONE'};
   setUserPrefs('proof',prefs);
   enterEngine(profileKey(prefs));
-  operation=null;queuedDirect=null;
+  operation=null;queuedDirect=null;repeatGuard=null;
   history=history.filter(row=>String(row?.profileKey||'')!==String(activeEngineKey));
   const at=Math.floor(testTime/M1)*M1+M1;
   assert(startDirect({generatedAt:testTime,entryAt:at,timeframe:'M1'},candidate('TEST-OTC')));
@@ -159,6 +159,7 @@ run(`{
 
   // Missing candle never becomes DRAW; stale lock is released as PENDING.
   testTime+=M1;
+  candles['TEST-OTC'].push({from:stage.expiryAt,to:stage.expiryAt+M1,close:7,confirmed:true});
   const at2=Math.floor(testTime/M1)*M1+M1;
   assert(startDirect({generatedAt:testTime,entryAt:at2,timeframe:'M1'},candidate('TEST-OTC')));
   const staleId=operation.id;
@@ -200,6 +201,30 @@ run(`{
   assert.equal(applyUserHistoryClear(history,'alice',date,'M5').some(x=>x.id==='shared-m5'),true,'alice M5 untouched');
 }`);
 
+// All six execution profiles are permanent and independent of the UI selection.
+run(`{
+  setUserPrefs('six',{timeframe:'M1',marketMode:'OTC',recovery:'G2'});
+  const expected=['M1:REGULAR','M5:REGULAR','M1:OTC','M5:OTC','M1:BOTH','M5:BOTH'].sort();
+  assert.deepEqual([...requestedEngineKeys()].sort(),expected);
+  setUserPrefs('six',{timeframe:'M5',marketMode:'REGULAR',recovery:'NONE'});
+  assert.deepEqual([...requestedEngineKeys()].sort(),expected,'UI selection cannot stop engines');
+}`);
+
+// Repeat guard blocks only the same pair+direction until one new closed candle exists.
+run(`{
+  enterEngine('M1:OTC');
+  operation=null;queuedDirect=null;
+  const end=testTime-M1;
+  repeatGuard={asset:'TEST-OTC',direction:'CALL',sequenceEndAt:end,finalizedAt:end,result:'WIN_DIRECT'};
+  candles['TEST-OTC']=[{from:end-M1,to:end,close:1,confirmed:true}];
+  assert.equal(repeatGuardAllows(candidate('TEST-OTC'),testTime),false,'stale same pair+direction blocked');
+  assert.equal(repeatGuardAllows({...candidate('TEST-OTC'),direction:'PUT'},testTime),true,'opposite direction remains available');
+  candles['TEST-OTC'].push({from:end,to:end+M1,close:1.01,confirmed:true});
+  assert.equal(repeatGuardAllows(candidate('TEST-OTC'),testTime),true,'same pair+direction returns after new closed candle');
+  repeatGuard=null;
+  leaveEngine();
+}`);
+
 // Engine status remains independently available for both timeframes.
 run(`{
   setUserPrefs('status',{timeframe:'M1',marketMode:'OTC',recovery:'G2'});
@@ -238,6 +263,20 @@ run(`{
   assert.equal(iqCodeToAsset('USDMXN-OTC'),'USD/MXN-OTC');
   assert.equal(iqCodeToAsset('PENUSDOTC'),'PEN/USD-OTC');
   assert.equal(iqCodeToAsset('OPENAIOTC'),null,'non-FX OTC asset excluded from FX engine');
+}`);
+
+run(`{
+  webPushTokens={
+    regular:{tokens:['r']},
+    otc:{tokens:['o']},
+    both:{tokens:['b']}
+  };
+  userPreferences.regular=normalizeUserPrefs({timeframe:'M1',marketMode:'REGULAR',recovery:'G2'});
+  userPreferences.otc=normalizeUserPrefs({timeframe:'M1',marketMode:'OTC',recovery:'G2'});
+  userPreferences.both=normalizeUserPrefs({timeframe:'M1',marketMode:'BOTH',recovery:'G2'});
+  assert.deepEqual(webPushTargetsForSignal('TEST','M1','REGULAR').map(x=>x.uid),['regular']);
+  assert.deepEqual(webPushTargetsForSignal('TEST-OTC','M1','OTC').map(x=>x.uid),['otc']);
+  assert.deepEqual(webPushTargetsForSignal('TEST-OTC','M1','BOTH').map(x=>x.uid),['both']);
 }`);
 
 const nodeCrypto=require('node:crypto');
