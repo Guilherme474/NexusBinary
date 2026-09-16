@@ -201,6 +201,20 @@ run(`{
   assert.equal(applyUserHistoryClear(history,'alice',date,'M5').some(x=>x.id==='shared-m5'),true,'alice M5 untouched');
 }`);
 
+// History clear is isolated by selected market engine as well as timeframe.
+run(`{
+  const date=saoPauloDateKey(testTime);
+  history=[
+    {id:'reg-m1',timeframe:'M1',profileKey:'M1:REGULAR',asset:'TEST',isOtc:false,result:'WIN_DIRECT',direct:{timeframe:'M1',entryAt:testTime-5000,result:'WIN'}},
+    {id:'otc-m1',timeframe:'M1',profileKey:'M1:OTC',asset:'TEST-OTC',isOtc:true,result:'WIN_DIRECT',direct:{timeframe:'M1',entryAt:testTime-5000,result:'WIN'}}
+  ];
+  setUserHistoryClear('profile-clear',date,'M1',[],'REGULAR');
+  const reg=applyUserHistoryClear(historyForProfile(history,{timeframe:'M1',marketMode:'REGULAR',recovery:'G2'}),'profile-clear',date,'M1','REGULAR');
+  const otc=applyUserHistoryClear(historyForProfile(history,{timeframe:'M1',marketMode:'OTC',recovery:'G2'}),'profile-clear',date,'M1','OTC');
+  assert.equal(reg.length,0,'REGULAR clear hides only REGULAR profile');
+  assert.equal(otc.some(x=>x.id==='otc-m1'),true,'OTC profile remains visible');
+}`);
+
 // All six execution profiles are permanent and independent of the UI selection.
 run(`{
   setUserPrefs('six',{timeframe:'M1',marketMode:'OTC',recovery:'G2'});
