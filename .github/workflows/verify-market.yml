@@ -1,0 +1,33 @@
+name: Verify NEXUS Market
+
+on:
+  push:
+    branches:
+      - verify-market-0d33f012
+    paths:
+      - .github/workflows/verify-market.yml
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify live market diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 2 --max-time 20             https://nexusbinary-production.up.railway.app/health -o health.json
+          python3 - <<'PY'
+          import json
+          d=json.load(open("health.json"))
+          print("VERSION",d.get("version"),"IQ",d.get("iq"))
+          for group in ("regular","otc"):
+            for tf in ("M1","M5"):
+              x=((d.get("diagnostics") or {}).get(group) or {}).get(tf) or {}
+              print(group,tf,"mapped",x.get("mapped"),"usable",x.get("usable"),"blocked",x.get("blocked"))
+              print("reasons",x.get("reasons"))
+              print("engine",x.get("engine"))
+          raw=d.get("iqRawDiagnostics") or {}
+          print("digital_present",raw.get("digital") is not None)
+          print("blitz_present",raw.get("blitz") is not None)
+          print("commission_keys",sorted((raw.get("commissions") or {}).keys()))
+          PY
