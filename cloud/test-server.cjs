@@ -359,6 +359,21 @@ run(`{
   leaveEngine();
 }`);
 
+run(`{
+  enterEngine('M1:REGULAR');
+  const before=JSON.stringify(market.TEST);
+  const d=assetTradeabilityDiagnostic('TEST','M1',{coverRecovery:true});
+  assert.equal(typeof d.reason,'string');
+  assert.equal(JSON.stringify(market.TEST),before,'diagnostic must not mutate market state');
+
+  const snap=marketDiagnosticsSnapshot('M1','REGULAR');
+  assert.equal(snap.timeframe,'M1');
+  assert.equal(snap.marketMode,'REGULAR');
+  assert.equal(typeof snap.reasons,'object');
+  assert.equal(JSON.stringify(market.TEST),before,'diagnostic snapshot must stay read-only');
+  leaveEngine();
+}`);
+
 const nodeCrypto=require('node:crypto');
 const pair=nodeCrypto.generateKeyPairSync('ec',{namedCurve:'prime256v1'});
 const challenge='nexus-web-device-proof-test';
