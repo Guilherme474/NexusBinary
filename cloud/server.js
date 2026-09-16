@@ -1028,8 +1028,7 @@ function setUserPrefs(uid, patch) {
   const next = normalizeUserPrefs(patch, getUserPrefs(uid));
   userPreferences[uid] = next;
 
-  ensureProfileEngine({ ...next, timeframe:"M1", recovery:"G2" });
-  ensureProfileEngine({ ...next, timeframe:"M5", recovery:"G2" });
+  ensurePermanentEngineProfiles();
 
   persistUserPreferences();
   return next;
@@ -1068,6 +1067,7 @@ let pairRecovery = {};
 let lastTimedEntryAt = 0;
 let queuedDirect = null;
 let lastSequenceEndAt = 0;
+let repeatGuard = null;
 
 // v3.14: M1 e M5 são motores independentes e permanecem ativos ao mesmo tempo.
 // As variáveis legadas abaixo continuam sendo usadas pelas funções do motor,
@@ -1075,8 +1075,8 @@ let lastSequenceEndAt = 0;
 let activeEngineTf = null;
 let activeEngineKey = null;
 const engines = {
-  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0 },
-  M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0 }
+  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null },
+  M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null }
 };
 
 function syncActiveEngine() {
@@ -1092,6 +1092,7 @@ function syncActiveEngine() {
   e.pairRecovery = pairRecovery;
   e.lastFinalizedAt = lastFinalizedAt;
   e.lastSequenceEndAt = lastSequenceEndAt;
+  e.repeatGuard = repeatGuard;
 }
 
 function enterEngine(tf) {
@@ -1111,6 +1112,7 @@ function enterEngine(tf) {
   pairRecovery = e.pairRecovery && typeof e.pairRecovery === "object" ? e.pairRecovery : {};
   lastFinalizedAt = Number(e.lastFinalizedAt) || 0;
   lastSequenceEndAt = Number(e.lastSequenceEndAt) || 0;
+  repeatGuard = e.repeatGuard && typeof e.repeatGuard === "object" ? e.repeatGuard : null;
   return key;
 }
 
@@ -1141,7 +1143,7 @@ function ensureProfileEngine(prefs) {
     operation:null,queuedDirect:null,latestScan:null,pairRecovery:{},
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
-    lastTickAt:0,lastScanAt:0,watchdogRecoveries:0
+    lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null
   };
   // Mesmo após carregar estado antigo, a execução desse perfil é sempre G2.
   engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G2"};
@@ -1154,21 +1156,23 @@ function currentEnginePrefs() {
     timeframe:strategyTimeframe(),marketMode:"BOTH",recovery:operation?.recoveryMode || "NONE"
   };
 }
-function requestedEngineKeys() {
-  const keys = new Set();
-  for (const prefs of Object.values(userPreferences)) {
-    const p = normalizeUserPrefs(prefs);
+const PERMANENT_ENGINE_MODES = ["REGULAR","OTC","BOTH"];
+const PERMANENT_ENGINE_TIMEFRAMES = ["M1","M5"];
 
-    // M1 e M5 são motores permanentes e independentes. O timeframe escolhido
-    // na interface serve apenas para visualizar/configurar a tela; sair do site
-    // ou deixar M5 selecionado não pode desligar o M1 (e vice-versa).
-    for (const tf of ["M1","M5"]) {
-      const enginePrefs = { ...p, timeframe: tf, recovery: "G2" };
-      ensureProfileEngine(enginePrefs);
-      keys.add(profileKey(enginePrefs));
+function ensurePermanentEngineProfiles() {
+  const keys = new Set();
+  for (const marketMode of PERMANENT_ENGINE_MODES) {
+    for (const timeframe of PERMANENT_ENGINE_TIMEFRAMES) {
+      const prefs = { timeframe, marketMode, recovery:"G2" };
+      ensureProfileEngine(prefs);
+      keys.add(profileKey(prefs));
     }
   }
   return keys;
+}
+
+function requestedEngineKeys() {
+  return ensurePermanentEngineProfiles();
 }
 function runnableEngineKeys() {
   const keys = requestedEngineKeys();
@@ -1344,6 +1348,7 @@ config.marketMode = "BOTH";
 config.recovery = "G2";
 config.mg1 = true;
 config.timeframe = "M1";
+ensurePermanentEngineProfiles();
 saveState();
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
