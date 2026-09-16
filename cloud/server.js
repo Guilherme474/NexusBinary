@@ -932,7 +932,8 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   const mode = String(input.marketMode || "").toUpperCase();
   if (["M1","M5"].includes(tf)) out.timeframe = tf;
   if (["NONE","G1","G2"].includes(rec)) out.recovery = rec;
-  if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;\n  else if (mode === "BOTH") out.marketMode = "REGULAR";
+  if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;
+  else if (mode === "BOTH") out.marketMode = "REGULAR";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
   return out;
 }
@@ -1387,7 +1388,7 @@ function loadState() {
         // mais recente e impede que trocar Sem Gale/G1/G2 crie outro motor.
         const migratedProfiles = new Map();
         for (const [key,src] of Object.entries(raw.engines)) {
-          const m = String(key).match(/^(M1|M5):(REGULAR|OTC|BOTH)(?::(NONE|G1|G2))?$/);
+          const m = String(key).match(/^(M1|M5):(REGULAR|OTC)(?::(NONE|G1|G2))?$/);
           if (!m || !src || typeof src !== "object") continue;
           const p = normalizeUserPrefs(src.prefs || {timeframe:m[1],marketMode:m[2],recovery:"G2"});
           const destKey = `${p.timeframe}:${p.marketMode}`;
