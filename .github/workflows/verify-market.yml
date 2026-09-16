@@ -28,6 +28,7 @@ jobs:
               print("engine",x.get("engine"))
           raw=d.get("iqRawDiagnostics") or {}
           print("digital_present",raw.get("digital") is not None)
+          print("digital_raw",json.dumps(raw.get("digital"),ensure_ascii=False,sort_keys=True))
           print("blitz_present",raw.get("blitz") is not None)
           print("commission_keys",sorted((raw.get("commissions") or {}).keys()))
           PY
