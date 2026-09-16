@@ -740,6 +740,54 @@ function registerActive(activeId, asset) {
 
 const IQ_OPTION_PRODUCTS = ["turbo-option","binary-option","digital-option","blitz-option"];
 
+const iqRawDiagnostics = {
+  initialization:null,
+  digital:null,
+  blitz:null,
+  commissions:{},
+  lastMessages:[]
+};
+
+function compactDiagnosticValue(value, depth=0) {
+  if (depth > 2) return Array.isArray(value) ? `[array:${value.length}]` : (value && typeof value === "object" ? "[object]" : value);
+  if (Array.isArray(value)) return value.slice(0,3).map(v=>compactDiagnosticValue(v,depth+1));
+  if (!value || typeof value !== "object") return value;
+  const out={};
+  for (const key of Object.keys(value).slice(0,24)) {
+    const v=value[key];
+    if (/ssid|token|email|password|identifier|cookie|session/i.test(key)) continue;
+    out[key]=compactDiagnosticValue(v,depth+1);
+  }
+  return out;
+}
+
+function recordIqRawDiagnostic(kind, rootOrMsg, requestId="") {
+  const payload=rootOrMsg && typeof rootOrMsg==="object" ? rootOrMsg : {};
+  const rec={
+    at:now(),
+    requestId:String(requestId||""),
+    keys:Object.keys(payload).slice(0,40),
+    sample:compactDiagnosticValue(payload)
+  };
+  if(kind==="commission"){
+    const type=String(payload?.instrument_type||payload?.instrumentType||payload?.type||requestId||"unknown").slice(0,80);
+    iqRawDiagnostics.commissions[type]=rec;
+  } else if (Object.hasOwn(iqRawDiagnostics,kind)) {
+    iqRawDiagnostics[kind]=rec;
+  }
+}
+
+function recordIqMessageEnvelope(root) {
+  const rec={
+    at:now(),
+    name:String(root?.name||""),
+    requestId:String(root?.request_id||""),
+    msgKeys:root?.msg && typeof root.msg==="object" ? Object.keys(root.msg).slice(0,30) : []
+  };
+  iqRawDiagnostics.lastMessages.push(rec);
+  if(iqRawDiagnostics.lastMessages.length>30) iqRawDiagnostics.lastMessages.splice(0,iqRawDiagnostics.lastMessages.length-30);
+}
+
 function ensureProductState(asset, instrumentType) {
   if (!asset || !market[asset]) return null;
   if (!market[asset].products || typeof market[asset].products !== "object") market[asset].products = {};
@@ -4210,6 +4258,7 @@ function send(obj) {
 }
 
 function emitInitialization(msg) {
+  recordIqRawDiagnostic("initialization",msg,"nexus-market-meta");
   const sources = [
     ["binary-option", msg?.binary?.actives],
     ["turbo-option", msg?.turbo?.actives]
@@ -4265,6 +4314,7 @@ function emitInitialization(msg) {
 }
 
 function emitDigitalUnderlyings(msg) {
+  recordIqRawDiagnostic("digital",msg,"nexus-digital-underlyings");
   resetProductListing("digital-option");
   const rows = Array.isArray(msg?.underlying) ? msg.underlying
     : Array.isArray(msg?.underlyings) ? msg.underlyings
@@ -4296,6 +4346,7 @@ function emitDigitalUnderlyings(msg) {
 }
 
 function emitBlitzInstruments(msg) {
+  recordIqRawDiagnostic("blitz",msg,"nexus-blitz-instruments");
   resetProductListing("blitz-option");
   const rows = Array.isArray(msg?.instruments) ? msg.instruments
     : Array.isArray(msg?.data) ? msg.data
@@ -4335,6 +4386,7 @@ function emitBlitzInstruments(msg) {
 }
 
 function emitCommission(msg, requestId = "") {
+  recordIqRawDiagnostic("commission",msg,requestId);
   const activeId = Number(msg?.active_id);
   const asset = ACTIVES.get(activeId);
   if (!asset) return;
@@ -4466,6 +4518,7 @@ function handleSocketMessage(raw) {
   }
 
   const name = String(root.name || "");
+  recordIqMessageEnvelope(root);
 
   if (!connected && ["profile", "timeSync", "heartbeat"].includes(name)) {
     connected = true;
@@ -4782,9 +4835,10 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.26.1",
+    version:"3.26.2",
     iq:Boolean(connected),
     time:now(),
+    iqRawDiagnostics,
     diagnostics:{
       regular:{
         M1:marketDiagnosticsSnapshot("M1","REGULAR"),
@@ -5050,7 +5104,7 @@ function userSnapshot(prefs,uid=null) {
   });
   return {
     nexus:"online",
-    version:"3.26.1",
+    version:"3.26.2",
     module:"Commercial Web/PWA • 6 isolated engines (REGULAR/OTC/BOTH × M1/M5)",
     connected,
     time:now(),
@@ -5380,7 +5434,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.26.1 — read-only market diagnostics ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.26.2 — raw IQ diagnostics ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
