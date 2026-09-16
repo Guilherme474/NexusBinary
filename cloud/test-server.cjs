@@ -267,6 +267,16 @@ run(`{
   market['TEST-OTC'].metaUpdatedAt=testTime-MARKET_META_MAX_AGE_MS-1;
   assert.equal(platformTradeableNow('TEST-OTC'),false,'stale IQ availability blocked');
   market['TEST-OTC'].metaUpdatedAt=testTime;
+
+  market.TEST.listedNow=true;
+  market.TEST.metaUpdatedAt=testTime;
+  market.TEST.open=false;
+  market.TEST.schedule=[{open:Math.floor((testTime-M1)/1000),close:Math.floor((testTime+10*M1)/1000)}];
+  assert.equal(platformTradeableNow('TEST'),true,'regular schedule plus live feed overrides stale open flag');
+  market.TEST.schedule=[];
+  assert.equal(platformTradeableNow('TEST'),false,'regular without usable schedule requires current open metadata');
+  market.TEST.open=true;
+
   leaveEngine();
 }`);
 
