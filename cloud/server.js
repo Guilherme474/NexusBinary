@@ -1483,6 +1483,22 @@ try {
   console.error("NEXUS history cleanup:", e.message);
 }
 
+// Correção pontual solicitada em 2026-09-16:
+// remove apenas o M5 OTC das 14:50 que ficou PENDING/EM ANDAMENTO no histórico.
+try {
+  const cleanup = removeHistorySlot(
+    "2026-09-16",
+    "M5",
+    "OTC",
+    Date.parse("2026-09-16T14:50:00-03:00")
+  );
+  if (cleanup.removed > 0) {
+    console.log(`NEXUS history cleanup • ${cleanup.removed} registro(s) M5 OTC das 14:50 removido(s)`);
+  }
+} catch (e) {
+  console.error("NEXUS history slot cleanup:", e.message);
+}
+
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
 try { for (const row of history) archiveHistoryRecord(row); } catch (e) { console.error("NEXUS history migration:", e.message); }
@@ -4959,7 +4975,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.27.4",
+    version:"3.27.5",
     iq:Boolean(connected),
     time:now(),
     iqRawDiagnostics,
@@ -5100,6 +5116,46 @@ app.get("/api/history", async (req, res) => {
     filters: { timeframe, recovery, market: marketFilter }
   });
 });
+
+function removeHistorySlot(dateValue, timeframeValue, marketModeValue, entryAtValue) {
+  const date = validDateKey(dateValue) || saoPauloDateKey();
+  const timeframe = normalizeHistoryFilter(timeframeValue, ["M1","M5"], "M1");
+  const marketMode = normalizeHistoryFilter(marketModeValue, ["REGULAR","OTC"], "REGULAR");
+  const entryAt = Number(entryAtValue) || 0;
+  if (!entryAt) return { ok:false, removed:0, date, timeframe, marketMode, error:"invalid_entry" };
+
+  const activeIds = new Set(
+    Object.values(engines)
+      .flatMap(e => [e.operation?.id, e.queuedDirect?.id])
+      .filter(Boolean)
+      .map(String)
+  );
+
+  const allRows = rowsForDate(date);
+  const targetMinute = Math.floor(entryAt / M1);
+  const shouldDelete = row => {
+    if (!row?.id || activeIds.has(String(row.id))) return false;
+    const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
+    const rowMarket = (Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC") ? "OTC" : "REGULAR";
+    return rowTf === timeframe &&
+      rowMarket === marketMode &&
+      Math.floor(historyRowEpoch(row) / M1) === targetMinute;
+  };
+
+  const removedIds = new Set(allRows.filter(shouldDelete).map(row => String(row.id)));
+  if (!removedIds.size) {
+    return { ok:true, removed:0, date, timeframe, marketMode, entryAt, preservedIds:[...activeIds] };
+  }
+
+  history = history.filter(row => !removedIds.has(String(row?.id || "")));
+  const remaining = allRows.filter(row => !removedIds.has(String(row?.id || "")));
+  const file = dailyHistoryFile(date);
+  if (remaining.length) writeDailyHistory(date, remaining);
+  else if (file && fs.existsSync(file)) fs.unlinkSync(file);
+
+  saveState();
+  return { ok:true, removed:removedIds.size, date, timeframe, marketMode, entryAt, preservedIds:[...activeIds] };
+}
 
 function pruneHistoryProfileBefore(dateValue, timeframeValue, marketModeValue, beforeEpochValue) {
   const date = validDateKey(dateValue) || saoPauloDateKey();
@@ -5277,7 +5333,7 @@ function userSnapshot(prefs,uid=null) {
   });
   return {
     nexus:"online",
-    version:"3.27.4",
+    version:"3.27.5",
     module:"Commercial Web/PWA • 4 isolated engines (REGULAR/OTC × M1/M5)",
     connected,
     time:now(),
