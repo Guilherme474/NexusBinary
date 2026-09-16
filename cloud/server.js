@@ -4836,33 +4836,47 @@ function normalizedProfileKeyFromRow(row) {
 
 function historyForProfile(rows,prefs) {
   // Recovery é somente visualização. O histórico real precisa continuar preso
-  // ao ÚNICO motor timeframe+mercado da conta, para não misturar sinais criados
-  // por perfis REGULAR/OTC diferentes no mesmo horário.
+  // ao ÚNICO motor timeframe+mercado da conta.
+  //
+  // Antes da remoção de BOTH, o mesmo horário podia existir duas vezes:
+  // ex. M1:OTC + M1:BOTH apontando para o mesmo sinal. Agora cada slot
+  // timeframe+mercado+entrada aparece uma única vez, sempre priorizando o
+  // registro do perfil específico REGULAR/OTC.
   const wantedKey = profileKey(prefs);
   const tf = String(prefs?.timeframe || "M1").toUpperCase();
   const mode = String(prefs?.marketMode || "REGULAR").toUpperCase();
+  const chosen = new Map();
 
-  return rows.filter(row => {
+  const priority = row => {
+    const rowKey = normalizedProfileKeyFromRow(row);
+    if (rowKey === wantedKey) return 3;
+    if (rowKey === `${tf}:BOTH`) return 1;
+    if (!rowKey) return 2;
+    return 0;
+  };
+
+  for (const row of rows) {
     const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
-    if (rowTf !== tf) return false;
+    if (rowTf !== tf) continue;
 
     const rowKey = normalizedProfileKeyFromRow(row);
+    const rowOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC";
+    const marketMatches = mode === "OTC" ? rowOtc : !rowOtc;
+
     if (rowKey) {
-      if (rowKey === wantedKey) return true;
-      if (rowKey === `${tf}:BOTH`) {
-        const legacyOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC";
-        return mode === "OTC" ? legacyOtc : !legacyOtc;
-      }
-      return false;
+      if (rowKey !== wantedKey && rowKey !== `${tf}:BOTH`) continue;
+      if (!marketMatches) continue;
+    } else if (!marketMatches) {
+      continue;
     }
 
-    // Legado sem profileKey: mantém apenas o que é compatível com o mercado
-    // atual. Registros novos sempre carregam profileKey e caem no gate acima.
-    const rowOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC";
-    if (mode === "REGULAR" && rowOtc) return false;
-    if (mode === "OTC" && !rowOtc) return false;
-    return true;
-  });
+    const entryAt = historyRowEpoch(row);
+    const slotKey = `${tf}|${mode}|${entryAt}`;
+    const prev = chosen.get(slotKey);
+    if (!prev || priority(row) > priority(prev)) chosen.set(slotKey,row);
+  }
+
+  return [...chosen.values()].sort((a,b)=>historyRowEpoch(b)-historyRowEpoch(a));
 }
 function filterHistoryRows(rows = history, filters = {}) {
   const tf = normalizeHistoryFilter(filters.timeframe, ["ALL", "M1", "M5"], "ALL");
@@ -4945,7 +4959,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.27.3",
+    version:"3.27.4",
     iq:Boolean(connected),
     time:now(),
     iqRawDiagnostics,
@@ -5263,7 +5277,7 @@ function userSnapshot(prefs,uid=null) {
   });
   return {
     nexus:"online",
-    version:"3.27.3",
+    version:"3.27.4",
     module:"Commercial Web/PWA • 4 isolated engines (REGULAR/OTC × M1/M5)",
     connected,
     time:now(),
