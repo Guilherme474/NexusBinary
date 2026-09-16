@@ -266,12 +266,17 @@ function scoreClass(o){if(o.direction==='CALL')return'call';if(o.direction==='PU
 function opportunityEligible(o,scoreMin=82,edgeMin=14){return Boolean(o&&['CALL','PUT'].includes(String(o.direction||'').toUpperCase())&&Number(o.confidence)>=scoreMin&&Number(o.edge)>=edgeMin&&o.volatilityOk!==false&&o.spreadOk!==false&&o.sessionOk!==false&&o.newsClear!==false&&o.regimeOk!==false&&o.dataFresh!==false);}
 function marketMode(){
   const raw=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();
-  if(['REGULAR','OTC','BOTH'].includes(raw))return raw;
-  return localStorage.getItem('nexusOTC')==='1'?'BOTH':'REGULAR';
+  if(['REGULAR','OTC'].includes(raw))return raw;
+  if(raw==='BOTH'){
+    localStorage.setItem('nexusMarketMode','REGULAR');
+    localStorage.setItem('nexusOTC','0');
+    return 'REGULAR';
+  }
+  return localStorage.getItem('nexusOTC')==='1'?'OTC':'REGULAR';
 }
 
-function otcEnabled(){return ['OTC','BOTH'].includes(marketMode());}
-function regularEnabled(){return ['REGULAR','BOTH'].includes(marketMode());}
+function otcEnabled(){return marketMode()==='OTC';}
+function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
   const mode=marketMode();
   qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.marketMode===mode));
@@ -284,7 +289,7 @@ function marketOpportunityEligible(o,scoreMin=MIN_SCORE_REAL,edgeMin=MIN_EDGE_RE
   const rsiOk=!Number.isFinite(r)||(dir==='CALL'?r>=50&&r<=72:dir==='PUT'?r>=28&&r<=50:true);
   const isOtc=Boolean(o.isOtc)||String(o.asset||'').toUpperCase().endsWith('-OTC');
   const mode=marketMode();
-  const modeOk=mode==='BOTH'||(mode==='OTC'?isOtc:!isOtc);
+  const modeOk=mode==='OTC'?isOtc:!isOtc;
   return modeOk&&o.open===true&&Number(o.payout)>=MIN_PAYOUT&&rsiOk&&opportunityEligible(o,t.score,t.edge);
 }
 function scanOpportunityEligible(o,scoreMin=82,edgeMin=14){return ('open' in (o||{})||'payout' in (o||{})||o?.isOtc!==undefined)?marketOpportunityEligible(o,scoreMin,edgeMin):opportunityEligible(o,scoreMin,edgeMin);}
@@ -334,7 +339,7 @@ function renderScanner(scan){
   const currentMode=marketMode();
   const marketRows=[...scan.opportunities].filter(o=>{
     const isOtc=Boolean(o?.isOtc)||String(o?.asset||'').toUpperCase().endsWith('-OTC');
-    return currentMode==='BOTH'||(currentMode==='OTC'?isOtc:!isOtc);
+    return currentMode==='OTC'?isOtc:!isOtc;
   });
   const opp=marketRows.sort((a,b)=>{const ae=scanOpportunityEligible(a,scoreMin,edgeMin)?1:0,be=scanOpportunityEligible(b,scoreMin,edgeMin)?1:0;return be-ae||(Number(b.confidence)||0)-(Number(a.confidence)||0)||(Number(b.edge)||0)-(Number(a.edge)||0);});
   opp.forEach(x=>ensureAsset(String(x.asset).toUpperCase(),x.price));
@@ -583,7 +588,12 @@ function historyMatchesEngineProfile(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const rawKey=String(x?.profileKey||'').toUpperCase();
   const m=rawKey.match(/^(M1|M5):(REGULAR|OTC|BOTH)(?::(?:NONE|G1|G2))?$/);
-  if(m)return m[1]===tf&&m[1]===selectedTimeframe&&m[2]===mode;
+  if(m){
+    if(m[1]!==tf||m[1]!==selectedTimeframe)return false;
+    if(m[2]!=='BOTH')return m[2]===mode;
+    const legacyOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
+    return mode==='OTC'?legacyOtc:!legacyOtc;
+  }
 
   // Compatibilidade apenas para registros antigos sem profileKey.
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
@@ -983,10 +993,14 @@ function syncCloudStrategy(){
 }
 qsa('[data-strategy-tf]').forEach(b=>b.onclick=()=>setStrategyTf(b.dataset.strategyTf,true));
 qsa('[data-recovery]').forEach(b=>b.onclick=()=>setRecoveryMode(b.dataset.recovery,true));
+if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='BOTH'){
+  localStorage.setItem('nexusMarketMode','REGULAR');
+  localStorage.setItem('nexusOTC','0');
+}
 paintMarketMode();
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
-  const mode=String(b.dataset.marketMode||'BOTH').toUpperCase();
-  if(!['REGULAR','OTC','BOTH'].includes(mode))return;
+  const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
+  if(!['REGULAR','OTC'].includes(mode))return;
   localStorage.setItem('nexusMarketMode',mode);
   localStorage.setItem('nexusOTC',mode==='REGULAR'?'0':'1');
   paintMarketMode();
@@ -1553,7 +1567,7 @@ function applyCloudLiveView(s,strictTf=false){
   const rawOp=cloudOperation(selectedOperationRaw,radar);
   const opIsOtc=Boolean(rawOp?.isOtc)||String(rawOp?.asset||rawOp?.direct?.asset||'').toUpperCase().endsWith('-OTC');
   const currentMarketMode=marketMode();
-  const opMarketAllowed=!rawOp||currentMarketMode==='BOTH'||(currentMarketMode==='OTC'?opIsOtc:!opIsOtc);
+  const opMarketAllowed=!rawOp||(currentMarketMode==='OTC'?opIsOtc:!opIsOtc);
   const opStatus=String(rawOp?.status||'').toUpperCase();
   // O recovery do sinal ativo é imutável desde o nascimento da operação.
   // Trocar Sem Gale/G1/G2 altera somente a próxima sequência.
@@ -1640,10 +1654,11 @@ function applyCloudSnapshot(s){
   if(s.config){
     // v6.7.26: preferências explícitas do aparelho/usuário são a autoridade.
     // Snapshot do Cloud pode chegar atrasado e NÃO pode mais trocar G1/G2,
-    // timeframe ou Mercado/OTC/Ambos no meio do uso.
+    // timeframe ou Mercado/OTC no meio do uso.
     if(!localStorage.getItem('nexusMarketMode')){
-      const cloudMarketMode=String(s.config.marketMode||(s.config.otc?'BOTH':'REGULAR')).toUpperCase();
-      if(['REGULAR','OTC','BOTH'].includes(cloudMarketMode)){
+      const rawCloudMarketMode=String(s.config.marketMode||'REGULAR').toUpperCase();
+      const cloudMarketMode=rawCloudMarketMode==='OTC'?'OTC':'REGULAR';
+      if(['REGULAR','OTC'].includes(cloudMarketMode)){
         localStorage.setItem('nexusMarketMode',cloudMarketMode);
         localStorage.setItem('nexusOTC',cloudMarketMode==='REGULAR'?'0':'1');
       }
@@ -2182,7 +2197,7 @@ function accessInitFirebase(){
             if(window.NexusAndroid&&typeof NexusAndroid.setCloudAuthToken==='function')NexusAndroid.setCloudAuthToken(idToken);
             if(window.NexusAndroid&&typeof NexusAndroid.bindAccountSecure==='function')NexusAndroid.bindAccountSecure();
             // O token chegou: agora espelha no perfil do UID aquilo que o usuário
-            // realmente selecionou no aparelho, evitando defaults antigos (NONE/BOTH).
+            // realmente selecionou no aparelho, evitando defaults antigos.
             setTimeout(()=>syncCloudStrategy(),120);
             try{setTimeout(()=>{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();},180);}catch(e){}
             nexusStartCloudTokenRefresh(user);
