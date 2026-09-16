@@ -341,20 +341,21 @@ run(`{
   enterEngine('M1:REGULAR');
   const openFrom=Math.floor((testTime-M1)/1000),openTo=Math.floor((testTime+10*M1)/1000);
 
-  emitDigitalUnderlyings({underlying:[{underlying:'TEST',schedule:[{open:openFrom,close:openTo}],payout:0.87}]});
-  const digital=market.TEST.products['digital-option'];
+  market['EUR/USD']={...(market['EUR/USD']||{}),asset:'EUR/USD',activeId:1,isOtc:false,products:{}};
+  emitDigitalUnderlyings({underlying:[{underlying:'EURUSD',schedule:[{open:openFrom,close:openTo}],payout:0.87}]});
+  const digital=market['EUR/USD'].products['digital-option'];
   assert.equal(digital.listedNow,true);
   assert.equal(digital.open,true);
   assert.equal(digital.payout,87);
 
-  emitBlitzInstruments({instruments:[{name:'TEST',active_id:1,schedule:[{open:openFrom,close:openTo}],payout:0.85,enabled:true}]});
-  const blitz=market.TEST.products['blitz-option'];
+  emitBlitzInstruments({instruments:[{name:'EURUSD',active_id:1,schedule:[{open:openFrom,close:openTo}],payout:0.85,enabled:true}]});
+  const blitz=market['EUR/USD'].products['blitz-option'];
   assert.equal(blitz.listedNow,true);
   assert.equal(blitz.open,true);
   assert.equal(blitz.payout,85);
 
   emitCommission({active_id:1,commission:{value:0.12}},'nexus-digital-option-commission');
-  assert.equal(market.TEST.products['digital-option'].payout,88,'digital commission refreshes digital payout only');
+  assert.equal(market['EUR/USD'].products['digital-option'].payout,88,'digital commission refreshes digital payout only');
   leaveEngine();
 }`);
 
