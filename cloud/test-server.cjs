@@ -439,6 +439,30 @@ run(`{
   assert.equal(market['EUR/USD'].products['digital-option'].payout,87,'digital payout parsed');
 }`);
 
+run(`{
+  enterEngine('M1:REGULAR');
+  testTime=1800000000000;
+  now=()=>testTime;
+  marketIsFresh=()=>true;
+  m5MarketIsFresh=()=>true;
+
+  market.TEST={asset:'TEST',activeId:1,isOtc:false,open:false,payout:null,products:{
+    'binary-option':{instrumentType:'binary-option',listedNow:false,open:false,payout:null,metaUpdatedAt:0,listedAt:0,schedule:[]},
+    'turbo-option':{instrumentType:'turbo-option',listedNow:false,open:false,payout:null,metaUpdatedAt:0,listedAt:0,schedule:[]},
+    'digital-option':{instrumentType:'digital-option',listedNow:false,open:false,payout:null,metaUpdatedAt:0,listedAt:0,schedule:[]},
+    'blitz-option':{instrumentType:'blitz-option',listedNow:false,open:false,payout:null,metaUpdatedAt:0,listedAt:0,schedule:[]}
+  }};
+  ACTIVES.set(1,'TEST');
+  assert.equal(platformTradeableNow('TEST'),true,'regular live feed fallback allowed when IQ catalogue has no representation');
+  const d=assetTradeabilityDiagnostic('TEST','M1',{coverRecovery:true});
+  assert.equal(d.usable,true);
+  assert.equal(d.reason,'regular_live_feed_fallback');
+
+  market.TEST.products['binary-option'].metaUpdatedAt=testTime;
+  assert.equal(platformTradeableNow('TEST'),false,'explicit current catalogue evidence still blocks closed regular product');
+  leaveEngine();
+}`);
+
 const nodeCrypto=require('node:crypto');
 const pair=nodeCrypto.generateKeyPairSync('ec',{namedCurve:'prime256v1'});
 const challenge='nexus-web-device-proof-test';
