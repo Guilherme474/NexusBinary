@@ -374,6 +374,20 @@ run(`{
   leaveEngine();
 }`);
 
+run(`{
+  const before=JSON.stringify(market.TEST);
+  const raw={binary:{actives:{1:{name:'EURUSD',enabled:true}}},secret_token:'must-not-copy'};
+  recordIqRawDiagnostic('initialization',raw,'nexus-market-meta');
+  assert.equal(iqRawDiagnostics.initialization.requestId,'nexus-market-meta');
+  assert.equal(iqRawDiagnostics.initialization.sample.secret_token,undefined,'sensitive diagnostic keys excluded');
+  assert.equal(JSON.stringify(market.TEST),before,'raw diagnostics must not mutate market state');
+
+  const root={name:'test-event',request_id:'diag-test',msg:{a:1}};
+  recordIqMessageEnvelope(root);
+  assert.equal(iqRawDiagnostics.lastMessages.at(-1).name,'test-event');
+  assert.equal(JSON.stringify(market.TEST),before,'message envelope diagnostics must stay read-only');
+}`);
+
 const nodeCrypto=require('node:crypto');
 const pair=nodeCrypto.generateKeyPairSync('ec',{namedCurve:'prime256v1'});
 const challenge='nexus-web-device-proof-test';
