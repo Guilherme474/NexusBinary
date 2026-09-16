@@ -783,11 +783,16 @@ function persistUserHistoryClears(){
     fs.renameSync(tmp,USER_HISTORY_CLEARS_FILE);
   }catch(err){console.error("NEXUS USER HISTORY CLEARS save:",err.message)}
 }
-function userHistoryClearKey(date,tf){return `${String(date)}|${String(tf).toUpperCase()}`}
-function userHistoryClearRecord(uid,date,tf){return userHistoryClears?.[uid]?.[userHistoryClearKey(date,tf)]||null}
-function applyUserHistoryClear(rows,uid,date,tf){
+function userHistoryClearKey(date,tf,marketMode=""){
+  const mode=String(marketMode||"").toUpperCase();
+  return mode ? `${String(date)}|${String(tf).toUpperCase()}|${mode}` : `${String(date)}|${String(tf).toUpperCase()}`;
+}
+function userHistoryClearRecord(uid,date,tf,marketMode=""){
+  return userHistoryClears?.[uid]?.[userHistoryClearKey(date,tf,marketMode)]||null;
+}
+function applyUserHistoryClear(rows,uid,date,tf,marketMode=""){
   if(!uid)return rows;
-  const rec=userHistoryClearRecord(uid,date,tf);
+  const rec=userHistoryClearRecord(uid,date,tf,marketMode);
   if(!rec)return rows;
   const cutoff=Number(rec.clearedAt||0);
   const preserved=new Set((Array.isArray(rec.preservedIds)?rec.preservedIds:[]).map(String));
@@ -799,14 +804,16 @@ function applyUserHistoryClear(rows,uid,date,tf){
     return historyRowEpoch(row)>cutoff;
   });
 }
-function setUserHistoryClear(uid,date,tf,preservedIds=[]){
+function setUserHistoryClear(uid,date,tf,preservedIds=[],marketMode=""){
   if(!userHistoryClears[uid]||typeof userHistoryClears[uid]!=="object")userHistoryClears[uid]={};
-  userHistoryClears[uid][userHistoryClearKey(date,tf)]={
+  const key=userHistoryClearKey(date,tf,marketMode);
+  userHistoryClears[uid][key]={
     clearedAt:now(),
+    marketMode:String(marketMode||"").toUpperCase()||null,
     preservedIds:[...new Set(preservedIds.filter(Boolean).map(String))]
   };
   persistUserHistoryClears();
-  return userHistoryClears[uid][userHistoryClearKey(date,tf)];
+  return userHistoryClears[uid][key];
 }
 
 function defaultUserPrefs() {
@@ -4426,7 +4433,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.25.0",
+    version:"3.25.1",
     iq:Boolean(connected),
     time:now()
   });
@@ -4679,12 +4686,12 @@ function userSnapshot(prefs,uid=null) {
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
   const today=saoPauloDateKey();
   const profileRows=historyForProfile(rowsForDate(today),prefs);
-  const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe),{
+  const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe,prefs.marketMode),{
     timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode==="BOTH"?"ALL":prefs.marketMode
   });
   return {
     nexus:"online",
-    version:"3.25.0",
+    version:"3.25.1",
     module:"Commercial Web/PWA • 6 isolated engines (REGULAR/OTC/BOTH × M1/M5)",
     connected,
     time:now(),
@@ -4953,14 +4960,15 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
   const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
-  const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],prefs.marketMode==="BOTH"?"ALL":prefs.marketMode);
-  const scopedPrefs={...prefs,timeframe:viewTf};
+  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","BOTH"],prefs.marketMode);
+  const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode==="BOTH"?"ALL":engineMode);
+  const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
   const profileRows=historyForProfile(rowsForDate(date),scopedPrefs);
-  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf),{
+  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
-    hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays()});
+    hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
 });
 
 app.post("/web-api/history/clear",requireCommercialAccess,async(req,res)=>{
@@ -4969,15 +4977,16 @@ app.post("/web-api/history/clear",requireCommercialAccess,async(req,res)=>{
   const prefs=getUserPrefs(user.uid);
   const date=validDateKey(req.body?.date)||saoPauloDateKey();
   const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
-  const scopedPrefs={...prefs,timeframe};
-  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe);
+  const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC","BOTH"],prefs.marketMode);
+  const scopedPrefs={...prefs,timeframe,marketMode};
+  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
   const state=engineData(timeframe,scopedPrefs);
   const preservedIds=[state?.operation?.id,state?.queuedDirect?.id].filter(Boolean).map(String);
-  setUserHistoryClear(user.uid,date,timeframe,preservedIds);
-  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe);
+  setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode);
+  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
   const afterIds=new Set(after.map(x=>String(x?.id||"")));
   const removed=before.filter(x=>!afterIds.has(String(x?.id||""))).length;
-  res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,operationPreserved:preservedIds.length>0,preservedIds});
+  res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,marketMode,operationPreserved:preservedIds.length>0,preservedIds});
 });
 
 const ACCOUNT_LEDGER_FILE=path.join(DATA_DIR,"nexus-device-accounts.json");
@@ -5012,7 +5021,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.25.0 — 6 isolated engines + repeat guard ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.25.1 — isolated profile history ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
