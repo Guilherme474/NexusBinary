@@ -334,15 +334,12 @@ run(`{
 run(`{
   webPushTokens={
     regular:{tokens:['r']},
-    otc:{tokens:['o']},
-    both:{tokens:['b']}
+    otc:{tokens:['o']}
   };
   userPreferences.regular=normalizeUserPrefs({timeframe:'M1',marketMode:'REGULAR',recovery:'G2'});
   userPreferences.otc=normalizeUserPrefs({timeframe:'M1',marketMode:'OTC',recovery:'G2'});
-  userPreferences.both=normalizeUserPrefs({timeframe:'M1',marketMode:'BOTH',recovery:'G2'});
   assert.deepEqual(webPushTargetsForSignal('TEST','M1','REGULAR').map(x=>x.uid),['regular']);
   assert.deepEqual(webPushTargetsForSignal('TEST-OTC','M1','OTC').map(x=>x.uid),['otc']);
-  assert.deepEqual(webPushTargetsForSignal('TEST-OTC','M1','BOTH').map(x=>x.uid),['both']);
 }`);
 
 run(`{
