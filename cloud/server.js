@@ -2232,6 +2232,7 @@ function startDirect(scan, o) {
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
+  if (!repeatGuardAllows(o, Number(scan.generatedAt || now()))) return false;
 
   const expectedId = operationId(scan.entryAt);
   if (history.some(row => String(row?.id || "") === String(expectedId))) {
@@ -2250,6 +2251,7 @@ function queueNextDirect(scan, o) {
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
+  if (!repeatGuardAllows(o, Number(scan.generatedAt || now()))) return false;
   if (strategyTimeframe() !== "M5") return false;
   const id = operationId(scan.entryAt);
   if (queuedDirect?.id === id) return true;
@@ -2365,6 +2367,14 @@ function finalize(result, reason = null) {
   const finishedDirection = operation.direction;
   const finishedTf = operation.direct?.timeframe || strategyTimeframe();
   const finishedEntryAt = operation.direct?.entryAt || operation.createdAt || now();
+  const finishedStage = operation.g2 || operation.g1 || operation.direct;
+  repeatGuard = {
+    asset: finishedAsset,
+    direction: String(finishedDirection || finishedStage?.direction || "").toUpperCase(),
+    sequenceEndAt: Number(finishedStage?.resultTimestamp || finishedStage?.expiryAt || operation.finalizedAt) || operation.finalizedAt,
+    finalizedAt: operation.finalizedAt,
+    result: String(result || "")
+  };
   console.log("NEXUS RESULT", finishedAsset, result);
   void sendNexusWebPush("RESULT", finishedAsset, finishedDirection, finishedEntryAt, finishedTf, result);
   if (result === "LOSS") quarantinePair(finishedAsset, reason || "final_loss");
@@ -2930,6 +2940,32 @@ function cooldownActive() {
   return lastFinalizedAt > 0 && now() - lastFinalizedAt < COOLDOWN_MS;
 }
 
+function repeatGuardAllows(candidate, boundary = now()) {
+  if (!candidate?.asset || !repeatGuard) return true;
+  const direction = String(candidate.direction || "").toUpperCase();
+  if (!["CALL","PUT"].includes(direction)) return true;
+  if (String(repeatGuard.asset || "") !== String(candidate.asset)) return true;
+  if (String(repeatGuard.direction || "").toUpperCase() !== direction) return true;
+
+  const sequenceEndAt = Number(repeatGuard.sequenceEndAt || 0);
+  if (!sequenceEndAt) return true;
+
+  const rows = strategyTimeframe() === "M5"
+    ? (candlesM5[candidate.asset] || [])
+    : (candles[candidate.asset] || []);
+
+  return rows.some(c =>
+    c?.confirmed !== false &&
+    Number(c.to) > sequenceEndAt &&
+    Number(c.to) <= Number(boundary || now())
+  );
+}
+
+function actualCandidateForRepeatGuard(candidate) {
+  if (!candidate) return null;
+  return strategyTimeframe() === "M5" ? directInverseCandidate(candidate) : candidate;
+}
+
 function scan(boundary, { allowEntry = true } = {}) {
   if (!connected) return;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
@@ -2954,6 +2990,7 @@ function scan(boundary, { allowEntry = true } = {}) {
   const selectable = analysisCandidates
     .filter(executionMarketAllowed)
     .filter(entryMarketAvailable)
+    .filter(o => repeatGuardAllows(actualCandidateForRepeatGuard(o), boundary))
     .sort(sortTimedCandidates);
 
   const scheduledEntryAt = nextTimedEntryAt(boundary);
@@ -3538,7 +3575,10 @@ function m5FreshScan(boundary) {
   // A seleção continua sendo feita com a análise original, mas a direção
   // apresentada/executada no M5 é invertida: CALL -> PUT e PUT -> CALL.
   // O M1 não passa por este motor e permanece intocado.
-  const invertedOpportunities = opportunities.map(directInverseCandidate).filter(Boolean);
+  const invertedOpportunities = opportunities
+    .map(directInverseCandidate)
+    .filter(Boolean)
+    .filter(o => repeatGuardAllows(o, boundary));
   const best = invertedOpportunities[0] || null;
   latestScan = {
     event:'scan', scannerId:'NEXUS-CLOUD-v3.20.45-M5-INVERSE', timeframe:'M5',
