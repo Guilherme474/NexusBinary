@@ -2767,6 +2767,56 @@ function m5MarketIsFresh(asset) {
   return lastTo > 0 && now() - lastTo <= M5 * 2;
 }
 
+const MARKET_META_MAX_AGE_MS = 60 * 1000;
+
+function scheduleCoversRange(meta, startMs, endMs) {
+  const schedule = Array.isArray(meta?.schedule) ? meta.schedule : [];
+  if (!schedule.length) return null;
+  const startSec = Math.floor(Number(startMs) / 1000);
+  const endSec = Math.floor(Number(endMs) / 1000);
+  let valid = false;
+  for (const row of schedule) {
+    if (!row || typeof row !== "object") continue;
+    let openAt = Number(row.open ?? row.open_time ?? row.start ?? row.from);
+    let closeAt = Number(row.close ?? row.close_time ?? row.end ?? row.to);
+    if (!Number.isFinite(openAt) || !Number.isFinite(closeAt)) continue;
+    if (openAt > 1e12) openAt = Math.floor(openAt / 1000);
+    if (closeAt > 1e12) closeAt = Math.floor(closeAt / 1000);
+    valid = true;
+    if (startSec >= openAt && endSec < closeAt) return true;
+  }
+  return valid ? false : null;
+}
+
+function platformTradeableNow(asset, { coverRecovery = false } = {}) {
+  const m = market[asset];
+  if (!m || !Number.isFinite(Number(m.activeId))) return false;
+
+  const metaAge = now() - Number(m.metaUpdatedAt || 0);
+  if (!Number.isFinite(metaAge) || metaAge < 0 || metaAge > MARKET_META_MAX_AGE_MS) return false;
+  if (m.open !== true) return false;
+
+  const tf = strategyTimeframe();
+  const feedFresh = tf === "M5" ? m5MarketIsFresh(asset) : marketIsFresh(asset);
+  if (!feedFresh) return false;
+
+  const scheduleNow = scheduleWindowOpen({ schedule: m.schedule }, now());
+  if (scheduleNow === false) return false;
+
+  if (coverRecovery) {
+    const duration = tf === "M5" ? M5 : M1;
+    const covers = scheduleCoversRange({ schedule: m.schedule }, now(), now() + 4 * duration);
+    if (covers === false) return false;
+  }
+
+  if (m.isOtc) {
+    const payout = knownPayout(m);
+    if (payout === null || payout < MIN_PAYOUT) return false;
+  }
+
+  return true;
+}
+
 function knownPayout(meta) {
   const raw = meta?.payout;
   if (raw === null || raw === undefined || raw === "") return null;
@@ -2817,55 +2867,20 @@ function entryMarketAvailable(o) {
   if (!o?.asset) return false;
   const m = market[o.asset];
   if (!m) return false;
-
-  if (!m.isOtc) {
-    // v3.20.35: M1 e M5 usam o próprio feed vivo como autoridade operacional
-    // para Mercado regular. Isso evita que schedule/open atrasado da IQ mate a
-    // entrada mesmo quando o ativo está negociando normalmente.
-    // Cada timeframe usa somente o seu próprio feed: M1=60 s, M5=300 s.
-    if (strategyTimeframe() === "M1") {
-      return regularModeEnabled() && marketIsFresh(o.asset);
-    }
-    return regularModeEnabled() && m5MarketIsFresh(o.asset);
-  }
-
-  // v3.20.35: M1 OTC permanece exatamente como já estava funcionando.
-  // No M5 OTC, a autoridade operacional passa a ser o feed M5 nativo (300 s),
-  // igual ao Mercado regular M5. Payout conhecido abaixo do mínimo continua
-  // bloqueando; payout ainda não informado não mata todo o motor M5.
-  if (!otcModeEnabled()) return false;
-  if (strategyTimeframe() === "M1") {
-    if (!marketIsFresh(o.asset)) return false;
-    const payout = knownPayout(m);
-    return payout !== null && payout >= MIN_PAYOUT;
-  }
-
-  if (!m5MarketIsFresh(o.asset)) return false;
-  const payout = knownPayout(m);
-  return payout === null || payout >= MIN_PAYOUT;
+  if (m.isOtc && !otcModeEnabled()) return false;
+  if (!m.isOtc && !regularModeEnabled()) return false;
+  return platformTradeableNow(o.asset, { coverRecovery:true });
 }
-
 function regularMarketUsable(asset) {
   const m = market[asset];
   if (!m || m.isOtc || !regularModeEnabled()) return false;
-
-  // REGULAR: a fonte operacional é o feed M1 recente. A IQ Option pode manter
-  // candles regulares chegando enquanto o campo `open` da inicialização fica
-  // ausente/desatualizado; exigir open===true zerava o Radar indevidamente.
-  return marketIsFresh(asset);
+  return platformTradeableNow(asset);
 }
-
 function otcMarketUsable(asset) {
   const m = market[asset];
   if (!m || !m.isOtc || !otcModeEnabled()) return false;
-
-  // OTC operacional: vela M1 recente é a fonte de verdade para dizer que
-  // o ativo está vivo/disponível no Radar. A IQ Option pode atrasar ou não
-  // atualizar open/payout junto com o feed. Payout continua sendo exigido
-  // no gate de ENTRADA, mas não para esconder o par da análise.
-  return marketIsFresh(asset);
+  return platformTradeableNow(asset);
 }
-
 function marketUsable(asset) {
   const m = market[asset];
   if (!m) return false;
@@ -3480,6 +3495,7 @@ function m5FreshScan(boundary) {
     .map(asset => m5FreshCandidate(asset, boundary))
     .filter(Boolean)
     .filter(executionMarketAllowed)
+    .filter(entryMarketAvailable)
     .filter(o => !pairIsQuarantined(o.asset))
     .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
 
@@ -3490,6 +3506,7 @@ function m5FreshScan(boundary) {
       .map(asset => m5FreshCandidate(asset, boundary, {relaxed:true}))
       .filter(Boolean)
       .filter(executionMarketAllowed)
+      .filter(entryMarketAvailable)
       .filter(o => !pairIsQuarantined(o.asset))
       .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
     fallbackUsed = opportunities.length > 0;
@@ -4912,7 +4929,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.22.0 — Commercial security hardening ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.23.0 — Live IQ tradeability gate ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
