@@ -1,0 +1,35 @@
+name: NEXUS Live Diagnostics
+
+on:
+  push:
+    branches:
+      - diagnostic-live-9ae0e292
+    paths:
+      - .github/workflows/live-diagnostic.yml
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read live Cloud diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 --retry-delay 2 --max-time 20             https://nexusbinary-production.up.railway.app/health             -o health.json
+          python3 - <<'PY'
+          import json
+          with open("health.json","r",encoding="utf-8") as f:
+              d=json.load(f)
+          print("VERSION",d.get("version"))
+          print("IQ",d.get("iq"))
+          diag=d.get("diagnostics") or {}
+          for group in ("regular","otc"):
+              for tf in ("M1","M5"):
+                  x=((diag.get(group) or {}).get(tf) or {})
+                  print("\n==",group.upper(),tf,"==")
+                  print("mapped",x.get("mapped"),"usable",x.get("usable"),"blocked",x.get("blocked"))
+                  print("reasons",json.dumps(x.get("reasons") or {},ensure_ascii=False,sort_keys=True))
+                  print("engine",json.dumps(x.get("engine") or {},ensure_ascii=False,sort_keys=True))
+                  for row in x.get("examples") or []:
+                      print("BLOCK",json.dumps(row,ensure_ascii=False,sort_keys=True))
+          PY
