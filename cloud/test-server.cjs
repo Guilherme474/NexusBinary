@@ -323,6 +323,16 @@ run(`{
   assert.deepEqual(webPushTargetsForSignal('TEST-OTC','M1','BOTH').map(x=>x.uid),['both']);
 }`);
 
+run(`{
+  const sent=[];
+  const originalSend=send;
+  send=(payload)=>sent.push(payload);
+  subscribeCommission();
+  send=originalSend;
+  const types=sent.map(x=>x?.msg?.params?.routingFilters?.instrument_type).sort();
+  assert.deepEqual(types,['binary-option','turbo-option'],'regular and turbo commission feeds subscribed');
+}`);
+
 const nodeCrypto=require('node:crypto');
 const pair=nodeCrypto.generateKeyPairSync('ec',{namedCurve:'prime256v1'});
 const challenge='nexus-web-device-proof-test';
