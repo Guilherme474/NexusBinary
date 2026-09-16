@@ -75,8 +75,14 @@ run(`
 `);
 
 let cases=0;
+run(`{
+  const legacy=normalizeUserPrefs({timeframe:'M1',marketMode:'BOTH',recovery:'G2'});
+  assert.equal(legacy.marketMode,'REGULAR','legacy BOTH migrates to REGULAR');
+  const keys=requestedEngineKeys();
+  assert(!keys.has('M1:BOTH')&&!keys.has('M5:BOTH'),'BOTH engines must not exist');
+}`);
 for(const tf of ['M1','M5']){
-  for(const mode of ['OTC','REGULAR','BOTH']){
+  for(const mode of ['OTC','REGULAR']){
     for(const viewRecovery of ['NONE','G1','G2']){
       context.input={timeframe:tf,marketMode:mode,recovery:viewRecovery};
       context.caseIndex=cases;
