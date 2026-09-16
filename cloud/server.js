@@ -192,8 +192,8 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
 }
 
 async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1") {
-  const signalProfileKey = String(activeEngineKey || profileKey({timeframe,marketMode:"BOTH",recovery:"G2"}));
-  const signalMarketMode = String(currentEnginePrefs().marketMode || "BOTH").toUpperCase();
+  const signalProfileKey = String(activeEngineKey || profileKey({timeframe,marketMode:"REGULAR",recovery:"G2"}));
+  const signalMarketMode = String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase();
   try {
     // Os dois motores geram histórico em paralelo, mas o push acompanha o
     // timeframe selecionado no app para não misturar M1 e M5 na notificação.
@@ -855,6 +855,12 @@ try {
   }
 } catch(e){console.error("NEXUS WEB PREFS migration:",e.message);}
 
+for (const [uid,prefs] of Object.entries(userPreferences)) {
+  if (String(prefs?.marketMode || "").toUpperCase() === "BOTH") {
+    userPreferences[uid] = { ...prefs, marketMode:"REGULAR" };
+  }
+}
+
 function persistUserPreferences() {
   try {
     fs.mkdirSync(path.dirname(USER_PREFS_FILE), { recursive: true });
@@ -916,7 +922,7 @@ function setUserHistoryClear(uid,date,tf,preservedIds=[],marketMode=""){
 }
 
 function defaultUserPrefs() {
-  return { timeframe: "M1", recovery: "NONE", marketMode: "BOTH", notifications: true };
+  return { timeframe: "M1", recovery: "NONE", marketMode: "REGULAR", notifications: true };
 }
 
 function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
@@ -926,7 +932,7 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   const mode = String(input.marketMode || "").toUpperCase();
   if (["M1","M5"].includes(tf)) out.timeframe = tf;
   if (["NONE","G1","G2"].includes(rec)) out.recovery = rec;
-  if (["REGULAR","OTC","BOTH"].includes(mode)) out.marketMode = mode;
+  if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;\n  else if (mode === "BOTH") out.marketMode = "REGULAR";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
   return out;
 }
@@ -1145,16 +1151,16 @@ let config = {
   // Motor global: sempre mantém todo o universo e todos os estágios.
   // Preferências de cada cliente ficam isoladas por Firebase UID.
   otc: true,
-  marketMode: "BOTH",
-  timeframe: "M1",
+  marketMode: "REGULAR",\n  timeframe: "M1",
   recovery: "G2",
   mg1: true
 };
 
 function normalizeMarketMode(value, otcFallback = false) {
   const raw = String(value || "").toUpperCase();
-  if (["REGULAR", "OTC", "BOTH"].includes(raw)) return raw;
-  return otcFallback ? "BOTH" : "REGULAR";
+  if (["REGULAR", "OTC"].includes(raw)) return raw;
+  if (raw === "BOTH") return "REGULAR";
+  return "REGULAR";
 }
 function regularModeEnabled() {
   return currentEnginePrefs().marketMode !== "OTC";
@@ -1260,10 +1266,10 @@ function ensureProfileEngine(prefs) {
 }
 function currentEnginePrefs() {
   return engines[activeEngineKey]?.prefs || {
-    timeframe:strategyTimeframe(),marketMode:"BOTH",recovery:operation?.recoveryMode || "NONE"
+    timeframe:strategyTimeframe(),marketMode:"REGULAR",recovery:operation?.recoveryMode || "NONE"
   };
 }
-const PERMANENT_ENGINE_MODES = ["REGULAR","OTC","BOTH"];
+const PERMANENT_ENGINE_MODES = ["REGULAR","OTC"];
 const PERMANENT_ENGINE_TIMEFRAMES = ["M1","M5"];
 
 function ensurePermanentEngineProfiles() {
@@ -1369,8 +1375,7 @@ function loadState() {
         // em multiusuário elas pertencem ao UID, não ao motor global.
         config = {
           otc: true,
-          marketMode: "BOTH",
-          timeframe: "M1",
+          marketMode: "REGULAR",\n  timeframe: "M1",
           recovery: "G2",
           mg1: true
         };
@@ -1451,7 +1456,7 @@ loadState();
 // Invariantes do motor multiusuário: nunca permitir que estado legado deixe
 // OTC ou REGULAR desligados para todos os clientes.
 config.otc = true;
-config.marketMode = "BOTH";
+config.marketMode = "REGULAR";
 config.recovery = "G2";
 config.mg1 = true;
 config.timeframe = "M1";
@@ -1460,7 +1465,7 @@ saveState();
 
 // Limpeza operacional solicitada em 2026-09-16:
 // remove somente o histórico do perfil M1 + Mercado (REGULAR) até 12:06,
-// preservando M1 OTC/Ambos, M5 e qualquer operação ainda ativa.
+// preservando M1 OTC, M5 e qualquer operação ainda ativa.
 try {
   const cleanup = pruneHistoryProfileBefore(
     "2026-09-16",
@@ -2508,7 +2513,7 @@ function finalize(result, reason = null) {
     finishedEntryAt,
     finishedTf,
     result,
-    String(currentEnginePrefs().marketMode || "BOTH").toUpperCase(),
+    String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase(),
     String(activeEngineKey || "")
   );
   if (result === "LOSS") quarantinePair(finishedAsset, reason || "final_loss");
@@ -3355,7 +3360,7 @@ function scan(boundary, { allowEntry = true } = {}) {
     entryAt: scheduledEntryAt,
     receivedAt: now(),
     // "PARES" agora mostra a quantidade de ativos utilizáveis no modo
-    // selecionado. Em BOTH é a união Mercado + OTC, sem duplicidade.
+    // selecionado. Cada perfil monitora somente o seu mercado.
     monitored: assets.length,
     regularMonitored,
     otcMonitored,
@@ -3418,7 +3423,7 @@ function scan(boundary, { allowEntry = true } = {}) {
     }
   }
 
-  // Atualização visual/passiva usada ao trocar Mercado / OTC / Ambos.
+  // Atualização visual/passiva usada ao trocar Mercado / OTC.
   // Recalcula imediatamente a quantidade de pares e oportunidades, mas
   // jamais cria DIRECT/G1/G2 apenas porque o usuário mudou o filtro.
   if (!allowEntry || (!operation && !engineAcceptsNewSignals())) {
@@ -3685,9 +3690,9 @@ function m5FreshCandidate(asset, boundary, options = {}) {
   const feedFresh = lastTo > 0 && Number(boundary) - lastTo <= M5;
   if (!feedFresh) return null;
 
-  // v3.20.40: Mercado / OTC / Ambos é aplicado ANTES da seleção do sinal.
+  // v3.20.40: Mercado / OTC é aplicado ANTES da seleção do sinal.
   // Assim o M5 não mistura universos: REGULAR só escolhe regular, OTC só OTC,
-  // e BOTH é a união dos dois.
+  // sem perfil combinado.
   const marketMode = currentEnginePrefs().marketMode;
   if (marketMode === 'REGULAR' && isOtc) return null;
   if (marketMode === 'OTC' && !isOtc) return null;
@@ -4829,17 +4834,24 @@ function normalizedProfileKeyFromRow(row) {
 function historyForProfile(rows,prefs) {
   // Recovery é somente visualização. O histórico real precisa continuar preso
   // ao ÚNICO motor timeframe+mercado da conta, para não misturar sinais criados
-  // por perfis REGULAR/OTC/BOTH diferentes no mesmo horário.
+  // por perfis REGULAR/OTC diferentes no mesmo horário.
   const wantedKey = profileKey(prefs);
   const tf = String(prefs?.timeframe || "M1").toUpperCase();
-  const mode = String(prefs?.marketMode || "BOTH").toUpperCase();
+  const mode = String(prefs?.marketMode || "REGULAR").toUpperCase();
 
   return rows.filter(row => {
     const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
     if (rowTf !== tf) return false;
 
     const rowKey = normalizedProfileKeyFromRow(row);
-    if (rowKey) return rowKey === wantedKey;
+    if (rowKey) {
+      if (rowKey === wantedKey) return true;
+      if (rowKey === `${tf}:BOTH`) {
+        const legacyOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC";
+        return mode === "OTC" ? legacyOtc : !legacyOtc;
+      }
+      return false;
+    }
 
     // Legado sem profileKey: mantém apenas o que é compatível com o mercado
     // atual. Registros novos sempre carregam profileKey e caem no gate acima.
@@ -5075,7 +5087,7 @@ app.get("/api/history", async (req, res) => {
 function pruneHistoryProfileBefore(dateValue, timeframeValue, marketModeValue, beforeEpochValue) {
   const date = validDateKey(dateValue) || saoPauloDateKey();
   const timeframe = normalizeHistoryFilter(timeframeValue, ["M1","M5"], "M1");
-  const marketMode = normalizeHistoryFilter(marketModeValue, ["REGULAR","OTC","BOTH"], "REGULAR");
+  const marketMode = normalizeHistoryFilter(marketModeValue, ["REGULAR","OTC"], "REGULAR");
   const beforeEpoch = Number(beforeEpochValue) || 0;
   if (!beforeEpoch) return { ok:false, removed:0, date, timeframe, marketMode, error:"invalid_cutoff" };
 
@@ -5193,7 +5205,7 @@ app.post("/api/user-config",saveUserConfig);
 
 function operationForUser(op, prefs) {
   if (!op) return null;
-  const mode = String(prefs?.marketMode || "BOTH").toUpperCase();
+  const mode = String(prefs?.marketMode || "REGULAR").toUpperCase();
   const isOtc = Boolean(op?.isOtc) || String(op?.asset || "").toUpperCase().endsWith("-OTC");
   if (mode === "REGULAR" && isOtc) return null;
   if (mode === "OTC" && !isOtc) return null;
@@ -5205,7 +5217,7 @@ function operationForUser(op, prefs) {
 
 function radarForUser(scanState, prefs) {
   if (!scanState) return null;
-  const mode = String(prefs?.marketMode || "BOTH").toUpperCase();
+  const mode = String(prefs?.marketMode || "REGULAR").toUpperCase();
 
   const isOtcAsset = asset =>
     Boolean(market?.[asset]?.isOtc) || String(asset || "").toUpperCase().endsWith("-OTC");
@@ -5244,12 +5256,12 @@ function userSnapshot(prefs,uid=null) {
   const today=saoPauloDateKey();
   const profileRows=historyForProfile(rowsForDate(today),prefs);
   const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe,prefs.marketMode),{
-    timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode==="BOTH"?"ALL":prefs.marketMode
+    timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode
   });
   return {
     nexus:"online",
-    version:"3.27.1",
-    module:"Commercial Web/PWA • 6 isolated engines (REGULAR/OTC/BOTH × M1/M5)",
+    version:"3.27.3",
+    module:"Commercial Web/PWA • 4 isolated engines (REGULAR/OTC × M1/M5)",
     connected,
     time:now(),
     config:{
@@ -5343,7 +5355,7 @@ async function saveUserConfig(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
   const body = req.body || {};
-  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR","BOTH"],recovery:["NONE","G1","G2"]})) {
+  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR"],recovery:["NONE","G1","G2"]})) {
     if (body[field] !== undefined && !allowed.includes(String(body[field]).toUpperCase())) return res.status(400).json({ok:false,error:"invalid_config"});
   }
   res.set("Cache-Control","no-store").json({ok:true,config:setUserPrefs(user.uid,body)});
@@ -5517,8 +5529,8 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
   const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
-  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","BOTH"],prefs.marketMode);
-  const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode==="BOTH"?"ALL":engineMode);
+  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC"],prefs.marketMode);
+  const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
   const profileRows=historyForProfile(rowsForDate(date),scopedPrefs);
   const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
@@ -5534,7 +5546,7 @@ app.post("/web-api/history/clear",requireCommercialAccess,async(req,res)=>{
   const prefs=getUserPrefs(user.uid);
   const date=validDateKey(req.body?.date)||saoPauloDateKey();
   const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
-  const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC","BOTH"],prefs.marketMode);
+  const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC"],prefs.marketMode);
   const scopedPrefs={...prefs,timeframe,marketMode};
   const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
   const state=engineData(timeframe,scopedPrefs);
