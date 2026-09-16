@@ -270,12 +270,32 @@ run(`{
 
   market.TEST.listedNow=true;
   market.TEST.metaUpdatedAt=testTime;
-  market.TEST.open=false;
-  market.TEST.schedule=[{open:Math.floor((testTime-M1)/1000),close:Math.floor((testTime+10*M1)/1000)}];
-  assert.equal(platformTradeableNow('TEST'),true,'regular schedule plus live feed overrides stale open flag');
-  market.TEST.schedule=[];
-  assert.equal(platformTradeableNow('TEST'),false,'regular without usable schedule requires current open metadata');
   market.TEST.open=true;
+  market.TEST.payout=90;
+  market.TEST.schedule=[{open:Math.floor((testTime-M1)/1000),close:Math.floor((testTime+10*M1)/1000)}];
+  assert.equal(platformTradeableNow('TEST'),true,'open IQ regular pair allowed');
+
+  market.TEST.open=false;
+  assert.equal(platformTradeableNow('TEST'),false,'regular open=false blocked even inside schedule');
+  market.TEST.open=true;
+
+  market.TEST.listedNow=false;
+  assert.equal(platformTradeableNow('TEST'),false,'regular pair absent from live IQ list blocked');
+  market.TEST.listedNow=true;
+
+  market.TEST.metaUpdatedAt=testTime-MARKET_META_MAX_AGE_MS-1;
+  assert.equal(platformTradeableNow('TEST'),false,'regular stale IQ metadata blocked');
+  market.TEST.metaUpdatedAt=testTime;
+
+  market.TEST.payout=null;
+  assert.equal(platformTradeableNow('TEST'),false,'regular missing payout blocked');
+  market.TEST.payout=MIN_PAYOUT-1;
+  assert.equal(platformTradeableNow('TEST'),false,'regular payout below minimum blocked');
+  market.TEST.payout=90;
+
+  market.TEST.schedule=[{open:Math.floor((testTime-10*M1)/1000),close:Math.floor((testTime-M1)/1000)}];
+  assert.equal(platformTradeableNow('TEST'),false,'regular closed schedule blocked');
+  market.TEST.schedule=[];
 
   leaveEngine();
 }`);
