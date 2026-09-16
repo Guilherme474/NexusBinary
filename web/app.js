@@ -492,7 +492,21 @@ function applySignal(s,{record=true,real=false}={}){
 }
 
 function getDemoHistory(){try{return JSON.parse(localStorage.getItem('nexusHistoryDemoV3')||'[]')}catch(e){return[]}}
-function getRealHistory(){try{return JSON.parse(localStorage.getItem('nexusHistoryRealV3')||'[]')}catch(e){return[]}}
+const REMOVED_HISTORY_M5_OTC_1450=1789581000000;
+function isRemovedHistoryRow(x){
+  const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
+  const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
+  const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
+  return tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000);
+}
+function getRealHistory(){
+  try{
+    const rows=JSON.parse(localStorage.getItem('nexusHistoryRealV3')||'[]');
+    const clean=Array.isArray(rows)?rows.filter(x=>!isRemovedHistoryRow(x)):[];
+    if(Array.isArray(rows)&&clean.length!==rows.length)localStorage.setItem('nexusHistoryRealV3',JSON.stringify(clean.slice(0,1000)));
+    return clean;
+  }catch(e){return[]}
+}
 function saveDemoHistory(h){localStorage.setItem('nexusHistoryDemoV3',JSON.stringify(h.slice(0,120)))}
 function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify(h.slice(0,1000)))}
 function upsert(list,item){const i=list.findIndex(x=>String(x.id)===String(item.id));if(i>=0){const prev=list[i],pf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(prev?.result||'').toUpperCase()),nf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(item?.result||'').toUpperCase());if(pf&&!nf)return list;if(nf&&!pf||historyRowFreshness(item)>=historyRowFreshness(prev))list[i]={...prev,...item};}else list.unshift(item);return list;}
@@ -618,6 +632,7 @@ function mergedRealHistory(){
   // (ex.: M1:OTC e M1:BOTH no mesmo horário) sem misturar Mercado com OTC.
   const byId=new Map();
   for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
+    if(isRemovedHistoryRow(rawRow))continue;
     const id=String(rawRow?.id||'');
     if(!id)continue;
     const prev=byId.get(id);
@@ -1710,7 +1725,7 @@ function applyCloudSnapshot(s){
     historySelectedDate=cloudTodayKey;cloudHistoryStats=null;resetHistoryPaging();
   }
   syncHistoryDateUi();
-  const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow);
+  const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
   const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
   saveRealHistory(merged);
   if(s.statsByStrategy){cloudStatsMatrix=s.statsByStrategy;if(historySelectedDate===cloudTodayKey)cloudHistoryStats=null;}
@@ -1806,7 +1821,7 @@ window.NexusCloud={
   onHistoryPage(payload){
     try{
       cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=true;
-      const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow);
+      const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
       const map=new Map(cloudPagedHistory.map(x=>[String(x.id),x]));for(const r of rows)map.set(String(r.id),r);cloudPagedHistory=[...map.values()];
       cloudHistoryPageOffset=Number(payload?.offset||0)+rows.length;
       cloudHistoryPageTotal=Number(payload?.total||0);
