@@ -153,7 +153,7 @@ async function sendFcmTokenMessage(token, notification, data = {}) {
   return true;
 }
 
-function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "BOTH") {
+function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "REGULAR") {
   const tf = String(timeframe || "M1").toUpperCase();
   const mode = normalizeMarketMode(signalMarketMode, true);
   const targets = [];
@@ -166,7 +166,7 @@ function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "BOTH") {
   return targets;
 }
 
-async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "BOTH", signalProfileKey = "") {
+async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "REGULAR", signalProfileKey = "") {
   const tf = String(timeframe || "M1").toUpperCase();
   const gale = kind === "G1" ? "G1" : kind === "G2" ? "G2" : "";
   const title = kind === "RESULT"
@@ -1377,7 +1377,8 @@ function loadState() {
         // em multiusuário elas pertencem ao UID, não ao motor global.
         config = {
           otc: true,
-          marketMode: "REGULAR",\n  timeframe: "M1",
+          marketMode: "REGULAR",
+          timeframe: "M1",
           recovery: "G2",
           mg1: true
         };
@@ -4944,7 +4945,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.27.2",
+    version:"3.27.3",
     iq:Boolean(connected),
     time:now(),
     iqRawDiagnostics,
