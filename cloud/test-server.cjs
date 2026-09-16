@@ -388,6 +388,57 @@ run(`{
   assert.equal(JSON.stringify(market.TEST),before,'message envelope diagnostics must stay read-only');
 }`);
 
+run(`{
+  const sent=[];
+  const originalSend=send;
+  const originalWs=ws;
+  ws={readyState:WebSocket.OPEN};
+  send=(payload)=>sent.push(payload);
+  requestMarketMeta();
+  send=originalSend;
+  ws=originalWs;
+
+  const digital=sent.find(x=>x?.request_id==='nexus-digital-underlyings');
+  assert(digital,'digital catalogue request sent');
+  assert.equal(digital.msg.name,'digital-option-instruments.get-underlying-list');
+  assert.equal(digital.msg.version,'3.0');
+  assert.equal(digital.msg.body.filter_suspended,true);
+
+  const init=sent.find(x=>x?.request_id==='nexus-market-meta');
+  assert.equal(init.msg.version,'4.0');
+
+  const payoutReqs=sent.filter(x=>String(x?.request_id||'').startsWith('nexus-profit-'));
+  assert.equal(payoutReqs.length,4,'all payout feeds requested');
+}`);
+
+run(`{
+  testTime=1800000000000;
+  now=()=>testTime;
+  const openFrom=Math.floor((testTime-M1)/1000), openTo=Math.floor((testTime+10*M1)/1000);
+
+  market.TEST={asset:'TEST',activeId:1,isOtc:false,open:false,payout:null,updatedAt:testTime,products:{}};
+  ACTIVES.set(1,'TEST');
+
+  emitInitialization({
+    binary:{actives:{}},
+    turbo:{actives:{}},
+    blitz:{actives:{1:{name:'EURUSD',active_id:1,is_suspended:false,schedule:[[openFrom,openTo]]}}}
+  });
+  // TEST can be remapped by the real FX name; verify blitz parser on EUR/USD.
+  assert(market['EUR/USD']?.products?.['blitz-option']?.listedNow===true,'blitz parsed from initialization');
+  assert.equal(market['EUR/USD'].products['blitz-option'].open,true,'array schedule treated as open');
+
+  emitTradingGroupParams({commissions:[{active_id:1,value:0.12}]},'nexus-profit-blitz-option');
+  assert.equal(market['EUR/USD'].products['blitz-option'].payout,88,'blitz payout parsed');
+
+  emitDigitalUnderlyings({underlying:[{active_id:1,underlying:'EURUSD',is_suspended:false,schedule:[[openFrom,openTo]]}]});
+  assert.equal(market['EUR/USD'].products['digital-option'].listedNow,true);
+  assert.equal(market['EUR/USD'].products['digital-option'].open,true);
+
+  emitTradingGroupParams({spot_profits:[{active_id:1,profit:0.87}]},'nexus-profit-digital-option');
+  assert.equal(market['EUR/USD'].products['digital-option'].payout,87,'digital payout parsed');
+}`);
+
 const nodeCrypto=require('node:crypto');
 const pair=nodeCrypto.generateKeyPairSync('ec',{namedCurve:'prime256v1'});
 const challenge='nexus-web-device-proof-test';
