@@ -54,8 +54,8 @@ run(`
   ASSET_TO_ID.clear();
   ASSET_TO_ID.set('TEST',1);
   ASSET_TO_ID.set('TEST-OTC',2);
-  market.TEST={asset:'TEST',activeId:1,isOtc:false,open:true,payout:90,updatedAt:testTime};
-  market['TEST-OTC']={asset:'TEST-OTC',activeId:2,isOtc:true,open:true,payout:90,updatedAt:testTime};
+  market.TEST={asset:'TEST',activeId:1,isOtc:false,open:true,payout:90,updatedAt:testTime,metaUpdatedAt:testTime,schedule:[]};
+  market['TEST-OTC']={asset:'TEST-OTC',activeId:2,isOtc:true,open:true,payout:90,updatedAt:testTime,metaUpdatedAt:testTime,schedule:[]};
   candles.TEST=[];candles['TEST-OTC']=[];
   candlesM5.TEST=[];candlesM5['TEST-OTC']=[];
 
@@ -212,6 +212,20 @@ run(`{
   const b=engineStatusForUser('M5',{timeframe:'M1',marketMode:'OTC',recovery:'NONE'});
   assert.equal(a.active,true);assert.equal(b.active,true);
 `);
+
+run(`{
+  enterEngine('M1:OTC');
+  market['TEST-OTC'].metaUpdatedAt=testTime;
+  market['TEST-OTC'].open=true;
+  assert.equal(platformTradeableNow('TEST-OTC'),true,'open IQ OTC pair allowed');
+  market['TEST-OTC'].open=false;
+  assert.equal(platformTradeableNow('TEST-OTC'),false,'closed IQ OTC pair blocked');
+  market['TEST-OTC'].open=true;
+  market['TEST-OTC'].metaUpdatedAt=testTime-MARKET_META_MAX_AGE_MS-1;
+  assert.equal(platformTradeableNow('TEST-OTC'),false,'stale IQ availability blocked');
+  market['TEST-OTC'].metaUpdatedAt=testTime;
+  leaveEngine();
+}`);
 
 const nodeCrypto=require('node:crypto');
 const pair=nodeCrypto.generateKeyPairSync('ec',{namedCurve:'prime256v1'});
