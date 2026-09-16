@@ -54,8 +54,8 @@ run(`
   ASSET_TO_ID.clear();
   ASSET_TO_ID.set('TEST',1);
   ASSET_TO_ID.set('TEST-OTC',2);
-  market.TEST={asset:'TEST',activeId:1,isOtc:false,open:true,payout:90,updatedAt:testTime,metaUpdatedAt:testTime,schedule:[]};
-  market['TEST-OTC']={asset:'TEST-OTC',activeId:2,isOtc:true,open:true,payout:90,updatedAt:testTime,metaUpdatedAt:testTime,schedule:[]};
+  market.TEST={asset:'TEST',activeId:1,isOtc:false,open:true,payout:90,updatedAt:testTime,metaUpdatedAt:testTime,schedule:[],listedNow:true,listedAt:testTime};
+  market['TEST-OTC']={asset:'TEST-OTC',activeId:2,isOtc:true,open:true,payout:90,updatedAt:testTime,metaUpdatedAt:testTime,schedule:[],listedNow:true,listedAt:testTime};
   candles.TEST=[];candles['TEST-OTC']=[];
   candlesM5.TEST=[];candlesM5['TEST-OTC']=[];
 
@@ -216,8 +216,12 @@ run(`{
 run(`{
   enterEngine('M1:OTC');
   market['TEST-OTC'].metaUpdatedAt=testTime;
+  market['TEST-OTC'].listedNow=true;
   market['TEST-OTC'].open=true;
   assert.equal(platformTradeableNow('TEST-OTC'),true,'open IQ OTC pair allowed');
+  market['TEST-OTC'].listedNow=false;
+  assert.equal(platformTradeableNow('TEST-OTC'),false,'pair absent from live IQ list blocked');
+  market['TEST-OTC'].listedNow=true;
   market['TEST-OTC'].open=false;
   assert.equal(platformTradeableNow('TEST-OTC'),false,'closed IQ OTC pair blocked');
   market['TEST-OTC'].open=true;
@@ -225,6 +229,15 @@ run(`{
   assert.equal(platformTradeableNow('TEST-OTC'),false,'stale IQ availability blocked');
   market['TEST-OTC'].metaUpdatedAt=testTime;
   leaveEngine();
+}`);
+
+run(`{
+  assert.equal(iqCodeToAsset('EURTHBOTC'),'EUR/THB-OTC');
+  assert.equal(iqCodeToAsset('USDZAR-OTC'),'USD/ZAR-OTC');
+  assert.equal(iqCodeToAsset('USDSGD_OTC'),'USD/SGD-OTC');
+  assert.equal(iqCodeToAsset('USDMXN-OTC'),'USD/MXN-OTC');
+  assert.equal(iqCodeToAsset('PENUSDOTC'),'PEN/USD-OTC');
+  assert.equal(iqCodeToAsset('OPENAIOTC'),null,'non-FX OTC asset excluded from FX engine');
 }`);
 
 const nodeCrypto=require('node:crypto');
