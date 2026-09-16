@@ -1457,6 +1457,24 @@ config.mg1 = true;
 config.timeframe = "M1";
 ensurePermanentEngineProfiles();
 saveState();
+
+// Limpeza operacional solicitada em 2026-09-16:
+// remove somente o histórico do perfil M1 + Mercado (REGULAR) até 12:06,
+// preservando M1 OTC/Ambos, M5 e qualquer operação ainda ativa.
+try {
+  const cleanup = pruneHistoryProfileBefore(
+    "2026-09-16",
+    "M1",
+    "REGULAR",
+    Date.parse("2026-09-16T12:06:59.999-03:00")
+  );
+  if (cleanup.removed > 0) {
+    console.log(`NEXUS history cleanup • ${cleanup.removed} M1 REGULAR removidos até 12:06`);
+  }
+} catch (e) {
+  console.error("NEXUS history cleanup:", e.message);
+}
+
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
 try { for (const row of history) archiveHistoryRecord(row); } catch (e) { console.error("NEXUS history migration:", e.message); }
@@ -4912,7 +4930,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.27.1",
+    version:"3.27.2",
     iq:Boolean(connected),
     time:now(),
     iqRawDiagnostics,
@@ -5053,6 +5071,55 @@ app.get("/api/history", async (req, res) => {
     filters: { timeframe, recovery, market: marketFilter }
   });
 });
+
+function pruneHistoryProfileBefore(dateValue, timeframeValue, marketModeValue, beforeEpochValue) {
+  const date = validDateKey(dateValue) || saoPauloDateKey();
+  const timeframe = normalizeHistoryFilter(timeframeValue, ["M1","M5"], "M1");
+  const marketMode = normalizeHistoryFilter(marketModeValue, ["REGULAR","OTC","BOTH"], "REGULAR");
+  const beforeEpoch = Number(beforeEpochValue) || 0;
+  if (!beforeEpoch) return { ok:false, removed:0, date, timeframe, marketMode, error:"invalid_cutoff" };
+
+  const activeIds = new Set(
+    Object.values(engines)
+      .flatMap(e => [e.operation?.id, e.queuedDirect?.id])
+      .filter(Boolean)
+      .map(String)
+  );
+
+  const allRows = rowsForDate(date);
+  const scopedRows = historyForProfile(allRows, {
+    ...defaultUserPrefs(),
+    timeframe,
+    marketMode,
+    recovery:"G2"
+  });
+  const removedIds = new Set(
+    scopedRows
+      .filter(row => row?.id && !activeIds.has(String(row.id)) && historyRowEpoch(row) <= beforeEpoch)
+      .map(row => String(row.id))
+  );
+
+  if (!removedIds.size) {
+    return { ok:true, removed:0, date, timeframe, marketMode, beforeEpoch, preservedIds:[...activeIds] };
+  }
+
+  history = history.filter(row => !removedIds.has(String(row?.id || "")));
+  const remaining = allRows.filter(row => !removedIds.has(String(row?.id || "")));
+  const file = dailyHistoryFile(date);
+  if (remaining.length) writeDailyHistory(date, remaining);
+  else if (file && fs.existsSync(file)) fs.unlinkSync(file);
+
+  saveState();
+  return {
+    ok:true,
+    removed:removedIds.size,
+    date,
+    timeframe,
+    marketMode,
+    beforeEpoch,
+    preservedIds:[...activeIds]
+  };
+}
 
 function clearHistoryByTimeframe(dateValue, timeframeValue) {
   const date = validDateKey(dateValue) || saoPauloDateKey();
