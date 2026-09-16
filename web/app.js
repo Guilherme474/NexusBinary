@@ -613,11 +613,9 @@ function currentCloudStats(){
   try{return cloudStatsMatrix?.[selectedTimeframe]?.[selectedRecovery]?.[historyMarketFilter]||null}catch(e){return null}
 }
 function mergedRealHistory(){
-  // v6.7.42: o snapshot do Cloud atualiza uma operação já carregada na
-  // paginação. Antes, cloudPagedHistory vinha primeiro e podia vencer o
-  // merge com uma cópia antiga PENDING. Resultado: a tela permanecia em
-  // "AGUARDANDO G1" até fechar/reabrir o APK (que zerava a paginação).
-  // Agora consolidamos por ID e sempre preferimos a versão mais recente.
+  // Consolida primeiro por ID e depois por slot real de execução.
+  // Isso remove duplicatas históricas deixadas pelo antigo perfil BOTH
+  // (ex.: M1:OTC e M1:BOTH no mesmo horário) sem misturar Mercado com OTC.
   const byId=new Map();
   for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
     const id=String(rawRow?.id||'');
@@ -625,7 +623,28 @@ function mergedRealHistory(){
     const prev=byId.get(id);
     if(!prev || historyRowFreshness(rawRow)>=historyRowFreshness(prev)) byId.set(id,rawRow);
   }
-  const merged=[...byId.values()].map(x=>projectHistoryForRecovery(x,selectedRecovery));
+
+  const slotPriority=row=>{
+    const raw=String(row?.profileKey||'').toUpperCase();
+    if(/^(M1|M5):(REGULAR|OTC)$/.test(raw))return 3;
+    if(/^(M1|M5):BOTH$/.test(raw))return 1;
+    return 2;
+  };
+  const bySlot=new Map();
+  for(const row of byId.values()){
+    const tf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
+    const isOtc=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'||String(row?.asset||'').toUpperCase().endsWith('-OTC');
+    const market=isOtc?'OTC':'REGULAR';
+    const entryAt=Number(row?.entryAt||row?.direct?.entryAt||row?.createdAt||0);
+    const key=`${tf}|${market}|${entryAt}`;
+    const prev=bySlot.get(key);
+    if(!prev || slotPriority(row)>slotPriority(prev) ||
+       (slotPriority(row)===slotPriority(prev)&&historyRowFreshness(row)>=historyRowFreshness(prev))){
+      bySlot.set(key,row);
+    }
+  }
+
+  const merged=[...bySlot.values()].map(x=>projectHistoryForRecovery(x,selectedRecovery));
   merged.sort((a,b)=>Number(b.entryAt||b.createdAt||0)-Number(a.entryAt||a.createdAt||0));
   return merged;
 }
