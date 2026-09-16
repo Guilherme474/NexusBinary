@@ -153,21 +153,20 @@ async function sendFcmTokenMessage(token, notification, data = {}) {
   return true;
 }
 
-function webPushTargetsForSignal(asset, timeframe) {
-  const isOtc = String(asset || "").toUpperCase().endsWith("-OTC");
+function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "BOTH") {
   const tf = String(timeframe || "M1").toUpperCase();
+  const mode = normalizeMarketMode(signalMarketMode, true);
   const targets = [];
   for (const [uid, record] of Object.entries(webPushTokens)) {
     const prefs = getUserPrefs(uid);
     if (prefs.notifications === false || String(prefs.timeframe).toUpperCase() !== tf) continue;
-    if (prefs.marketMode === "OTC" && !isOtc) continue;
-    if (prefs.marketMode === "REGULAR" && isOtc) continue;
+    if (String(prefs.marketMode).toUpperCase() !== mode) continue;
     for (const token of Array.isArray(record?.tokens) ? record.tokens : []) if (token) targets.push({uid,token});
   }
   return targets;
 }
 
-async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "") {
+async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "BOTH", signalProfileKey = "") {
   const tf = String(timeframe || "M1").toUpperCase();
   const gale = kind === "G1" ? "G1" : kind === "G2" ? "G2" : "";
   const title = kind === "RESULT"
@@ -177,9 +176,9 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
     ? `${asset} • ${tf} • ${direction} • ${result}`
     : `${asset} • ${tf} • ${gale ? gale + " • " : ""}${direction} • ${nexusEntryTime(entryAt)}`;
 
-  for (const target of webPushTargetsForSignal(asset, tf)) {
+  for (const target of webPushTargetsForSignal(asset, tf, signalMarketMode)) {
     try {
-      await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,entryAt,result,title,body});
+      await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,marketMode:signalMarketMode,profileKey:signalProfileKey,entryAt,result,title,body});
     } catch (err) {
       const code = String(err?.message || "");
       if (/UNREGISTERED|registration-token-not-registered|404/.test(code)) {
@@ -193,22 +192,24 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
 }
 
 async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1") {
+  const signalProfileKey = String(activeEngineKey || profileKey({timeframe,marketMode:"BOTH",recovery:"G2"}));
+  const signalMarketMode = String(currentEnginePrefs().marketMode || "BOTH").toUpperCase();
   try {
     // Os dois motores geram histórico em paralelo, mas o push acompanha o
     // timeframe selecionado no app para não misturar M1 e M5 na notificação.
     // Em ambiente multiusuário o Cloud envia os dois timeframes.
     // Cada aparelho filtra localmente conforme a preferência da própria conta.
-    const pushKey = `${String(stage)}|${String(asset)}|${String(direction)}|${String(timeframe)}|${Number(entryAt)}`;
+    const pushKey = `${signalProfileKey}|${String(stage)}|${String(asset)}|${String(direction)}|${String(timeframe)}|${Number(entryAt)}`;
     const seenAt = sentPushEvents.get(pushKey);
     if (seenAt && Date.now() - seenAt < PUSH_DEDUP_TTL_MS) return false;
     sentPushEvents.set(pushKey, Date.now());
     for (const [key, at] of sentPushEvents) if (Date.now() - at >= PUSH_DEDUP_TTL_MS) sentPushEvents.delete(key);
     const kind=String(stage||"ENTRY").toUpperCase();
     // Web/PWA recebe o evento independentemente do tópico legado do APK.
-    void sendNexusWebPush(kind, asset, direction, entryAt, timeframe);
+    void sendNexusWebPush(kind, asset, direction, entryAt, timeframe, "", signalMarketMode, signalProfileKey);
     const sa = readFirebaseServiceAccount();
     if (!sa?.project_id) return false;
-    if (!FCM_TOPIC) return true;
+    if (!FCM_TOPIC || signalMarketMode !== "BOTH") return true;
     const token = await getFcmAccessToken();
     if (!token) return false;
     const galeLabel=kind==="G1"?"G1":kind==="G2"?"G2":"";
@@ -217,7 +218,7 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
     const payload=JSON.stringify({message:{
       topic:FCM_TOPIC,
       notification:{title,body},
-      data:{kind,asset:String(asset),direction:String(direction),timeframe:String(timeframe).toUpperCase(),entryAt:String(entryAt),title,body},
+      data:{kind,asset:String(asset),direction:String(direction),timeframe:String(timeframe).toUpperCase(),marketMode:signalMarketMode,profileKey:signalProfileKey,entryAt:String(entryAt),title,body},
       android:{priority:"HIGH",notification:{channel_id:"nexus_signals",sound:"default",icon:"ic_stat_nexus",color:"#0B8CFF"}}
     }});
     await httpsJson(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`, {
@@ -2376,7 +2377,16 @@ function finalize(result, reason = null) {
     result: String(result || "")
   };
   console.log("NEXUS RESULT", finishedAsset, result);
-  void sendNexusWebPush("RESULT", finishedAsset, finishedDirection, finishedEntryAt, finishedTf, result);
+  void sendNexusWebPush(
+    "RESULT",
+    finishedAsset,
+    finishedDirection,
+    finishedEntryAt,
+    finishedTf,
+    result,
+    String(currentEnginePrefs().marketMode || "BOTH").toUpperCase(),
+    String(activeEngineKey || "")
+  );
   if (result === "LOSS") quarantinePair(finishedAsset, reason || "final_loss");
 
   operation = null;
@@ -4416,7 +4426,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.24.0",
+    version:"3.25.0",
     iq:Boolean(connected),
     time:now()
   });
@@ -4674,8 +4684,8 @@ function userSnapshot(prefs,uid=null) {
   });
   return {
     nexus:"online",
-    version:"3.22.0",
-    module:"Commercial Web/PWA • hardened parallel M1/M5 engines",
+    version:"3.25.0",
+    module:"Commercial Web/PWA • 6 isolated engines (REGULAR/OTC/BOTH × M1/M5)",
     connected,
     time:now(),
     config:{
@@ -5002,7 +5012,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.24.0 — IQ live-list synchronized OTC universe ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.25.0 — 6 isolated engines + repeat guard ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
