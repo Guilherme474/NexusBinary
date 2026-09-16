@@ -1152,7 +1152,8 @@ let config = {
   // Motor global: sempre mantém todo o universo e todos os estágios.
   // Preferências de cada cliente ficam isoladas por Firebase UID.
   otc: true,
-  marketMode: "REGULAR",\n  timeframe: "M1",
+  marketMode: "REGULAR",
+  timeframe: "M1",
   recovery: "G2",
   mg1: true
 };
