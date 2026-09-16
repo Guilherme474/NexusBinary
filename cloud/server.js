@@ -2922,6 +2922,184 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
   m.availableInstrumentTypes=available.map(p=>p.instrumentType);
   return true;
 }
+
+function productTradeabilityDiagnostic(product, { coverRecovery = false, timeframe = "M1" } = {}) {
+  const out = {
+    instrumentType: String(product?.instrumentType || ""),
+    listedNow: product?.listedNow === true,
+    open: product?.open === true,
+    metaFresh: false,
+    payout: knownPayout(product),
+    payoutOk: false,
+    scheduleOpen: null,
+    recoveryCoverage: null,
+    usable: false,
+    reason: null
+  };
+
+  if (!product) {
+    out.reason = "missing_product";
+    return out;
+  }
+  if (!out.listedNow) {
+    out.reason = "not_listed_now";
+    return out;
+  }
+  if (!out.open) {
+    out.reason = "open_false";
+    return out;
+  }
+
+  const metaAge = now() - Number(product.metaUpdatedAt || 0);
+  out.metaFresh = Number.isFinite(metaAge) && metaAge >= 0 && metaAge <= MARKET_META_MAX_AGE_MS;
+  out.metaAgeMs = Number.isFinite(metaAge) ? metaAge : null;
+  if (!out.metaFresh) {
+    out.reason = "metadata_stale";
+    return out;
+  }
+
+  out.payoutOk = out.payout !== null && out.payout >= MIN_PAYOUT;
+  if (!out.payoutOk) {
+    out.reason = out.payout === null ? "payout_missing" : "payout_below_min";
+    return out;
+  }
+
+  out.scheduleOpen = scheduleWindowOpen({ schedule: product.schedule }, now());
+  if (out.scheduleOpen === false) {
+    out.reason = "schedule_closed";
+    return out;
+  }
+
+  if (coverRecovery) {
+    const duration = timeframe === "M5" ? M5 : M1;
+    out.recoveryCoverage = scheduleCoversRange(
+      { schedule: product.schedule },
+      now(),
+      now() + 4 * duration
+    );
+    if (out.recoveryCoverage === false) {
+      out.reason = "recovery_window_closed";
+      return out;
+    }
+  }
+
+  out.usable = true;
+  out.reason = "available";
+  return out;
+}
+
+function assetTradeabilityDiagnostic(asset, timeframe = "M1", { coverRecovery = true } = {}) {
+  const tf = String(timeframe).toUpperCase() === "M5" ? "M5" : "M1";
+  const m = market[asset];
+  const result = {
+    asset,
+    timeframe: tf,
+    isOtc: Boolean(m?.isOtc),
+    activeId: Number.isFinite(Number(m?.activeId)) ? Number(m.activeId) : null,
+    feedFresh: false,
+    usable: false,
+    reason: null,
+    products: []
+  };
+
+  if (!m || result.activeId === null) {
+    result.reason = "missing_active_id";
+    return result;
+  }
+
+  result.feedFresh = tf === "M5" ? m5MarketIsFresh(asset) : marketIsFresh(asset);
+  if (!result.feedFresh) {
+    result.reason = tf === "M5" ? "m5_feed_stale" : "m1_feed_stale";
+    return result;
+  }
+
+  const products = Object.values(m.products || {});
+  if (!products.length) {
+    result.reason = "no_product_state";
+    return result;
+  }
+
+  result.products = products.map(product =>
+    productTradeabilityDiagnostic(product, { coverRecovery, timeframe: tf })
+  );
+
+  const available = result.products.filter(p => p.usable);
+  if (available.length) {
+    result.usable = true;
+    result.reason = "available";
+    result.availableInstrumentTypes = available.map(p => p.instrumentType);
+    return result;
+  }
+
+  const reasons = result.products.map(p => p.reason);
+  const priority = [
+    "metadata_stale",
+    "payout_missing",
+    "payout_below_min",
+    "open_false",
+    "not_listed_now",
+    "schedule_closed",
+    "recovery_window_closed"
+  ];
+  result.reason = priority.find(r => reasons.includes(r)) || reasons[0] || "no_usable_product";
+  return result;
+}
+
+function marketDiagnosticsSnapshot(timeframe = "M1", marketMode = "REGULAR") {
+  const tf = String(timeframe).toUpperCase() === "M5" ? "M5" : "M1";
+  const mode = String(marketMode).toUpperCase() === "OTC" ? "OTC" : "REGULAR";
+  const assets = [...new Set(ACTIVES.values())].filter(asset =>
+    mode === "OTC" ? Boolean(market[asset]?.isOtc) : !market[asset]?.isOtc
+  );
+
+  const rows = assets.map(asset => assetTradeabilityDiagnostic(asset, tf, { coverRecovery: true }));
+  const reasons = {};
+  for (const row of rows) reasons[row.reason] = (reasons[row.reason] || 0) + 1;
+
+  const prefs = { timeframe: tf, marketMode: mode, recovery: "G2" };
+  const state = engineData(tf, prefs);
+  const scan = state?.latestScan || null;
+
+  return {
+    timeframe: tf,
+    marketMode: mode,
+    mapped: assets.length,
+    usable: rows.filter(r => r.usable).length,
+    blocked: rows.filter(r => !r.usable).length,
+    reasons,
+    engine: {
+      lastTickAt: Number(state?.lastTickAt || 0),
+      lastScanAt: Number(state?.lastScanAt || scan?.receivedAt || scan?.generatedAt || 0),
+      lastScanBoundary: Number(state?.lastScanBoundary || 0),
+      operation: state?.operation?.id || state?.queuedDirect?.id || null,
+      signalRejectedReason: scan?.signalRejectedReason || null,
+      monitored: Number(scan?.monitored || 0),
+      candidateCount: Number(scan?.candidateCount ?? scan?.analysisCandidateCount ?? 0),
+      executableCandidateCount: Number(scan?.executableCandidateCount ?? 0),
+      best: scan?.best?.asset || null
+    },
+    examples: rows
+      .filter(r => !r.usable)
+      .slice(0, 12)
+      .map(r => ({
+        asset: r.asset,
+        reason: r.reason,
+        feedFresh: r.feedFresh,
+        products: r.products.map(p => ({
+          instrumentType: p.instrumentType,
+          reason: p.reason,
+          listedNow: p.listedNow,
+          open: p.open,
+          metaFresh: p.metaFresh,
+          payout: p.payout,
+          payoutOk: p.payoutOk,
+          scheduleOpen: p.scheduleOpen,
+          recoveryCoverage: p.recoveryCoverage
+        }))
+      }))
+  };
+}
+
 function knownPayout(meta) {
   const raw = meta?.payout;
   if (raw === null || raw === undefined || raw === "") return null;
@@ -4604,9 +4782,19 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.26.0",
+    version:"3.26.1",
     iq:Boolean(connected),
-    time:now()
+    time:now(),
+    diagnostics:{
+      regular:{
+        M1:marketDiagnosticsSnapshot("M1","REGULAR"),
+        M5:marketDiagnosticsSnapshot("M5","REGULAR")
+      },
+      otc:{
+        M1:marketDiagnosticsSnapshot("M1","OTC"),
+        M5:marketDiagnosticsSnapshot("M5","OTC")
+      }
+    }
   });
 });
 app.use("/api", apiAuth);
@@ -4862,7 +5050,7 @@ function userSnapshot(prefs,uid=null) {
   });
   return {
     nexus:"online",
-    version:"3.26.0",
+    version:"3.26.1",
     module:"Commercial Web/PWA • 6 isolated engines (REGULAR/OTC/BOTH × M1/M5)",
     connected,
     time:now(),
@@ -5192,7 +5380,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.26.0 — Binary/Turbo/Digital/Blitz availability ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.26.1 — read-only market diagnostics ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
