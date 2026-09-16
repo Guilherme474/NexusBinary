@@ -3880,19 +3880,24 @@ function requestMarketMeta() {
 }
 
 function subscribeCommission() {
-  send({
-    name: "subscribeMessage",
-    msg: {
-      name: "commission-changed",
-      params: {
-        routingFilters: {
-          instrument_type: "turbo-option"
-        }
+  // A IQ publica comissões separadas por tipo de instrumento. OTC/turbo já
+  // funcionava; Mercado regular também precisa do canal binary-option para
+  // manter payout atual e passar pelo mesmo gate rígido de disponibilidade.
+  for (const instrumentType of ["turbo-option", "binary-option"]) {
+    send({
+      name: "subscribeMessage",
+      msg: {
+        name: "commission-changed",
+        params: {
+          routingFilters: {
+            instrument_type: instrumentType
+          }
+        },
+        version: "1.0"
       },
-      version: "1.0"
-    },
-    request_id: "nexus-turbo-commission"
-  });
+      request_id: `nexus-${instrumentType}-commission`
+    });
+  }
 }
 
 function subscribeActive(activeId, asset) {
@@ -4003,6 +4008,7 @@ function emitInitialization(msg) {
       listedAt: now(),
       schedule: Array.isArray(a?.schedule) ? a.schedule : market[asset]?.schedule,
       payout: payout !== null ? payout : market[asset].payout,
+      payoutUpdatedAt: payout !== null ? now() : market[asset]?.payoutUpdatedAt,
       metaUpdatedAt: now(),
       updatedAt: now()
     };
@@ -4027,6 +4033,7 @@ function emitCommission(msg) {
   market[asset] = {
     ...market[asset],
     payout,
+    payoutUpdatedAt: now(),
     updatedAt: now()
   };
 }
@@ -4435,7 +4442,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.25.3",
+    version:"3.25.4",
     iq:Boolean(connected),
     time:now()
   });
@@ -4693,7 +4700,7 @@ function userSnapshot(prefs,uid=null) {
   });
   return {
     nexus:"online",
-    version:"3.25.3",
+    version:"3.25.4",
     module:"Commercial Web/PWA • 6 isolated engines (REGULAR/OTC/BOTH × M1/M5)",
     connected,
     time:now(),
@@ -5023,7 +5030,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
-  console.log(`NEXUS Cloud v3.25.3 — unified live IQ availability gate ouvindo na porta ${PORT}`);
+  console.log(`NEXUS Cloud v3.25.4 — regular+OTC commission feeds ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
     console.error("Inicialização IQ Option:", err.message);
