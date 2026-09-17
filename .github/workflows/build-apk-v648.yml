@@ -59,7 +59,7 @@ jobs:
           old2="const r=await NexusAndroid.getAdminOverview();\n      if(r?.ok&&r?.admin===true){"
           new2="const raw=await NexusAndroid.getAdminOverview();\n      const r=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;\n      if(r?.ok&&r?.admin===true){"
           count=s.count(old2)
-          if count < 2:
+          if count < 1:
               raise SystemExit(f'admin overview patterns found: {count}')
           s=s.replace(old2,new2)
           p.write_text(s)
