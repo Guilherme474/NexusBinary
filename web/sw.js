@@ -11,13 +11,21 @@ firebase.initializeApp({
 });
 try{firebase.messaging()}catch(e){}
 
-const CACHE='nexus-web-v6.9.3';
+const CACHE='nexus-web-v6.9.4';
 const SHELL=['/','/index.html','/styles.css','/app.js','/web-shim.js','/firebase-config.js','/manifest.webmanifest','/icon.svg'];
 self.addEventListener('install',event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).catch(()=>{}));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',event=>{
-  const req=event.request;if(req.method!=='GET')return;
-  const url=new URL(req.url);if(url.origin!==self.location.origin)return;
+  const req=event.request;
+  const url=new URL(req.url);
+  // O PWA apenas observa o Cloud. Abrir a interface nunca deve acordar/rearmar
+  // os motores M1/M5; a autonomia e o watchdog pertencem exclusivamente ao servidor.
+  if(req.method==='POST'&&url.origin==='https://nexusbinary-production.up.railway.app'&&url.pathname==='/web-api/rescan'){
+    event.respondWith(Promise.resolve(new Response(JSON.stringify({ok:true,cloudAutonomous:true}),{status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}})));
+    return;
+  }
+  if(req.method!=='GET')return;
+  if(url.origin!==self.location.origin)return;
   if(req.mode==='navigate'){
     event.respondWith(fetch(req,{cache:'no-store'}).then(res=>{const copy=res.clone();caches.open(CACHE).then(c=>c.put('/index.html',copy));return res;}).catch(()=>caches.match('/index.html')));return;
   }
