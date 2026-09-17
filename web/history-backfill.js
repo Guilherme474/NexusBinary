@@ -63,3 +63,13 @@ async function runHistoryBackfill(){
   }catch(e){historyBackfillNeeded=true;historyBackfillRetryAt=Date.now()+15000;}
   finally{historyBackfillRunning=false;}
 }
+
+// Painel administrativo carregado separadamente do motor e do histórico.
+(function(){
+  if(document.querySelector('script[data-nexus-admin-accounts]'))return;
+  const s=document.createElement('script');
+  s.src='admin-accounts.js?v=1';
+  s.defer=true;
+  s.dataset.nexusAdminAccounts='1';
+  document.head.appendChild(s);
+})();
