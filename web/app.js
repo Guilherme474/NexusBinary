@@ -2046,7 +2046,8 @@ async function nexusLoadAdminOverview(force=false){
   if(total)total.textContent='…';
   try{
     if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
-      const r=await NexusAndroid.getAdminOverview();
+      const raw=await NexusAndroid.getAdminOverview();
+      const r=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;
       if(r?.ok&&r?.admin===true){
         nexusAdminOverview=r;nexusAdminOverviewAt=Date.now();
         if(total)total.textContent=Number.isFinite(Number(r.accountsTotal))?String(Number(r.accountsTotal)):'—';
@@ -2071,7 +2072,8 @@ async function nexusRefreshAdmin(user){
   if(!user){accessPaintAccount();return false}
   try{
     if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
-      const overview=await NexusAndroid.getAdminOverview();
+      const rawOverview=await NexusAndroid.getAdminOverview();
+      const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;
       if(overview?.ok&&overview?.admin===true){
         nexusIsAdmin=true;
         window.NEXUS_IS_ADMIN=true;
@@ -2202,7 +2204,7 @@ async function accessLogin(){
   if(!email||!pass){toast('Digite seu e-mail e sua senha.');return}
   if(!accessRequireFirebase())return;
   try{
-    const persistence=$('accessRemember')?.checked?firebase.auth.Auth.Persistence.LOCAL:firebase.auth.Auth.Persistence.SESSION;
+    const persistence=firebase.auth.Auth.Persistence.LOCAL;
     await nexusFirebaseAuth.setPersistence(persistence);
     const cred=await nexusFirebaseAuth.signInWithEmailAndPassword(email,pass);
     accessSaveAccount({uid:cred.user.uid,name:cred.user.displayName||'',email:cred.user.email||email});
@@ -2240,6 +2242,7 @@ function nexusSecureTrialStatus(raw){
     const r=typeof raw==='string'?JSON.parse(raw):raw||{};
     const u=nexusFirebaseAuth?.currentUser;
     if(!u)return;
+    if(nexusHasAdminAccess()){accessUnlock({silent:true});return}
 
     if(r.ok&&(r.active===true||r.accessAllowed===true)){
       const accessType=String(r.accessType||'TRIAL').toUpperCase();
@@ -2309,12 +2312,12 @@ function accessInitFirebase(){
             // O token chegou: agora espelha no perfil do UID aquilo que o usuário
             // realmente selecionou no aparelho, evitando defaults antigos.
             setTimeout(()=>syncCloudStrategy(),120);
-            try{setTimeout(()=>{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();},180);}catch(e){}
             nexusStartCloudTokenRefresh(user);
           }catch(e){}
           const isAdmin=await nexusRefreshAdmin(user);
           const t=accessTrial();
           if(isAdmin){accessUnlock({silent:true});return}
+          try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}
           if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});
           else{
             accessPauseCloud();accessSetGate(true);accessSetAuthPending(false);
