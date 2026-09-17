@@ -1,0 +1,26 @@
+name: Inspect NEXUS Android Bridge
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ nexus/build-v6-7-46 ]
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect native WebView bridge
+        shell: bash
+        run: |
+          unzip -q NexusBinary_v6_7_46_Project.zip
+          find NexusBinary_v6_7_46/app/src/main -type f \( -name '*.kt' -o -name '*.java' \) -print
+          for f in $(find NexusBinary_v6_7_46/app/src/main -type f \( -name '*.kt' -o -name '*.java' \)); do
+            if grep -Eq 'addJavascriptInterface|FirebaseAuth|WebView|signOut|getAdminOverview' "$f"; then
+              echo "===== $f ====="
+              sed -n '1,360p' "$f"
+            fi
+          done
