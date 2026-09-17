@@ -10,12 +10,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -33,6 +35,8 @@ import java.util.UUID;
 
 public class MainActivity extends Activity {
     private static final String CHANNEL_ID = NexusFirebaseMessagingService.CHANNEL_ID;
+    private static final String WEB_URL = "https://nexusbinary.up.railway.app/";
+    private static final String WEB_HOST = "nexusbinary.up.railway.app";
     private WebView webView;
     private IqOptionClient iqOptionClient;
     private CloudClient cloudClient;
@@ -60,22 +64,58 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        s.setAllowFileAccess(true);
-        s.setAllowContentAccess(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            s.setSafeBrowsingEnabled(true);
+        }
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             cookies.setAcceptThirdPartyCookies(webView, true);
         }
+        cookies.flush();
 
         webView.addJavascriptInterface(new NexusBridge(this, iqOptionClient, cloudClient), "NexusAndroid");
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return handleNavigation(request == null ? null : request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleNavigation(url == null ? null : Uri.parse(url));
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient());
-        webView.loadUrl("file:///android_asset/index.html");
+
+        // A partir da v6.7.50 o APK usa a mesma origem HTTPS do PWA.
+        // Isso permite ao Firebase manter a sessão LOCAL de forma estável entre
+        // fechamentos/reaberturas e evita divergência entre APK e site.
+        webView.loadUrl(WEB_URL);
         webView.postDelayed(() -> { if (updateManager != null) updateManager.checkNow(); }, 1800);
+    }
+
+    private boolean handleNavigation(Uri uri) {
+        if (uri == null) return true;
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
+        if ("https".equals(scheme) && WEB_HOST.equals(host)) return false;
+        try {
+            if ("http".equals(scheme) || "https".equals(scheme) || "mailto".equals(scheme) || "tel".equals(scheme)) {
+                Intent external = new Intent(Intent.ACTION_VIEW, uri);
+                startActivity(external);
+            }
+        } catch (Exception ignored) {}
+        return true;
     }
 
     @Override
@@ -332,6 +372,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try { CookieManager.getInstance().flush(); } catch (Exception ignored) {}
         if (cloudClient != null) cloudClient.pause();
         if (iqOptionClient != null) iqOptionClient.pause();
         super.onDestroy();
