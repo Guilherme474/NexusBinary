@@ -1,4 +1,4 @@
-name: Build NEXUS v6.7.51 Signed APK
+name: Build NEXUS v6.7.52 Signed APK
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
     branches: [ nexus/build-v6-7-46 ]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -16,6 +16,100 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Fix live web auth boot race
+        shell: bash
+        run: |
+          git fetch origin nexus-web
+          rm -rf /tmp/nexus-web
+          git worktree add --detach /tmp/nexus-web origin/nexus-web
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('/tmp/nexus-web/web/app.js')
+          s=p.read_text()
+
+          # APK native bridge returns JSON strings for admin calls. Parse them before
+          # the access layer decides between ADMIN, trial and subscription.
+          old="""      const r=await NexusAndroid.getAdminOverview();
+      if(r?.ok&&r?.admin===true){"""
+          new="""      const raw=await NexusAndroid.getAdminOverview();
+      const r=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;
+      if(r?.ok&&r?.admin===true){"""
+          if old in s:
+              s=s.replace(old,new,1)
+
+          old="""      const overview=await NexusAndroid.getAdminOverview();
+      if(overview?.ok&&overview?.admin===true){"""
+          new="""      const rawOverview=await NexusAndroid.getAdminOverview();
+      const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;
+      if(overview?.ok&&overview?.admin===true){"""
+          if old in s:
+              s=s.replace(old,new,1)
+
+          # Always persist Firebase login locally.
+          old="const persistence=$('accessRemember')?.checked?firebase.auth.Auth.Persistence.LOCAL:firebase.auth.Auth.Persistence.SESSION;"
+          if old in s:
+              s=s.replace(old,"const persistence=firebase.auth.Auth.Persistence.LOCAL;",1)
+
+          # Do not ask trial/subscription status before ADMIN verification finishes.
+          old="""            try{setTimeout(()=>{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();},180);}catch(e){}
+            nexusStartCloudTokenRefresh(user);"""
+          new="""            nexusStartCloudTokenRefresh(user);"""
+          if old in s:
+              s=s.replace(old,new,1)
+
+          old="""          const isAdmin=await nexusRefreshAdmin(user);
+          const t=accessTrial();
+          if(isAdmin){accessUnlock({silent:true});return}
+          if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});"""
+          new="""          const isAdmin=await nexusRefreshAdmin(user);
+          const t=accessTrial();
+          if(isAdmin){accessUnlock({silent:true});return}
+          try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}
+          if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});"""
+          if old not in s:
+              raise SystemExit('admin-before-trial bootstrap pattern not found')
+          s=s.replace(old,new,1)
+
+          # A late trial response must never close/pause an already verified ADMIN session.
+          old="""    const u=nexusFirebaseAuth?.currentUser;
+    if(!u)return;
+
+    if(r.ok&&(r.active===true||r.accessAllowed===true)){"""
+          new="""    const u=nexusFirebaseAuth?.currentUser;
+    if(!u)return;
+    if(nexusHasAdminAccess()){accessUnlock({silent:true});return}
+
+    if(r.ok&&(r.active===true||r.accessAllowed===true)){"""
+          if old not in s:
+              raise SystemExit('trial status admin guard pattern not found')
+          s=s.replace(old,new,1)
+          p.write_text(s)
+
+          # Force fresh frontend assets in WebView/PWA after this auth fix.
+          idx=Path('/tmp/nexus-web/web/index.html')
+          x=idx.read_text()
+          for name in ('web-shim.js','history-backfill.js','app.js'):
+              import re
+              x=re.sub(rf'{re.escape(name)}\?v=\d+',f'{name}?v=6952',x)
+          idx.write_text(x)
+
+          sw=Path('/tmp/nexus-web/web/sw.js')
+          if sw.exists():
+              w=sw.read_text()
+              import re
+              w=re.sub(r"nexus-web-v[0-9.]+","nexus-web-v6.9.5",w,1)
+              sw.write_text(w)
+          PY
+          node --check /tmp/nexus-web/web/app.js
+          cd /tmp/nexus-web
+          git config user.name "NEXUS Build"
+          git config user.email "nexus-build@users.noreply.github.com"
+          git add web/app.js web/index.html web/sw.js
+          if ! git diff --cached --quiet; then
+            git commit -m "fix: verify admin before trial access check"
+            git push origin HEAD:nexus-web
+          fi
 
       - name: Java 17
         uses: actions/setup-java@v4
@@ -48,50 +142,21 @@ jobs:
           done
           MAIN="NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java"
           cp android-overrides/MainActivity.java "$MAIN"
-          python3 - <<'PY'
-          from pathlib import Path
-
-          # Keep the native Android bridge only for device features. The live HTTPS
-          # page must build its own NexusAndroid web bridge for Cloud/history/access.
-          main=Path('NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java')
-          j=main.read_text()
-          old='webView.addJavascriptInterface(new NexusBridge(this, iqOptionClient, cloudClient), "NexusAndroid");'
-          new='webView.addJavascriptInterface(new NexusBridge(this, iqOptionClient, cloudClient), "NexusNative");'
-          if old not in j:
-              raise SystemExit('native interface pattern not found')
-          j=j.replace(old,new,1)
-          old_resume='''        try {\n            if (cloudClient != null) {\n                cloudClient.start();\n                cloudClient.requestNow();\n            }\n        } catch (Exception ignored) {}\n'''
-          if old_resume in j:
-              j=j.replace(old_resume,'',1)
-          main.write_text(j)
-
-          p=Path('NexusBinary_v6_7_46/app/src/main/assets/app.js')
-          s=p.read_text()
-          old="const persistence=$('accessRemember')?.checked?firebase.auth.Auth.Persistence.LOCAL:firebase.auth.Auth.Persistence.SESSION;"
-          new="const persistence=firebase.auth.Auth.Persistence.LOCAL;"
-          if old in s:
-              s=s.replace(old,new)
-          old2="const r=await NexusAndroid.getAdminOverview();\n      if(r?.ok&&r?.admin===true){"
-          new2="const raw=await NexusAndroid.getAdminOverview();\n      const r=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;\n      if(r?.ok&&r?.admin===true){"
-          if old2 in s:
-              s=s.replace(old2,new2)
-          p.write_text(s)
-          PY
           GRADLE_FILE="NexusBinary_v6_7_46/app/build.gradle"
-          sed -Ei 's/versionName[[:space:]]+"[^"]+"/versionName "6.7.51"/' "$GRADLE_FILE"
-          sed -Ei 's/versionCode[[:space:]]+[0-9]+/versionCode 6751/' "$GRADLE_FILE"
+          sed -Ei 's/versionName[[:space:]]+"[^"]+"/versionName "6.7.52"/' "$GRADLE_FILE"
+          sed -Ei 's/versionCode[[:space:]]+[0-9]+/versionCode 6752/' "$GRADLE_FILE"
 
-      - name: Validate synced frontend
+      - name: Validate native Cloud and frontend
         run: |
           node --check NexusBinary_v6_7_46/app/src/main/assets/app.js
           node --check NexusBinary_v6_7_46/app/src/main/assets/web-shim.js
           node --check NexusBinary_v6_7_46/app/src/main/assets/history-backfill.js
           node --check NexusBinary_v6_7_46/app/src/main/assets/admin-accounts.js
-          grep -q 'https://nexusbinary.up.railway.app/' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
-          grep -q '"NexusNative"' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
-          ! grep -q 'addJavascriptInterface.*"NexusAndroid"' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
-          grep -q 'NexusNative' NexusBinary_v6_7_46/app/src/main/assets/admin-accounts.js
-          grep -q "admin-accounts.js?v=4" NexusBinary_v6_7_46/app/src/main/assets/history-backfill.js
+          grep -q 'addJavascriptInterface.*"NexusAndroid"' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q 'cloudClient.start()' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          ! grep -q 'addJavascriptInterface.*"NexusNative"' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q 'rawOverview' NexusBinary_v6_7_46/app/src/main/assets/app.js
+          grep -q 'nexusHasAdminAccess()){accessUnlock' NexusBinary_v6_7_46/app/src/main/assets/app.js
 
       - name: Build signed release APK
         working-directory: NexusBinary_v6_7_46
@@ -112,14 +177,14 @@ jobs:
         run: |
           APK="NexusBinary_v6_7_46/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
-          cp "$APK" NEXUS-Binary-v6.7.51.apk
+          cp "$APK" NEXUS-Binary-v6.7.52.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.51.apk
+          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.52.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-Binary-v6.7.51-SIGNED
-          path: NEXUS-Binary-v6.7.51.apk
+          name: NEXUS-Binary-v6.7.52-SIGNED
+          path: NEXUS-Binary-v6.7.52.apk
           if-no-files-found: error
           retention-days: 30
