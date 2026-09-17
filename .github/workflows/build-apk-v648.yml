@@ -1,4 +1,4 @@
-name: Build NEXUS v6.7.48 Signed APK
+name: Build NEXUS v6.7.49 Signed APK
 
 on:
   workflow_dispatch:
@@ -65,15 +65,17 @@ jobs:
           p.write_text(s)
           PY
           GRADLE_FILE="NexusBinary_v6_7_46/app/build.gradle"
-          sed -Ei 's/versionName[[:space:]]+"[^"]+"/versionName "6.7.48"/' "$GRADLE_FILE"
-          sed -Ei 's/versionCode[[:space:]]+[0-9]+/versionCode 6748/' "$GRADLE_FILE"
+          sed -Ei 's/versionName[[:space:]]+"[^"]+"/versionName "6.7.49"/' "$GRADLE_FILE"
+          sed -Ei 's/versionCode[[:space:]]+[0-9]+/versionCode 6749/' "$GRADLE_FILE"
 
       - name: Validate synced frontend
         run: |
           node --check NexusBinary_v6_7_46/app/src/main/assets/app.js
           node --check NexusBinary_v6_7_46/app/src/main/assets/web-shim.js
+          node --check NexusBinary_v6_7_46/app/src/main/assets/history-backfill.js
           node --check NexusBinary_v6_7_46/app/src/main/assets/admin-accounts.js
           grep -q 'Persistence.LOCAL' NexusBinary_v6_7_46/app/src/main/assets/app.js
+          grep -q 'NEXUS_AUTH_PERSISTENCE_READY' NexusBinary_v6_7_46/app/src/main/assets/history-backfill.js
           grep -q 'getAdminAccounts' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
 
       - name: Build signed release APK
@@ -95,14 +97,14 @@ jobs:
         run: |
           APK="NexusBinary_v6_7_46/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
-          cp "$APK" NEXUS-Binary-v6.7.48.apk
+          cp "$APK" NEXUS-Binary-v6.7.49.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.48.apk
+          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.49.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-Binary-v6.7.48-SIGNED
-          path: NEXUS-Binary-v6.7.48.apk
+          name: NEXUS-Binary-v6.7.49-SIGNED
+          path: NEXUS-Binary-v6.7.49.apk
           if-no-files-found: error
           retention-days: 30
