@@ -2053,10 +2053,15 @@ async function nexusLoadAdminOverview(force=false){
         return r;
       }
     }
-  }catch(err){console.warn('[NEXUS Admin overview]',err)}
-  if(total)total.textContent='—';
-  return null;
-  }finally{nexusAdminOverviewLoading=false}
+    if(total)total.textContent='—';
+    return null;
+  }catch(err){
+    console.warn('[NEXUS Admin overview]',err);
+    if(total)total.textContent='—';
+    return null;
+  }finally{
+    nexusAdminOverviewLoading=false;
+  }
 }
 async function nexusRefreshAdmin(user){
   nexusIsAdmin=false;
