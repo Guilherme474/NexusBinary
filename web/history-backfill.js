@@ -68,7 +68,7 @@ async function runHistoryBackfill(){
 (function(){
   if(document.querySelector('script[data-nexus-admin-accounts]'))return;
   const s=document.createElement('script');
-  s.src='admin-accounts.js?v=1';
+  s.src='admin-accounts.js?v=2';
   s.defer=true;
   s.dataset.nexusAdminAccounts='1';
   document.head.appendChild(s);
