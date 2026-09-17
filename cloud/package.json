@@ -4,7 +4,7 @@
   "private": true,
   "main": "server.js",
   "scripts": {
-    "start": "node -r ./trial-guard.js -r ./web-gateway.js -r ./ws-error-guard.js server.js",
+    "start": "node -r ./admin-accounts.js -r ./trial-guard.js -r ./web-gateway.js -r ./ws-error-guard.js server.js",
     "test": "node test-server.cjs"
   },
   "engines": {
@@ -14,5 +14,5 @@
     "express": "^5.1.0",
     "ws": "^8.18.0"
   },
-  "nexusDeployRevision": "2026-09-16-trial-abuse-guard-1"
+  "nexusDeployRevision": "2026-09-17-admin-commercial-accounts-1"
 }
