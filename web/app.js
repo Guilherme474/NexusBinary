@@ -742,6 +742,10 @@ function renderHistory(){
 }
 if($('loadMoreHistory'))$('loadMoreHistory').onclick=requestMoreHistory;
 $('clearHistory').onclick=()=>{
+  if(!nexusHasAdminAccess()){
+    toast('Apenas o administrador pode limpar o histórico');
+    return;
+  }
   if(demoMode){
     if(!confirm('Limpar todo o histórico demo?'))return;
     localStorage.removeItem('nexusHistoryDemoV3');
@@ -1964,6 +1968,9 @@ let nexusFirebaseAuth=null;
 let nexusFirebaseDb=null;
 let nexusAuthReady=false;
 let nexusIsAdmin=false;
+let nexusAdminOverview=null;
+let nexusAdminOverviewAt=0;
+let nexusAdminOverviewLoading=false;
 let nexusBootAwaitCloud=false;
 let nexusBootFallbackTimer=null;
 function accessSetAuthPending(on){const g=$('accessGate');if(g)g.classList.toggle('auth-pending',!!on)}
@@ -2021,11 +2028,57 @@ function accessUnlock({silent=false}={}){
 function accessLock(){
   localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);accessPauseCloud();accessSetGate(true);accessShowView('accessHome');accessSwitchPane('login');accessPaintAccount();
 }
+async function nexusLoadAdminOverview(force=false){
+  const row=$('nexusAdminAccountsRow'),total=$('nexusAdminAccountsTotal');
+  if(!nexusHasAdminAccess()){
+    nexusAdminOverview=null;nexusAdminOverviewAt=0;
+    if(row)row.hidden=true;
+    if(total)total.textContent='—';
+    return null;
+  }
+  if(row)row.hidden=false;
+  if(nexusAdminOverview&&!force&&Date.now()-nexusAdminOverviewAt<30000){
+    if(total)total.textContent=Number.isFinite(Number(nexusAdminOverview.accountsTotal))?String(Number(nexusAdminOverview.accountsTotal)):'—';
+    return nexusAdminOverview;
+  }
+  if(nexusAdminOverviewLoading)return nexusAdminOverview;
+  nexusAdminOverviewLoading=true;
+  if(total)total.textContent='…';
+  try{
+    if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
+      const r=await NexusAndroid.getAdminOverview();
+      if(r?.ok&&r?.admin===true){
+        nexusAdminOverview=r;nexusAdminOverviewAt=Date.now();
+        if(total)total.textContent=Number.isFinite(Number(r.accountsTotal))?String(Number(r.accountsTotal)):'—';
+        return r;
+      }
+    }
+  }catch(err){console.warn('[NEXUS Admin overview]',err)}
+  if(total)total.textContent='—';
+  return null;
+  }finally{nexusAdminOverviewLoading=false}
+}
 async function nexusRefreshAdmin(user){
   nexusIsAdmin=false;
   window.NEXUS_IS_ADMIN=false;
   localStorage.removeItem('nexusAdminV1');
-  if(!user||!nexusFirebaseDb){accessPaintAccount();return false}
+  nexusAdminOverview=null;nexusAdminOverviewAt=0;
+  if(!user){accessPaintAccount();return false}
+  try{
+    if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
+      const overview=await NexusAndroid.getAdminOverview();
+      if(overview?.ok&&overview?.admin===true){
+        nexusIsAdmin=true;
+        window.NEXUS_IS_ADMIN=true;
+        localStorage.setItem('nexusAdminV1','1');
+        nexusAdminOverview=overview;nexusAdminOverviewAt=Date.now();
+        accessPaintAccount();
+        void nexusLoadAdminOverview(false);
+        return true;
+      }
+    }
+  }catch(err){}
+  if(!nexusFirebaseDb){accessPaintAccount();return false}
   try{
     const snap=await nexusFirebaseDb.collection('admins').doc(user.uid).get();
     const data=snap.exists?snap.data():null;
@@ -2033,6 +2086,7 @@ async function nexusRefreshAdmin(user){
     window.NEXUS_IS_ADMIN=nexusIsAdmin;
     if(nexusIsAdmin)localStorage.setItem('nexusAdminV1','1');
     accessPaintAccount();
+    if(nexusIsAdmin)void nexusLoadAdminOverview(true);
     return nexusIsAdmin;
   }catch(err){
     console.warn('[NEXUS Admin]',err);
@@ -2050,6 +2104,12 @@ function accessPaintAccount(){
   if($('nexusAccountBadge')){
     $('nexusAccountBadge').textContent=isAdmin?'ADMIN':premium?'PREMIUM':(t?.startedAt?'TESTE':'CONTA');
     $('nexusAccountBadge').classList.toggle('is-admin',isAdmin);
+  }
+  const clearBtn=$('clearHistory');if(clearBtn){clearBtn.hidden=!isAdmin;if(!isAdmin)clearBtn.disabled=true;}
+  const adminAccountsRow=$('nexusAdminAccountsRow');if(adminAccountsRow)adminAccountsRow.hidden=!isAdmin;
+  if(!isAdmin&&$('nexusAdminAccountsTotal'))$('nexusAdminAccountsTotal').textContent='—';
+  if(isAdmin&&nexusAdminOverview&&$('nexusAdminAccountsTotal')){
+    $('nexusAdminAccountsTotal').textContent=Number.isFinite(Number(nexusAdminOverview.accountsTotal))?String(Number(nexusAdminOverview.accountsTotal)):'—';
   }
   if(a?.email&&$('accessLoginEmail')&&!$('accessLoginEmail').value)$('accessLoginEmail').value=a.email;
 }
@@ -2218,7 +2278,9 @@ function accessActivateTrial(){
 }
 
 async function accessLogout(){
+  try{if(window.NexusAndroid&&typeof NexusAndroid.endCloudSession==='function')await NexusAndroid.endCloudSession()}catch(e){}
   nexusIsAdmin=false;window.NEXUS_IS_ADMIN=false;localStorage.removeItem('nexusAdminV1');
+  nexusAdminOverview=null;nexusAdminOverviewAt=0;
   try{if(nexusFirebaseAuth)await nexusFirebaseAuth.signOut()}catch(e){}
   accessLock();toast('Sessão encerrada');
 }
