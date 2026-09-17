@@ -2099,7 +2099,7 @@ async function nexusRefreshAdmin(user){
     return false;
   }
 }
-function nexusHasAdminAccess(){return nexusIsAdmin===true||localStorage.getItem('nexusAdminV1')==='1'}
+function nexusHasAdminAccess(){return nexusIsAdmin===true}
 function accessPaintAccount(){
   const a=accessAccount(),t=accessTrial(),isAdmin=nexusHasAdminAccess();
   const accessType=String(t?.accessType||'').toUpperCase();
