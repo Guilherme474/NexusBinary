@@ -103,6 +103,53 @@ async function getFirestoreAccessToken(){
   firestoreAccessTokenExpiresAt=Date.now()+Number(token.expires_in||3600)*1000;
   return firestoreAccessToken;
 }
+
+let identityToolkitAccessToken=null;
+let identityToolkitAccessTokenExpiresAt=0;
+async function getIdentityToolkitAccessToken(){
+  if(identityToolkitAccessToken&&Date.now()<identityToolkitAccessTokenExpiresAt-60000)return identityToolkitAccessToken;
+  const sa=readFirebaseServiceAccount();
+  if(!sa?.client_email||!sa?.private_key||!sa?.project_id)return null;
+  const nowSec=Math.floor(Date.now()/1000);
+  const header=base64Url(JSON.stringify({alg:"RS256",typ:"JWT"}));
+  const claims=base64Url(JSON.stringify({
+    iss:sa.client_email,
+    scope:"https://www.googleapis.com/auth/identitytoolkit",
+    aud:"https://oauth2.googleapis.com/token",
+    iat:nowSec,
+    exp:nowSec+3600
+  }));
+  const unsigned=`${header}.${claims}`;
+  const signer=crypto.createSign("RSA-SHA256");signer.update(unsigned);signer.end();
+  const signature=signer.sign(sa.private_key,"base64").replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
+  const assertion=`${unsigned}.${signature}`;
+  const form=new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion}).toString();
+  const token=await httpsJson("https://oauth2.googleapis.com/token",{
+    headers:{"Content-Type":"application/x-www-form-urlencoded","Content-Length":Buffer.byteLength(form)}
+  },form);
+  identityToolkitAccessToken=token.access_token;
+  identityToolkitAccessTokenExpiresAt=Date.now()+Number(token.expires_in||3600)*1000;
+  return identityToolkitAccessToken;
+}
+let firebaseRegisteredUserCountCache={value:null,expiresAt:0};
+async function firebaseRegisteredUserCount(){
+  if(Number.isFinite(firebaseRegisteredUserCountCache.value)&&Date.now()<firebaseRegisteredUserCountCache.expiresAt){
+    return firebaseRegisteredUserCountCache.value;
+  }
+  const sa=readFirebaseServiceAccount();
+  const accessToken=await getIdentityToolkitAccessToken();
+  if(!sa?.project_id||!accessToken)throw new Error("firebase_admin_unavailable");
+  const body=JSON.stringify({returnUserInfo:false});
+  const result=await httpsJson(
+    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/accounts:query`,
+    {method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json","Content-Length":Buffer.byteLength(body)}},
+    body
+  );
+  const count=Number(result?.recordsCount);
+  if(!Number.isFinite(count)||count<0)throw new Error("firebase_user_count_invalid");
+  firebaseRegisteredUserCountCache={value:count,expiresAt:Date.now()+30000};
+  return count;
+}
 function firestoreScalar(v){
   if(!v||typeof v!=="object")return null;
   if(Object.prototype.hasOwnProperty.call(v,"booleanValue"))return Boolean(v.booleanValue);
@@ -244,6 +291,7 @@ const EXTRA_WEB_ORIGINS = String(process.env.NEXUS_ALLOWED_ORIGINS || "")
   .split(",").map(x=>x.trim()).filter(Boolean);
 const ALLOWED_WEB_ORIGINS = new Set([...DEFAULT_WEB_ORIGINS, ...EXTRA_WEB_ORIGINS]);
 const rateWindows = new Map();
+const abuseWindows = new Map();
 
 function requestIp(req) {
   const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
@@ -283,15 +331,49 @@ function consumeRate(req, scope, max, windowMs) {
   }
   return { ok:rec.count <= max, remaining:Math.max(0,max-rec.count), resetAt:rec.resetAt };
 }
+function activeAbuseBlock(req,scope){
+  const key=`${scope}|${requestRateSubject(req,scope)}`;
+  const rec=abuseWindows.get(key);
+  if(!rec)return null;
+  if(Date.now()>=Number(rec.blockUntil||0)){
+    if(Date.now()-Number(rec.firstStrikeAt||0)>10*60*1000)abuseWindows.delete(key);
+    return null;
+  }
+  return rec;
+}
+function registerRateAbuse(req,scope){
+  const t=Date.now(),key=`${scope}|${requestRateSubject(req,scope)}`;
+  let rec=abuseWindows.get(key);
+  if(!rec||t-Number(rec.firstStrikeAt||0)>10*60*1000)rec={strikes:0,firstStrikeAt:t,blockUntil:0};
+  rec.strikes+=1;
+  if(rec.strikes>=3){
+    const step=Math.min(3,rec.strikes-3);
+    rec.blockUntil=t+(5*60*1000*Math.pow(2,step));
+  }
+  abuseWindows.set(key,rec);
+  if(abuseWindows.size>5000){
+    for(const [k,v] of abuseWindows)if(t>=Number(v.blockUntil||0)&&t-Number(v.firstStrikeAt||0)>10*60*1000)abuseWindows.delete(k);
+  }
+  return rec;
+}
 function rateLimit(scope, max, windowMs) {
   return (req,res,next) => {
+    const blocked=activeAbuseBlock(req,scope);
+    if(blocked){
+      const retry=Math.max(1,Math.ceil((Number(blocked.blockUntil)-Date.now())/1000));
+      res.set("Retry-After",String(retry));
+      securityLog("progressive_block",req,{scope,strikes:Number(blocked.strikes||0),retryAfter:retry});
+      return res.status(429).json({ok:false,error:"too_many_requests",retryAfter:retry});
+    }
     const r = consumeRate(req,scope,max,windowMs);
     res.set("X-RateLimit-Limit",String(max));
     res.set("X-RateLimit-Remaining",String(r.remaining));
     if (!r.ok) {
-      res.set("Retry-After",String(Math.max(1,Math.ceil((r.resetAt-Date.now())/1000))));
-      securityLog("rate_limit",req,{scope});
-      return res.status(429).json({ok:false,error:"too_many_requests"});
+      const abuse=registerRateAbuse(req,scope);
+      const retry=Math.max(1,Math.ceil(((Number(abuse.blockUntil)||r.resetAt)-Date.now())/1000));
+      res.set("Retry-After",String(retry));
+      securityLog("rate_limit",req,{scope,strikes:Number(abuse.strikes||0)});
+      return res.status(429).json({ok:false,error:"too_many_requests",retryAfter:retry});
     }
     next();
   };
@@ -1019,6 +1101,35 @@ function cacheFirebaseToken(token,decoded){
   }
 }
 
+const SESSION_REVOCATIONS_FILE=path.join(DATA_DIR||".","nexus-session-revocations.json");
+let sessionRevocations={};
+try{
+  if(fs.existsSync(SESSION_REVOCATIONS_FILE)){
+    const raw=JSON.parse(fs.readFileSync(SESSION_REVOCATIONS_FILE,"utf8"));
+    if(raw&&typeof raw==="object")sessionRevocations=raw;
+  }
+}catch(err){console.error("NEXUS SESSION REVOCATIONS load:",err.message)}
+function persistSessionRevocations(){
+  try{
+    const tmp=SESSION_REVOCATIONS_FILE+".tmp";
+    fs.writeFileSync(tmp,JSON.stringify(sessionRevocations,null,2));
+    fs.renameSync(tmp,SESSION_REVOCATIONS_FILE);
+  }catch(err){console.error("NEXUS SESSION REVOCATIONS save:",err.message)}
+}
+function revokeSessionsForUid(uid){
+  const cutoff=Math.floor(Date.now()/1000);
+  sessionRevocations[String(uid||"")]=cutoff;
+  persistSessionRevocations();
+  return cutoff;
+}
+function firebaseSessionRevoked(decoded){
+  const uid=String(decoded?.sub||"");
+  const cutoff=Number(sessionRevocations[uid]||0);
+  if(!uid||!cutoff)return false;
+  const authTime=Number(decoded?.auth_time||decoded?.iat||0);
+  return authTime>0&&authTime<cutoff;
+}
+
 async function requireFirebaseUser(req, res) {
   if(req.nexusUser)return req.nexusUser;
   try {
@@ -1037,6 +1148,11 @@ async function requireFirebaseUser(req, res) {
     }
     const decoded = cachedFirebaseToken(token) || await verifyFirebaseIdToken(token);
     if(!cachedFirebaseToken(token))cacheFirebaseToken(token,decoded);
+    if(firebaseSessionRevoked(decoded)){
+      securityLog("firebase_session_revoked",req,{uidHash:crypto.createHash("sha256").update(String(decoded.sub||"")).digest("hex").slice(0,12)});
+      res.status(401).json({ok:false,error:"session_revoked"});
+      return null;
+    }
     req.nexusUser={uid:decoded.sub,decoded};
     return req.nexusUser;
   } catch (err) {
@@ -1125,6 +1241,17 @@ async function requireCommercialAccess(req,res,next){
     return res.status(403).json({ok:false,error:"access_required",access});
   }
   next();
+}
+async function requireAdminUser(req,res){
+  const user=await requireFirebaseUser(req,res);if(!user)return null;
+  const access=req.nexusAccess?.type==="ADMIN"?req.nexusAccess:await commercialAccessStatus(user);
+  req.nexusAccess=access;
+  if(String(access?.type||"").toUpperCase()!=="ADMIN"){
+    securityLog("admin_access_denied",req,{uidHash:crypto.createHash("sha256").update(user.uid).digest("hex").slice(0,12)});
+    res.status(403).json({ok:false,error:"admin_required"});
+    return null;
+  }
+  return user;
 }
 
 function getUserPrefs(uid) {
@@ -4975,7 +5102,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.27.5",
+    version:"3.27.6",
     iq:Boolean(connected),
     time:now(),
     iqRawDiagnostics,
@@ -5333,7 +5460,7 @@ function userSnapshot(prefs,uid=null) {
   });
   return {
     nexus:"online",
-    version:"3.27.5",
+    version:"3.27.6",
     module:"Commercial Web/PWA • 4 isolated engines (REGULAR/OTC × M1/M5)",
     connected,
     time:now(),
@@ -5464,6 +5591,25 @@ app.use("/web-api",(req,res,next)=>{
   const limit=req.method==="GET" ? 240 : 90;
   return rateLimit(req.method==="GET"?"web_read":"web_write",limit,60000)(req,res,next);
 });
+const recentWebWriteRequests=new Map();
+app.use("/web-api",(req,res,next)=>{
+  if(["GET","HEAD","OPTIONS"].includes(String(req.method||"").toUpperCase()))return next();
+  const requestId=String(req.headers["x-request-id"]||"").trim();
+  if(requestId.length<8||requestId.length>128){
+    securityLog("web_request_id_invalid",req);
+    return res.status(400).json({ok:false,error:"request_id_required"});
+  }
+  const t=Date.now(),key=`${requestRateSubject(req,"web_write")}|${requestId}`,seen=recentWebWriteRequests.get(key);
+  if(seen&&t-seen<10*60*1000){
+    securityLog("web_replay_blocked",req);
+    return res.status(409).json({ok:false,error:"duplicate_request"});
+  }
+  recentWebWriteRequests.set(key,t);
+  if(recentWebWriteRequests.size>10000){
+    for(const [k,at] of recentWebWriteRequests)if(t-at>=10*60*1000)recentWebWriteRequests.delete(k);
+  }
+  next();
+});
 async function webDeviceChallenge(req,res){
   const user=await requireFirebaseUser(req,res);if(!user)return;
   const deviceId=String(req.body?.deviceId||"").trim();
@@ -5552,6 +5698,32 @@ app.post("/web-api/access/trial/activate",rateLimit("trial_activate",6,3600000),
 app.get("/web-api/access/status",webAccessStatus);
 app.post("/web-api/account/device/bind",rateLimit("device_bind",12,3600000),webAccountBind);
 
+app.post("/web-api/session/end",async(req,res)=>{
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const revokedBefore=revokeSessionsForUid(user.uid);
+  securityLog("session_revoked_by_user",req,{uidHash:crypto.createHash("sha256").update(user.uid).digest("hex").slice(0,12)});
+  res.set("Cache-Control","no-store").json({ok:true,revokedBefore});
+});
+app.get("/web-api/admin/overview",async(req,res)=>{
+  const user=await requireAdminUser(req,res);if(!user)return;
+  let accountsTotal=null,countAvailable=true;
+  try{accountsTotal=await firebaseRegisteredUserCount();}
+  catch(err){
+    countAvailable=false;
+    securityLog("admin_account_count_failed",req,{reason:String(err?.message||"unavailable").slice(0,120)});
+  }
+  const boundAccounts=new Set(Object.values(accountBindings||{}).map(x=>String(x?.uid||"")).filter(Boolean)).size;
+  res.set("Cache-Control","no-store").json({
+    ok:true,
+    admin:true,
+    role:"ADMIN",
+    accountsTotal,
+    countAvailable,
+    boundAccounts,
+    maxDevicesPerAccount:MAX_DEVICES_PER_ACCOUNT
+  });
+});
+
 app.get("/web-api/snapshot",requireCommercialAccess,serveUserSnapshot);
 app.post("/web-api/rescan",requireCommercialAccess,rescanForUser);
 app.post("/web-api/config",saveUserConfig);
@@ -5613,8 +5785,8 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
 });
 
-app.post("/web-api/history/clear",requireCommercialAccess,async(req,res)=>{
-  const user=await requireFirebaseUser(req,res);if(!user)return;
+app.post("/web-api/history/clear",async(req,res)=>{
+  const user=await requireAdminUser(req,res);if(!user)return;
   if(String(req.body?.confirm||"")!=="CLEAR_HISTORY")return res.status(400).json({ok:false,error:"confirmation_required"});
   const prefs=getUserPrefs(user.uid);
   const date=validDateKey(req.body?.date)||saoPauloDateKey();
