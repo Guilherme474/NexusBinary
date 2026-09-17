@@ -2,7 +2,7 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD='https://nexusbinary-production.up.railway.app';
-  const WEB_VERSION='6.9.2';
+  const WEB_VERSION='6.9.3';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'BOTH').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historyGeneration=0;
   let lastRescanAt=0,rescanBusy=false;
@@ -203,8 +203,15 @@
         const p=await request('/web-api/history/clear','POST',{confirm:'CLEAR_HISTORY',date,timeframe:tf,marketMode:mode});
         window.NexusCloud?.onHistoryCleared?.(p);
       }catch(e){
-        window.NexusCloud?.onHistoryCleared?.({ok:false,error:'network'});
+        window.NexusCloud?.onHistoryCleared?.(e.payload||{ok:false,error:String(e.message||'history_clear_failed')});
       }
+    },
+    async getAdminOverview(){
+      return request('/web-api/admin/overview');
+    },
+    async endCloudSession(){
+      try{return await request('/web-api/session/end','POST',{})}
+      catch(e){return e.payload||{ok:false,error:String(e.message||'session_end_failed')}}
     },
     async bindAccountSecure(){
       try{
