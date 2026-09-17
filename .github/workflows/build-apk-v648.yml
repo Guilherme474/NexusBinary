@@ -25,80 +25,51 @@ jobs:
           git worktree add --detach /tmp/nexus-web origin/nexus-web
           python3 - <<'PY'
           from pathlib import Path
+          import re
           p=Path('/tmp/nexus-web/web/app.js')
           s=p.read_text()
 
-          # APK native bridge returns JSON strings for admin calls. Parse them before
-          # the access layer decides between ADMIN, trial and subscription.
-          old="""      const r=await NexusAndroid.getAdminOverview();
-      if(r?.ok&&r?.admin===true){"""
-          new="""      const raw=await NexusAndroid.getAdminOverview();
-      const r=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;
-      if(r?.ok&&r?.admin===true){"""
+          old="      const r=await NexusAndroid.getAdminOverview();\n      if(r?.ok&&r?.admin===true){"
+          new="      const raw=await NexusAndroid.getAdminOverview();\n      const r=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;\n      if(r?.ok&&r?.admin===true){"
           if old in s:
               s=s.replace(old,new,1)
 
-          old="""      const overview=await NexusAndroid.getAdminOverview();
-      if(overview?.ok&&overview?.admin===true){"""
-          new="""      const rawOverview=await NexusAndroid.getAdminOverview();
-      const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;
-      if(overview?.ok&&overview?.admin===true){"""
+          old="      const overview=await NexusAndroid.getAdminOverview();\n      if(overview?.ok&&overview?.admin===true){"
+          new="      const rawOverview=await NexusAndroid.getAdminOverview();\n      const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;\n      if(overview?.ok&&overview?.admin===true){"
           if old in s:
               s=s.replace(old,new,1)
 
-          # Always persist Firebase login locally.
           old="const persistence=$('accessRemember')?.checked?firebase.auth.Auth.Persistence.LOCAL:firebase.auth.Auth.Persistence.SESSION;"
           if old in s:
               s=s.replace(old,"const persistence=firebase.auth.Auth.Persistence.LOCAL;",1)
 
-          # Do not ask trial/subscription status before ADMIN verification finishes.
-          old="""            try{setTimeout(()=>{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();},180);}catch(e){}
-            nexusStartCloudTokenRefresh(user);"""
-          new="""            nexusStartCloudTokenRefresh(user);"""
-          if old in s:
-              s=s.replace(old,new,1)
+          early="            try{setTimeout(()=>{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();},180);}catch(e){}\n            nexusStartCloudTokenRefresh(user);"
+          if early in s:
+              s=s.replace(early,"            nexusStartCloudTokenRefresh(user);",1)
 
-          old="""          const isAdmin=await nexusRefreshAdmin(user);
-          const t=accessTrial();
-          if(isAdmin){accessUnlock({silent:true});return}
-          if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});"""
-          new="""          const isAdmin=await nexusRefreshAdmin(user);
-          const t=accessTrial();
-          if(isAdmin){accessUnlock({silent:true});return}
-          try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}
-          if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});"""
+          old="          const isAdmin=await nexusRefreshAdmin(user);\n          const t=accessTrial();\n          if(isAdmin){accessUnlock({silent:true});return}\n          if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});"
+          new="          const isAdmin=await nexusRefreshAdmin(user);\n          const t=accessTrial();\n          if(isAdmin){accessUnlock({silent:true});return}\n          try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}\n          if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});"
           if old not in s:
               raise SystemExit('admin-before-trial bootstrap pattern not found')
           s=s.replace(old,new,1)
 
-          # A late trial response must never close/pause an already verified ADMIN session.
-          old="""    const u=nexusFirebaseAuth?.currentUser;
-    if(!u)return;
-
-    if(r.ok&&(r.active===true||r.accessAllowed===true)){"""
-          new="""    const u=nexusFirebaseAuth?.currentUser;
-    if(!u)return;
-    if(nexusHasAdminAccess()){accessUnlock({silent:true});return}
-
-    if(r.ok&&(r.active===true||r.accessAllowed===true)){"""
+          old="    const u=nexusFirebaseAuth?.currentUser;\n    if(!u)return;\n\n    if(r.ok&&(r.active===true||r.accessAllowed===true)){"
+          new="    const u=nexusFirebaseAuth?.currentUser;\n    if(!u)return;\n    if(nexusHasAdminAccess()){accessUnlock({silent:true});return}\n\n    if(r.ok&&(r.active===true||r.accessAllowed===true)){"
           if old not in s:
               raise SystemExit('trial status admin guard pattern not found')
           s=s.replace(old,new,1)
           p.write_text(s)
 
-          # Force fresh frontend assets in WebView/PWA after this auth fix.
           idx=Path('/tmp/nexus-web/web/index.html')
           x=idx.read_text()
           for name in ('web-shim.js','history-backfill.js','app.js'):
-              import re
               x=re.sub(rf'{re.escape(name)}\?v=\d+',f'{name}?v=6952',x)
           idx.write_text(x)
 
           sw=Path('/tmp/nexus-web/web/sw.js')
           if sw.exists():
               w=sw.read_text()
-              import re
-              w=re.sub(r"nexus-web-v[0-9.]+","nexus-web-v6.9.5",w,1)
+              w=re.sub(r'nexus-web-v[0-9.]+','nexus-web-v6.9.5',w,1)
               sw.write_text(w)
           PY
           node --check /tmp/nexus-web/web/app.js
