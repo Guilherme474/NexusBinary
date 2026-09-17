@@ -1,3 +1,33 @@
+// NEXUS auth bootstrap: run before app.js so Firebase restores the saved session
+// before the access UI decides between NEXUS, plans or login.
+(function(){
+  try{
+    const cfg=window.NEXUS_FIREBASE_CONFIG;
+    if(!window.firebase||!cfg?.apiKey)return;
+    if(!firebase.apps.length)firebase.initializeApp(cfg);
+    const auth=firebase.auth();
+    try{window.NEXUS_AUTH_PERSISTENCE_READY=auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{});}catch(e){}
+    auth.onAuthStateChanged(user=>{
+      const remember=()=>{const r=document.getElementById('accessRemember');if(r)r.checked=true};
+      remember();
+      if(!user)return;
+      let n=0;
+      const timer=setInterval(()=>{
+        remember();
+        const overlay=document.getElementById('subscriptionOverlay');
+        // If the access layer has already authenticated/unlocked the account,
+        // never leave the stale plans overlay covering the app after a restart.
+        if(overlay&&!document.body.classList.contains('access-locked')){
+          overlay.classList.remove('open');
+          overlay.setAttribute('aria-hidden','true');
+          document.body.classList.remove('subscription-open');
+        }
+        if(++n>=60)clearInterval(timer);
+      },100);
+    });
+  }catch(e){}
+})();
+
 // History-only reconciliation. No operation, signal or notification mutations.
 function mergeBackfillHistory(local, incoming, protectedIds, freshness) {
   const map = new Map(local.filter(x=>x && x.id).map(x=>[String(x.id), x]));
@@ -68,7 +98,7 @@ async function runHistoryBackfill(){
 (function(){
   if(document.querySelector('script[data-nexus-admin-accounts]'))return;
   const s=document.createElement('script');
-  s.src='admin-accounts.js?v=2';
+  s.src='admin-accounts.js?v=3';
   s.defer=true;
   s.dataset.nexusAdminAccounts='1';
   document.head.appendChild(s);
