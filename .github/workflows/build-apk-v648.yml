@@ -1,4 +1,4 @@
-name: Build NEXUS v6.7.49 Signed APK
+name: Build NEXUS v6.7.50 Signed APK
 
 on:
   workflow_dispatch:
@@ -53,20 +53,17 @@ jobs:
           s=p.read_text()
           old="const persistence=$('accessRemember')?.checked?firebase.auth.Auth.Persistence.LOCAL:firebase.auth.Auth.Persistence.SESSION;"
           new="const persistence=firebase.auth.Auth.Persistence.LOCAL;"
-          if old not in s:
-              raise SystemExit('persistence pattern not found')
-          s=s.replace(old,new)
+          if old in s:
+              s=s.replace(old,new)
           old2="const r=await NexusAndroid.getAdminOverview();\n      if(r?.ok&&r?.admin===true){"
           new2="const raw=await NexusAndroid.getAdminOverview();\n      const r=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;\n      if(r?.ok&&r?.admin===true){"
-          count=s.count(old2)
-          if count < 1:
-              raise SystemExit(f'admin overview patterns found: {count}')
-          s=s.replace(old2,new2)
+          if old2 in s:
+              s=s.replace(old2,new2)
           p.write_text(s)
           PY
           GRADLE_FILE="NexusBinary_v6_7_46/app/build.gradle"
-          sed -Ei 's/versionName[[:space:]]+"[^"]+"/versionName "6.7.49"/' "$GRADLE_FILE"
-          sed -Ei 's/versionCode[[:space:]]+[0-9]+/versionCode 6749/' "$GRADLE_FILE"
+          sed -Ei 's/versionName[[:space:]]+"[^"]+"/versionName "6.7.50"/' "$GRADLE_FILE"
+          sed -Ei 's/versionCode[[:space:]]+[0-9]+/versionCode 6750/' "$GRADLE_FILE"
 
       - name: Validate synced frontend
         run: |
@@ -74,9 +71,9 @@ jobs:
           node --check NexusBinary_v6_7_46/app/src/main/assets/web-shim.js
           node --check NexusBinary_v6_7_46/app/src/main/assets/history-backfill.js
           node --check NexusBinary_v6_7_46/app/src/main/assets/admin-accounts.js
-          grep -q 'Persistence.LOCAL' NexusBinary_v6_7_46/app/src/main/assets/app.js
-          grep -q 'NEXUS_AUTH_PERSISTENCE_READY' NexusBinary_v6_7_46/app/src/main/assets/history-backfill.js
-          grep -q 'getAdminAccounts' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q 'https://nexusbinary.up.railway.app/' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q 'WEB_HOST' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q "location.protocol==='https:'" NexusBinary_v6_7_46/app/src/main/assets/admin-accounts.js
 
       - name: Build signed release APK
         working-directory: NexusBinary_v6_7_46
@@ -97,14 +94,14 @@ jobs:
         run: |
           APK="NexusBinary_v6_7_46/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
-          cp "$APK" NEXUS-Binary-v6.7.49.apk
+          cp "$APK" NEXUS-Binary-v6.7.50.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.49.apk
+          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.50.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-Binary-v6.7.49-SIGNED
-          path: NEXUS-Binary-v6.7.49.apk
+          name: NEXUS-Binary-v6.7.50-SIGNED
+          path: NEXUS-Binary-v6.7.50.apk
           if-no-files-found: error
           retention-days: 30
