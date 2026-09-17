@@ -320,7 +320,7 @@
 <button hidden="" id="scanBtn"></button>
 </section>
 <section class="view" id="history">
-<div class="section-heading"><div><p class="mini-title">OPERAÇÕES</p><h2>Histórico</h2></div><button class="ghost-btn" id="clearHistory">Limpar dia</button></div>
+<div class="section-heading"><div><p class="mini-title">OPERAÇÕES</p><h2>Histórico</h2></div><button class="ghost-btn" id="clearHistory" hidden>Limpar dia</button></div>
 <div class="history-date-bar glass">
 <div class="history-date-title"><span>DATA DO HISTÓRICO</span></div>
 <input id="historyDate" type="date" aria-label="Escolher data do histórico">
@@ -411,6 +411,7 @@
 <div class="account-card-head"><div><span class="kicker">ACESSO</span><h3>Conta NEXUS</h3></div><span class="account-preview-badge" id="nexusAccountBadge">PROTEGIDO</span></div>
 <div class="account-row"><span>Conta</span><b id="nexusAccountEmail">Conta NEXUS</b></div>
 <div class="account-row"><span>Status</span><b id="nexusAccountStatus">Verificando acesso</b></div>
+<div class="account-row" id="nexusAdminAccountsRow" hidden><span>Contas cadastradas</span><b id="nexusAdminAccountsTotal">—</b></div>
 <button class="subscription-manage-btn" id="manageSubscriptionBtn" type="button"><span><b>Gerenciar assinatura</b><small>Ver planos, preços e período de acesso</small></span><strong>→</strong></button>
 <button class="ghost-btn account-logout" id="nexusLogoutBtn" type="button">Sair da conta</button>
 </div>
