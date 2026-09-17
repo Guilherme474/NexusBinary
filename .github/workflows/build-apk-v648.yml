@@ -1,4 +1,4 @@
-name: Build NEXUS v6.7.50 Signed APK
+name: Build NEXUS v6.7.51 Signed APK
 
 on:
   workflow_dispatch:
@@ -46,9 +46,25 @@ jobs:
           for f in index.html styles.css app.js web-shim.js firebase-config.js history-backfill.js admin-accounts.js manifest.webmanifest icon.svg sw.js; do
             git show nexus-web-sync:web/$f > "$ASSETS/$f"
           done
-          cp android-overrides/MainActivity.java NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          MAIN="NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java"
+          cp android-overrides/MainActivity.java "$MAIN"
           python3 - <<'PY'
           from pathlib import Path
+
+          # Keep the native Android bridge only for device features. The live HTTPS
+          # page must build its own NexusAndroid web bridge for Cloud/history/access.
+          main=Path('NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java')
+          j=main.read_text()
+          old='webView.addJavascriptInterface(new NexusBridge(this, iqOptionClient, cloudClient), "NexusAndroid");'
+          new='webView.addJavascriptInterface(new NexusBridge(this, iqOptionClient, cloudClient), "NexusNative");'
+          if old not in j:
+              raise SystemExit('native interface pattern not found')
+          j=j.replace(old,new,1)
+          old_resume='''        try {\n            if (cloudClient != null) {\n                cloudClient.start();\n                cloudClient.requestNow();\n            }\n        } catch (Exception ignored) {}\n'''
+          if old_resume in j:
+              j=j.replace(old_resume,'',1)
+          main.write_text(j)
+
           p=Path('NexusBinary_v6_7_46/app/src/main/assets/app.js')
           s=p.read_text()
           old="const persistence=$('accessRemember')?.checked?firebase.auth.Auth.Persistence.LOCAL:firebase.auth.Auth.Persistence.SESSION;"
@@ -62,8 +78,8 @@ jobs:
           p.write_text(s)
           PY
           GRADLE_FILE="NexusBinary_v6_7_46/app/build.gradle"
-          sed -Ei 's/versionName[[:space:]]+"[^"]+"/versionName "6.7.50"/' "$GRADLE_FILE"
-          sed -Ei 's/versionCode[[:space:]]+[0-9]+/versionCode 6750/' "$GRADLE_FILE"
+          sed -Ei 's/versionName[[:space:]]+"[^"]+"/versionName "6.7.51"/' "$GRADLE_FILE"
+          sed -Ei 's/versionCode[[:space:]]+[0-9]+/versionCode 6751/' "$GRADLE_FILE"
 
       - name: Validate synced frontend
         run: |
@@ -72,8 +88,10 @@ jobs:
           node --check NexusBinary_v6_7_46/app/src/main/assets/history-backfill.js
           node --check NexusBinary_v6_7_46/app/src/main/assets/admin-accounts.js
           grep -q 'https://nexusbinary.up.railway.app/' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
-          grep -q 'WEB_HOST' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
-          grep -q "location.protocol==='https:'" NexusBinary_v6_7_46/app/src/main/assets/admin-accounts.js
+          grep -q '"NexusNative"' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          ! grep -q 'addJavascriptInterface.*"NexusAndroid"' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q 'NexusNative' NexusBinary_v6_7_46/app/src/main/assets/admin-accounts.js
+          grep -q "admin-accounts.js?v=4" NexusBinary_v6_7_46/app/src/main/assets/history-backfill.js
 
       - name: Build signed release APK
         working-directory: NexusBinary_v6_7_46
@@ -94,14 +112,14 @@ jobs:
         run: |
           APK="NexusBinary_v6_7_46/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
-          cp "$APK" NEXUS-Binary-v6.7.50.apk
+          cp "$APK" NEXUS-Binary-v6.7.51.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.50.apk
+          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.51.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-Binary-v6.7.50-SIGNED
-          path: NEXUS-Binary-v6.7.50.apk
+          name: NEXUS-Binary-v6.7.51-SIGNED
+          path: NEXUS-Binary-v6.7.51.apk
           if-no-files-found: error
           retention-days: 30
