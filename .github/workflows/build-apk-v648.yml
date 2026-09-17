@@ -1,0 +1,108 @@
+name: Build NEXUS v6.7.48 Signed APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ nexus/build-v6-7-46 ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Restore signing key
+        shell: bash
+        env:
+          NEXUS_KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_B64 }}
+        run: |
+          test -n "$NEXUS_KEYSTORE_B64"
+          printf '%s' "$NEXUS_KEYSTORE_B64" | base64 --decode > "$GITHUB_WORKSPACE/nexus-release.jks"
+          test -s "$GITHUB_WORKSPACE/nexus-release.jks"
+
+      - name: Prepare Android project
+        shell: bash
+        run: |
+          unzip -q NexusBinary_v6_7_46_Project.zip
+          git fetch origin nexus-web:nexus-web-sync
+          ASSETS="NexusBinary_v6_7_46/app/src/main/assets"
+          for f in index.html styles.css app.js web-shim.js firebase-config.js history-backfill.js admin-accounts.js manifest.webmanifest icon.svg sw.js; do
+            git show nexus-web-sync:web/$f > "$ASSETS/$f"
+          done
+          cp android-overrides/MainActivity.java NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('NexusBinary_v6_7_46/app/src/main/assets/app.js')
+          s=p.read_text()
+          old="const persistence=$('accessRemember')?.checked?firebase.auth.Auth.Persistence.LOCAL:firebase.auth.Auth.Persistence.SESSION;"
+          new="const persistence=firebase.auth.Auth.Persistence.LOCAL;"
+          if old not in s:
+              raise SystemExit('persistence pattern not found')
+          s=s.replace(old,new)
+          old2="const r=await NexusAndroid.getAdminOverview();\n      if(r?.ok&&r?.admin===true){"
+          new2="const raw=await NexusAndroid.getAdminOverview();\n      const r=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;\n      if(r?.ok&&r?.admin===true){"
+          count=s.count(old2)
+          if count < 2:
+              raise SystemExit(f'admin overview patterns found: {count}')
+          s=s.replace(old2,new2)
+          p.write_text(s)
+          PY
+          GRADLE_FILE="NexusBinary_v6_7_46/app/build.gradle"
+          sed -Ei 's/versionName[[:space:]]+"[^"]+"/versionName "6.7.48"/' "$GRADLE_FILE"
+          sed -Ei 's/versionCode[[:space:]]+[0-9]+/versionCode 6748/' "$GRADLE_FILE"
+
+      - name: Validate synced frontend
+        run: |
+          node --check NexusBinary_v6_7_46/app/src/main/assets/app.js
+          node --check NexusBinary_v6_7_46/app/src/main/assets/web-shim.js
+          node --check NexusBinary_v6_7_46/app/src/main/assets/admin-accounts.js
+          grep -q 'Persistence.LOCAL' NexusBinary_v6_7_46/app/src/main/assets/app.js
+          grep -q 'getAdminAccounts' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+
+      - name: Build signed release APK
+        working-directory: NexusBinary_v6_7_46
+        env:
+          NEXUS_KEYSTORE_PATH: ${{ github.workspace }}/nexus-release.jks
+          NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
+          NEXUS_CLOUD_API_KEY: ${{ secrets.NEXUS_CLOUD_API_KEY }}
+          NEXUS_API_KEY: ${{ secrets.NEXUS_API_KEY }}
+        run: |
+          test -n "$NEXUS_KEYSTORE_PASSWORD"
+          CLOUD_KEY="${NEXUS_CLOUD_API_KEY:-${NEXUS_API_KEY:-}}"
+          test -n "$CLOUD_KEY"
+          export NEXUS_CLOUD_API_KEY="$CLOUD_KEY"
+          gradle :app:assembleRelease --stacktrace
+
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          APK="NexusBinary_v6_7_46/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          cp "$APK" NEXUS-Binary-v6.7.48.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.48.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-Binary-v6.7.48-SIGNED
+          path: NEXUS-Binary-v6.7.48.apk
+          if-no-files-found: error
+          retention-days: 30
