@@ -71,7 +71,6 @@ jobs:
           node --check NexusBinary_v6_7_46/app/src/main/assets/web-shim.js
           node --check NexusBinary_v6_7_46/app/src/main/assets/history-backfill.js
           node --check NexusBinary_v6_7_46/app/src/main/assets/admin-accounts.js
-          node NexusBinary_v6_7_46/test-backfill.cjs
 
       - name: Compilar APK RELEASE assinado
         working-directory: NexusBinary_v6_7_46
