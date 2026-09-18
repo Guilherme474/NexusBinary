@@ -324,10 +324,21 @@ if admin_script not in h:
     h = h.replace("</body>", admin_script + "\n</body>", 1)
 index_html.write_text(h, encoding="utf-8")
 
-# 4: a identidade criptográfica já existente precisa permanecer no Android Keystore.
+# 4: identidade criptográfica estável. Nunca recriar a chave apenas porque a
+# consulta do certificado/alias falhou momentaneamente. A chave só é criada
+# quando o alias realmente não existe no Android Keystore.
 identity_text = identity.read_text(encoding="utf-8")
 if "AndroidKeyStore" not in identity_text or "PURPOSE_SIGN" not in identity_text or "SHA256withECDSA" not in identity_text:
     raise SystemExit("NexusDeviceIdentity sem identidade de assinatura no Android Keystore")
+
+# Corrige implementações antigas que removiam/recriavam o alias em exceções.
+# Isso causava device_key_changed após reabertura/atualização do APK.
+identity_text = re.sub(
+    r'(?s)catch\s*\(Exception\s+[^)]*\)\s*\{\s*try\s*\{\s*keyStore\.deleteEntry\([^;]+;\s*\}\s*catch\s*\(Exception\s+[^)]*\)\s*\{\s*\}\s*[^}]*\}',
+    'catch (Exception e) { throw new IllegalStateException("NEXUS device identity unavailable", e); }',
+    identity_text
+)
+identity.write_text(identity_text, encoding="utf-8")
 
 # 2, 5 e 7: classes de integridade/runtime e atualizador autenticado.
 overlay = Path("apk-security")
