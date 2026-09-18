@@ -281,11 +281,7 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
 
 const app = express();
 app.disable("x-powered-by");
-app.use(express.json({
-  limit: "64kb",
-  strict: true,
-  verify:(req,res,buf)=>{ req.nexusRawBody=Buffer.from(buf||Buffer.alloc(0)); }
-}));
+app.use(express.json({ limit: "64kb", strict: true }));
 
 const DEFAULT_WEB_ORIGINS = [
   "https://nexusbinary.up.railway.app",
@@ -296,20 +292,6 @@ const EXTRA_WEB_ORIGINS = String(process.env.NEXUS_ALLOWED_ORIGINS || "")
 const ALLOWED_WEB_ORIGINS = new Set([...DEFAULT_WEB_ORIGINS, ...EXTRA_WEB_ORIGINS]);
 const rateWindows = new Map();
 const abuseWindows = new Map();
-const securityAnomalies = [];
-const SECURITY_ANOMALY_LIMIT = 200;
-function recordSecurityAnomaly(type, req, details = {}) {
-  const ipHash = crypto.createHash("sha256").update(String(requestIp(req) || "unknown")).digest("hex").slice(0, 12);
-  securityAnomalies.unshift({
-    at: Date.now(),
-    type: String(type || "security_event").slice(0, 80),
-    path: String(req?.path || req?.url || "").slice(0, 180),
-    method: String(req?.method || "").slice(0, 12),
-    ipHash,
-    ...details
-  });
-  if (securityAnomalies.length > SECURITY_ANOMALY_LIMIT) securityAnomalies.length = SECURITY_ANOMALY_LIMIT;
-}
 
 function requestIp(req) {
   const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
@@ -381,7 +363,6 @@ function rateLimit(scope, max, windowMs) {
       const retry=Math.max(1,Math.ceil((Number(blocked.blockUntil)-Date.now())/1000));
       res.set("Retry-After",String(retry));
       securityLog("progressive_block",req,{scope,strikes:Number(blocked.strikes||0),retryAfter:retry});
-      recordSecurityAnomaly("progressive_block",req,{scope,strikes:Number(blocked.strikes||0),retryAfter:retry});
       return res.status(429).json({ok:false,error:"too_many_requests",retryAfter:retry});
     }
     const r = consumeRate(req,scope,max,windowMs);
@@ -705,29 +686,11 @@ function dailyHistoryFile(dateKey) {
   return key ? path.join(HISTORY_DIR, `${key}.json`) : null;
 }
 
-function historyIntegrityFile(file) {
-  return file ? file + ".sha256" : null;
-}
-function historyPayloadHash(payload) {
-  return crypto.createHash("sha256").update(String(payload || ""), "utf8").digest("hex");
-}
 function readDailyHistory(dateKey) {
   const file = dailyHistoryFile(dateKey);
   if (!file) return [];
   try {
-    let payload = fs.readFileSync(file, "utf8");
-    const checksumFile = historyIntegrityFile(file);
-    if (checksumFile && fs.existsSync(checksumFile)) {
-      const expected = String(fs.readFileSync(checksumFile, "utf8") || "").trim().toLowerCase();
-      const actual = historyPayloadHash(payload);
-      if (expected && expected !== actual) {
-        recordSecurityAnomaly("history_integrity_mismatch",{path:file,method:"READ",headers:{},socket:{}},{dateKey});
-        const backup = file + ".bak";
-        if (fs.existsSync(backup)) payload = fs.readFileSync(backup, "utf8");
-        else return [];
-      }
-    }
-    const rows = JSON.parse(payload);
+    const rows = JSON.parse(fs.readFileSync(file, "utf8"));
     return Array.isArray(rows) ? rows.map(sanitizeLegacyDraw) : [];
   } catch (_) { return []; }
 }
@@ -748,16 +711,8 @@ function writeDailyHistory(dateKey, rows) {
   const file = dailyHistoryFile(dateKey);
   if (!file) return;
   const tmp = file + ".tmp";
-  const checksumFile = historyIntegrityFile(file);
-  const checksumTmp = checksumFile + ".tmp";
-  const payload = JSON.stringify(rows, null, 2);
-  if (fs.existsSync(file)) {
-    try { fs.copyFileSync(file, file + ".bak"); } catch (_) {}
-  }
-  fs.writeFileSync(tmp, payload);
-  fs.writeFileSync(checksumTmp, historyPayloadHash(payload));
+  fs.writeFileSync(tmp, JSON.stringify(rows, null, 2));
   fs.renameSync(tmp, file);
-  fs.renameSync(checksumTmp, checksumFile);
 }
 
 function archiveHistoryRecord(rec) {
@@ -5244,7 +5199,7 @@ app.get("/api/app-update", (req, res) => {
 });
 
 
-app.get("/api/state", requireCommercialAccess, (req, res) => {
+app.get("/api/state", (req, res) => {
   const m1 = engineData("M1"), m5 = engineData("M5");
   const selected = config.timeframe === "M5" ? m5 : m1;
   res.json({
@@ -5261,10 +5216,8 @@ app.get("/api/state", requireCommercialAccess, (req, res) => {
 });
 
 app.get("/api/history", async (req, res) => {
-  const user=await requireFirebaseUser(req,res);if(!user)return;
-  const entitlement=await commercialAccessStatus(user);
-  if(!entitlement.allowed)return res.status(403).json({ok:false,error:"access_required",access:entitlement});
-  const prefs=getUserPrefs(user.uid);
+  let prefs=null;
+  if(req.headers.authorization){const user=await requireFirebaseUser(req,res);if(!user)return;prefs=getUserPrefs(user.uid);}
   const limit = Math.max(1, Math.min(HISTORY_PAGE_MAX, Number(req.query.limit) || 250));
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const timeframe = normalizeHistoryFilter(req.query.timeframe, ["ALL", "M1", "M5"], "ALL");
@@ -5420,15 +5373,14 @@ function clearHistoryByTimeframe(dateValue, timeframeValue) {
   };
 }
 
-app.post("/api/history/clear", async (req, res) => {
-  const user=await requireAdminUser(req,res);if(!user)return;
+app.post("/api/history/clear", (req, res) => {
   if (String(req.body?.confirm || "") !== "CLEAR_HISTORY") {
     return res.status(400).json({ ok: false, error: "confirmation_required" });
   }
   res.json(clearHistoryByTimeframe(req.body?.date, req.body?.timeframe || "ALL"));
 });
 
-app.get("/api/stats", requireCommercialAccess, (req, res) => {
+app.get("/api/stats", (req, res) => {
   const date = validDateKey(req.query.date) || saoPauloDateKey();
   const rows = filterHistoryRows(rowsForDate(date), {
     timeframe: req.query.timeframe || "ALL",
@@ -5564,13 +5516,40 @@ async function serveUserSnapshot(req,res) {
   if (!user) return;
   res.set("Cache-Control","no-store").json(userSnapshot(getUserPrefs(user.uid),user.uid));
 }
-app.get("/api/user-snapshot",requireCommercialAccess,serveUserSnapshot);
+app.get("/api/user-snapshot",serveUserSnapshot);
 
-app.get("/api/snapshot", requireCommercialAccess, serveUserSnapshot);
+app.get("/api/snapshot", (req, res) => {
+  if (req.headers.authorization) return serveUserSnapshot(req,res);
+  res.set("Cache-Control", "no-store");
+  res.json({
+    nexus: "online",
+    version: "3.20.43",
+    module: "Parallel M1/M5 + Daily History + Strategy Replay + Market Mode",
+    connected,
+    time: now(),
+    config,
+    operation: engineData(config.timeframe).operation,
+    operations: { M1: engineData("M1").operation, M5: engineData("M5").operation },
+    pairRecovery: engineData(config.timeframe).pairRecovery,
+    pairRecoveries: { M1: engineData("M1").pairRecovery, M5: engineData("M5").pairRecovery },
+    cooldownUntil: 0,
+    todayKey: saoPauloDateKey(),
+    historyDays: listHistoryDays(),
+    history: rowsForDate(saoPauloDateKey()).slice(0, SNAPSHOT_HISTORY_LIMIT),
+    historyMeta: { retainedToday: rowsForDate(saoPauloDateKey()).length, rollingRetention: history.length, retentionLimit: HISTORY_RETENTION, snapshotLimit: SNAPSHOT_HISTORY_LIMIT },
+    stats: buildStats(rowsForDate(saoPauloDateKey())),
+    statsByStrategy: buildStatsMatrix(rowsForDate(saoPauloDateKey())),
+    market,
+    radar: engineData(config.timeframe).latestScan,
+    radars: { M1: engineData("M1").latestScan, M5: engineData("M5").latestScan },
+    chart: snapshotChart(config.timeframe),
+    charts: { M1: snapshotChart("M1"), M5: snapshotChart("M5") }
+  });
+});
 
-/* Legacy global snapshot disabled: commercial data is never returned with API key alone. */
-app.get("/api/legacy-snapshot-disabled", (req,res)=>res.status(410).json({ok:false,error:"legacy_snapshot_disabled"}));
-app.get("/api/market", requireCommercialAccess, (req,res)=>res.json(market));
+app.get("/api/market", (req, res) => {
+  res.json(market);
+});
 
 async function saveUserConfig(req,res) {
   const user = await requireFirebaseUser(req,res);
@@ -5600,7 +5579,7 @@ async function rescanForUser(req,res) {
   } finally { leaveEngine(); }
   res.set("Cache-Control","no-store").json({ok:true,operation:engineData(prefs.timeframe,prefs).operation});
 }
-app.post("/api/rescan", requireCommercialAccess, rescanForUser);
+app.post("/api/rescan", rescanForUser);
 
 // Web and Android now use the same authenticated configuration and execution state.
 app.use("/web-api",(req,res,next)=>{
@@ -5706,7 +5685,7 @@ async function webAccountBind(req,res){
     securityLog("account_device_limit",req,{count:otherDevices.length,max:MAX_DEVICES_PER_ACCOUNT});
     return res.status(409).json({ok:false,error:"account_device_limit_reached",maxDevices:MAX_DEVICES_PER_ACCOUNT});
   }
-  const rec={uid:user.uid,deviceFingerprint:fp,publicKey,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
+  const rec={uid:user.uid,deviceFingerprint:fp,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
     firstBoundAt:Number(existing?.firstBoundAt||now()),lastSeenAt:now()};
   try{
     const next={...accountBindings,[fp]:rec},tmp=ACCOUNT_LEDGER_FILE+".tmp";
@@ -5838,219 +5817,13 @@ app.post("/api/account/device/bind",async(req,res)=>{
   if(existing?.uid&&existing.uid!==user.uid)return res.status(409).json({ok:false,error:"secondary_account_not_allowed"});
   const otherDevices=Object.values(accountBindings).filter(x=>x?.uid===user.uid&&String(x?.deviceFingerprint||"")!==fp);
   if(!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT)return res.status(409).json({ok:false,error:"account_device_limit_reached",maxDevices:MAX_DEVICES_PER_ACCOUNT});
-  const rec={uid:user.uid,deviceFingerprint:fp,publicKey,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
+  const rec={uid:user.uid,deviceFingerprint:fp,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
     firstBoundAt:Number(existing?.firstBoundAt||now()),lastSeenAt:now()};
   try {
     const next={...accountBindings,[fp]:rec},tmp=ACCOUNT_LEDGER_FILE+".tmp";
     fs.writeFileSync(tmp,JSON.stringify(next,null,2));fs.renameSync(tmp,ACCOUNT_LEDGER_FILE);accountBindings=next;
     res.set("Cache-Control","no-store").json({ok:true,deviceFingerprint:fp});
   } catch(e){res.status(500).json({ok:false,error:"device_bind_failed"});}
-});
-
-
-const MOBILE_NONCE_TTL_MS=10*60*1000;
-const MOBILE_CLOCK_SKEW_MS=2*60*1000;
-const mobileNonces=new Map();
-const mobileIntegrityChallenges=new Map();
-const MOBILE_INTEGRITY_FILE=path.join(DATA_DIR,"nexus-mobile-integrity.json");
-let mobileIntegrityRecords={};
-try{if(fs.existsSync(MOBILE_INTEGRITY_FILE))mobileIntegrityRecords=JSON.parse(fs.readFileSync(MOBILE_INTEGRITY_FILE,"utf8"))||{};}catch(_){mobileIntegrityRecords={};}
-function persistMobileIntegrity(){
-  try{const tmp=MOBILE_INTEGRITY_FILE+".tmp";fs.writeFileSync(tmp,JSON.stringify(mobileIntegrityRecords,null,2));fs.renameSync(tmp,MOBILE_INTEGRITY_FILE);}catch(_){}
-}
-function mobileRequestPath(req){
-  const raw=String(req?.originalUrl||req?.url||req?.path||"");
-  return raw.split("?")[0]||"/";
-}
-function mobileBodyHash(req){
-  const body=Buffer.isBuffer(req?.nexusRawBody)?req.nexusRawBody:Buffer.alloc(0);
-  return crypto.createHash("sha256").update(body).digest("hex");
-}
-function mobileCanonical(req,timestamp,nonce,bodyHash){
-  return `${String(req.method||"GET").toUpperCase()}\n${mobileRequestPath(req)}\n${timestamp}\n${nonce}\n${bodyHash}`;
-}
-function mobilePathAllowsUnbound(req){
-  return new Set([
-    "/mobile-api/device/challenge",
-    "/mobile-api/access/trial/activate",
-    "/mobile-api/access/status",
-    "/mobile-api/account/device/bind",
-    "/mobile-api/integrity/challenge",
-    "/mobile-api/integrity/verify"
-  ]).has(mobileRequestPath(req));
-}
-async function mobileSignedRequest(req,res,next){
-  const user=await requireFirebaseUser(req,res);if(!user)return;
-  const deviceId=String(req.headers["x-nexus-device-id"]||"").trim();
-  const publicKey=cleanB64(req.headers["x-nexus-public-key"]);
-  const signature=cleanB64(req.headers["x-nexus-signature"]);
-  const nonce=String(req.headers["x-nexus-nonce"]||"").trim();
-  const timestamp=Number(req.headers["x-nexus-timestamp"]||0);
-  const bodyHash=String(req.headers["x-nexus-body-sha256"]||"").trim().toLowerCase();
-  if(deviceId.length<8||deviceId.length>256||publicKey.length<32||publicKey.length>4096||signature.length<32||nonce.length<16||nonce.length>128||!Number.isFinite(timestamp)||!/^[a-f0-9]{64}$/.test(bodyHash)){
-    recordSecurityAnomaly("mobile_signature_headers_invalid",req);
-    return res.status(401).json({ok:false,error:"device_signature_required"});
-  }
-  if(Math.abs(Date.now()-timestamp)>MOBILE_CLOCK_SKEW_MS){
-    recordSecurityAnomaly("mobile_clock_rejected",req);
-    return res.status(401).json({ok:false,error:"request_expired"});
-  }
-  const fp=deviceHash(deviceId),nonceKey=`${user.uid}|${fp}|${nonce}`,seen=mobileNonces.get(nonceKey);
-  if(seen&&Date.now()-seen<MOBILE_NONCE_TTL_MS){
-    recordSecurityAnomaly("mobile_replay_blocked",req,{deviceFingerprint:fp});
-    return res.status(409).json({ok:false,error:"duplicate_request"});
-  }
-  const actualBodyHash=mobileBodyHash(req);
-  const bodyHashValid=bodyHash.length===actualBodyHash.length&&crypto.timingSafeEqual(Buffer.from(bodyHash),Buffer.from(actualBodyHash));
-  if(!bodyHashValid){
-    recordSecurityAnomaly("mobile_body_hash_invalid",req,{deviceFingerprint:fp});
-    return res.status(401).json({ok:false,error:"invalid_request_body"});
-  }
-  if(!verifyDeviceSignature(publicKey,mobileCanonical(req,timestamp,nonce,bodyHash),signature)){
-    recordSecurityAnomaly("mobile_signature_invalid",req,{deviceFingerprint:fp});
-    return res.status(401).json({ok:false,error:"invalid_device_signature"});
-  }
-  const binding=accountBindings[fp];
-  const publicKeyHash=crypto.createHash("sha256").update(publicKey).digest("hex");
-  if(binding?.uid&&binding.uid!==user.uid){
-    recordSecurityAnomaly("mobile_device_wrong_account",req,{deviceFingerprint:fp});
-    return res.status(403).json({ok:false,error:"device_account_mismatch"});
-  }
-  if(binding?.publicKeyHash&&binding.publicKeyHash!==publicKeyHash){
-    recordSecurityAnomaly("mobile_device_key_changed",req,{deviceFingerprint:fp});
-    return res.status(403).json({ok:false,error:"device_key_mismatch"});
-  }
-  if(!binding&&!mobilePathAllowsUnbound(req)){
-    return res.status(403).json({ok:false,error:"device_not_bound"});
-  }
-  const integrity=mobileIntegrityRecords[fp];
-  if(String(process.env.NEXUS_PLAY_INTEGRITY_ENFORCE||"false").toLowerCase()==="true"&&!mobilePathAllowsUnbound(req)){
-    const fresh=integrity&&integrity.uid===user.uid&&integrity.verified===true&&Date.now()-Number(integrity.verifiedAt||0)<24*60*60*1000;
-    if(!fresh){
-      recordSecurityAnomaly("play_integrity_required",req,{deviceFingerprint:fp});
-      return res.status(403).json({ok:false,error:"play_integrity_required"});
-    }
-  }
-  mobileNonces.set(nonceKey,Date.now());
-  if(mobileNonces.size>20000){for(const[k,v]of mobileNonces)if(Date.now()-v>=MOBILE_NONCE_TTL_MS)mobileNonces.delete(k);}
-  req.nexusDevice={deviceId,deviceFingerprint:fp,publicKey,publicKeyHash,binding,integrity};
-  next();
-}
-let playIntegrityAccessToken=null,playIntegrityAccessTokenExpiresAt=0;
-async function getPlayIntegrityAccessToken(){
-  if(playIntegrityAccessToken&&Date.now()<playIntegrityAccessTokenExpiresAt-60000)return playIntegrityAccessToken;
-  const sa=readFirebaseServiceAccount();if(!sa?.client_email||!sa?.private_key)return null;
-  const nowSec=Math.floor(Date.now()/1000);
-  const header=base64Url(JSON.stringify({alg:"RS256",typ:"JWT"}));
-  const claims=base64Url(JSON.stringify({iss:sa.client_email,scope:"https://www.googleapis.com/auth/playintegrity",aud:"https://oauth2.googleapis.com/token",iat:nowSec,exp:nowSec+3600}));
-  const unsigned=`${header}.${claims}`,signer=crypto.createSign("RSA-SHA256");signer.update(unsigned);signer.end();
-  const signature=signer.sign(sa.private_key,"base64").replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
-  const assertion=`${unsigned}.${signature}`,form=new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion}).toString();
-  const token=await httpsJson("https://oauth2.googleapis.com/token",{headers:{"Content-Type":"application/x-www-form-urlencoded","Content-Length":Buffer.byteLength(form)}},form);
-  playIntegrityAccessToken=token.access_token;playIntegrityAccessTokenExpiresAt=Date.now()+Number(token.expires_in||3600)*1000;return playIntegrityAccessToken;
-}
-async function decodePlayIntegrityToken(integrityToken){
-  const accessToken=await getPlayIntegrityAccessToken();if(!accessToken)throw new Error("play_integrity_auth_unavailable");
-  const body=JSON.stringify({integrity_token:String(integrityToken||"")});
-  return httpsJson("https://playintegrity.googleapis.com/v1/com.nexus.binarysignals:decodeIntegrityToken",{
-    method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json","Content-Length":Buffer.byteLength(body)}
-  },body);
-}
-app.get("/mobile-api/app-update",rateLimit("mobile_update",60,60000),(req,res)=>{
-  const versionCode=Number(process.env.NEXUS_APP_VERSION_CODE||0),versionName=String(process.env.NEXUS_APP_VERSION||"").trim();
-  const downloadUrl=String(process.env.NEXUS_APP_DOWNLOAD_URL||"").trim(),notes=String(process.env.NEXUS_APP_UPDATE_NOTES||"Atualização do NEXUS.").trim();
-  res.set("Cache-Control","no-store").json({available:versionCode>0&&Boolean(versionName)&&/^https:\/\//i.test(downloadUrl),versionCode,versionName,downloadUrl,notes});
-});
-app.use("/mobile-api",(req,res,next)=>{
-  const max=["GET","HEAD"].includes(String(req.method||"").toUpperCase())?240:90;
-  return rateLimit(req.method==="GET"?"mobile_read":"mobile_write",max,60000)(req,res,next);
-});
-app.use("/mobile-api",mobileSignedRequest);
-app.post("/mobile-api/device/challenge",webDeviceChallenge);
-app.post("/mobile-api/access/trial/activate",webTrialActivate);
-app.get("/mobile-api/access/status",webAccessStatus);
-app.post("/mobile-api/account/device/bind",webAccountBind);
-app.post("/mobile-api/integrity/challenge",(req,res)=>{
-  const user=req.nexusUser,fp=req.nexusDevice.deviceFingerprint,nonce=crypto.randomBytes(32).toString("base64url");
-  mobileIntegrityChallenges.set(`${user.uid}|${fp}`,{nonce,expiresAt:Date.now()+5*60*1000});
-  res.set("Cache-Control","no-store").json({ok:true,nonce});
-});
-app.post("/mobile-api/integrity/verify",async(req,res)=>{
-  const user=req.nexusUser,fp=req.nexusDevice.deviceFingerprint,key=`${user.uid}|${fp}`;
-  const pending=mobileIntegrityChallenges.get(key),nonce=String(req.body?.nonce||""),integrityToken=String(req.body?.integrityToken||"");
-  if(!pending||pending.expiresAt<Date.now()||pending.nonce!==nonce||integrityToken.length<32)return res.status(400).json({ok:false,error:"integrity_challenge_invalid"});
-  mobileIntegrityChallenges.delete(key);
-  try{
-    const decoded=await decodePlayIntegrityToken(integrityToken),payload=decoded?.tokenPayloadExternal||{};
-    const requestNonce=String(payload?.requestDetails?.nonce||"");
-    const appVerdict=String(payload?.appIntegrity?.appRecognitionVerdict||"");
-    const licensing=String(payload?.accountDetails?.appLicensingVerdict||"");
-    const deviceVerdicts=Array.isArray(payload?.deviceIntegrity?.deviceRecognitionVerdict)?payload.deviceIntegrity.deviceRecognitionVerdict.map(String):[];
-    const verified=requestNonce===nonce&&appVerdict==="PLAY_RECOGNIZED"&&deviceVerdicts.includes("MEETS_DEVICE_INTEGRITY");
-    mobileIntegrityRecords[fp]={uid:user.uid,verified,verifiedAt:Date.now(),appVerdict,licensing,deviceVerdicts};
-    persistMobileIntegrity();
-    if(!verified)recordSecurityAnomaly("play_integrity_rejected",req,{deviceFingerprint:fp,appVerdict,licensing});
-    res.set("Cache-Control","no-store").json({ok:true,verified,appVerdict,licensing,deviceVerdicts});
-  }catch(err){
-    recordSecurityAnomaly("play_integrity_unavailable",req,{reason:String(err?.message||"unavailable").slice(0,120)});
-    res.status(503).json({ok:false,error:"play_integrity_unavailable"});
-  }
-});
-app.post("/mobile-api/session/end",async(req,res)=>{
-  const user=req.nexusUser,revokedBefore=revokeSessionsForUid(user.uid);
-  res.set("Cache-Control","no-store").json({ok:true,revokedBefore});
-});
-app.get("/mobile-api/account/devices",(req,res)=>{
-  const user=req.nexusUser;
-  const devices=Object.values(accountBindings).filter(x=>x?.uid===user.uid).map(x=>({
-    deviceFingerprint:x.deviceFingerprint,
-    firstBoundAt:Number(x.firstBoundAt||0),
-    lastSeenAt:Number(x.lastSeenAt||0),
-    integrity:mobileIntegrityRecords[x.deviceFingerprint]||null
-  }));
-  res.set("Cache-Control","no-store").json({ok:true,devices,maxDevices:MAX_DEVICES_PER_ACCOUNT});
-});
-app.get("/mobile-api/user-config",(req,res)=>res.set("Cache-Control","no-store").json({ok:true,config:getUserPrefs(req.nexusUser.uid)}));
-app.post("/mobile-api/user-config",saveUserConfig);
-app.post("/mobile-api/config",saveUserConfig);
-app.post("/mobile-api/rescan",requireCommercialAccess,rescanForUser);
-app.get("/mobile-api/user-snapshot",requireCommercialAccess,serveUserSnapshot);
-app.get("/mobile-api/snapshot",requireCommercialAccess,serveUserSnapshot);
-app.get("/mobile-api/history",requireCommercialAccess,async(req,res)=>{
-  const user=req.nexusUser,prefs=getUserPrefs(user.uid),date=validDateKey(req.query.date)||saoPauloDateKey();
-  const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
-  const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2","ALL"],"ALL");
-  const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5","ALL"],prefs.timeframe);
-  const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],prefs.marketMode);
-  const scoped=viewTf==="ALL"?rowsForDate(date):historyForProfile(rowsForDate(date),{...prefs,timeframe:viewTf});
-  const rows=filterHistoryRows(applyUserHistoryClear(scoped,user.uid,date,viewTf==="ALL"?prefs.timeframe:viewTf,prefs.marketMode),{timeframe:viewTf,recovery:viewRecovery,market:viewMarket});
-  res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays()});
-});
-app.get("/web-api/admin/security-sessions",async(req,res)=>{
-  const user=await requireAdminUser(req,res);if(!user)return;
-  const devices=Object.values(accountBindings).map(x=>({
-    uid:x.uid,deviceFingerprint:x.deviceFingerprint,publicKeyHash:String(x.publicKeyHash||"").slice(0,16),
-    firstBoundAt:Number(x.firstBoundAt||0),lastSeenAt:Number(x.lastSeenAt||0),
-    revokedBefore:Number(sessionRevocations[String(x.uid||"")]||0),
-    integrity:mobileIntegrityRecords[x.deviceFingerprint]||null
-  }));
-  res.set("Cache-Control","no-store").json({ok:true,devices,revocations:sessionRevocations});
-});
-app.post("/web-api/admin/security-sessions/revoke",async(req,res)=>{
-  const admin=await requireAdminUser(req,res);if(!admin)return;
-  const uid=String(req.body?.uid||"").trim(),fp=String(req.body?.deviceFingerprint||"").trim();
-  let revokedBefore=0,deviceRemoved=false;
-  if(uid)revokedBefore=revokeSessionsForUid(uid);
-  if(fp&&accountBindings[fp]&&(!uid||accountBindings[fp].uid===uid)){
-    const next={...accountBindings};delete next[fp];
-    const tmp=ACCOUNT_LEDGER_FILE+".tmp";fs.writeFileSync(tmp,JSON.stringify(next,null,2));fs.renameSync(tmp,ACCOUNT_LEDGER_FILE);accountBindings=next;
-    delete mobileIntegrityRecords[fp];persistMobileIntegrity();deviceRemoved=true;
-  }
-  res.set("Cache-Control","no-store").json({ok:true,revokedBefore,deviceRemoved});
-});
-app.get("/web-api/admin/security-anomalies",async(req,res)=>{
-  const user=await requireAdminUser(req,res);if(!user)return;
-  res.set("Cache-Control","no-store").json({ok:true,events:securityAnomalies.slice(0,100)});
 });
 
 process.on("unhandledRejection",err=>{
