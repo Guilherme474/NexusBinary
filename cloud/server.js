@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const https = require("https");
+const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 
 // NEXUS Push (FCM HTTP v1) — sem dependências extras.
 // Configure no Railway FIREBASE_SERVICE_ACCOUNT_JSON ou FIREBASE_SERVICE_ACCOUNT_B64.
@@ -281,7 +282,11 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
 
 const app = express();
 app.disable("x-powered-by");
-app.use(express.json({ limit: "64kb", strict: true }));
+app.use(express.json({
+  limit: "64kb",
+  strict: true,
+  verify: (req, res, buf) => { req.nexusRawBody = Buffer.from(buf || Buffer.alloc(0)); }
+}));
 
 const DEFAULT_WEB_ORIGINS = [
   "https://nexusbinary.up.railway.app",
@@ -440,6 +445,14 @@ function persistWebPushTokens() {
   }
 }
 fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const deviceProofAuthority = new DeviceProofAuthority({
+  dataDir: DATA_DIR,
+  salt: process.env.NEXUS_DEVICE_SALT || "nexus-device-v1",
+  maxDevices: process.env.NEXUS_MAX_DEVICES_PER_ACCOUNT || 2,
+  legacyAccountFile: path.join(DATA_DIR, "nexus-device-accounts.json")
+});
+const LEGACY_MOBILE_CUTOFF_MS = Math.max(0, Number(process.env.NEXUS_LEGACY_MOBILE_CUTOFF_MS) || 0);
 
 // v3.20.42 — Device-bound trial protection. The trial authority lives on the Cloud;
 // localStorage is only a UI cache and is never sufficient to grant a new trial.
@@ -5119,6 +5132,29 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   });
 });
 app.use("/api", apiAuth);
+
+// Migração segura: a API legada permanece disponível até o cutoff configurado.
+// Depois dele, somente rotas de atualização/onboarding continuam abertas; os dados
+// comerciais passam exclusivamente pelo /mobile-api com prova criptográfica.
+const LEGACY_MOBILE_SENSITIVE_PATHS = [
+  "/api/state", "/api/history", "/api/stats", "/api/user-config", "/api/user-snapshot",
+  "/api/snapshot", "/api/market", "/api/config", "/api/rescan"
+];
+app.use("/api", (req, res, next) => {
+  if (!LEGACY_MOBILE_CUTOFF_MS || Date.now() < LEGACY_MOBILE_CUTOFF_MS) return next();
+  const pathname = String(req.originalUrl || req.url || "").split("?")[0];
+  const blocked = LEGACY_MOBILE_SENSITIVE_PATHS.some(base => pathname === base || pathname.startsWith(base + "/"));
+  if (!blocked) return next();
+  securityLog("legacy_mobile_api_blocked", req, { minimumVersion:"6.7.54" });
+  return res.status(426).set("Cache-Control","no-store").json({
+    ok:false,
+    error:"secure_update_required",
+    minimumVersion:"6.7.54",
+    versionCode:110,
+    downloadUrl:String(process.env.NEXUS_APP_DOWNLOAD_URL || "")
+  });
+});
+
 app.post("/api/device/challenge", async (req, res) => {
   const user = await requireFirebaseUser(req, res);
   if (!user) return;
@@ -5809,21 +5845,127 @@ let accountBindings={};
 try {
   if(fs.existsSync(ACCOUNT_LEDGER_FILE))accountBindings=JSON.parse(fs.readFileSync(ACCOUNT_LEDGER_FILE,"utf8"));
 } catch(e){console.error("NEXUS ACCOUNT BIND load:",e.message);}
+
+function persistAccountDeviceBinding(uidValue,deviceIdValue,publicKeyValue){
+  const uid=String(uidValue||"").trim();
+  const deviceId=String(deviceIdValue||"").trim();
+  const publicKey=cleanB64(publicKeyValue);
+  if(!uid||deviceId.length<8||deviceId.length>256||!publicKey)throw deviceProofError("invalid_device",400);
+  const fp=deviceHash(deviceId),existing=accountBindings[fp];
+  if(existing?.uid&&existing.uid!==uid)throw deviceProofError("secondary_account_not_allowed",409);
+  const otherDevices=Object.values(accountBindings).filter(x=>x?.uid===uid&&String(x?.deviceFingerprint||"")!==fp);
+  if(!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT)throw deviceProofError("account_device_limit_reached",409,{maxDevices:MAX_DEVICES_PER_ACCOUNT});
+  const rec={uid,deviceFingerprint:fp,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
+    firstBoundAt:Number(existing?.firstBoundAt||now()),lastSeenAt:now()};
+  const next={...accountBindings,[fp]:rec},tmp=ACCOUNT_LEDGER_FILE+".tmp";
+  fs.writeFileSync(tmp,JSON.stringify(next,null,2));fs.renameSync(tmp,ACCOUNT_LEDGER_FILE);accountBindings=next;
+  return rec;
+}
+
 app.post("/api/account/device/bind",async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
-  const deviceId=String(req.body?.deviceId||"").trim(),publicKey=cleanB64(req.body?.publicKey);
-  if(deviceId.length<8||deviceId.length>256||!publicKey)return res.status(400).json({ok:false,error:"invalid_device"});
-  const fp=deviceHash(deviceId),existing=accountBindings[fp];
-  if(existing?.uid&&existing.uid!==user.uid)return res.status(409).json({ok:false,error:"secondary_account_not_allowed"});
-  const otherDevices=Object.values(accountBindings).filter(x=>x?.uid===user.uid&&String(x?.deviceFingerprint||"")!==fp);
-  if(!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT)return res.status(409).json({ok:false,error:"account_device_limit_reached",maxDevices:MAX_DEVICES_PER_ACCOUNT});
-  const rec={uid:user.uid,deviceFingerprint:fp,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
-    firstBoundAt:Number(existing?.firstBoundAt||now()),lastSeenAt:now()};
-  try {
-    const next={...accountBindings,[fp]:rec},tmp=ACCOUNT_LEDGER_FILE+".tmp";
-    fs.writeFileSync(tmp,JSON.stringify(next,null,2));fs.renameSync(tmp,ACCOUNT_LEDGER_FILE);accountBindings=next;
-    res.set("Cache-Control","no-store").json({ok:true,deviceFingerprint:fp});
-  } catch(e){res.status(500).json({ok:false,error:"device_bind_failed"});}
+  try{
+    const rec=persistAccountDeviceBinding(user.uid,req.body?.deviceId,req.body?.publicKey);
+    res.set("Cache-Control","no-store").json({ok:true,deviceFingerprint:rec.deviceFingerprint});
+  }catch(err){
+    const status=Math.max(400,Math.min(500,Number(err?.status)||500));
+    res.status(status).json({ok:false,error:String(err?.code||"device_bind_failed"),maxDevices:err?.maxDevices||undefined});
+  }
+});
+
+function sendMobileProofError(req,res,err){
+  const code=String(err?.code||"device_proof_invalid");
+  const status=Math.max(400,Math.min(500,Number(err?.status)||401));
+  securityLog("mobile_device_proof_rejected",req,{
+    reason:code,
+    appVersionCode:String(req.headers["x-nexus-app-version-code"]||"").slice(0,16)
+  });
+  const payload={ok:false,error:code,serverTime:Number(err?.serverTime||Date.now())};
+  if(err?.maxDevices)payload.maxDevices=Number(err.maxDevices);
+  res.set("Cache-Control","no-store");
+  res.set("X-NEXUS-Device-Proof",code);
+  return res.status(status).json(payload);
+}
+
+async function requireMobileDeviceProof(req,res,next){
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  if(String(req.headers["x-nexus-proof-version"]||"")!=="1"){
+    return sendMobileProofError(req,res,deviceProofError("device_proof_required",401));
+  }
+  try{
+    req.nexusDeviceProof=deviceProofAuthority.verifyRequest({
+      uid:user.uid,
+      keyId:req.headers["x-nexus-key-id"],
+      timestamp:req.headers["x-nexus-request-time"],
+      nonce:req.headers["x-nexus-request-nonce"],
+      signature:req.headers["x-nexus-request-signature"],
+      bodyHash:req.headers["x-nexus-content-sha256"],
+      method:req.method,
+      target:req.originalUrl,
+      rawBody:req.nexusRawBody||Buffer.alloc(0)
+    });
+    return next();
+  }catch(err){return sendMobileProofError(req,res,err);}
+}
+
+async function serveMobileHistory(req,res){
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const prefs=getUserPrefs(user.uid),date=validDateKey(req.query.date)||saoPauloDateKey();
+  const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
+  const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
+  const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
+  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC"],prefs.marketMode);
+  const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
+  const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
+  const profileRows=historyForProfile(rowsForDate(date),scopedPrefs);
+  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
+    timeframe:viewTf,recovery:viewRecovery,market:viewMarket
+  });
+  res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
+    hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
+}
+
+app.use("/mobile-api",apiAuth);
+app.post("/mobile-api/device-proof/challenge",rateLimit("mobile_proof_challenge",12,600000),async(req,res)=>{
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  try{
+    const result=deviceProofAuthority.createChallenge(user.uid,req.body?.deviceId,req.body?.publicKey);
+    res.set("Cache-Control","no-store").json(result);
+  }catch(err){return sendMobileProofError(req,res,err);}
+});
+app.post("/mobile-api/device-proof/activate",rateLimit("mobile_proof_activate",12,600000),async(req,res)=>{
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  try{
+    const result=deviceProofAuthority.activate(user.uid,req.body?.deviceId,req.body?.publicKey,req.body?.challenge,req.body?.signature);
+    const rec=persistAccountDeviceBinding(user.uid,req.body?.deviceId,req.body?.publicKey);
+    if(rec.deviceFingerprint!==result.deviceFingerprint)throw deviceProofError("device_fingerprint_mismatch",500);
+    res.set("Cache-Control","no-store").json(result);
+  }catch(err){return sendMobileProofError(req,res,err);}
+});
+
+app.get("/mobile-api/user-snapshot",requireMobileDeviceProof,requireCommercialAccess,serveUserSnapshot);
+app.get("/mobile-api/history",requireMobileDeviceProof,requireCommercialAccess,serveMobileHistory);
+app.get("/mobile-api/user-config",requireMobileDeviceProof,requireCommercialAccess,async(req,res)=>{
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  res.set("Cache-Control","no-store").json({ok:true,config:getUserPrefs(user.uid)});
+});
+app.post("/mobile-api/config",requireMobileDeviceProof,requireCommercialAccess,saveUserConfig);
+app.post("/mobile-api/rescan",requireMobileDeviceProof,requireCommercialAccess,rescanForUser);
+app.post("/mobile-api/history/clear",requireMobileDeviceProof,async(req,res)=>{
+  const user=await requireAdminUser(req,res);if(!user)return;
+  if(String(req.body?.confirm||"")!=="CLEAR_HISTORY")return res.status(400).json({ok:false,error:"confirmation_required"});
+  const prefs=getUserPrefs(user.uid),date=validDateKey(req.body?.date)||saoPauloDateKey();
+  const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
+  const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC"],prefs.marketMode);
+  const scopedPrefs={...prefs,timeframe,marketMode};
+  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  const state=engineData(timeframe,scopedPrefs);
+  const preservedIds=[state?.operation?.id,state?.queuedDirect?.id].filter(Boolean).map(String);
+  setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode);
+  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  const afterIds=new Set(after.map(x=>String(x?.id||"")));
+  const removed=before.filter(x=>!afterIds.has(String(x?.id||""))).length;
+  res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,marketMode,operationPreserved:preservedIds.length>0,preservedIds});
 });
 
 process.on("unhandledRejection",err=>{
