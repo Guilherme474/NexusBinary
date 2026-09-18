@@ -2,8 +2,8 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD='https://nexusbinary-production.up.railway.app';
-  const WEB_VERSION='6.9.3';
-  let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'BOTH').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
+  const WEB_VERSION='6.9.7';
+  let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historyGeneration=0;
   let lastRescanAt=0,rescanBusy=false;
   let notifications=localStorage.getItem('nexusNotif')!=='0',messaging=null,webPushToken='';
@@ -65,7 +65,7 @@
     if(!running||polling)return;polling=true;
     try{
       const raw=await request('/web-api/snapshot?t='+Date.now());
-      const p=releaseStaleLiveOperation(raw);void maybeRescan(p);failures=0;lastGoodSnapshot=p;
+      const p=releaseStaleLiveOperation(raw);void maybeRescan(p);failures=0;lastGoodSnapshot=p;try{localStorage.setItem('nexusLastCloudSnapshotV1',JSON.stringify({savedAt:Date.now(),snapshot:p}))}catch(e){};
       window.NexusCloud?.onStatus?.({online:true,iq:!!p.connected,snapshotReady:true,http:200,message:'NEXUS Cloud sincronizado'});
       window.NexusCloud?.onSnapshot?.(p);
     }catch(e){
@@ -78,7 +78,7 @@
       failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'});
     }finally{polling=false}
   }
-  function start(){if(running)return;running=true;failures=0;poll();timer=setInterval(poll,1000)}
+  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.snapshot&&Date.now()-Number(cached.savedAt||0)<6*60*60*1000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,1000)}
   function pause(){running=false;if(timer){clearInterval(timer);timer=null}}
   async function syncConfig(){try{await request('/web-api/config','POST',{marketMode,timeframe,recovery,notifications});await poll()}catch(e){}}
 
@@ -127,7 +127,7 @@
     const t=String(tf||timeframe||'M1').toUpperCase(),r=String(rec||recovery||'NONE').toUpperCase(),m=String(market||'ALL').toUpperCase();
     const generation=historyGeneration;
     try{
-      const engineMode=String(marketMode||'BOTH').toUpperCase();
+      const engineMode=String(marketMode||'REGULAR').toUpperCase();
       let u='/web-api/history?limit='+l+'&offset='+o+'&timeframe='+encodeURIComponent(t)+'&recovery='+encodeURIComponent(r)+'&market='+encodeURIComponent(m)+'&engineMode='+encodeURIComponent(engineMode);
       if(date)u+='&date='+encodeURIComponent(date);
       const p=await request(u);
@@ -135,7 +135,7 @@
       // M1/M5 ou Sem Gale/G1/G2, não deixamos a resposta antiga repintar a tela atual.
       const currentTf=String(localStorage.getItem('nexusStrategyTf')||timeframe||'M1').toUpperCase();
       const currentRec=String(localStorage.getItem('nexusRecoveryMode')||recovery||'NONE').toUpperCase();
-      const currentMode=String(localStorage.getItem('nexusMarketMode')||marketMode||'BOTH').toUpperCase();
+      const currentMode=String(localStorage.getItem('nexusMarketMode')||marketMode||'REGULAR').toUpperCase();
       if(generation!==historyGeneration||t!==currentTf||r!==currentRec||engineMode!==currentMode)return;
       if(Array.isArray(p?.rows)){const byId=new Map();for(const row of p.rows){const id=String(row?.id||'');if(id&&!byId.has(id))byId.set(id,row)}p.rows=[...byId.values()]}
       if(callback&&typeof window[callback]==='function')window[callback](p);else window.NexusCloud?.onHistoryPage?.(p);
@@ -144,7 +144,7 @@
       if(callback&&typeof window[callback]==='function')window[callback]({error:'network',rows:[]});else window.NexusCloud?.onHistoryPage?.({error:'network',rows:[],offset:o,total:0,hasMore:false});
     }
   }
-  function refreshExplicitMode(){const saved=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();if(['REGULAR','OTC','BOTH'].includes(saved))marketMode=saved;}
+  function refreshExplicitMode(){const saved=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();if(saved==='BOTH'){marketMode='REGULAR';localStorage.setItem('nexusMarketMode','REGULAR');return;}if(['REGULAR','OTC'].includes(saved))marketMode=saved;}
   const DEVICE_ID_KEY='nexusWebDeviceIdV1';
   const SECURITY_DB='nexus-security-v1';
   const SECURITY_STORE='deviceKeys';
@@ -190,7 +190,7 @@
     setCloudAuthToken(v){authToken=String(v||'').trim();if(!authToken)pause()},
     setCloudConfig(otc,mg1){refreshExplicitMode();const saved=String(localStorage.getItem('nexusRecoveryMode')||'').toUpperCase();recovery=['NONE','G1','G2'].includes(saved)?saved:(mg1?'G1':'NONE');syncConfig()},
     setCloudStrategy(otc,tf,rec){refreshExplicitMode();const nextTf=String(tf||timeframe).toUpperCase(),nextRec=String(rec||recovery).toUpperCase();if(nextTf!==timeframe||nextRec!==recovery)historyGeneration++;timeframe=nextTf;recovery=nextRec;syncConfig()},
-    setCloudStrategyMode(mode,tf,rec){const explicit=String(mode||'BOTH').toUpperCase(),prevMode=marketMode;marketMode=['REGULAR','OTC','BOTH'].includes(explicit)?explicit:'BOTH';localStorage.setItem('nexusMarketMode',marketMode);const nextTf=String(tf||timeframe).toUpperCase(),nextRec=String(rec||recovery).toUpperCase();if(marketMode!==prevMode||nextTf!==timeframe||nextRec!==recovery)historyGeneration++;timeframe=nextTf;recovery=nextRec;return syncConfig()},
+    setCloudStrategyMode(mode,tf,rec){const explicit=String(mode||'REGULAR').toUpperCase(),prevMode=marketMode;marketMode=['REGULAR','OTC'].includes(explicit)?explicit:'REGULAR';localStorage.setItem('nexusMarketMode',marketMode);const nextTf=String(tf||timeframe).toUpperCase(),nextRec=String(rec||recovery).toUpperCase();if(marketMode!==prevMode||nextTf!==timeframe||nextRec!==recovery)historyGeneration++;timeframe=nextTf;recovery=nextRec;return syncConfig()},
     setPushEnabled(v,requestPermission=false){notifications=Boolean(v);syncConfig();if(notifications)void ensureWebPush(Boolean(requestPermission));else void disableWebPush()},startCloud:start,pauseCloud:pause,requestCloudSync:poll,
     notifySignal(title,body){try{if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
     connectIqOption(){},forgetIqOptionSession(){},
@@ -199,7 +199,7 @@
     async clearCloudHistoryDate(date){
       try{
         const tf=String(localStorage.getItem('nexusStrategyTf')||timeframe||'M1').toUpperCase();
-        const mode=String(localStorage.getItem('nexusMarketMode')||marketMode||'BOTH').toUpperCase();
+        const mode=String(localStorage.getItem('nexusMarketMode')||marketMode||'REGULAR').toUpperCase();
         const p=await request('/web-api/history/clear','POST',{confirm:'CLEAR_HISTORY',date,timeframe:tf,marketMode:mode});
         window.NexusCloud?.onHistoryCleared?.(p);
       }catch(e){
