@@ -312,7 +312,7 @@ snapshot_new = '''    private Request snapshotRequest(boolean ignoredFallback) t
                 httpCode = response.code();
                 String proofError = response.header("X-NEXUS-Device-Proof", "");
                 if (response.isSuccessful()) {
-                    if (consumeSnapshot(response)) return;
+                    if (consumeSnapshot(response)) {\n                    emitStatus(true, null, true, 200, "NEXUS Cloud conectado");\n                    return;\n                }
                     probeHealth("Cloud respondeu, mas o snapshot veio inválido", 200);
                     return;
                 }
