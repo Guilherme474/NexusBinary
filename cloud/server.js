@@ -738,6 +738,28 @@ function archiveHistoryRecord(rec) {
   writeDailyHistory(dateKey, rows);
 }
 
+function archiveHistoryRecordsBatch(records) {
+  const grouped = new Map();
+  for (const rec of Array.isArray(records) ? records : []) {
+    if (!rec?.id) continue;
+    const dateKey = historyRowDateKey(rec);
+    if (!grouped.has(dateKey)) grouped.set(dateKey, []);
+    grouped.get(dateKey).push(rec);
+  }
+  let archived = 0;
+  for (const [dateKey, batch] of grouped) {
+    const merged = new Map();
+    for (const row of readDailyHistory(dateKey)) if (row?.id) merged.set(String(row.id), row);
+    for (const rec of batch) {
+      merged.set(String(rec.id), rec);
+      archived += 1;
+    }
+    const rows = [...merged.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
+    writeDailyHistory(dateKey, rows);
+  }
+  return { archived, days: grouped.size };
+}
+
 function rowsForDate(dateKey) {
   const key = validDateKey(dateKey) || saoPauloDateKey();
   const map = new Map();
@@ -1641,7 +1663,7 @@ try {
 
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
-try { for (const row of history) archiveHistoryRecord(row); } catch (e) { console.error("NEXUS history migration:", e.message); }
+try { archiveHistoryRecordsBatch(history); } catch (e) { console.error("NEXUS history migration:", e.message); }
 
 function upsertCandleStore(store, asset, c, limit = 420) {
   const list = store[asset];
