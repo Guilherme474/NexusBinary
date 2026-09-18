@@ -5131,6 +5131,20 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     }
   });
 });
+// O endpoint de atualização precisa continuar acessível a APKs antigos.
+// Ele expõe apenas metadados públicos da release; dados comerciais continuam atrás do apiAuth.
+app.get("/api/app-update", (req, res) => {
+  const versionCode = Number(process.env.NEXUS_APP_VERSION_CODE || 0);
+  const versionName = String(process.env.NEXUS_APP_VERSION || "").trim();
+  const downloadUrl = String(process.env.NEXUS_APP_DOWNLOAD_URL || "").trim();
+  const notes = String(process.env.NEXUS_APP_UPDATE_NOTES || "Atualização do NEXUS.").trim();
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.json({
+    available: versionCode > 0 && Boolean(versionName) && /^https:\/\//i.test(downloadUrl),
+    versionCode, versionName, downloadUrl, notes
+  });
+});
+
 app.use("/api", apiAuth);
 
 // Migração segura: a API legada permanece disponível até o cutoff configurado.
@@ -5221,19 +5235,6 @@ app.get("/api/access/status", async (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ok:true, ...status});
 });
-
-app.get("/api/app-update", (req, res) => {
-  const versionCode = Number(process.env.NEXUS_APP_VERSION_CODE || 0);
-  const versionName = String(process.env.NEXUS_APP_VERSION || "").trim();
-  const downloadUrl = String(process.env.NEXUS_APP_DOWNLOAD_URL || "").trim();
-  const notes = String(process.env.NEXUS_APP_UPDATE_NOTES || "Atualização do NEXUS.").trim();
-  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
-  res.json({
-    available: versionCode > 0 && Boolean(versionName) && /^https:\/\//i.test(downloadUrl),
-    versionCode, versionName, downloadUrl, notes
-  });
-});
-
 
 app.get("/api/state", (req, res) => {
   const m1 = engineData("M1"), m5 = engineData("M5");
