@@ -1,0 +1,20 @@
+name: Inspect CloudClient lifecycle
+
+on:
+  push:
+    branches: [ fix/cloud-poll-restart-v6.7.58 ]
+    paths:
+      - '.github/workflows/inspect-cloud-lifecycle.yml'
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show lifecycle block
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q NexusBinary_v6_7_46_Project.zip
+          F=NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
+          sed -n '150,260p' "$F"
