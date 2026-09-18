@@ -37,14 +37,13 @@ if "NEXUS_CERT_SHA256" not in g:
     g = g.replace(cloud_url_line, cloud_url_line + "\n" + cert_line)
 else:
     g = re.sub(r'(?m)^\s*buildConfigField\s+"String",\s*"NEXUS_CERT_SHA256".*$', cert_line, g)
-g = g.replace("minifyEnabled false", "minifyEnabled true\n            shrinkResources true")
+g = g.replace("minifyEnabled false", "minifyEnabled true\\n            shrinkResources true\\n            debuggable false")
 gradle.write_text(g, encoding="utf-8")
 
 m = manifest.read_text(encoding="utf-8")
-if 'android:debuggable=' not in m:
-    m = m.replace('android:allowBackup="false"', 'android:allowBackup="false"\n        android:debuggable="false"')
-else:
-    m = re.sub(r'android:debuggable="[^"]+"', 'android:debuggable="false"', m)
+# O release fica explicitamente não-debugável no build.gradle. Não hardcodar
+# android:debuggable no Manifest evita o erro fatal HardcodedDebugMode do Android Lint.
+m = re.sub(r'\\s*android:debuggable="[^"]+"', '', m)
 manifest.write_text(m, encoding="utf-8")
 
 # 1: o bridge continua compatível com o JS atual, mas a WebView só navega
@@ -197,7 +196,8 @@ checks = {
                          and "frame-src 'none'" in index_html.read_text(encoding="utf-8"),
     "official_cert": "NexusAppIntegrity.isSignatureValid" in main.read_text(encoding="utf-8"),
     "debug_disabled": "setWebContentsDebuggingEnabled(false)" in main.read_text(encoding="utf-8")
-                      and 'android:debuggable="false"' in manifest.read_text(encoding="utf-8"),
+                      and "debuggable false" in gradle.read_text(encoding="utf-8")
+                      and 'android:debuggable=' not in manifest.read_text(encoding="utf-8"),
     "keystore_identity": "AndroidKeyStore" in identity_text and "PURPOSE_SIGN" in identity_text,
     "runtime_guard": "NexusRuntimeGuard.isRuntimeTrusted" in main.read_text(encoding="utf-8"),
     "r8": "minifyEnabled true" in gradle.read_text(encoding="utf-8"),
