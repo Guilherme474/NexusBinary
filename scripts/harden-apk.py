@@ -21,8 +21,8 @@ for p in (java_dir, manifest, gradle, proguard, main, identity, index_html):
     if not p.exists():
         raise SystemExit(f"Arquivo esperado ausente: {p}")
 
-version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.62")
-version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "6762")
+version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.63")
+version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "6763")
 try:
     numeric_version_code = int(version_code)
 except ValueError:
@@ -46,6 +46,7 @@ if "NEXUS_CERT_SHA256" not in g:
 else:
     g = re.sub(r'(?m)^\s*buildConfigField\s+"String",\s*"NEXUS_CERT_SHA256".*$', cert_line, g)
 g = g.replace("minifyEnabled false", "minifyEnabled true\n            shrinkResources true\n            debuggable false")
+g = g.replace("https://nexusbinary-production.up.railway.app", "https://nexusbinary.up.railway.app")
 gradle.write_text(g, encoding="utf-8")
 
 m = manifest.read_text(encoding="utf-8")
@@ -180,7 +181,7 @@ if "finishAndRemoveTask();" not in t[t.find("protected void onResume()"):t.find(
         raise SystemExit("onResume não encontrado")
     t = t.replace(resume_old, resume_new, 1)
 
-# NEXUS v6.7.62: APK deve expor somente Mercado/OTC e retomar o estado do Cloud
+# NEXUS v6.7.63: APK deve expor somente Mercado/OTC e retomar o estado do Cloud
 # sem reintroduzir o perfil legado BOTH. A interface Web já usa este contrato.
 asset_app = assets_dir / "app.js"
 if asset_app.exists():
@@ -192,6 +193,14 @@ if asset_app.exists():
     migration = "if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='BOTH'){localStorage.setItem('nexusMarketMode','REGULAR');}"
     if migration not in a:
         a = migration + "\n" + a
+    # Normalize every legacy entry point, including saved settings and Cloud config.
+    a = a.replace("['REGULAR','OTC','BOTH'].includes", "['REGULAR','OTC'].includes")
+    a = a.replace("localStorage.getItem('nexusOTC')==='1'?'BOTH':'REGULAR'", "localStorage.getItem('nexusOTC')==='1'?'OTC':'REGULAR'")
+    a = a.replace("['OTC','BOTH'].includes(marketMode())", "marketMode()==='OTC'")
+    a = a.replace("['REGULAR','BOTH'].includes(marketMode())", "marketMode()==='REGULAR'")
+    a = a.replace("b.dataset.marketMode||'BOTH'", "b.dataset.marketMode||'REGULAR'")
+    a = a.replace("(s.config.otc?'BOTH':'REGULAR')", "(s.config.otc?'OTC':'REGULAR')")
+    a = a.replace("mode==='BOTH'||", "").replace("currentMode==='BOTH'||", "").replace("currentMarketMode==='BOTH'||", "")
     asset_app.write_text(a, encoding="utf-8")
 
 # Ao voltar do background, força sincronização imediata. O Cloud continua sendo
@@ -282,13 +291,20 @@ if "public String getAdminAccounts()" not in t:
         raise SystemExit("Âncora setPushEnabled da NexusBridge ausente")
     t = t.replace(admin_bridge_anchor, admin_bridge_methods + admin_bridge_anchor, 1)
 
+t = t.replace('String mode = marketMode == null ? "BOTH" : marketMode.trim().toUpperCase();', 'String mode = "OTC".equalsIgnoreCase(marketMode) ? "OTC" : "REGULAR";')
 main.write_text(t, encoding="utf-8")
+client_path = java_dir / "CloudClient.java"
+client = client_path.read_text(encoding="utf-8")
+client = client.replace('String mode = marketMode == null ? "BOTH" : marketMode.trim().toUpperCase();', 'String mode = "OTC".equalsIgnoreCase(marketMode) ? "OTC" : "REGULAR";')
+client = client.replace('if (!mode.equals("REGULAR") && !mode.equals("OTC") && !mode.equals("BOTH")) mode = "BOTH";', 'if (!mode.equals("REGULAR") && !mode.equals("OTC")) mode = "REGULAR";')
+client_path.write_text(client, encoding="utf-8")
 
 # Impede iframes/objects de terceiros de herdarem acesso ao JavascriptInterface.
 h = index_html.read_text(encoding="utf-8")
 # Remove também o botão legado Ambos do HTML empacotado. O patch anterior
 # alterava apenas app.js, então a opção ainda podia continuar visível no APK.
 h = re.sub(r"<button[^>]*data-market-mode=[\"']BOTH[\"'][^>]*>.*?</button>", "", h, flags=re.IGNORECASE | re.DOTALL)
+h = h.replace('Mercado, OTC ou Ambos', 'Mercado ou OTC')
 csp = '<meta http-equiv="Content-Security-Policy" content="frame-src \'none\'; object-src \'none\'; base-uri \'none\';">'
 if csp not in h:
     if "<head>" in h:
@@ -328,7 +344,7 @@ subprocess.run([sys.executable, str(patcher), str(root)], check=True)
 # 6: regras mínimas para manter a ponte JS e serviços chamados por reflexão/manifest.
 rules = proguard.read_text(encoding="utf-8")
 extra = """
-# NEXUS v6.7.62 security hardening
+# NEXUS v6.7.63 security hardening
 -keepattributes *Annotation*
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
@@ -336,7 +352,7 @@ extra = """
 -keep class com.nexus.binarysignals.MainActivity$NexusBridge { *; }
 -keep class com.nexus.binarysignals.NexusFirebaseMessagingService { *; }
 """
-if "NEXUS v6.7.62 security hardening" not in rules:
+if "NEXUS v6.7.63 security hardening" not in rules:
     proguard.write_text(rules.rstrip() + "\n" + extra, encoding="utf-8")
 
 checks = {
@@ -366,3 +382,4 @@ if not all(checks.values()):
     raise SystemExit(f"Hardening incompleto: {checks}")
 
 print(f"Hardened NEXUS Android {version_name} ({version_code}); {checks}")
+
