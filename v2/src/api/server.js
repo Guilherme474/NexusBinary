@@ -1,6 +1,9 @@
 import http from "node:http";import fs from "node:fs";import path from "node:path";import {fileURLToPath} from "node:url";import {URL} from "node:url";import {parseScope} from "./scope.js";import {ok,fail,historyResponse} from "./contracts.js";
 function json(res,status,body){res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"});res.end(JSON.stringify(body));}
 function bearer(req){return String(req.headers.authorization||"").replace(/^Bearer\s+/i,"").trim();}
+const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../.."),WEB=path.join(ROOT,"web"),SRC=path.join(ROOT,"src");
+function staticFile(urlPath){let base=WEB,rel=urlPath==="/"?"index.html":urlPath.slice(1);if(urlPath.startsWith("/src/")){base=SRC;rel=urlPath.slice(5);}const file=path.resolve(base,rel);if(file!==base&&!file.startsWith(base+path.sep))return null;try{return fs.statSync(file).isFile()?file:null;}catch{return null;}}
+function sendFile(res,file){const ext=path.extname(file),type=ext===".html"?"text/html; charset=utf-8":ext===".js"?"text/javascript; charset=utf-8":ext===".css"?"text/css; charset=utf-8":ext===".webmanifest"?"application/manifest+json":"application/octet-stream";res.writeHead(200,{"content-type":type,"cache-control":ext===".html"?"no-store":"public, max-age=300"});fs.createReadStream(file).pipe(res);}
 export function createApiServer(runtime,{port=8080,verifyToken=async()=>({sub:"dev"}),requireAccess=async()=>true}={}){
  const server=http.createServer(async(req,res)=>{try{const url=new URL(req.url,"http://localhost");
   if(req.method==="GET"&&(url.pathname==="/"||url.pathname.startsWith("/src/")||["/app.js","/style.css","/sw.js","/manifest.webmanifest"].includes(url.pathname))){const file=staticFile(url.pathname);if(file)return sendFile(res,file);}
