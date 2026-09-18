@@ -2203,10 +2203,6 @@ async function accessLogin(){
   const email=($('accessLoginEmail')?.value.trim()||'').toLowerCase(),pass=$('accessLoginPassword')?.value||'';
   if(!email||!pass){toast('Digite seu e-mail e sua senha.');return}
   if(!accessRequireFirebase())return;
-  const btn=$('accessLoginBtn');
-  if(btn?.dataset?.busy==='1')return;
-  if(btn){btn.dataset.busy='1';btn.disabled=true;}
-  accessSetAuthPending(true);
   try{
     const persistence=firebase.auth.Auth.Persistence.LOCAL;
     await nexusFirebaseAuth.setPersistence(persistence);
@@ -2221,12 +2217,7 @@ async function accessLogin(){
     if(!t?.startedAt||t?.server!==true){accessOpenTrial();toast('Conta autenticada • validando acesso no servidor');return}
     if(t.endsAt&&Date.now()>=t.endsAt){localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);accessSetGate(true);openSubscriptionScreen();toast('Seu período grátis terminou • escolha um plano para continuar');return}
     accessUnlock();
-  }catch(err){
-    accessSetAuthPending(false);
-    toast(firebaseErrorMessage(err));
-  }finally{
-    if(btn){btn.dataset.busy='0';btn.disabled=false;}
-  }
+  }catch(err){toast(firebaseErrorMessage(err))}
 }
 async function accessForgotPassword(){
   const email=($('accessLoginEmail')?.value.trim()||'').toLowerCase();
@@ -2309,15 +2300,7 @@ function accessInitFirebase(){
     if(!firebase.apps.length)firebase.initializeApp(cfg);
     nexusFirebaseAuth=firebase.auth();
     nexusFirebaseDb=firebase.firestore();
-    let nexusAuthBootResolved=false;
-    const nexusAuthBootGuard=setTimeout(()=>{
-      if(nexusAuthBootResolved)return;
-      nexusAuthReady=true;
-      accessSetAuthPending(false);
-      accessFinishBootVisual({hideGate:false});
-    },5000);
     nexusFirebaseAuth.onAuthStateChanged(async user=>{
-      nexusAuthBootResolved=true;clearTimeout(nexusAuthBootGuard);
       nexusAuthReady=true;
       try{
         if(user){
@@ -2331,14 +2314,8 @@ function accessInitFirebase(){
             setTimeout(()=>syncCloudStrategy(),120);
             nexusStartCloudTokenRefresh(user);
           }catch(e){}
-          const cachedAdmin=localStorage.getItem('nexusAdminV1')==='1';
-          const adminCheck=nexusRefreshAdmin(user);
+          const isAdmin=await nexusRefreshAdmin(user);
           const t=accessTrial();
-          if(cachedAdmin){accessUnlock({silent:true});void adminCheck;return}
-          const isAdmin=await Promise.race([
-            adminCheck,
-            new Promise(resolve=>setTimeout(()=>resolve(false),1800))
-          ]);
           if(isAdmin){accessUnlock({silent:true});return}
           try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}
           if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});
