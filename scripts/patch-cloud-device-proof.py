@@ -17,7 +17,7 @@ if "import java.util.concurrent.atomic.AtomicBoolean;" not in t:
     t = t.replace("import java.util.concurrent.TimeUnit;", "import java.util.concurrent.TimeUnit;\nimport java.util.concurrent.atomic.AtomicBoolean;")
 
 fields_old = """    private volatile boolean accessAuthorized = false;\n    private final NexusDeviceIdentity deviceIdentity;"""
-fields_new = """    private volatile boolean accessAuthorized = false;\n    private volatile boolean deviceProofReady = false;\n    private volatile long lastDeviceProofAttemptAt = 0L;\n    private final NexusDeviceIdentity deviceIdentity;\n    private final NexusRequestSigner requestSigner;\n    private final AtomicBoolean deviceProofEnrollmentInFlight = new AtomicBoolean(false);\n    private final CopyOnWriteArrayList<String> deviceProofCallbacks = new CopyOnWriteArrayList<>();"""
+fields_new = """    private volatile boolean accessAuthorized = false;\n    private volatile boolean deviceProofReady = false;\n    private volatile long lastDeviceProofAttemptAt = 0L;\n    private volatile String deviceProofBlockedReason = "";\n    private final NexusDeviceIdentity deviceIdentity;\n    private final NexusRequestSigner requestSigner;\n    private final AtomicBoolean deviceProofEnrollmentInFlight = new AtomicBoolean(false);\n    private final CopyOnWriteArrayList<String> deviceProofCallbacks = new CopyOnWriteArrayList<>();"""
 if fields_old not in t and fields_new not in t:
     raise SystemExit("Campos esperados do CloudClient não encontrados")
 t = t.replace(fields_old, fields_new, 1)
@@ -48,8 +48,11 @@ bind_new = r'''
             return;
         }
 
+        if (!force && !deviceProofBlockedReason.isEmpty()) return;
+        if (force) deviceProofBlockedReason = "";
+
         long now = System.currentTimeMillis();
-        if (!force && now - lastDeviceProofAttemptAt < 5000L) return;
+        if (!force && now - lastDeviceProofAttemptAt < 60000L) return;
         if (!deviceProofEnrollmentInFlight.compareAndSet(false, true)) return;
         lastDeviceProofAttemptAt = now;
         final String tokenAtStart = token;
@@ -146,19 +149,49 @@ bind_new = r'''
     }
 
     private void finishDeviceProof(boolean ok, String json) {
+        String out = json == null || json.trim().isEmpty() ? (ok ? "{\"ok\":true}" : "{\"ok\":false}") : json;
         if (!ok) {
             deviceProofReady = false;
             requestSigner.disable();
+            lastDeviceProofAttemptAt = System.currentTimeMillis();
+            String reason = deviceProofErrorCode(out);
+            if (isTerminalDeviceProofError(reason)) {
+                deviceProofBlockedReason = reason;
+                emitStatus(true, null, false, 403, deviceProofMessage(reason));
+            }
+        } else {
+            deviceProofBlockedReason = "";
+            lastDeviceProofAttemptAt = 0L;
         }
         deviceProofEnrollmentInFlight.set(false);
-        String out = json == null || json.trim().isEmpty() ? (ok ? "{\"ok\":true}" : "{\"ok\":false}") : json;
         for (String callback : deviceProofCallbacks) emitDevice(callback, out);
         deviceProofCallbacks.clear();
         if (ok && running && accessAuthorized && !firebaseIdToken.isEmpty()) requestNow();
     }
 
+    private static String deviceProofErrorCode(String json) {
+        try { return new JSONObject(json == null ? "{}" : json).optString("error", ""); }
+        catch (Exception ignored) { return ""; }
+    }
+
+    private static boolean isTerminalDeviceProofError(String reason) {
+        return "device_key_changed".equals(reason)
+                || "device_revoked".equals(reason)
+                || "secondary_account_not_allowed".equals(reason)
+                || "account_device_limit_reached".equals(reason);
+    }
+
+    private static String deviceProofMessage(String reason) {
+        if ("device_key_changed".equals(reason)) return "Chave deste aparelho mudou • reativação pelo administrador necessária";
+        if ("device_revoked".equals(reason)) return "Este aparelho foi revogado pelo administrador";
+        if ("secondary_account_not_allowed".equals(reason)) return "Este aparelho já está vinculado a outra conta";
+        if ("account_device_limit_reached".equals(reason)) return "Limite de aparelhos da conta atingido";
+        return "Falha ao validar segurança deste aparelho";
+    }
+
     private void invalidateDeviceProof() {
         deviceProofReady = false;
+        deviceProofBlockedReason = "";
         requestSigner.disable();
     }
 
