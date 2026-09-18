@@ -11,7 +11,10 @@ export function createApiServer(runtime,{port=8080,verifyToken=async()=>({sub:"d
   if(req.method==="GET"&&url.pathname==="/health")return json(res,200,ok({service:"nexus-v2",status:"online",time:Date.now()}));
   if(req.method==="GET"&&url.pathname==="/api/firebase-config")return json(res,200,ok({apiKey:process.env.FIREBASE_WEB_API_KEY||"",authDomain:process.env.FIREBASE_AUTH_DOMAIN||"nexus-binary.firebaseapp.com",projectId:process.env.FIREBASE_PROJECT_ID||"nexus-binary",appId:process.env.FIREBASE_WEB_APP_ID||""}));
   if(req.method==="GET"&&url.pathname==="/api/app-update")return json(res,200,ok(runtime.updates?.metadata?.()||{version:"2.0.0"}));
-  if(url.pathname.startsWith("/api/v2/")){const user=await verifyToken(bearer(req));if(!user?.sub)return json(res,401,fail("unauthorized","Authentication required"));if(!await requireAccess(user))return json(res,403,fail("access_required","Commercial access required"));
+  if(url.pathname.startsWith("/api/v2/")){const user=await verifyToken(bearer(req));if(!user?.sub)return json(res,401,fail("unauthorized","Authentication required"));
+   if(req.method==="GET"&&url.pathname==="/api/v2/access")return json(res,200,ok(runtime.access?.state(user.sub)||{allowed:await requireAccess(user)}));
+   if(req.method==="POST"&&url.pathname==="/api/v2/trial/activate"){const x=await bodyJson(req);if(!runtime.access)return json(res,501,fail("trial_unavailable","Trial unavailable"));return json(res,200,ok(runtime.access.activateTrial({uid:user.sub,deviceId:x.deviceId,keyFingerprint:x.keyFingerprint})));}
+   if(!await requireAccess(user))return json(res,403,fail("access_required","Commercial access required"));
    if(req.method==="GET"&&url.pathname==="/api/v2/config")return json(res,200,ok(runtime.preferences.get(user.sub)));
    if(req.method==="POST"&&url.pathname==="/api/v2/config")return json(res,200,ok(runtime.preferences.set(user.sub,await bodyJson(req))));
    if(req.method==="POST"&&url.pathname==="/api/v2/push/register"){const x=await bodyJson(req);runtime.pushRegistry.register(user.sub,x.token);return json(res,200,ok({registered:true}));}
