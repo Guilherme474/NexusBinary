@@ -74,7 +74,7 @@
   }
   async function load(force=false){
     if(busy||!panel||panel.hidden)return;if(!force&&Date.now()-lastLoad<30000)return;
-    busy=true;lastLoad=Date.now();const btn=panel.querySelector('.nexus-admin-refresh');if(btn)btn.disabled=true;summary.textContent='Atualizando acessos…';
+    busy=true;lastLoad=Date.now();const btn=panel.querySelector('.nexus-admin-refresh');if(btn)btn.disabled=true;if(!lastSuccess)summary.textContent='Carregando acessos…';
     try{
       let p=null;
       if(location.protocol==='https:')p=await directAdminAccounts();
@@ -87,9 +87,9 @@
       const c=p.counts||{};
       summary.textContent=`${c.total||0} contas • ${c.trialActive||0} teste ativo • ${c.trialCompleted||0} teste concluído • ${c.planActive||0} plano ativo`;
       list.innerHTML=(p.accounts||[]).map(a=>{const date=a.status==='PLAN_ACTIVE'||a.status==='PLAN_EXPIRED'?a.planEndsAt:a.trialEndsAt;return `<div class="nexus-admin-user"><div class="nexus-admin-user-copy"><b>${esc(a.name||a.email||'Conta NEXUS')}</b><small>${esc(a.email||'')} • ${date?'até '+fmt(date):'sem vencimento'}</small></div><span class="nexus-admin-tag ${esc(a.status)}">${esc(a.label)}</span></div>`}).join('')||'<div class="nexus-admin-summary">Nenhuma conta com teste ou plano.</div>';
-    }catch(e){console.warn('[NEXUS Admin Accounts]',e);lastLoad=0;summary.textContent='Falha ao carregar • tentando novamente…';list.innerHTML='';setTimeout(()=>load(true),2500)}
+    }catch(e){console.warn('[NEXUS Admin Accounts]',e);lastLoad=0;if(!lastSuccess){summary.textContent='Falha ao carregar • tentando novamente…';list.innerHTML='';setTimeout(()=>load(true),2500)}}
     finally{busy=false;if(btn)btn.disabled=false}
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensure);else ensure();
-  setInterval(()=>{ensure();void ensurePersistentLogin();installNativeHooks();reconcileAdminBoot();sync();if(panel&&!panel.hidden&&!busy&&!lastSuccess)void load(true)},1000);
+  setInterval(()=>{ensure();void ensurePersistentLogin();installNativeHooks();reconcileAdminBoot();sync();if(panel&&!panel.hidden&&!busy&&!lastSuccess&&Date.now()-lastLoad>2500)void load(true)},1000);
 })();
