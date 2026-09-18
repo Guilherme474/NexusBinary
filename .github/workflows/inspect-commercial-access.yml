@@ -1,4 +1,4 @@
-name: Inspect current APK admin UI baseline
+name: Inspect current APK MainActivity bridge
 
 on:
   push:
@@ -11,19 +11,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Inspect current APK base
+      - name: Show current MainActivity bridge
         shell: bash
         run: |
           set -euo pipefail
           unzip -q NexusBinary_v6_7_46_Project.zip
-          IDX=NexusBinary_v6_7_46/app/src/main/assets/index.html
-          APP=NexusBinary_v6_7_46/app/src/main/assets/app.js
           MAIN=NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
-          echo '--- ACCOUNT HTML ---'
-          grep -n -A20 -B10 'nexus-account-card\|nexusAccountEmail\|nexusAdminAccountsRow' "$IDX" || true
-          echo '--- ADMIN APP JS ---'
-          grep -n -A25 -B10 'nexusAdminAccounts\|getAdminOverview\|nexusLoadAdminOverview' "$APP" || true
-          echo '--- NATIVE ADMIN BRIDGE ---'
-          grep -n -A25 -B10 'getAdminOverview\|getAdminAccounts\|cloudRequest' "$MAIN" || true
-          echo '--- SCRIPT TAGS ---'
-          grep -n '<script' "$IDX" | tail -30
+          echo '--- IMPORTS ---'
+          sed -n '1,70p' "$MAIN"
+          echo '--- BRIDGE START ---'
+          LINE=$(grep -n 'class NexusBridge' "$MAIN" | head -1 | cut -d: -f1)
+          START=$((LINE-10)); END=$((LINE+260)); sed -n "${START},${END}p" "$MAIN"
