@@ -1,5 +1,1 @@
-export class UpdateService{
- constructor({currentVersion="2.0.0",android=null}={}){this.currentVersion=currentVersion;this.android=android;}
- metadata(){return {version:this.currentVersion,android:this.android,checkedAt:Date.now()};}
- setAndroid(release){this.android={...release};}
-}
+export class UpdateService{constructor({currentVersion="2.0.0",android=null}={}){this.currentVersion=currentVersion;this.android=android||((process.env.NEXUS_APP_VERSION_CODE&&process.env.NEXUS_APP_DOWNLOAD_URL)?{versionCode:Number(process.env.NEXUS_APP_VERSION_CODE),versionName:process.env.NEXUS_APP_VERSION||"",downloadUrl:process.env.NEXUS_APP_DOWNLOAD_URL,notes:process.env.NEXUS_APP_UPDATE_NOTES||"Atualização do NEXUS."}:null);}metadata(){return {version:this.currentVersion,android:this.android,checkedAt:Date.now()};}setAndroid(release){this.android={...release};}}
