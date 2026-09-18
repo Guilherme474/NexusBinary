@@ -1,0 +1,27 @@
+name: Inspect v6.7.57 Cloud polling
+
+on:
+  push:
+    branches: [ debug/cloud-poll-v6.7.57 ]
+    paths:
+      - '.github/workflows/inspect-cloud-poll.yml'
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect generated CloudClient polling
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q NexusBinary_v6_7_46_Project.zip
+          python3 scripts/patch-cloud-device-proof.py NexusBinary_v6_7_46
+          F=NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
+          grep -n -E 'start\(|pause\(|resume\(|schedule|pollSafe|requestNow|emitStatus|consumeSnapshot|running|accessAuthorized|setAccessAuthorized' "$F" || true
+          echo '--- START/PAUSE ---'
+          LINE=$(grep -n 'public void start' "$F" | head -1 | cut -d: -f1 || true)
+          if [ -n "$LINE" ]; then START=$((LINE-25)); [ "$START" -lt 1 ] && START=1; END=$((LINE+140)); sed -n "${START},${END}p" "$F"; fi
+          echo '--- POLL ---'
+          LINE=$(grep -n 'private void pollSafe' "$F" | head -1 | cut -d: -f1 || true)
+          if [ -n "$LINE" ]; then START=$((LINE-40)); [ "$START" -lt 1 ] && START=1; END=$((LINE+160)); sed -n "${START},${END}p" "$F"; fi
