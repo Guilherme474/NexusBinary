@@ -2300,6 +2300,8 @@ function accessInitFirebase(){
     if(!firebase.apps.length)firebase.initializeApp(cfg);
     nexusFirebaseAuth=firebase.auth();
     nexusFirebaseDb=firebase.firestore();
+    // Keep Firebase login persisted across PWA/browser restarts.
+    nexusFirebaseAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{});
     nexusFirebaseAuth.onAuthStateChanged(async user=>{
       nexusAuthReady=true;
       try{
