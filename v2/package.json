@@ -1,0 +1,1 @@
+{"name":"nexus-binary-v2","private":true,"type":"module","scripts":{"test":"node --test v2/tests/*.test.js"}}
