@@ -76,6 +76,8 @@ jobs:
           grep -q 'fetchAndVerifyProof' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
           grep -q 'hasOfficialPackageSignature' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
           grep -q 'NexusRequestSigner' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
+          grep -q 'pendingUserConfigJson' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
+          grep -q 'flushPendingUserConfig' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
           grep -q '/mobile-api/user-snapshot' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
           grep -q 'X-NEXUS-Request-Signature' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusRequestSigner.java
           ! grep -q 'android:networkSecurityConfig=' NexusBinary_v6_7_46/app/src/main/AndroidManifest.xml
