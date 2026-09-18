@@ -1,0 +1,4 @@
+import test from "node:test";import assert from "node:assert/strict";import {evaluateSignal} from "../src/core/signal-evaluator.js";
+function trend(n,step){const a=[];for(let i=0;i<n;i++){const close=1+i*step;a.push({from:i*60000,to:(i+1)*60000,open:close-step*.4,close,low:close-Math.abs(step)*.8-.0001,high:close+Math.abs(step)*.8+.0001});}return a;}
+test("signal evaluator is deterministic for identical candle fixture",()=>{const candles=trend(300,.0002),scope={timeframe:"M1",market:"REGULAR"},a=evaluateSignal({asset:"EURUSD",scope,candles,at:candles.at(-1).to}),b=evaluateSignal({asset:"EURUSD",scope,candles,at:candles.at(-1).to});assert.deepEqual(a,b);});
+test("M5 port preserves inverse-direction rule when a candidate exists",()=>{const candles=trend(300,.0002),scope={timeframe:"M5",market:"REGULAR"},x=evaluateSignal({asset:"EURUSD",scope,candles,at:candles.at(-1).to});if(x)assert.equal(x.m5Inverse,true);else assert.equal(x,null);});
