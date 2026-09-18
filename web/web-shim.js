@@ -195,7 +195,21 @@
     notifySignal(title,body){try{if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
     connectIqOption(){},forgetIqOptionSession(){},
     requestCloudHistoryPage(offset,limit,tf,rec,market,date){history(offset,limit,tf,rec,market,date)},
-    requestHistoryBackfill(offset,date,callback){history(offset,500,timeframe,recovery,'ALL',date,callback)},
+    requestHistoryBackfill(offset,date,callback){
+      // Backfill must reconcile every timeframe/recovery combination, not only
+      // whichever filter happens to be selected when the page boots.
+      const tfs=['M1','M5'], recs=['NONE','G1','G2'];
+      Promise.all(tfs.flatMap(tf=>recs.map(rec=>new Promise(resolve=>{
+        const cb='NexusBackfillPart'+Math.random().toString(36).slice(2);
+        window[cb]=p=>{delete window[cb];resolve(p)};
+        history(offset,500,tf,rec,'ALL',date,cb);
+      })))).then(parts=>{
+        const rows=[], days=new Set(); let hasMore=false, resolvedDate=date||'';
+        for(const p of parts){if(!p||p.error)continue;if(Array.isArray(p.rows))rows.push(...p.rows);if(Array.isArray(p.availableDays))p.availableDays.forEach(d=>days.add(String(d)));if(p.hasMore)hasMore=true;if(!resolvedDate&&p.date)resolvedDate=String(p.date)}
+        const byId=new Map();for(const row of rows){const id=String(row?.id||'');if(id&&!byId.has(id))byId.set(id,row)}
+        if(callback&&typeof window[callback]==='function')window[callback]({rows:[...byId.values()],availableDays:[...days],hasMore,date:resolvedDate});
+      }).catch(()=>{if(callback&&typeof window[callback]==='function')window[callback]({error:'network',rows:[]})});
+    },
     async clearCloudHistoryDate(date){
       try{
         const tf=String(localStorage.getItem('nexusStrategyTf')||timeframe||'M1').toUpperCase();
