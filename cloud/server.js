@@ -5854,8 +5854,12 @@ try{if(fs.existsSync(MOBILE_INTEGRITY_FILE))mobileIntegrityRecords=JSON.parse(fs
 function persistMobileIntegrity(){
   try{const tmp=MOBILE_INTEGRITY_FILE+".tmp";fs.writeFileSync(tmp,JSON.stringify(mobileIntegrityRecords,null,2));fs.renameSync(tmp,MOBILE_INTEGRITY_FILE);}catch(_){}
 }
+function mobileRequestPath(req){
+  const raw=String(req?.originalUrl||req?.url||req?.path||"");
+  return raw.split("?")[0]||"/";
+}
 function mobileCanonical(req,timestamp,nonce){
-  return `${String(req.method||"GET").toUpperCase()}\n${String(req.path||"")}\n${timestamp}\n${nonce}`;
+  return `${String(req.method||"GET").toUpperCase()}\n${mobileRequestPath(req)}\n${timestamp}\n${nonce}`;
 }
 function mobilePathAllowsUnbound(req){
   return new Set([
@@ -5865,7 +5869,7 @@ function mobilePathAllowsUnbound(req){
     "/mobile-api/account/device/bind",
     "/mobile-api/integrity/challenge",
     "/mobile-api/integrity/verify"
-  ]).has(String(req.path||""));
+  ]).has(mobileRequestPath(req));
 }
 async function mobileSignedRequest(req,res,next){
   const user=await requireFirebaseUser(req,res);if(!user)return;
