@@ -1,0 +1,6 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {MarketStore} from "../src/core/market-store.js";import {resolveOperation} from "../src/core/result-resolver.js";import {HistoryStore} from "../src/core/history-store.js";
+const scope={timeframe:"M1",market:"REGULAR",recovery:"G2"};
+test("regular and OTC eligibility are isolated",()=>{const m=new MarketStore();const now=1_000_000;m.upsertAsset("EURUSD",{market:"REGULAR",activeId:1});m.upsertAsset("EURUSD-OTC",{market:"OTC",activeId:2});m.pushCandle("EURUSD","M1",{from:900000,to:990000,open:1,close:2,min:1,max:2});m.pushCandle("EURUSD-OTC","M1",{from:900000,to:990000,open:1,close:2,min:1,max:2});assert.deepEqual(m.eligible(scope,now),["EURUSD"]);});
+test("G2 resolves independently",()=>{assert.equal(resolveOperation({direction:"CALL",entryPrice:10,recovery:"G2",settlements:[{close:9},{close:9},{close:11}]}).status,"WIN_G2");});
+test("history query never mixes scope",()=>{const h=new HistoryStore();h.append({id:"a",scope,date:"2026-09-18",entryAt:2,result:"WIN"});h.append({id:"b",scope:{...scope,timeframe:"M5"},date:"2026-09-18",entryAt:1,result:"LOSS"});assert.equal(h.query({scope,date:"2026-09-18"}).total,1);});
