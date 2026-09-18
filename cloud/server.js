@@ -4737,6 +4737,17 @@ function handleLiveCandle(msg) {
 
   const candleSize = Number(msg?.size) === 300 ? 300 : 60;
   const isM5Candle = candleSize === 300;
+
+  // TEMP DIAGNOSTIC — prove which mapped assets are actually receiving live candles.
+  const diagnosticSecond = Math.floor(now() / 1000);
+  const diagnosticKey = `${asset}:${candleSize}`;
+  handleLiveCandle._diagnosticAt ||= new Map();
+  if (diagnosticSecond - Number(handleLiveCandle._diagnosticAt.get(diagnosticKey) || 0) >= 60) {
+    handleLiveCandle._diagnosticAt.set(diagnosticKey, diagnosticSecond);
+    console.log(
+      `NEXUS CANDLE DIAG • active_id=${activeId} • ${asset} • ${market[asset]?.isOtc ? "OTC" : "REGULAR"} • ${isM5Candle ? "M5" : "M1"} • ts=${Number(msg?.to || msg?.at || msg?.from || 0)}`
+    );
+  }
   const c = normalizeCandle(asset, msg, isM5Candle ? M5 : M1);
   if (!c) return;
 
