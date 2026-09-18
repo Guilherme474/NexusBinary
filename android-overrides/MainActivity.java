@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
         // Isso permite ao Firebase manter a sessão LOCAL de forma estável entre
         // fechamentos/reaberturas e evita divergência entre APK e site.
         webView.loadUrl(WEB_URL);
-        webView.postDelayed(() -> { if (updateManager != null) updateManager.checkNow(); }, 1800);
+        // v6.7.52 recovery build: automatic update check intentionally disabled.
     }
 
     private boolean handleNavigation(Uri uri) {
@@ -133,7 +133,7 @@ public class MainActivity extends Activity {
                 webView.post(() -> webView.evaluateJavascript("window.NexusAppResume&&window.NexusAppResume();", null));
             }
         } catch (Exception ignored) {}
-        try { if (updateManager != null) updateManager.checkNow(); } catch (Exception ignored) {}
+        // v6.7.52 recovery build: do not offer newer releases on resume.
     }
 
     private void createNotificationChannel() {
