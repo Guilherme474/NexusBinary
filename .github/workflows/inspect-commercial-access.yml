@@ -1,4 +1,4 @@
-name: Inspect commercial access UI
+name: Compare commercial access UI baseline
 
 on:
   push:
@@ -11,10 +11,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Search extracted Android UI
+        with:
+          fetch-depth: 0
+      - name: Compare current base with v6.7.52 base
         shell: bash
         run: |
           set -euo pipefail
-          unzip -q NexusBinary_v6_7_46_Project.zip
-          echo '--- MATCHES ---'
-          grep -RniE 'comerc|acessos|assinatura|subscription|admin|contas cadastradas|plano|email|e-mail' NexusBinary_v6_7_46/app/src/main/assets NexusBinary_v6_7_46/app/src/main/java | head -400 || true
+          mkdir current old
+          unzip -q NexusBinary_v6_7_46_Project.zip -d current
+          git show 65019f29dbd62273aa208ca8ca701ceedebd0f40:NexusBinary_v6_7_46_Project.zip > old.zip
+          unzip -q old.zip -d old
+          echo '--- FILE DIFF ---'
+          diff -qr old/NexusBinary_v6_7_46 current/NexusBinary_v6_7_46 | head -200 || true
+          echo '--- OLD ADMIN/COMMERCIAL MATCHES ---'
+          grep -RniE 'getAdminAccounts|admin/accounts|Acessos|comerc|Contas cadastradas|nexusAdmin' old/NexusBinary_v6_7_46/app/src/main | head -300 || true
+          echo '--- CURRENT ADMIN/COMMERCIAL MATCHES ---'
+          grep -RniE 'getAdminAccounts|admin/accounts|Acessos|comerc|Contas cadastradas|nexusAdmin' current/NexusBinary_v6_7_46/app/src/main | head -300 || true
