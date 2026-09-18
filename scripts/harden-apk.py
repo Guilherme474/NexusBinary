@@ -22,6 +22,12 @@ for p in (java_dir, manifest, gradle, proguard, main, identity, index_html):
 
 version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.55")
 version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "6755")
+try:
+    numeric_version_code = int(version_code)
+except ValueError:
+    raise SystemExit("NEXUS_SECURE_VERSION_CODE precisa ser inteiro")
+if numeric_version_code <= 6752:
+    raise SystemExit("versionCode incompatível: precisa ser maior que a v6.7.52 (6752)")
 cert_sha = os.getenv("NEXUS_CERT_SHA256", "").replace(":", "").strip().upper()
 if not re.fullmatch(r"[A-F0-9]{64}", cert_sha):
     raise SystemExit("NEXUS_CERT_SHA256 inválido ou ausente")
