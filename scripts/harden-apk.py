@@ -288,7 +288,7 @@ main.write_text(t, encoding="utf-8")
 h = index_html.read_text(encoding="utf-8")
 # Remove também o botão legado Ambos do HTML empacotado. O patch anterior
 # alterava apenas app.js, então a opção ainda podia continuar visível no APK.
-h = re.sub(r'<button[^>]*data-market-mode=["\\']BOTH["\\'][^>]*>.*?</button>', '', h, flags=re.IGNORECASE | re.DOTALL)
+h = re.sub(r"<button[^>]*data-market-mode=[\"']BOTH[\"'][^>]*>.*?</button>", "", h, flags=re.IGNORECASE | re.DOTALL)
 csp = '<meta http-equiv="Content-Security-Policy" content="frame-src \'none\'; object-src \'none\'; base-uri \'none\';">'
 if csp not in h:
     if "<head>" in h:
