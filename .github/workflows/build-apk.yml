@@ -64,8 +64,19 @@ jobs:
           NEXUS_SECURE_VERSION_NAME: "6.7.53"
           NEXUS_SECURE_VERSION_CODE: "109"
         run: |
-          set -o pipefail
-          python3 scripts/harden-apk.py NexusBinary_v6_7_46 2>&1 | tee "$GITHUB_WORKSPACE/harden.log"
+          python3 scripts/harden-apk.py NexusBinary_v6_7_46
+          grep -q 'isTrustedWebUrl' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q 'NexusAppIntegrity.isSignatureValid' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q 'setWebContentsDebuggingEnabled(false)' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q 'debuggable false' NexusBinary_v6_7_46/app/build.gradle
+          ! grep -q 'android:debuggable=' NexusBinary_v6_7_46/app/src/main/AndroidManifest.xml
+          grep -q 'NexusRuntimeGuard.isRuntimeTrusted' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q 'AndroidKeyStore' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusDeviceIdentity.java
+          grep -q 'minifyEnabled true' NexusBinary_v6_7_46/app/build.gradle
+          grep -q 'fetchAndVerifyProof' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
+          grep -q 'hasOfficialPackageSignature' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
+          ! grep -q 'android:networkSecurityConfig=' NexusBinary_v6_7_46/app/src/main/AndroidManifest.xml
+          grep -q '"/api/' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
 
       - name: Compilar APK RELEASE assinado
         working-directory: NexusBinary_v6_7_46
@@ -79,8 +90,7 @@ jobs:
           CLOUD_KEY="${NEXUS_CLOUD_API_KEY:-${NEXUS_API_KEY:-}}"
           test -n "$CLOUD_KEY" || { echo "Secret NEXUS_CLOUD_API_KEY/NEXUS_API_KEY ausente"; exit 1; }
           export NEXUS_CLOUD_API_KEY="$CLOUD_KEY"
-          set -o pipefail
-          gradle :app:assembleRelease --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/gradle.log"
+          gradle :app:assembleRelease --stacktrace
 
       - name: Preparar APK e prova de atualização
         shell: bash
@@ -129,15 +139,4 @@ jobs:
         shell: bash
         run: |
           FAILED_STEPS=$(gh api "repos/${{ github.repository }}/actions/runs/${GITHUB_RUN_ID}/jobs" --jq '[.jobs[].steps[] | select(.conclusion=="failure") | .name] | join(", ")' 2>/dev/null || true)
-          DETAIL=""
-          if [ -s "$GITHUB_WORKSPACE/harden.log" ] && [ "$BUILD_STATUS" != "success" ]; then
-            DETAIL=$(tail -n 12 "$GITHUB_WORKSPACE/harden.log")
-          fi
-          if [ -s "$GITHUB_WORKSPACE/gradle.log" ] && [ "$BUILD_STATUS" != "success" ]; then
-            DETAIL=$(tail -n 12 "$GITHUB_WORKSPACE/gradle.log")
-          fi
-          gh pr comment 1 --repo "${{ github.repository }}" --body "NEXUS_SECURITY_BUILD ${GITHUB_SHA} ${BUILD_STATUS} | failed_steps: ${FAILED_STEPS:-none}
-
-\`\`\`
-${DETAIL}
-\`\`\`"
+          gh pr comment 1 --repo "${{ github.repository }}" --body "NEXUS_SECURITY_BUILD ${GITHUB_SHA} ${BUILD_STATUS} | failed_steps: ${FAILED_STEPS:-none}"
