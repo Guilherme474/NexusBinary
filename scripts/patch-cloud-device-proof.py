@@ -17,7 +17,7 @@ if "import java.util.concurrent.atomic.AtomicBoolean;" not in t:
     t = t.replace("import java.util.concurrent.TimeUnit;", "import java.util.concurrent.TimeUnit;\nimport java.util.concurrent.atomic.AtomicBoolean;")
 
 fields_old = """    private volatile boolean accessAuthorized = false;\n    private final NexusDeviceIdentity deviceIdentity;"""
-fields_new = """    private volatile boolean accessAuthorized = false;\n    private volatile boolean deviceProofReady = false;\n    private volatile long lastDeviceProofAttemptAt = 0L;\n    private volatile String deviceProofBlockedReason = "";\n    private final NexusDeviceIdentity deviceIdentity;\n    private final NexusRequestSigner requestSigner;\n    private final AtomicBoolean deviceProofEnrollmentInFlight = new AtomicBoolean(false);\n    private final CopyOnWriteArrayList<String> deviceProofCallbacks = new CopyOnWriteArrayList<>();"""
+fields_new = """    private volatile boolean accessAuthorized = false;\n    private volatile boolean deviceProofReady = false;\n    private volatile long lastDeviceProofAttemptAt = 0L;\n    private volatile String deviceProofBlockedReason = "";\n    private volatile String pendingUserConfigJson = "";\n    private final AtomicBoolean userConfigInFlight = new AtomicBoolean(false);\n    private final NexusDeviceIdentity deviceIdentity;\n    private final NexusRequestSigner requestSigner;\n    private final AtomicBoolean deviceProofEnrollmentInFlight = new AtomicBoolean(false);\n    private final CopyOnWriteArrayList<String> deviceProofCallbacks = new CopyOnWriteArrayList<>();"""
 if fields_old not in t and fields_new not in t:
     raise SystemExit("Campos esperados do CloudClient não encontrados")
 t = t.replace(fields_old, fields_new, 1)
@@ -166,7 +166,10 @@ bind_new = r'''
         deviceProofEnrollmentInFlight.set(false);
         for (String callback : deviceProofCallbacks) emitDevice(callback, out);
         deviceProofCallbacks.clear();
-        if (ok && running && accessAuthorized && !firebaseIdToken.isEmpty()) requestNow();
+        if (ok) {
+            flushPendingUserConfig();
+            if (running && accessAuthorized && !firebaseIdToken.isEmpty()) requestNow();
+        }
     }
 
     private static String deviceProofErrorCode(String json) {
@@ -346,12 +349,85 @@ t = t.replace(
         if (running && accessAuthorized && !firebaseIdToken.isEmpty()) pollSafe();
     }''')
 
+post_user_config_pat = re.compile(r"    private void postUserConfig\(String jsonBody\) \{.*?\n    \}\n\n    private void postConfig", re.S)
+post_user_config_new = '''    private void postUserConfig(String jsonBody) {
+        pendingUserConfigJson = jsonBody == null ? "" : jsonBody;
+        flushPendingUserConfig();
+    }
+
+    private void flushPendingUserConfig() {
+        final String jsonBody = pendingUserConfigJson;
+        if (jsonBody == null || jsonBody.isEmpty() || firebaseIdToken.isEmpty()) return;
+        if (!deviceProofReady || !requestSigner.isEnabled()) {
+            ensureDeviceProof(null, false);
+            return;
+        }
+        if (!userConfigInFlight.compareAndSet(false, true)) return;
+
+        try {
+            RequestBody body = RequestBody.create(jsonBody, JSON);
+            Request request = authorized(new Request.Builder()
+                    .url(BuildConfig.NEXUS_CLOUD_URL + "/mobile-api/config")
+                    .post(body))
+                    .header("Authorization", "Bearer " + firebaseIdToken)
+                    .build();
+
+            http.newCall(request).enqueue(new Callback() {
+                @Override public void onFailure(Call call, IOException e) {
+                    userConfigInFlight.set(false);
+                    emitStatus(false, null, false, 0, "Falha ao salvar preferências");
+                }
+
+                @Override public void onResponse(Call call, Response response) throws IOException {
+                    int code;
+                    String proofError;
+                    String raw;
+                    try (Response r = response) {
+                        code = r.code();
+                        proofError = r.header("X-NEXUS-Device-Proof", "");
+                        raw = r.body() != null ? r.body().string() : "{}";
+                    }
+                    userConfigInFlight.set(false);
+
+                    if (code >= 200 && code < 300) {
+                        if (jsonBody.equals(pendingUserConfigJson)) pendingUserConfigJson = "";
+                        if (!pendingUserConfigJson.isEmpty()) flushPendingUserConfig();
+                        requestNow();
+                        return;
+                    }
+
+                    String reason = deviceProofErrorCode(raw);
+                    if (!proofError.isEmpty() || "device_proof_required".equals(reason)
+                            || "device_proof_invalid".equals(reason)
+                            || "device_proof_expired".equals(reason)
+                            || "device_proof_replay".equals(reason)) {
+                        invalidateDeviceProof();
+                        ensureDeviceProof(null, true);
+                        emitStatus(true, null, false, code, "Revalidando segurança deste aparelho");
+                        return;
+                    }
+
+                    emitStatus(true, null, false, code, "Cloud online • preferência recusada");
+                }
+            });
+        } catch (Exception e) {
+            userConfigInFlight.set(false);
+            emitStatus(false, null, false, 0, "Falha ao salvar preferências");
+        }
+    }
+
+    private void postConfig'''
+t, count = post_user_config_pat.subn(post_user_config_new, t, count=1)
+if count != 1:
+    raise SystemExit("postUserConfig esperado não encontrado")
+
 checks = {
     "signer_interceptor": ".addInterceptor(requestSigner)" in t,
     "proof_enrollment": "/mobile-api/device-proof/challenge" in t and "/mobile-api/device-proof/activate" in t,
     "secure_snapshot": "/mobile-api/user-snapshot" in t and 'BuildConfig.NEXUS_CLOUD_URL + "/api/snapshot' not in t,
     "secure_history": "/mobile-api/history?" in t,
     "secure_config": "/mobile-api/config" in t,
+    "config_waits_for_device_proof": "pendingUserConfigJson" in t and "flushPendingUserConfig" in t,
     "no_global_fallback": "A autenticação individual nunca pode interromper" not in t,
 }
 if not all(checks.values()):
