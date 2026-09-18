@@ -349,7 +349,7 @@ t = t.replace(
         if (running && accessAuthorized && !firebaseIdToken.isEmpty()) pollSafe();
     }''')
 
-post_user_config_pat = re.compile(r"    private void postUserConfig\\(String jsonBody\\) \\{.*?\\n    \\}\\n\\n    private void postConfig", re.S)
+post_user_config_pat = re.compile(r"    private void postUserConfig\(String jsonBody\) \{.*?\n    \}\n\n    private void postConfig", re.S)
 post_user_config_new = '''    private void postUserConfig(String jsonBody) {
         pendingUserConfigJson = jsonBody == null ? "" : jsonBody;
         flushPendingUserConfig();
