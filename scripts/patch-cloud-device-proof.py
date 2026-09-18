@@ -216,13 +216,55 @@ set_token_new = '''    public void setFirebaseIdToken(String token) {
         }
         if (changed) invalidateDeviceProof();
         ensureDeviceProof(null, false);
-        if (running && accessAuthorized) requestNow();
+        if (accessAuthorized) start();
     }
 
     public synchronized void setAccessAuthorized'''
 t, count = set_token_pat.subn(set_token_new, t, count=1)
 if count != 1:
     raise SystemExit("setFirebaseIdToken esperado não encontrado")
+
+
+lifecycle_pat = re.compile(
+    r"    public synchronized void setAccessAuthorized\(boolean authorized\) \{.*?"
+    r"\n    \}\n\n"
+    r"    public synchronized void start\(\) \{.*?"
+    r"\n    \}\n\n"
+    r"    public synchronized void pause\(\) \{.*?"
+    r"\n    \}",
+    re.S,
+)
+lifecycle_new = '''    public synchronized void setAccessAuthorized(boolean authorized) {
+        accessAuthorized = authorized;
+        if (!authorized) {
+            pause();
+            return;
+        }
+        if (!firebaseIdToken.isEmpty()) start();
+    }
+
+    public synchronized void start() {
+        if (firebaseIdToken.isEmpty() || !accessAuthorized) return;
+        if (running && scheduler != null && !scheduler.isShutdown() && !scheduler.isTerminated()) return;
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+            scheduler = null;
+        }
+        running = true;
+        scheduler = Executors.newSingleThreadScheduledExecutor();
+        scheduler.scheduleWithFixedDelay(this::pollScheduledSafe, 0, 1, TimeUnit.SECONDS);
+    }
+
+    public synchronized void pause() {
+        running = false;
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+            scheduler = null;
+        }
+    }'''
+t, count = lifecycle_pat.subn(lifecycle_new, t, count=1)
+if count != 1:
+    raise SystemExit("Bloco de ciclo de vida do CloudClient não encontrado")
 
 auth_pat = re.compile(r"    private Request\.Builder authorized\(Request\.Builder builder\) \{.*?\n    \}\n", re.S)
 auth_new = '''    private Request.Builder authorized(Request.Builder builder) {
@@ -244,6 +286,15 @@ snapshot_new = '''    private Request snapshotRequest(boolean ignoredFallback) t
         return authorized(new Request.Builder().url(url).get())
                 .header("Authorization", "Bearer " + firebaseIdToken)
                 .build();
+    }
+
+    private void pollScheduledSafe() {
+        try {
+            pollSafe();
+        } catch (RuntimeException ignored) {
+            // scheduleWithFixedDelay cancela execuções futuras se a tarefa lançar.
+            // Mantém o loop vivo; a próxima rodada tenta sincronizar novamente.
+        }
     }
 
     private void pollSafe() {
@@ -342,11 +393,16 @@ t = t.replace(
         if (running && accessAuthorized && !firebaseIdToken.isEmpty()) pollSafe();
     }''',
 '''    public void requestNow() {
-        if (!firebaseIdToken.isEmpty() && (!deviceProofReady || !requestSigner.isEnabled())) {
+        if (firebaseIdToken.isEmpty() || !accessAuthorized) return;
+        if (!running || scheduler == null || scheduler.isShutdown() || scheduler.isTerminated()) {
+            start();
+            return;
+        }
+        if (!deviceProofReady || !requestSigner.isEnabled()) {
             ensureDeviceProof(null, false);
             return;
         }
-        if (running && accessAuthorized && !firebaseIdToken.isEmpty()) pollSafe();
+        pollSafe();
     }''')
 
 post_user_config_pat = re.compile(r"    private void postUserConfig\(String jsonBody\) \{.*?\n    \}\n\n    private void postConfig", re.S)
@@ -428,6 +484,7 @@ checks = {
     "secure_history": "/mobile-api/history?" in t,
     "secure_config": "/mobile-api/config" in t,
     "config_waits_for_device_proof": "pendingUserConfigJson" in t and "flushPendingUserConfig" in t,
+    "polling_self_heals": "pollScheduledSafe" in t and "scheduler.isShutdown()" in t and "if (accessAuthorized) start();" in t,
     "no_global_fallback": "A autenticação individual nunca pode interromper" not in t,
 }
 if not all(checks.values()):
