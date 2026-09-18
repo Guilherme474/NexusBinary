@@ -5873,6 +5873,38 @@ app.post("/api/account/device/bind",async(req,res)=>{
   }
 });
 
+function resetAccountDeviceBinding(deviceFingerprint,uidValue=""){
+  const fp=String(deviceFingerprint||"").trim().toLowerCase();
+  const uid=String(uidValue||"").trim();
+  if(!/^[a-f0-9]{64}$/.test(fp))throw deviceProofError("invalid_device_fingerprint",400);
+  const existing=accountBindings[fp];
+  if(existing&&uid&&existing.uid!==uid)throw deviceProofError("device_not_found",404);
+  if(!existing)return {ok:true,deviceFingerprint:fp,existed:false};
+  const next={...accountBindings};delete next[fp];
+  const tmp=ACCOUNT_LEDGER_FILE+".tmp";
+  fs.writeFileSync(tmp,JSON.stringify(next,null,2));fs.renameSync(tmp,ACCOUNT_LEDGER_FILE);accountBindings=next;
+  return {ok:true,deviceFingerprint:fp,existed:true};
+}
+
+app.post("/web-api/admin/device-proof/reset",async(req,res)=>{
+  const user=await requireAdminUser(req,res);if(!user)return;
+  const fp=String(req.body?.deviceFingerprint||"").trim().toLowerCase();
+  const uid=String(req.body?.uid||"").trim();
+  try{
+    const proof=deviceProofAuthority.reset(fp,uid);
+    const legacy=resetAccountDeviceBinding(fp,uid);
+    securityLog("admin_device_proof_reset",req,{
+      adminUidHash:crypto.createHash("sha256").update(user.uid).digest("hex").slice(0,12),
+      deviceFingerprint:fp.slice(0,16),
+      targetUidHash:uid?crypto.createHash("sha256").update(uid).digest("hex").slice(0,12):null
+    });
+    res.set("Cache-Control","no-store").json({ok:true,deviceFingerprint:fp,proofExisted:proof.existed,legacyExisted:legacy.existed});
+  }catch(err){
+    const status=Math.max(400,Math.min(500,Number(err?.status)||500));
+    res.status(status).json({ok:false,error:String(err?.code||"device_reset_failed")});
+  }
+});
+
 function sendMobileProofError(req,res,err){
   const code=String(err?.code||"device_proof_invalid");
   const status=Math.max(400,Math.min(500,Number(err?.status)||401));
@@ -5882,6 +5914,7 @@ function sendMobileProofError(req,res,err){
   });
   const payload={ok:false,error:code,serverTime:Number(err?.serverTime||Date.now())};
   if(err?.maxDevices)payload.maxDevices=Number(err.maxDevices);
+  if(err?.deviceFingerprint)payload.deviceFingerprint=String(err.deviceFingerprint);
   res.set("Cache-Control","no-store");
   res.set("X-NEXUS-Device-Proof",code);
   return res.status(status).json(payload);
