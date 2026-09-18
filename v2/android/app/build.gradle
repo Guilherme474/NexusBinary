@@ -1,5 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.nexus.binarysignals'; compileSdk 35
  defaultConfig { applicationId 'com.nexus.binarysignals'; minSdk 26; targetSdk 35; versionCode 7000; versionName '7.0.0' }
- buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'proguard-rules.pro' } }
+ signingConfigs { release { if(System.getenv("NEXUS_KEYSTORE_PATH")){storeFile file(System.getenv("NEXUS_KEYSTORE_PATH"));storePassword System.getenv("NEXUS_KEYSTORE_PASSWORD");keyAlias "nexus";keyPassword System.getenv("NEXUS_KEYSTORE_PASSWORD")} } }
+ buildTypes { release { signingConfig signingConfigs.release; minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),'proguard-rules.pro' } }
 }
