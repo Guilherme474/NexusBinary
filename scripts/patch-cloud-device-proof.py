@@ -480,6 +480,7 @@ if count != 1:
 checks = {
     "signer_interceptor": ".addInterceptor(requestSigner)" in t,
     "proof_enrollment": "/mobile-api/device-proof/challenge" in t and "/mobile-api/device-proof/activate" in t,
+    "snapshot_consumer_preserved": "private boolean consumeSnapshot" in t,
     "secure_snapshot": "/mobile-api/user-snapshot" in t and 'BuildConfig.NEXUS_CLOUD_URL + "/api/snapshot' not in t,
     "secure_history": "/mobile-api/history?" in t,
     "secure_config": "/mobile-api/config" in t,
