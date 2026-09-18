@@ -525,4 +525,11 @@ run(`{
   assert.equal(authRes.body.error,'legacy_api_disabled');
 }`);
 
-console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default');
+const serverSource = fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
+const updateRoutePos = serverSource.indexOf('app.get("/api/app-update"');
+const apiAuthPos = serverSource.indexOf('app.use("/api", apiAuth);');
+assert.ok(updateRoutePos >= 0, 'app-update route must exist');
+assert.ok(apiAuthPos >= 0, 'apiAuth middleware must exist');
+assert.ok(updateRoutePos < apiAuthPos, 'app-update must stay public so legacy APKs can discover secure updates');
+
+console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery');
