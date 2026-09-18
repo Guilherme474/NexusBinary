@@ -5181,12 +5181,12 @@ app.use("/api", (req, res, next) => {
   const pathname = String(req.originalUrl || req.url || "").split("?")[0];
   const blocked = LEGACY_MOBILE_SENSITIVE_PATHS.some(base => pathname === base || pathname.startsWith(base + "/"));
   if (!blocked) return next();
-  securityLog("legacy_mobile_api_blocked", req, { minimumVersion:"6.7.56" });
+  securityLog("legacy_mobile_api_blocked", req, { minimumVersion:"6.7.57" });
   return res.status(426).set("Cache-Control","no-store").json({
     ok:false,
     error:"secure_update_required",
-    minimumVersion:"6.7.56",
-    versionCode:6756,
+    minimumVersion:"6.7.57",
+    versionCode:6757,
     downloadUrl:String(process.env.NEXUS_APP_DOWNLOAD_URL || "")
   });
 });
