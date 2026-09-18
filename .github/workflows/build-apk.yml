@@ -8,7 +8,7 @@ on:
     branches: [ main ]
 
 permissions:
-  contents: read
+  contents: write
   actions: read
   issues: write
   pull-requests: write
@@ -151,6 +151,21 @@ jobs:
             NEXUS-Binary-v6.7.62.apk.sha256.sig
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publicar atualização oficial v6.7.62
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete v6.7.62 --repo "${{ github.repository }}" --yes 2>/dev/null || true
+          gh release create v6.7.62 \
+            NEXUS-Binary-v6.7.62.apk \
+            NEXUS-Binary-v6.7.62.apk.sha256 \
+            NEXUS-Binary-v6.7.62.apk.sha256.sig \
+            --repo "${{ github.repository }}" \
+            --title "NEXUS Binary v6.7.62" \
+            --notes "Atualização oficial NEXUS Binary v6.7.62."
 
       - name: Reportar validação de segurança
         if: always() && github.event_name == 'pull_request'
