@@ -532,4 +532,18 @@ assert.ok(updateRoutePos >= 0, 'app-update route must exist');
 assert.ok(apiAuthPos >= 0, 'apiAuth middleware must exist');
 assert.ok(updateRoutePos < apiAuthPos, 'app-update must stay public so legacy APKs can discover secure updates');
 
-console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery');
+run(`{
+  const batchRows=[
+    {id:'startup-batch-1',entryAt:Date.parse('2026-09-15T12:00:00-03:00'),result:'WIN_DIRECT'},
+    {id:'startup-batch-2',entryAt:Date.parse('2026-09-15T12:01:00-03:00'),result:'LOSS'},
+    {id:'startup-batch-3',entryAt:Date.parse('2026-09-16T12:00:00-03:00'),result:'WIN_DIRECT'}
+  ];
+  const migrated=archiveHistoryRecordsBatch(batchRows);
+  assert.equal(migrated.archived,3);
+  assert.equal(migrated.days,2);
+  assert.equal(readDailyHistory('2026-09-15').filter(x=>String(x.id).startsWith('startup-batch-')).length,2);
+  assert.equal(readDailyHistory('2026-09-16').filter(x=>String(x.id).startsWith('startup-batch-')).length,1);
+}`);
+assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecord(row)'), 'startup must not archive history one record at a time');
+
+console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
