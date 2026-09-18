@@ -74,9 +74,9 @@ if "WebView.setWebContentsDebuggingEnabled(false);" not in t:
     )
 
 client_pattern = re.compile(
-    r'        webView\\.setWebViewClient\\(new WebViewClient\\(\\) \\{.*?'
-    r'        \\}\\);\\n'
-    r'        webView\\.setWebChromeClient',
+    r'        webView\.setWebViewClient\(new WebViewClient\(\) \{.*?'
+    r'        \}\);\n'
+    r'        webView\.setWebChromeClient',
     re.S,
 )
 client_new = '''        webView.setWebViewClient(new WebViewClient() {
