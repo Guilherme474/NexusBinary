@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, security/device-binding-v6.7.54 ]
+    paths-ignore:
+      - ".github/nexus-build-trigger"
   pull_request:
     branches: [ main ]
 
