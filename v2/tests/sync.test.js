@@ -1,2 +1,4 @@
 import test from "node:test";import assert from "node:assert/strict";import {SingleFlightSync} from "../src/client/single-flight-sync.js";
 test("concurrent refreshes never overlap",async()=>{let active=0,max=0,calls=0;const s=new SingleFlightSync(async()=>{active++;max=Math.max(max,active);calls++;await new Promise(r=>setTimeout(r,10));active--;return calls;},async()=>{});await Promise.all([s.refresh(),s.refresh(),s.refresh()]);assert.equal(max,1);assert.ok(calls<=2);});
+
+test("queued callers await the same complete refresh cycle",async()=>{let calls=0,applied=0;const s=new SingleFlightSync(async()=>{calls++;await new Promise(r=>setTimeout(r,5));return calls;},async()=>{applied++;});const a=s.refresh(),b=s.refresh(),c=s.refresh();assert.equal(a,b);assert.equal(b,c);await Promise.all([a,b,c]);assert.equal(calls,2);assert.equal(applied,2);});
