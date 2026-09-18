@@ -134,7 +134,7 @@ jobs:
           retention-days: 30
 
       - name: Reportar validação de segurança
-        if: always() && github.ref_name == 'security/device-binding-v6.7.54'
+        if: always() && github.event_name == 'pull_request'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -142,4 +142,4 @@ jobs:
         shell: bash
         run: |
           FAILED_STEPS=$(gh api "repos/${{ github.repository }}/actions/runs/${GITHUB_RUN_ID}/jobs" --jq '[.jobs[].steps[] | select(.conclusion=="failure") | .name] | join(", ")' 2>/dev/null || true)
-          gh pr comment 1 --repo "${{ github.repository }}" --body "NEXUS_SECURITY_BUILD ${GITHUB_SHA} ${BUILD_STATUS} | failed_steps: ${FAILED_STEPS:-none}"
+          gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body "NEXUS_SECURITY_BUILD ${GITHUB_SHA} ${BUILD_STATUS} | failed_steps: ${FAILED_STEPS:-none}"
