@@ -3,7 +3,7 @@ name: Build NEXUS Signed APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main, security/device-binding-v6.7.54 ]
+    branches: [ main, security/device-binding-v6.7.54, fix/cloud-client-rebuild ]
     paths-ignore:
       - ".github/nexus-build-trigger"
   pull_request:
