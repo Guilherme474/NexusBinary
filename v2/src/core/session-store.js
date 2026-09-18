@@ -1,5 +1,1 @@
-export class SessionStore{
- #revokedBefore=new Map();
- revoke(uid,at=Date.now()){this.#revokedBefore.set(uid,at);return at;}
- valid(uid,issuedAtMs){return Number(issuedAtMs||0)>Number(this.#revokedBefore.get(uid)||0);}
-}
+import fs from "node:fs";import path from "node:path";export class SessionStore{#revokedBefore=new Map();#file=null;constructor({file=null}={}){this.#file=file;if(file)try{for(const [k,v] of Object.entries(JSON.parse(fs.readFileSync(file,"utf8"))))this.#revokedBefore.set(k,v);}catch{}}#save(){if(!this.#file)return;fs.mkdirSync(path.dirname(this.#file),{recursive:true});const t=this.#file+".tmp";fs.writeFileSync(t,JSON.stringify(Object.fromEntries(this.#revokedBefore)));fs.renameSync(t,this.#file);}revoke(uid,at=Date.now()){this.#revokedBefore.set(uid,at);this.#save();return at;}valid(uid,issuedAtMs){return Number(issuedAtMs||0)>Number(this.#revokedBefore.get(uid)||0);}}
