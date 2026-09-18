@@ -12,3 +12,5 @@ export function nexusSignalEvaluator({asset,scope,candles,at}){
  if(!fresh||!confirmOk||!regimeOk)return null;if(tf==="M5")direction=direction==="CALL"?"PUT":"CALL";
  return {id:`${tf}:${scope.market}:${asset}:${last.from}`,asset,direction,entryPrice:last.close,confidence,edge,rsi:rv??0,generatedAt:at,source:"NEXUS_SCORE_V3_PORT",m5Inverse:tf==="M5"};
 }
+
+export const nexusSignalEvaluator=evaluateSignal;
