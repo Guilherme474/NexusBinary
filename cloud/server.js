@@ -281,7 +281,11 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
 
 const app = express();
 app.disable("x-powered-by");
-app.use(express.json({ limit: "64kb", strict: true }));
+app.use(express.json({
+  limit: "64kb",
+  strict: true,
+  verify:(req,res,buf)=>{ req.nexusRawBody=Buffer.from(buf||Buffer.alloc(0)); }
+}));
 
 const DEFAULT_WEB_ORIGINS = [
   "https://nexusbinary.up.railway.app",
@@ -5858,8 +5862,12 @@ function mobileRequestPath(req){
   const raw=String(req?.originalUrl||req?.url||req?.path||"");
   return raw.split("?")[0]||"/";
 }
-function mobileCanonical(req,timestamp,nonce){
-  return `${String(req.method||"GET").toUpperCase()}\n${mobileRequestPath(req)}\n${timestamp}\n${nonce}`;
+function mobileBodyHash(req){
+  const body=Buffer.isBuffer(req?.nexusRawBody)?req.nexusRawBody:Buffer.alloc(0);
+  return crypto.createHash("sha256").update(body).digest("hex");
+}
+function mobileCanonical(req,timestamp,nonce,bodyHash){
+  return `${String(req.method||"GET").toUpperCase()}\n${mobileRequestPath(req)}\n${timestamp}\n${nonce}\n${bodyHash}`;
 }
 function mobilePathAllowsUnbound(req){
   return new Set([
@@ -5878,7 +5886,8 @@ async function mobileSignedRequest(req,res,next){
   const signature=cleanB64(req.headers["x-nexus-signature"]);
   const nonce=String(req.headers["x-nexus-nonce"]||"").trim();
   const timestamp=Number(req.headers["x-nexus-timestamp"]||0);
-  if(deviceId.length<8||deviceId.length>256||publicKey.length<32||publicKey.length>4096||signature.length<32||nonce.length<16||nonce.length>128||!Number.isFinite(timestamp)){
+  const bodyHash=String(req.headers["x-nexus-body-sha256"]||"").trim().toLowerCase();
+  if(deviceId.length<8||deviceId.length>256||publicKey.length<32||publicKey.length>4096||signature.length<32||nonce.length<16||nonce.length>128||!Number.isFinite(timestamp)||!/^[a-f0-9]{64}$/.test(bodyHash)){
     recordSecurityAnomaly("mobile_signature_headers_invalid",req);
     return res.status(401).json({ok:false,error:"device_signature_required"});
   }
@@ -5891,7 +5900,13 @@ async function mobileSignedRequest(req,res,next){
     recordSecurityAnomaly("mobile_replay_blocked",req,{deviceFingerprint:fp});
     return res.status(409).json({ok:false,error:"duplicate_request"});
   }
-  if(!verifyDeviceSignature(publicKey,mobileCanonical(req,timestamp,nonce),signature)){
+  const actualBodyHash=mobileBodyHash(req);
+  const bodyHashValid=bodyHash.length===actualBodyHash.length&&crypto.timingSafeEqual(Buffer.from(bodyHash),Buffer.from(actualBodyHash));
+  if(!bodyHashValid){
+    recordSecurityAnomaly("mobile_body_hash_invalid",req,{deviceFingerprint:fp});
+    return res.status(401).json({ok:false,error:"invalid_request_body"});
+  }
+  if(!verifyDeviceSignature(publicKey,mobileCanonical(req,timestamp,nonce,bodyHash),signature)){
     recordSecurityAnomaly("mobile_signature_invalid",req,{deviceFingerprint:fp});
     return res.status(401).json({ok:false,error:"invalid_device_signature"});
   }
