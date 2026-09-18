@@ -17,71 +17,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Fix live web auth boot race
-        shell: bash
-        run: |
-          git fetch origin nexus-web
-          rm -rf /tmp/nexus-web
-          git worktree add --detach /tmp/nexus-web origin/nexus-web
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          p=Path('/tmp/nexus-web/web/app.js')
-          s=p.read_text()
-
-          old="      const r=await NexusAndroid.getAdminOverview();\n      if(r?.ok&&r?.admin===true){"
-          new="      const raw=await NexusAndroid.getAdminOverview();\n      const r=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;\n      if(r?.ok&&r?.admin===true){"
-          if old in s:
-              s=s.replace(old,new,1)
-
-          old="      const overview=await NexusAndroid.getAdminOverview();\n      if(overview?.ok&&overview?.admin===true){"
-          new="      const rawOverview=await NexusAndroid.getAdminOverview();\n      const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;\n      if(overview?.ok&&overview?.admin===true){"
-          if old in s:
-              s=s.replace(old,new,1)
-
-          old="const persistence=$('accessRemember')?.checked?firebase.auth.Auth.Persistence.LOCAL:firebase.auth.Auth.Persistence.SESSION;"
-          if old in s:
-              s=s.replace(old,"const persistence=firebase.auth.Auth.Persistence.LOCAL;",1)
-
-          early="            try{setTimeout(()=>{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();},180);}catch(e){}\n            nexusStartCloudTokenRefresh(user);"
-          if early in s:
-              s=s.replace(early,"            nexusStartCloudTokenRefresh(user);",1)
-
-          old="          const isAdmin=await nexusRefreshAdmin(user);\n          const t=accessTrial();\n          if(isAdmin){accessUnlock({silent:true});return}\n          if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});"
-          new="          const isAdmin=await nexusRefreshAdmin(user);\n          const t=accessTrial();\n          if(isAdmin){accessUnlock({silent:true});return}\n          try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}\n          if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});"
-          if old not in s:
-              raise SystemExit('admin-before-trial bootstrap pattern not found')
-          s=s.replace(old,new,1)
-
-          old="    const u=nexusFirebaseAuth?.currentUser;\n    if(!u)return;\n\n    if(r.ok&&(r.active===true||r.accessAllowed===true)){"
-          new="    const u=nexusFirebaseAuth?.currentUser;\n    if(!u)return;\n    if(nexusHasAdminAccess()){accessUnlock({silent:true});return}\n\n    if(r.ok&&(r.active===true||r.accessAllowed===true)){"
-          if old not in s:
-              raise SystemExit('trial status admin guard pattern not found')
-          s=s.replace(old,new,1)
-          p.write_text(s)
-
-          idx=Path('/tmp/nexus-web/web/index.html')
-          x=idx.read_text()
-          for name in ('web-shim.js','history-backfill.js','app.js'):
-              x=re.sub(rf'{re.escape(name)}\?v=\d+',f'{name}?v=6952',x)
-          idx.write_text(x)
-
-          sw=Path('/tmp/nexus-web/web/sw.js')
-          if sw.exists():
-              w=sw.read_text()
-              w=re.sub(r'nexus-web-v[0-9.]+','nexus-web-v6.9.5',w,1)
-              sw.write_text(w)
-          PY
-          node --check /tmp/nexus-web/web/app.js
-          cd /tmp/nexus-web
-          git config user.name "NEXUS Build"
-          git config user.email "nexus-build@users.noreply.github.com"
-          git add web/app.js web/index.html web/sw.js
-          if ! git diff --cached --quiet; then
-            git commit -m "fix: verify admin before trial access check"
-            git push origin HEAD:nexus-web
-          fi
-
       - name: Java 17
         uses: actions/setup-java@v4
         with:
@@ -106,7 +41,8 @@ jobs:
         shell: bash
         run: |
           unzip -q NexusBinary_v6_7_46_Project.zip
-          git fetch origin nexus-web:nexus-web-sync
+          git fetch origin 18bf1b436686ff2242acd0a9919c6879d9c179c1
+          git branch -f nexus-web-sync 18bf1b436686ff2242acd0a9919c6879d9c179c1
           ASSETS="NexusBinary_v6_7_46/app/src/main/assets"
           for f in index.html styles.css app.js web-shim.js firebase-config.js history-backfill.js admin-accounts.js manifest.webmanifest icon.svg sw.js; do
             git show nexus-web-sync:web/$f > "$ASSETS/$f"
@@ -159,5 +95,3 @@ jobs:
           path: NEXUS-Binary-v6.7.52.apk
           if-no-files-found: error
           retention-days: 30
-
-# rebuild exact v6.7.52
