@@ -15,7 +15,7 @@ export class MarketStore {
   pushCandle(asset,timeframe,candle){
     if(!TIMEFRAMES.includes(timeframe)) throw new Error("invalid_timeframe");
     const row=this.#require(asset), list=row.candles[timeframe];
-    const normalized={from:Number(candle.from),to:Number(candle.to),open:Number(candle.open),close:Number(candle.close),min:Number(candle.min),max:Number(candle.max)};
+    const normalized={from:Number(candle.from),to:Number(candle.to),open:Number(candle.open),close:Number(candle.close),min:Number(candle.min??candle.low),max:Number(candle.max??candle.high),low:Number(candle.low??candle.min),high:Number(candle.high??candle.max)};
     const i=list.findIndex(x=>x.from===normalized.from);
     if(i>=0) list[i]=normalized; else list.push(normalized);
     list.sort((a,b)=>a.from-b.from);
