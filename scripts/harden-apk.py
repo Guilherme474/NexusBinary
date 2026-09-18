@@ -21,8 +21,8 @@ for p in (java_dir, manifest, gradle, proguard, main, identity, index_html):
     if not p.exists():
         raise SystemExit(f"Arquivo esperado ausente: {p}")
 
-version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.60")
-version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "6760")
+version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.61")
+version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "6761")
 try:
     numeric_version_code = int(version_code)
 except ValueError:
@@ -57,6 +57,9 @@ manifest.write_text(m, encoding="utf-8")
 # 1: o bridge continua compatível com o JS atual, mas a WebView só navega
 # dentro do conteúdo empacotado ou do site oficial. URLs externas saem da WebView.
 t = main.read_text(encoding="utf-8")
+# A checagem de atualização já acontece no onResume. Remove a segunda checagem
+# atrasada do onCreate para não reabrir o modal na mesma entrada do aplicativo.
+t = t.replace('        webView.postDelayed(() -> { if (updateManager != null) updateManager.checkNow(); }, 1800);\n', '')
 if "import android.net.Uri;" not in t:
     t = t.replace("import android.graphics.Color;", "import android.graphics.Color;\nimport android.net.Uri;")
 if "import android.webkit.WebResourceRequest;" not in t:
@@ -294,7 +297,7 @@ subprocess.run([sys.executable, str(patcher), str(root)], check=True)
 # 6: regras mínimas para manter a ponte JS e serviços chamados por reflexão/manifest.
 rules = proguard.read_text(encoding="utf-8")
 extra = """
-# NEXUS v6.7.60 security hardening
+# NEXUS v6.7.61 security hardening
 -keepattributes *Annotation*
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
@@ -302,7 +305,7 @@ extra = """
 -keep class com.nexus.binarysignals.MainActivity$NexusBridge { *; }
 -keep class com.nexus.binarysignals.NexusFirebaseMessagingService { *; }
 """
-if "NEXUS v6.7.60 security hardening" not in rules:
+if "NEXUS v6.7.61 security hardening" not in rules:
     proguard.write_text(rules.rstrip() + "\n" + extra, encoding="utf-8")
 
 checks = {
@@ -324,6 +327,8 @@ checks = {
                            and "admin-accounts.js" in index_html.read_text(encoding="utf-8")
                            and "getAdminAccounts()" in main.read_text(encoding="utf-8")
                            and "/web-api/admin/accounts" in main.read_text(encoding="utf-8"),
+    "update_reentry_reminder": "webView.postDelayed(() -> { if (updateManager != null) updateManager.checkNow(); }, 1800);" not in main.read_text(encoding="utf-8")
+                               and "updateManager.checkNow();" in main.read_text(encoding="utf-8"),
     "item8_unchanged": 'android:networkSecurityConfig=' not in manifest.read_text(encoding="utf-8"),
 }
 if not all(checks.values()):
