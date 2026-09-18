@@ -3,7 +3,7 @@ name: Build NEXUS Signed APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, security/apk-hardening-v6.7.53 ]
   pull_request:
     branches: [ main ]
 
