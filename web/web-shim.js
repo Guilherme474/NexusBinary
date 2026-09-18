@@ -1,13 +1,13 @@
 // Browser bridge for the original NEXUS APK interface.
 (function(){
   if(window.NexusAndroid)return;
-  const CLOUD='https://nexusbinary-production.up.railway.app';
+  const CLOUD=location.origin;
   const WEB_VERSION='6.9.7';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historyGeneration=0;
   let lastRescanAt=0,rescanBusy=false;
   let notifications=localStorage.getItem('nexusNotif')!=='0',messaging=null,webPushToken='';
-  const token=async()=>{if(authToken)return authToken;const u=window.firebase?.auth?.().currentUser;if(!u)throw new Error('login_required');return u.getIdToken();};
+  const token=async()=>{const u=window.firebase?.auth?.().currentUser;if(!u)throw new Error('login_required');return u.getIdToken();};
   async function request(path,method='GET',body=null){
     const t=await token();
     const opt={method,headers:{Authorization:'Bearer '+t,Accept:'application/json','X-Request-Id':crypto.randomUUID?.()||String(Date.now())},cache:'no-store'};
@@ -254,3 +254,4 @@
   console.info('NEXUS Web v'+WEB_VERSION);
   if('serviceWorker'in navigator){navigator.serviceWorker.register('/sw.js?v='+WEB_VERSION,{updateViaCache:'none'}).then(reg=>{reg.update().catch(()=>{});setInterval(()=>reg.update().catch(()=>{}),60000)}).catch(()=>{});navigator.serviceWorker.addEventListener('controllerchange',()=>{if(sessionStorage.getItem('nexusSwReloaded')==='1')return;sessionStorage.setItem('nexusSwReloaded','1');location.reload()})}
 })();
+
