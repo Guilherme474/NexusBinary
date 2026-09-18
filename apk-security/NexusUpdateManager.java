@@ -2,16 +2,29 @@ package com.nexus.binarysignals;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
 import android.util.Base64;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.core.content.FileProvider;
 
@@ -87,14 +100,174 @@ public final class NexusUpdateManager {
 
     private void showUpdateDialog(String versionName, String downloadUrl, String notes) {
         if (activity.isFinishing() || (Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) return;
-        String title = versionName.isEmpty() ? "Nova versão disponível" : "NEXUS " + versionName + " disponível";
-        String message = "Uma atualização do NEXUS está disponível.\n\n" + notes + "\n\nDeseja atualizar agora?";
-        new AlertDialog.Builder(activity)
-                .setTitle(title)
-                .setMessage(message)
-                .setNegativeButton("Agora não", null)
-                .setPositiveButton("Atualizar", (d, w) -> downloadAndInstall(downloadUrl))
-                .show();
+
+        final Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(true);
+
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(26), dp(22), dp(26), dp(22));
+        card.setBackground(roundedBackground("#08111F", 26, "#18DDF5", 1));
+
+        LinearLayout brandRow = new LinearLayout(activity);
+        brandRow.setOrientation(LinearLayout.HORIZONTAL);
+        brandRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView logo = new ImageView(activity);
+        try {
+            logo.setImageDrawable(activity.getApplicationInfo().loadIcon(activity.getPackageManager()));
+        } catch (Exception ignored) {
+        }
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(dp(52), dp(52));
+        logoParams.setMarginEnd(dp(12));
+        brandRow.addView(logo, logoParams);
+
+        LinearLayout brandCopy = new LinearLayout(activity);
+        brandCopy.setOrientation(LinearLayout.VERTICAL);
+
+        TextView brand = label("NEXUS", 17, Color.WHITE, true);
+        brand.setLetterSpacing(0.08f);
+        brandCopy.addView(brand);
+
+        TextView intelligence = label("BINARY INTELLIGENCE", 10, Color.parseColor("#73DDF2"), true);
+        intelligence.setLetterSpacing(0.16f);
+        brandCopy.addView(intelligence);
+
+        brandRow.addView(brandCopy, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(brandRow);
+
+        View divider = new View(activity);
+        divider.setBackgroundColor(Color.parseColor("#284354"));
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dividerParams.setMargins(0, dp(18), 0, dp(22));
+        card.addView(divider, dividerParams);
+
+        String titleText = versionName.isEmpty()
+                ? "Nova versão disponível"
+                : "NEXUS " + versionName + " disponível";
+        TextView title = label(titleText, 25, Color.WHITE, true);
+        title.setLineSpacing(0f, 1.06f);
+        card.addView(title);
+
+        TextView official = label("ATUALIZAÇÃO OFICIAL • NEXUS", 10, Color.parseColor("#1DE7F5"), true);
+        official.setLetterSpacing(0.10f);
+        LinearLayout.LayoutParams officialParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        officialParams.setMargins(0, dp(10), 0, dp(14));
+        card.addView(official, officialParams);
+
+        TextView intro = label("Uma atualização oficial do NEXUS está disponível.", 16,
+                Color.parseColor("#EEF5FA"), false);
+        intro.setLineSpacing(dp(2), 1.08f);
+        card.addView(intro);
+
+        String cleanNotes = notes == null ? "" : notes.trim();
+        if (!cleanNotes.isEmpty()) {
+            TextView noteView = label(cleanNotes, 15, Color.parseColor("#E4EDF4"), false);
+            noteView.setLineSpacing(dp(2), 1.10f);
+            LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            noteParams.setMargins(0, dp(15), 0, 0);
+            card.addView(noteView, noteParams);
+        }
+
+        TextView provenance = label("Este aviso foi gerado pelo próprio aplicativo NEXUS. A atualização é validada antes da instalação.",
+                12, Color.parseColor("#8EA6B7"), false);
+        provenance.setLineSpacing(dp(1), 1.10f);
+        LinearLayout.LayoutParams provenanceParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        provenanceParams.setMargins(0, dp(16), 0, 0);
+        card.addView(provenance, provenanceParams);
+
+        TextView question = label("Deseja atualizar agora?", 16, Color.WHITE, true);
+        LinearLayout.LayoutParams questionParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        questionParams.setMargins(0, dp(20), 0, dp(18));
+        card.addView(question, questionParams);
+
+        LinearLayout buttons = new LinearLayout(activity);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.CENTER);
+
+        TextView later = actionButton("AGORA NÃO", false);
+        later.setOnClickListener(v -> dialog.dismiss());
+        LinearLayout.LayoutParams laterParams = new LinearLayout.LayoutParams(0, dp(54), 1f);
+        laterParams.setMarginEnd(dp(8));
+        buttons.addView(later, laterParams);
+
+        TextView update = actionButton("ATUALIZAR", true);
+        update.setOnClickListener(v -> {
+            dialog.dismiss();
+            downloadAndInstall(downloadUrl);
+        });
+        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(0, dp(54), 1f);
+        updateParams.setMarginStart(dp(8));
+        buttons.addView(update, updateParams);
+
+        card.addView(buttons);
+        dialog.setContentView(card);
+
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.dimAmount = 0.86f;
+            window.setAttributes(attrs);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
+
+        dialog.setOnShowListener(d -> {
+            Window w = dialog.getWindow();
+            if (w == null) return;
+            DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+            int maxWidth = dp(560);
+            int target = Math.min((int) (metrics.widthPixels * 0.90f), maxWidth);
+            w.setLayout(target, WindowManager.LayoutParams.WRAP_CONTENT);
+        });
+
+        dialog.show();
+    }
+
+    private TextView label(String text, int sp, int color, boolean bold) {
+        TextView view = new TextView(activity);
+        view.setText(text);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        view.setTextColor(color);
+        view.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        return view;
+    }
+
+    private TextView actionButton(String text, boolean primary) {
+        TextView button = label(text, 14, primary ? Color.parseColor("#03131B") : Color.parseColor("#B8C7D4"), true);
+        button.setGravity(Gravity.CENTER);
+        button.setAllCaps(false);
+        button.setText(text);
+        button.setClickable(true);
+        button.setFocusable(true);
+        button.setBackground(roundedBackground(
+                primary ? "#38D7F4" : "#1B2737",
+                15,
+                primary ? "#67EDFF" : "#405166",
+                1));
+        return button;
+    }
+
+    private GradientDrawable roundedBackground(String fill, int radiusDp, String stroke, int strokeDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(Color.parseColor(fill));
+        drawable.setCornerRadius(dp(radiusDp));
+        if (stroke != null && !stroke.isEmpty() && strokeDp > 0) {
+            drawable.setStroke(dp(strokeDp), Color.parseColor(stroke));
+        }
+        return drawable;
+    }
+
+    private int dp(int value) {
+        float density = activity.getResources().getDisplayMetrics().density;
+        return Math.round(value * density);
     }
 
     private void downloadAndInstall(String downloadUrl) {
