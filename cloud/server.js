@@ -3174,19 +3174,15 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
     return true;
   }
 
-  // A resposta real da IQ para esta conta não inclui os pares REGULARES de FX
-  // nos catálogos binary/turbo/blitz/digital, embora os candles nativos M1/M5
-  // desses mesmos active_ids continuem chegando ao vivo. Nessa situação o
-  // catálogo não pode ser usado como prova de "fechado", pois ele simplesmente
-  // não representa esse mercado. O feed nativo recente volta a ser a autoridade
-  // operacional do REGULAR, como já era no motor estável anterior.
+  // REGULAR: o feed nativo recente é a autoridade operacional.
+  // A IQ pode listar o ativo no catálogo com produto indisponível/sem payout
+  // para esta conta e ainda entregar candles regulares M1/M5 normalmente.
+  // Como feedFresh já foi validado acima, não transforme esse catálogo parcial
+  // em 0 PARES no Radar.
   if(!m.isOtc){
-    const hasCatalogueEvidence=products.some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
-    if(!hasCatalogueEvidence){
-      m.availableInstrumentTypes=["regular-live-feed"];
-      m.preferredInstrumentType="regular-live-feed";
-      return true;
-    }
+    m.availableInstrumentTypes=["regular-live-feed"];
+    m.preferredInstrumentType="regular-live-feed";
+    return true;
   }
 
   return false;
