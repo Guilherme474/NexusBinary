@@ -31,5 +31,9 @@ jobs:
           node --check test-server.cjs
           node --check web-gateway.js
           node --check ws-error-guard.js
+          node --check device-proof.js
+          node --check test-device-proof.cjs
+      - name: Device proof regression suite
+        run: node test-device-proof.cjs
       - name: Engine regression suite
         run: npm test

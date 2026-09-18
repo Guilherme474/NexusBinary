@@ -182,12 +182,15 @@ run(`{
 }`);
 
 // History clearing is timeframe scoped and preserves active IDs.
+// Isolate the fake daily-history store from records produced by earlier engine cases.
 run(`{
+  const date=saoPauloDateKey(testTime-1000);
+  const dailyFile=dailyHistoryFile(date);
+  if(dailyFile&&fs.existsSync(dailyFile))fs.unlinkSync(dailyFile);
   history=[
     {id:'m1-old',timeframe:'M1',direct:{timeframe:'M1',entryAt:testTime-1000},result:'WIN_DIRECT',profileKey:'M1:OTC'},
     {id:'m5-old',timeframe:'M5',direct:{timeframe:'M5',entryAt:testTime-1000},result:'LOSS',profileKey:'M5:OTC'}
   ];
-  const date=saoPauloDateKey(testTime-1000);
   const out=clearHistoryByTimeframe(date,'M1');
   assert.equal(out.removed,1);
   assert.equal(history.some(x=>x.id==='m1-old'),false);

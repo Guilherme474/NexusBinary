@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import re
 import shutil
+import subprocess
 import sys
 
 root = Path(sys.argv[1] if len(sys.argv) > 1 else "NexusBinary_v6_7_46")
@@ -19,8 +20,8 @@ for p in (java_dir, manifest, gradle, proguard, main, identity, index_html):
     if not p.exists():
         raise SystemExit(f"Arquivo esperado ausente: {p}")
 
-version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.53")
-version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "109")
+version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.54")
+version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "110")
 cert_sha = os.getenv("NEXUS_CERT_SHA256", "").replace(":", "").strip().upper()
 if not re.fullmatch(r"[A-F0-9]{64}", cert_sha):
     raise SystemExit("NEXUS_CERT_SHA256 inválido ou ausente")
@@ -171,16 +172,22 @@ if "AndroidKeyStore" not in identity_text or "PURPOSE_SIGN" not in identity_text
 
 # 2, 5 e 7: classes de integridade/runtime e atualizador autenticado.
 overlay = Path("apk-security")
-for name in ("NexusAppIntegrity.java", "NexusRuntimeGuard.java", "NexusUpdateManager.java"):
+for name in ("NexusAppIntegrity.java", "NexusRuntimeGuard.java", "NexusUpdateManager.java", "NexusRequestSigner.java"):
     source = overlay / name
     if not source.exists():
         raise SystemExit(f"Overlay de segurança ausente: {source}")
     shutil.copy2(source, java_dir / name)
 
+# 8,5+: prova criptográfica por aparelho nas rotas móveis. O patch mantém o item 8 de rede intocado.
+patcher = Path("scripts/patch-cloud-device-proof.py")
+if not patcher.exists():
+    raise SystemExit(f"Patch de device proof ausente: {patcher}")
+subprocess.run([sys.executable, str(patcher), str(root)], check=True)
+
 # 6: regras mínimas para manter a ponte JS e serviços chamados por reflexão/manifest.
 rules = proguard.read_text(encoding="utf-8")
 extra = """
-# NEXUS v6.7.53 security hardening
+# NEXUS v6.7.54 security hardening
 -keepattributes *Annotation*
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
@@ -188,7 +195,7 @@ extra = """
 -keep class com.nexus.binarysignals.MainActivity$NexusBridge { *; }
 -keep class com.nexus.binarysignals.NexusFirebaseMessagingService { *; }
 """
-if "NEXUS v6.7.53 security hardening" not in rules:
+if "NEXUS v6.7.54 security hardening" not in rules:
     proguard.write_text(rules.rstrip() + "\n" + extra, encoding="utf-8")
 
 checks = {
@@ -203,6 +210,9 @@ checks = {
     "r8": "minifyEnabled true" in gradle.read_text(encoding="utf-8"),
     "signed_update": "fetchAndVerifyProof" in (java_dir / "NexusUpdateManager.java").read_text(encoding="utf-8")
                      and "hasOfficialPackageSignature" in (java_dir / "NexusUpdateManager.java").read_text(encoding="utf-8"),
+    "device_request_proof": "NexusRequestSigner" in (java_dir / "CloudClient.java").read_text(encoding="utf-8")
+                            and "/mobile-api/user-snapshot" in (java_dir / "CloudClient.java").read_text(encoding="utf-8")
+                            and (java_dir / "NexusRequestSigner.java").exists(),
     "item8_unchanged": 'android:networkSecurityConfig=' not in manifest.read_text(encoding="utf-8"),
 }
 if not all(checks.values()):

@@ -3,7 +3,7 @@ name: Build NEXUS Signed APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main, security/apk-hardening-v6.7.53 ]
+    branches: [ main, security/device-binding-v6.7.54 ]
   pull_request:
     branches: [ main ]
 
@@ -58,11 +58,11 @@ jobs:
           unzip -q NexusBinary_v6_7_46_Project.zip
           test -d NexusBinary_v6_7_46 || { echo "Pasta NexusBinary_v6_7_46 não encontrada"; exit 1; }
 
-      - name: Aplicar hardening dos itens 1 a 7
+      - name: Aplicar hardening dos itens 1 a 7 e device proof
         shell: bash
         env:
-          NEXUS_SECURE_VERSION_NAME: "6.7.53"
-          NEXUS_SECURE_VERSION_CODE: "109"
+          NEXUS_SECURE_VERSION_NAME: "6.7.54"
+          NEXUS_SECURE_VERSION_CODE: "110"
         run: |
           python3 scripts/harden-apk.py NexusBinary_v6_7_46
           grep -q 'isTrustedWebUrl' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
@@ -75,6 +75,9 @@ jobs:
           grep -q 'minifyEnabled true' NexusBinary_v6_7_46/app/build.gradle
           grep -q 'fetchAndVerifyProof' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
           grep -q 'hasOfficialPackageSignature' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
+          grep -q 'NexusRequestSigner' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
+          grep -q '/mobile-api/user-snapshot' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
+          grep -q 'X-NEXUS-Request-Signature' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusRequestSigner.java
           ! grep -q 'android:networkSecurityConfig=' NexusBinary_v6_7_46/app/src/main/AndroidManifest.xml
           grep -q '"/api/' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
 
@@ -99,39 +102,39 @@ jobs:
         run: |
           APK_PATH=$(find NexusBinary_v6_7_46/app/build/outputs/apk -type f -name "*.apk" | head -1)
           test -n "$APK_PATH" || { echo "Nenhum APK encontrado"; exit 1; }
-          cp "$APK_PATH" NEXUS-Binary-v6.7.53.apk
-          test -s NEXUS-Binary-v6.7.53.apk
+          cp "$APK_PATH" NEXUS-Binary-v6.7.54.apk
+          test -s NEXUS-Binary-v6.7.54.apk
 
-          APK_SHA=$(sha256sum NEXUS-Binary-v6.7.53.apk | awk '{print $1}')
+          APK_SHA=$(sha256sum NEXUS-Binary-v6.7.54.apk | awk '{print $1}')
           test -n "$APK_SHA" || exit 1
-          printf '%s' "$APK_SHA" > NEXUS-Binary-v6.7.53.apk.sha256
+          printf '%s' "$APK_SHA" > NEXUS-Binary-v6.7.54.apk.sha256
 
           javac scripts/SignUpdate.java
-          java -cp scripts SignUpdate             "$GITHUB_WORKSPACE/nexus-release.jks"             "$NEXUS_KEYSTORE_PASSWORD"             nexus             NEXUS-Binary-v6.7.53.apk.sha256             NEXUS-Binary-v6.7.53.apk.sha256.sig
+          java -cp scripts SignUpdate             "$GITHUB_WORKSPACE/nexus-release.jks"             "$NEXUS_KEYSTORE_PASSWORD"             nexus             NEXUS-Binary-v6.7.54.apk.sha256             NEXUS-Binary-v6.7.54.apk.sha256.sig
 
-          test -s NEXUS-Binary-v6.7.53.apk.sha256
-          test -s NEXUS-Binary-v6.7.53.apk.sha256.sig
+          test -s NEXUS-Binary-v6.7.54.apk.sha256
+          test -s NEXUS-Binary-v6.7.54.apk.sha256.sig
 
       - name: Verificar assinatura do APK
         shell: bash
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -n "$APKSIGNER" || { echo "apksigner não encontrado"; exit 1; }
-          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.53.apk
+          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.54.apk
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-Binary-v6.7.53-SIGNED
+          name: NEXUS-Binary-v6.7.54-SIGNED
           path: |
-            NEXUS-Binary-v6.7.53.apk
-            NEXUS-Binary-v6.7.53.apk.sha256
-            NEXUS-Binary-v6.7.53.apk.sha256.sig
+            NEXUS-Binary-v6.7.54.apk
+            NEXUS-Binary-v6.7.54.apk.sha256
+            NEXUS-Binary-v6.7.54.apk.sha256.sig
           if-no-files-found: error
           retention-days: 30
 
       - name: Reportar validação de segurança
-        if: always() && github.ref_name == 'security/apk-hardening-v6.7.53'
+        if: always() && github.event_name == 'pull_request'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,4 +142,4 @@ jobs:
         shell: bash
         run: |
           FAILED_STEPS=$(gh api "repos/${{ github.repository }}/actions/runs/${GITHUB_RUN_ID}/jobs" --jq '[.jobs[].steps[] | select(.conclusion=="failure") | .name] | join(", ")' 2>/dev/null || true)
-          gh pr comment 1 --repo "${{ github.repository }}" --body "NEXUS_SECURITY_BUILD ${GITHUB_SHA} ${BUILD_STATUS} | failed_steps: ${FAILED_STEPS:-none}"
+          gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body "NEXUS_SECURITY_BUILD ${GITHUB_SHA} ${BUILD_STATUS} | failed_steps: ${FAILED_STEPS:-none}"
