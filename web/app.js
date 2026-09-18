@@ -2314,15 +2314,19 @@ function accessInitFirebase(){
             setTimeout(()=>syncCloudStrategy(),120);
             nexusStartCloudTokenRefresh(user);
           }catch(e){}
-          const isAdmin=await nexusRefreshAdmin(user);
+          const cachedAdmin=localStorage.getItem('nexusAdminV1')==='1';
           const t=accessTrial();
+          const cachedSession=localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt);
+          if(cachedAdmin||cachedSession){
+            accessUnlock({silent:true});
+            void nexusRefreshAdmin(user);
+            return;
+          }
+          const isAdmin=await nexusRefreshAdmin(user);
           if(isAdmin){accessUnlock({silent:true});return}
           try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}
-          if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});
-          else{
-            accessPauseCloud();accessSetGate(true);accessSetAuthPending(false);
-            accessFinishBootVisual({hideGate:false});
-          }
+          accessPauseCloud();accessSetGate(true);accessSetAuthPending(false);
+          accessFinishBootVisual({hideGate:false});
         }else{
           try{if(window.NexusAndroid&&typeof NexusAndroid.setCloudAuthToken==='function')NexusAndroid.setCloudAuthToken('')}catch(e){}
           nexusIsAdmin=false;window.NEXUS_IS_ADMIN=false;localStorage.removeItem('nexusAdminV1');
