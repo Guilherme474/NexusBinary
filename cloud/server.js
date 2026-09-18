@@ -747,6 +747,7 @@ let metaTimer = null;
 let reconnectAttempt = 0;
 let scanWatchdog = null;
 let lastLiveCandleAt = 0;
+let lastRegularCandleAt = 0;
 let lastForcedReconnectAt = 0;
 let lastOperationHistoryRequestAt = 0;
 
@@ -2958,6 +2959,13 @@ function scanEngineTick() {
     forceIqReconnect("live_candle_feed_stale");
     return;
   }
+  // OTC pode continuar entregando candles e mascarar a queda exclusiva do
+  // Mercado regular. Vigia o feed regular separadamente e refaz a sessão
+  // quando todos os pares regulares deixam de atualizar.
+  if (lastRegularCandleAt > 0 && now() - lastRegularCandleAt > FEED_STALE_MS) {
+    forceIqReconnect("regular_candle_feed_stale");
+    return;
+  }
 
   const boundary = currentStrategyBoundary();
   if (boundary <= 0) return;
@@ -3338,6 +3346,7 @@ function handleLiveCandle(msg) {
   if (!c) return;
 
   lastLiveCandleAt = now();
+  if (!market[asset]?.isOtc) lastRegularCandleAt = lastLiveCandleAt;
 
   if (isM5Candle) upsertM5Candle(asset, c);
   else upsertCandle(asset, c);
