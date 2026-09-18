@@ -14,14 +14,15 @@ gradle = app / "build.gradle"
 proguard = app / "proguard-rules.pro"
 main = java_dir / "MainActivity.java"
 identity = java_dir / "NexusDeviceIdentity.java"
-index_html = app / "src/main/assets/index.html"
+assets_dir = app / "src/main/assets"
+index_html = assets_dir / "index.html"
 
 for p in (java_dir, manifest, gradle, proguard, main, identity, index_html):
     if not p.exists():
         raise SystemExit(f"Arquivo esperado ausente: {p}")
 
-version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.58")
-version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "6758")
+version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.59")
+version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "6759")
 try:
     numeric_version_code = int(version_code)
 except ValueError:
@@ -60,6 +61,23 @@ if "import android.net.Uri;" not in t:
     t = t.replace("import android.graphics.Color;", "import android.graphics.Color;\nimport android.net.Uri;")
 if "import android.webkit.WebResourceRequest;" not in t:
     t = t.replace("import android.webkit.JavascriptInterface;", "import android.webkit.JavascriptInterface;\nimport android.webkit.WebResourceRequest;")
+
+admin_imports = [
+    "import java.io.BufferedReader;",
+    "import java.io.InputStream;",
+    "import java.io.InputStreamReader;",
+    "import java.io.OutputStream;",
+    "import java.net.HttpURLConnection;",
+    "import java.net.URL;",
+    "import java.nio.charset.StandardCharsets;",
+    "import java.util.UUID;",
+]
+if any(x not in t for x in admin_imports):
+    anchor = "import com.google.firebase.messaging.FirebaseMessaging;"
+    if anchor not in t:
+        raise SystemExit("Âncora de imports Firebase ausente")
+    missing = "\n".join(x for x in admin_imports if x not in t)
+    t = t.replace(anchor, anchor + "\n\n" + missing, 1)
 
 if "NexusAppIntegrity.isSignatureValid" not in t:
     t = t.replace(
@@ -159,6 +177,80 @@ if "finishAndRemoveTask();" not in t[t.find("protected void onResume()"):t.find(
         raise SystemExit("onResume não encontrado")
     t = t.replace(resume_old, resume_new, 1)
 
+# Restaura a ponte administrativa da v6.7.52 sem ampliar acesso:
+# o endpoint continua validando Firebase + ADMIN no servidor.
+if "private volatile String firebaseIdToken" not in t:
+    field_anchor = "        private final CloudClient cloudClient;\n"
+    if field_anchor not in t:
+        raise SystemExit("Campo CloudClient da NexusBridge não encontrado")
+    t = t.replace(field_anchor, field_anchor + '        private volatile String firebaseIdToken = "";\n', 1)
+
+token_anchor = '            String token = firebaseIdToken == null ? "" : firebaseIdToken.trim();\n'
+if token_anchor in t and "this.firebaseIdToken = token;" not in t:
+    t = t.replace(token_anchor, token_anchor + "            this.firebaseIdToken = token;\n", 1)
+
+admin_bridge_anchor = '''        @JavascriptInterface
+        public void setPushEnabled(boolean enabled) {'''
+admin_bridge_methods = '''        @JavascriptInterface
+        public String getAdminOverview() {
+            return cloudRequest("/web-api/admin/overview", "GET", null);
+        }
+
+        @JavascriptInterface
+        public String getAdminAccounts() {
+            return cloudRequest("/web-api/admin/accounts", "GET", null);
+        }
+
+        private String cloudRequest(String path, String method, String body) {
+            if (firebaseIdToken == null || firebaseIdToken.isEmpty()) {
+                return "{\\\"ok\\\":false,\\\"error\\\":\\\"firebase_token_required\\\"}";
+            }
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(BuildConfig.NEXUS_CLOUD_URL + path);
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(15000);
+                connection.setRequestMethod(method);
+                connection.setRequestProperty("Authorization", "Bearer " + firebaseIdToken);
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("Cache-Control", "no-store");
+                connection.setRequestProperty("X-Request-Id", UUID.randomUUID().toString());
+                if (body != null) {
+                    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                    connection.setDoOutput(true);
+                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    connection.setFixedLengthStreamingMode(bytes.length);
+                    try (OutputStream output = connection.getOutputStream()) {
+                        output.write(bytes);
+                    }
+                }
+                int code = connection.getResponseCode();
+                InputStream input = code >= 200 && code < 400 ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder out = new StringBuilder();
+                if (input != null) {
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) out.append(line);
+                    }
+                }
+                String result = out.toString().trim();
+                return result.isEmpty()
+                        ? "{\\\"ok\\\":" + (code >= 200 && code < 300 ? "true" : "false") + ",\\\"http\\\":" + code + "}"
+                        : result;
+            } catch (Exception e) {
+                return "{\\\"ok\\\":false,\\\"error\\\":\\\"network\\\"}";
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }
+
+'''
+if "public String getAdminAccounts()" not in t:
+    if admin_bridge_anchor not in t:
+        raise SystemExit("Âncora setPushEnabled da NexusBridge ausente")
+    t = t.replace(admin_bridge_anchor, admin_bridge_methods + admin_bridge_anchor, 1)
+
 main.write_text(t, encoding="utf-8")
 
 # Impede iframes/objects de terceiros de herdarem acesso ao JavascriptInterface.
@@ -169,6 +261,15 @@ if csp not in h:
         h = h.replace("<head>", "<head>\n  " + csp, 1)
     else:
         raise SystemExit("<head> não encontrado")
+admin_ui_source = Path("apk-security/admin-accounts.js")
+if not admin_ui_source.exists():
+    raise SystemExit("Módulo admin-accounts.js ausente")
+shutil.copy2(admin_ui_source, assets_dir / "admin-accounts.js")
+admin_script = f'<script src="admin-accounts.js?v={version_code}"></script>'
+if admin_script not in h:
+    if "</body>" not in h:
+        raise SystemExit("</body> não encontrado para módulo administrativo")
+    h = h.replace("</body>", admin_script + "\n</body>", 1)
 index_html.write_text(h, encoding="utf-8")
 
 # 4: a identidade criptográfica já existente precisa permanecer no Android Keystore.
@@ -193,7 +294,7 @@ subprocess.run([sys.executable, str(patcher), str(root)], check=True)
 # 6: regras mínimas para manter a ponte JS e serviços chamados por reflexão/manifest.
 rules = proguard.read_text(encoding="utf-8")
 extra = """
-# NEXUS v6.7.58 security hardening
+# NEXUS v6.7.59 security hardening
 -keepattributes *Annotation*
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
@@ -201,7 +302,7 @@ extra = """
 -keep class com.nexus.binarysignals.MainActivity$NexusBridge { *; }
 -keep class com.nexus.binarysignals.NexusFirebaseMessagingService { *; }
 """
-if "NEXUS v6.7.58 security hardening" not in rules:
+if "NEXUS v6.7.59 security hardening" not in rules:
     proguard.write_text(rules.rstrip() + "\n" + extra, encoding="utf-8")
 
 checks = {
@@ -219,6 +320,10 @@ checks = {
     "device_request_proof": "NexusRequestSigner" in (java_dir / "CloudClient.java").read_text(encoding="utf-8")
                             and "/mobile-api/user-snapshot" in (java_dir / "CloudClient.java").read_text(encoding="utf-8")
                             and (java_dir / "NexusRequestSigner.java").exists(),
+    "admin_commercial_ui": (assets_dir / "admin-accounts.js").exists()
+                           and "admin-accounts.js" in index_html.read_text(encoding="utf-8")
+                           and "getAdminAccounts()" in main.read_text(encoding="utf-8")
+                           and "/web-api/admin/accounts" in main.read_text(encoding="utf-8"),
     "item8_unchanged": 'android:networkSecurityConfig=' not in manifest.read_text(encoding="utf-8"),
 }
 if not all(checks.values()):
