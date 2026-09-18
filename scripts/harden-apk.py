@@ -203,6 +203,7 @@ checks = {
     "r8": "minifyEnabled true" in gradle.read_text(encoding="utf-8"),
     "signed_update": "fetchAndVerifyProof" in (java_dir / "NexusUpdateManager.java").read_text(encoding="utf-8")
                      and "hasOfficialPackageSignature" in (java_dir / "NexusUpdateManager.java").read_text(encoding="utf-8"),
+    "item8_unchanged": 'android:networkSecurityConfig=' not in manifest.read_text(encoding="utf-8"),
 }
 if not all(checks.values()):
     raise SystemExit(f"Hardening incompleto: {checks}")
