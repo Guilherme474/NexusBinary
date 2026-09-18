@@ -46,7 +46,9 @@ if "NEXUS_CERT_SHA256" not in g:
 else:
     g = re.sub(r'(?m)^\s*buildConfigField\s+"String",\s*"NEXUS_CERT_SHA256".*$', cert_line, g)
 g = g.replace("minifyEnabled false", "minifyEnabled true\n            shrinkResources true\n            debuggable false")
-g = g.replace("https://nexusbinary-production.up.railway.app", "https://nexusbinary.up.railway.app")
+# O APK usa o backend Cloud dedicado. O domínio nexusbinary.up.railway.app é a Web/PWA.
+# Não substituir o endpoint do Cloud pelo domínio público do site.
+g = g.replace("https://nexusbinary.up.railway.app", "https://nexusbinary-production.up.railway.app")
 gradle.write_text(g, encoding="utf-8")
 
 m = manifest.read_text(encoding="utf-8")
