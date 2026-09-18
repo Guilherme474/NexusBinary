@@ -21,5 +21,14 @@ jobs:
        NEXUS_KEYSTORE_PATH: "${{ github.workspace }}/nexus-release.jks"
        NEXUS_KEYSTORE_PASSWORD: "${{ secrets.NEXUS_KEYSTORE_PASSWORD }}"
      run: cd v2/android && gradle :app:assembleRelease
+   - name: Verify signed APK identity
+     run: |
+       APK=$(find v2/android/app/build/outputs/apk/release -name '*.apk' | head -1)
+       test -n "$APK"
+       $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs "$APK"
+       $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | tee /tmp/badging.txt
+       grep -q "package: name='com.nexus.binarysignals'" /tmp/badging.txt
+       grep -q "versionCode='7000'" /tmp/badging.txt
+       grep -q "versionName='7.0.0'" /tmp/badging.txt
    - uses: actions/upload-artifact@v4
      with: {name: NEXUS-V2-v7.0.0-SIGNED, path: v2/android/app/build/outputs/apk/release/*.apk}
