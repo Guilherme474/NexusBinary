@@ -3297,10 +3297,13 @@ function assetTradeabilityDiagnostic(asset, timeframe = "M1", { coverRecovery = 
   }
 
   if(!result.isOtc){
-    result.usable=true;
-    result.reason="regular_live_feed_fallback";
-    result.availableInstrumentTypes=["regular-live-feed"];
-    return result;
+    const hasCatalogueEvidence=products.some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
+    if(!hasCatalogueEvidence){
+      result.usable=true;
+      result.reason="regular_live_feed_fallback";
+      result.availableInstrumentTypes=["regular-live-feed"];
+      return result;
+    }
   }
 
   const reasons = result.products.map(p => p.reason);
