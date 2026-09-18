@@ -1,0 +1,27 @@
+name: Inspect CloudClient config flow
+
+on:
+  push:
+    branches: [ fix/config-device-proof-race-v6.7.56 ]
+    paths:
+      - '.github/workflows/inspect-cloudclient.yml'
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show CloudClient config flow
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q NexusBinary_v6_7_46_Project.zip
+          F=NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
+          grep -n -E 'postConfig|saveUserConfig|setConfig|requestConfig|user-config|api/config' "$F" || true
+          echo '--- CONTEXT ---'
+          LINE=$(grep -n 'postConfig' "$F" | head -1 | cut -d: -f1 || true)
+          if [ -n "$LINE" ]; then
+            START=$((LINE-35)); [ "$START" -lt 1 ] && START=1
+            END=$((LINE+120))
+            sed -n "${START},${END}p" "$F"
+          fi
