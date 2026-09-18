@@ -104,3 +104,12 @@ jobs:
             NEXUS-Binary-v6.7.53.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Reportar validação de segurança
+        if: always() && github.ref_name == 'security/apk-hardening-v6.7.53'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_STATUS: ${{ job.status }}
+        shell: bash
+        run: |
+          gh pr comment 1 --repo "${{ github.repository }}" --body "NEXUS_SECURITY_BUILD ${GITHUB_SHA} ${BUILD_STATUS}"
