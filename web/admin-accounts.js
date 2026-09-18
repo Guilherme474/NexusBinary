@@ -53,6 +53,9 @@
       else card.appendChild(row);
     }
 
+    if(panel&&!panel.isConnected)panel=null;
+    const existing=[...document.querySelectorAll('.nexus-admin-users')];
+    if(existing.length){panel=existing[0];existing.slice(1).forEach(el=>el.remove());summary=panel.querySelector('.nexus-admin-summary');list=panel.querySelector('.nexus-admin-list');}
     if(!panel){
       panel=document.createElement('div');
       panel.className='nexus-admin-users';
