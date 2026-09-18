@@ -2300,7 +2300,15 @@ function accessInitFirebase(){
     if(!firebase.apps.length)firebase.initializeApp(cfg);
     nexusFirebaseAuth=firebase.auth();
     nexusFirebaseDb=firebase.firestore();
+    let nexusAuthBootResolved=false;
+    const nexusAuthBootGuard=setTimeout(()=>{
+      if(nexusAuthBootResolved)return;
+      nexusAuthReady=true;
+      accessSetAuthPending(false);
+      accessFinishBootVisual({hideGate:false});
+    },5000);
     nexusFirebaseAuth.onAuthStateChanged(async user=>{
+      nexusAuthBootResolved=true;clearTimeout(nexusAuthBootGuard);
       nexusAuthReady=true;
       try{
         if(user){
