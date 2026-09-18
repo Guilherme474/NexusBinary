@@ -73,14 +73,12 @@ if "WebView.setWebContentsDebuggingEnabled(false);" not in t:
         1,
     )
 
-client_old = '''        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                super.onPageFinished(view, url);
-                // v6.5.6: o NEXUS Cloud sÃ³ inicia depois que a camada de acesso libera o app.
-                // Isso deixa o fluxo pronto para Firebase/licenciamento sem expor o feed antes do login.
-            }
-        });'''
+client_pattern = re.compile(
+    r'        webView\\.setWebViewClient\\(new WebViewClient\\(\\) \\{.*?'
+    r'        \\}\\);\\n'
+    r'        webView\\.setWebChromeClient',
+    re.S,
+)
 client_new = '''        webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -99,13 +97,14 @@ client_new = '''        webView.setWebViewClient(new WebViewClient() {
                 if (!isTrustedWebUrl(url)) {
                     try { view.removeJavascriptInterface("NexusAndroid"); } catch (Exception ignored) {}
                 }
-                // v6.5.6: o NEXUS Cloud só inicia depois que a camada de acesso libera o app.
+                // NEXUS Cloud só inicia depois que a camada de acesso libera o app.
             }
-        });'''
-if client_old in t:
-    t = t.replace(client_old, client_new)
-elif "shouldOverrideUrlLoading(WebView view, WebResourceRequest request)" not in t:
-    raise SystemExit("Bloco WebViewClient esperado não encontrado")
+        });
+        webView.setWebChromeClient'''
+if "shouldOverrideUrlLoading(WebView view, WebResourceRequest request)" not in t:
+    t, count = client_pattern.subn(client_new, t, count=1)
+    if count != 1:
+        raise SystemExit("Bloco WebViewClient esperado não encontrado")
 
 helper_anchor = '''    private void createNotificationChannel() {'''
 helpers = '''    private boolean handleWebNavigation(String url) {
