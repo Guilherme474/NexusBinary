@@ -1,5 +1,5 @@
 (function(){
-  const CLOUD=location.origin;
+  const CLOUD='https://nexusbinary-production.up.railway.app';
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmt=t=>{const n=Number(t||0);return n?new Date(n).toLocaleDateString('pt-BR'):'—'};
   const parsePayload=v=>{if(v&&typeof v==='object')return v;if(typeof v==='string'){try{return JSON.parse(v)}catch(e){return null}}return null};
