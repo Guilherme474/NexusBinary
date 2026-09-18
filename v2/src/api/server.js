@@ -1,5 +1,6 @@
 import http from "node:http";import fs from "node:fs";import path from "node:path";import {fileURLToPath} from "node:url";import {URL} from "node:url";import {parseScope} from "./scope.js";import {ok,fail,historyResponse} from "./contracts.js";
 function json(res,status,body){res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"});res.end(JSON.stringify(body));}
+async function bodyJson(req){let raw="";for await(const x of req){raw+=x;if(raw.length>1048576)throw Object.assign(Error("body_too_large"),{statusCode:413});}if(!raw)return {};try{return JSON.parse(raw);}catch{throw Object.assign(Error("invalid_json"),{statusCode:400});}}
 function bearer(req){return String(req.headers.authorization||"").replace(/^Bearer\s+/i,"").trim();}
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"../.."),WEB=path.join(ROOT,"web"),SRC=path.join(ROOT,"src");
 function staticFile(urlPath){let base=WEB,rel=urlPath==="/"?"index.html":urlPath.slice(1);if(urlPath.startsWith("/src/")){base=SRC;rel=urlPath.slice(5);}const file=path.resolve(base,rel);if(file!==base&&!file.startsWith(base+path.sep))return null;try{return fs.statSync(file).isFile()?file:null;}catch{return null;}}
@@ -10,6 +11,9 @@ export function createApiServer(runtime,{port=8080,verifyToken=async()=>({sub:"d
   if(req.method==="GET"&&url.pathname==="/health")return json(res,200,ok({service:"nexus-v2",status:"online",time:Date.now()}));
   if(req.method==="GET"&&url.pathname==="/api/app-update")return json(res,200,ok(runtime.updates?.metadata?.()||{version:"2.0.0"}));
   if(url.pathname.startsWith("/api/v2/")){const user=await verifyToken(bearer(req));if(!user?.sub)return json(res,401,fail("unauthorized","Authentication required"));if(!await requireAccess(user))return json(res,403,fail("access_required","Commercial access required"));
+   if(req.method==="GET"&&url.pathname==="/api/v2/config")return json(res,200,ok(runtime.preferences.get(user.sub)));
+   if(req.method==="POST"&&url.pathname==="/api/v2/config")return json(res,200,ok(runtime.preferences.set(user.sub,await bodyJson(req))));
+   if(req.method==="GET"&&url.pathname==="/api/v2/admin/overview"){const account=runtime.accountStore.get(user.sub);if(account?.role!=="ADMIN")return json(res,403,fail("forbidden","Admin required"));return json(res,200,ok(runtime.admin.overview()));}
    if(req.method==="GET"&&url.pathname==="/api/v2/diagnostics"){const scope=parseScope(Object.fromEntries(url.searchParams));return json(res,200,ok(runtime.diagnostics.snapshot(scope)));}
    if(req.method==="GET"&&url.pathname==="/api/v2/snapshot"){const scope=parseScope(Object.fromEntries(url.searchParams));return json(res,200,ok(runtime.snapshots.snapshot({scope,date:url.searchParams.get("date")||null})));}
    if(req.method==="GET"&&url.pathname==="/api/v2/history"){const scope=parseScope(Object.fromEntries(url.searchParams));return json(res,200,historyResponse(runtime.historyStore.query({scope,date:url.searchParams.get("date")||null,offset:Number(url.searchParams.get("offset")||0),limit:Math.min(250,Number(url.searchParams.get("limit")||250))})));}
