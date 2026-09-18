@@ -5240,7 +5240,7 @@ app.get("/api/app-update", (req, res) => {
 });
 
 
-app.get("/api/state", (req, res) => {
+app.get("/api/state", requireCommercialAccess, (req, res) => {
   const m1 = engineData("M1"), m5 = engineData("M5");
   const selected = config.timeframe === "M5" ? m5 : m1;
   res.json({
@@ -5424,7 +5424,7 @@ app.post("/api/history/clear", async (req, res) => {
   res.json(clearHistoryByTimeframe(req.body?.date, req.body?.timeframe || "ALL"));
 });
 
-app.get("/api/stats", (req, res) => {
+app.get("/api/stats", requireCommercialAccess, (req, res) => {
   const date = validDateKey(req.query.date) || saoPauloDateKey();
   const rows = filterHistoryRows(rowsForDate(date), {
     timeframe: req.query.timeframe || "ALL",
@@ -5566,6 +5566,7 @@ app.get("/api/snapshot", requireCommercialAccess, serveUserSnapshot);
 
 /* Legacy global snapshot disabled: commercial data is never returned with API key alone. */
 app.get("/api/legacy-snapshot-disabled", (req,res)=>res.status(410).json({ok:false,error:"legacy_snapshot_disabled"}));
+app.get("/api/market", requireCommercialAccess, (req,res)=>res.json(market));
 
 async function saveUserConfig(req,res) {
   const user = await requireFirebaseUser(req,res);
@@ -5595,7 +5596,7 @@ async function rescanForUser(req,res) {
   } finally { leaveEngine(); }
   res.set("Cache-Control","no-store").json({ok:true,operation:engineData(prefs.timeframe,prefs).operation});
 }
-app.post("/api/rescan", rescanForUser);
+app.post("/api/rescan", requireCommercialAccess, rescanForUser);
 
 // Web and Android now use the same authenticated configuration and execution state.
 app.use("/web-api",(req,res,next)=>{
