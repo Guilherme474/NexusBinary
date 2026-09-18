@@ -17,7 +17,7 @@ if "import java.util.concurrent.atomic.AtomicBoolean;" not in t:
     t = t.replace("import java.util.concurrent.TimeUnit;", "import java.util.concurrent.TimeUnit;\nimport java.util.concurrent.atomic.AtomicBoolean;")
 
 fields_old = """    private volatile boolean accessAuthorized = false;\n    private final NexusDeviceIdentity deviceIdentity;"""
-fields_new = """    private volatile boolean accessAuthorized = false;\n    private volatile boolean deviceProofReady = false;\n    private volatile long lastDeviceProofAttemptAt = 0L;\n    private volatile String deviceProofBlockedReason = "";\n    private volatile String pendingUserConfigJson = "";\n    private final AtomicBoolean userConfigInFlight = new AtomicBoolean(false);\n    private final NexusDeviceIdentity deviceIdentity;\n    private final NexusRequestSigner requestSigner;\n    private final AtomicBoolean deviceProofEnrollmentInFlight = new AtomicBoolean(false);\n    private final CopyOnWriteArrayList<String> deviceProofCallbacks = new CopyOnWriteArrayList<>();"""
+fields_new = """    private volatile boolean accessAuthorized = false;\n    private volatile boolean deviceProofReady = false;\n    private volatile long lastDeviceProofAttemptAt = 0L;\n    private volatile String deviceProofBlockedReason = "";\n    private volatile String pendingUserConfigJson = "";\n    private final AtomicBoolean userConfigInFlight = new AtomicBoolean(false);\n    private final AtomicBoolean pollInFlight = new AtomicBoolean(false);\n    private final NexusDeviceIdentity deviceIdentity;\n    private final NexusRequestSigner requestSigner;\n    private final AtomicBoolean deviceProofEnrollmentInFlight = new AtomicBoolean(false);\n    private final CopyOnWriteArrayList<String> deviceProofCallbacks = new CopyOnWriteArrayList<>();"""
 if fields_old not in t and fields_new not in t:
     raise SystemExit("Campos esperados do CloudClient não encontrados")
 t = t.replace(fields_old, fields_new, 1)
@@ -289,11 +289,13 @@ snapshot_new = '''    private Request snapshotRequest(boolean ignoredFallback) t
     }
 
     private void pollScheduledSafe() {
+        if (!pollInFlight.compareAndSet(false, true)) return;
         try {
             pollSafe();
         } catch (RuntimeException ignored) {
-            // scheduleWithFixedDelay cancela execuções futuras se a tarefa lançar.
-            // Mantém o loop vivo; a próxima rodada tenta sincronizar novamente.
+            // Mantém o loop vivo sem criar uma segunda sincronização concorrente.
+        } finally {
+            pollInFlight.set(false);
         }
     }
 
@@ -402,7 +404,10 @@ t = t.replace(
             ensureDeviceProof(null, false);
             return;
         }
-        pollSafe();
+        if (pollInFlight.compareAndSet(false, true)) {
+            try { pollSafe(); }
+            finally { pollInFlight.set(false); }
+        }
     }''')
 
 post_user_config_pat = re.compile(r"    private void postUserConfig\(String jsonBody\) \{.*?\n    \}\n\n    private void postConfig", re.S)
@@ -480,6 +485,7 @@ if count != 1:
 checks = {
     "signer_interceptor": ".addInterceptor(requestSigner)" in t,
     "proof_enrollment": "/mobile-api/device-proof/challenge" in t and "/mobile-api/device-proof/activate" in t,
+    "snapshot_consumer_preserved": "private boolean consumeSnapshot" in t,
     "secure_snapshot": "/mobile-api/user-snapshot" in t and 'BuildConfig.NEXUS_CLOUD_URL + "/api/snapshot' not in t,
     "secure_history": "/mobile-api/history?" in t,
     "secure_config": "/mobile-api/config" in t,
