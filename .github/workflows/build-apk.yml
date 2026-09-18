@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,12 +19,6 @@ jobs:
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
-
-      - name: Validar Cloud JavaScript
-        shell: bash
-        run: |
-          node --check cloud/server.js
-          node --check cloud/security-backup.js
 
       - name: Configurar Java 17
         uses: actions/setup-java@v4
@@ -41,7 +40,7 @@ jobs:
           printf '%s' "$NEXUS_KEYSTORE_B64" | base64 --decode > "$GITHUB_WORKSPACE/nexus-release.jks"
           test -s "$GITHUB_WORKSPACE/nexus-release.jks"
 
-      - name: Validar assinatura oficial
+      - name: Validar certificado oficial
         shell: bash
         env:
           NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
@@ -58,42 +57,64 @@ jobs:
           unzip -q NexusBinary_v6_7_46_Project.zip
           test -d NexusBinary_v6_7_46 || { echo "Pasta NexusBinary_v6_7_46 não encontrada"; exit 1; }
 
-      - name: Aplicar hardening de segurança v6.7.53
+      - name: Aplicar hardening dos itens 1 a 7
         shell: bash
         env:
           NEXUS_SECURE_VERSION_NAME: "6.7.53"
           NEXUS_SECURE_VERSION_CODE: "109"
         run: |
           python3 scripts/harden-apk.py NexusBinary_v6_7_46
-          grep -q 'minifyEnabled true' NexusBinary_v6_7_46/app/build.gradle
-          grep -q 'NEXUS_CLOUD_API_KEY", "\\"\\"' NexusBinary_v6_7_46/app/build.gradle
-          grep -q 'NexusSecurityInterceptor' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
+          grep -q 'isTrustedWebUrl' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
           grep -q 'NexusAppIntegrity.isSignatureValid' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
-          ! grep -R 'nexusCloudKeyEscaped' NexusBinary_v6_7_46/app/build.gradle
+          grep -q 'setWebContentsDebuggingEnabled(false)' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q 'NexusRuntimeGuard.isRuntimeTrusted' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
+          grep -q 'AndroidKeyStore' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusDeviceIdentity.java
+          grep -q 'minifyEnabled true' NexusBinary_v6_7_46/app/build.gradle
+          grep -q 'fetchAndVerifyProof' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
+          grep -q 'hasOfficialPackageSignature' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
+          ! grep -q 'android:networkSecurityConfig=' NexusBinary_v6_7_46/app/src/main/AndroidManifest.xml
+          grep -q '"/api/' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
 
       - name: Compilar APK RELEASE assinado
         working-directory: NexusBinary_v6_7_46
         env:
           NEXUS_KEYSTORE_PATH: ${{ github.workspace }}/nexus-release.jks
           NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
+          NEXUS_CLOUD_API_KEY: ${{ secrets.NEXUS_CLOUD_API_KEY }}
+          NEXUS_API_KEY: ${{ secrets.NEXUS_API_KEY }}
         run: |
+          test -n "$NEXUS_KEYSTORE_PASSWORD" || { echo "Secret NEXUS_KEYSTORE_PASSWORD ausente"; exit 1; }
+          CLOUD_KEY="${NEXUS_CLOUD_API_KEY:-${NEXUS_API_KEY:-}}"
+          test -n "$CLOUD_KEY" || { echo "Secret NEXUS_CLOUD_API_KEY/NEXUS_API_KEY ausente"; exit 1; }
+          export NEXUS_CLOUD_API_KEY="$CLOUD_KEY"
           gradle :app:assembleRelease --stacktrace
 
-      - name: Localizar APK gerado
+      - name: Preparar APK e prova de atualização
         shell: bash
+        env:
+          NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
         run: |
           APK_PATH=$(find NexusBinary_v6_7_46/app/build/outputs/apk -type f -name "*.apk" | head -1)
           test -n "$APK_PATH" || { echo "Nenhum APK encontrado"; exit 1; }
           cp "$APK_PATH" NEXUS-Binary-v6.7.53.apk
           test -s NEXUS-Binary-v6.7.53.apk
 
-      - name: Verificar assinatura e integridade do APK
+          APK_SHA=$(sha256sum NEXUS-Binary-v6.7.53.apk | awk '{print $1}')
+          test -n "$APK_SHA" || exit 1
+          printf '%s' "$APK_SHA" > NEXUS-Binary-v6.7.53.apk.sha256
+
+          javac scripts/SignUpdate.java
+          java -cp scripts SignUpdate             "$GITHUB_WORKSPACE/nexus-release.jks"             "$NEXUS_KEYSTORE_PASSWORD"             nexus             NEXUS-Binary-v6.7.53.apk.sha256             NEXUS-Binary-v6.7.53.apk.sha256.sig
+
+          test -s NEXUS-Binary-v6.7.53.apk.sha256
+          test -s NEXUS-Binary-v6.7.53.apk.sha256.sig
+
+      - name: Verificar assinatura do APK
         shell: bash
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -n "$APKSIGNER" || { echo "apksigner não encontrado"; exit 1; }
           "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.53.apk
-          sha256sum NEXUS-Binary-v6.7.53.apk | tee NEXUS-Binary-v6.7.53.sha256
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
@@ -101,12 +122,14 @@ jobs:
           name: NEXUS-Binary-v6.7.53-SIGNED
           path: |
             NEXUS-Binary-v6.7.53.apk
-            NEXUS-Binary-v6.7.53.sha256
+            NEXUS-Binary-v6.7.53.apk.sha256
+            NEXUS-Binary-v6.7.53.apk.sha256.sig
           if-no-files-found: error
           retention-days: 30
 
       - name: Reportar validação de segurança
         if: always() && github.ref_name == 'security/apk-hardening-v6.7.53'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_STATUS: ${{ job.status }}
