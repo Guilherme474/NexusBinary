@@ -1,0 +1,3 @@
+import test from "node:test";import assert from "node:assert/strict";import {ScopeController} from "../src/client/scope-controller.js";import {HistoryController} from "../src/client/history-controller.js";
+test("stale M1 response cannot overwrite M5",()=>{const c=new ScopeController();const a=c.select({timeframe:"M1"});const b=c.select({timeframe:"M5"});assert.equal(c.accept({scope:a.scope},a.generation),false);assert.equal(c.accept({scope:b.scope},b.generation),true);});
+test("stale history response is rejected after scope switch",()=>{const h=new HistoryController(),m1={timeframe:"M1",market:"REGULAR",recovery:"G2"},m5={...m1,timeframe:"M5"};const t=h.begin(m1,"2026-09-18");assert.equal(h.accept(t,{rows:[{id:"x"}],total:1},m5,"2026-09-18"),false);});
