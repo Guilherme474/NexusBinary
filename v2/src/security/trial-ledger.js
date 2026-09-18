@@ -1,7 +1,2 @@
-import crypto from "node:crypto";
-export class TrialLedger{
- #uids=new Set();#devices=new Set();#keys=new Set();
- #hash(kind,v){return crypto.createHash("sha256").update(`${kind}|${String(v)}`).digest("hex");}
- canStart({uid,deviceId,keyFingerprint}){if(!uid||!deviceId||!keyFingerprint)throw new Error("invalid_trial_identity");return !this.#uids.has(this.#hash("u",uid))&&!this.#devices.has(this.#hash("d",deviceId))&&!this.#keys.has(this.#hash("k",keyFingerprint));}
- consume(x){if(!this.canStart(x))throw Object.assign(new Error("trial_already_used"),{statusCode:409});this.#uids.add(this.#hash("u",x.uid));this.#devices.add(this.#hash("d",x.deviceId));this.#keys.add(this.#hash("k",x.keyFingerprint));return true;}
-}
+import crypto from "node:crypto";import fs from "node:fs";import path from "node:path";
+export class TrialLedger{#uids=new Set();#devices=new Set();#keys=new Set();#file=null;constructor({file=null}={}){this.#file=file;if(file)try{const x=JSON.parse(fs.readFileSync(file,"utf8"));this.#uids=new Set(x.uids||[]);this.#devices=new Set(x.devices||[]);this.#keys=new Set(x.keys||[]);}catch{}}#hash(k,v){return crypto.createHash("sha256").update(`${k}|${String(v)}`).digest("hex");}#save(){if(!this.#file)return;fs.mkdirSync(path.dirname(this.#file),{recursive:true});const t=this.#file+".tmp";fs.writeFileSync(t,JSON.stringify({uids:[...this.#uids],devices:[...this.#devices],keys:[...this.#keys]}));fs.renameSync(t,this.#file);}canStart({uid,deviceId,keyFingerprint}){if(!uid||!deviceId||!keyFingerprint)throw Error("invalid_trial_identity");return !this.#uids.has(this.#hash("u",uid))&&!this.#devices.has(this.#hash("d",deviceId))&&!this.#keys.has(this.#hash("k",keyFingerprint));}consume(x){if(!this.canStart(x))throw Object.assign(new Error("trial_already_used"),{statusCode:409});this.#uids.add(this.#hash("u",x.uid));this.#devices.add(this.#hash("d",x.deviceId));this.#keys.add(this.#hash("k",x.keyFingerprint));this.#save();return true;}}
