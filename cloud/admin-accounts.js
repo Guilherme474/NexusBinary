@@ -1,6 +1,7 @@
 "use strict";
 const fs=require("fs"),path=require("path"),https=require("https"),http=require("http"),crypto=require("crypto"),express=require("express");
 const DATA=process.env.DATA_DIR||path.join(__dirname,"data"),TRIAL=path.join(DATA,"nexus-device-trials.json");
+const originalListen=express.application.listen;
 let cache={at:0,value:null},tokens={};
 function sa(){try{const r=String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON||"").trim(),b=String(process.env.FIREBASE_SERVICE_ACCOUNT_B64||"").trim();return r?JSON.parse(r):b?JSON.parse(Buffer.from(b,"base64").toString("utf8")):null}catch(_){return null}}
 function b64(v){return Buffer.from(v).toString("base64url")}
