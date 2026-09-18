@@ -1,0 +1,20 @@
+name: Inspect commercial access UI
+
+on:
+  push:
+    branches: [ debug/commercial-access-ui ]
+    paths:
+      - '.github/workflows/inspect-commercial-access.yml'
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Search extracted Android UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q NexusBinary_v6_7_46_Project.zip
+          echo '--- MATCHES ---'
+          grep -RniE 'comerc|acessos|assinatura|subscription|admin|contas cadastradas|plano|email|e-mail' NexusBinary_v6_7_46/app/src/main/assets NexusBinary_v6_7_46/app/src/main/java | head -400 || true
