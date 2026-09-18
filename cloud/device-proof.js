@@ -146,14 +146,14 @@ class DeviceProofAuthority {
 
   _assertOwnership(uid, fingerprint, publicKeyB64, keyId) {
     const current = this.devices[fingerprint];
-    if (current?.uid && current.uid !== uid) throw proofError("secondary_account_not_allowed", 409);
-    if (current?.status === "REVOKED") throw proofError("device_revoked", 403);
-    if (current?.keyId && current.keyId !== keyId) throw proofError("device_key_changed", 409);
+    if (current?.uid && current.uid !== uid) throw proofError("secondary_account_not_allowed", 409, { deviceFingerprint: fingerprint });
+    if (current?.status === "REVOKED") throw proofError("device_revoked", 403, { deviceFingerprint: fingerprint });
+    if (current?.keyId && current.keyId !== keyId) throw proofError("device_key_changed", 409, { deviceFingerprint: fingerprint });
 
     const legacy = this._legacyBindings()[fingerprint];
-    if (legacy?.uid && legacy.uid !== uid) throw proofError("secondary_account_not_allowed", 409);
+    if (legacy?.uid && legacy.uid !== uid) throw proofError("secondary_account_not_allowed", 409, { deviceFingerprint: fingerprint });
     if (legacy?.publicKeyHash && !secureEqualText(legacy.publicKeyHash, this._legacyPublicKeyHash(publicKeyB64))) {
-      throw proofError("device_key_changed", 409);
+      throw proofError("device_key_changed", 409, { deviceFingerprint: fingerprint });
     }
   }
 
@@ -307,6 +307,28 @@ class DeviceProofAuthority {
     rec.revokedAt = Date.now();
     this._persist();
     return { ok: true, deviceFingerprint: fp };
+  }
+
+  reset(deviceFingerprint, uidValue = "") {
+    const fp = String(deviceFingerprint || "").trim().toLowerCase();
+    const uid = String(uidValue || "").trim();
+    if (!/^[a-f0-9]{64}$/.test(fp)) throw proofError("invalid_device_fingerprint", 400);
+    const rec = this.devices[fp];
+    if (rec && uid && rec.uid !== uid) throw proofError("device_not_found", 404);
+    if (rec) {
+      delete this.devices[fp];
+      this._persist();
+    }
+    for (const key of [...this.challenges.keys()]) {
+      if (key.endsWith("|" + fp)) this.challenges.delete(key);
+    }
+    for (const key of [...this.seenNonces.keys()]) {
+      if (key.includes("|")) {
+        const parts = key.split("|");
+        if (rec?.keyId && parts[1] === rec.keyId) this.seenNonces.delete(key);
+      }
+    }
+    return { ok: true, deviceFingerprint: fp, existed: Boolean(rec) };
   }
 
   summary() {
