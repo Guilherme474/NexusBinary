@@ -2207,10 +2207,9 @@ function regularMarketUsable(asset) {
   const m = market[asset];
   if (!m || m.isOtc) return false;
 
-  // REGULAR: a fonte operacional é o feed M1 recente. A IQ Option pode manter
-  // candles regulares chegando enquanto o campo `open` da inicialização fica
-  // ausente/desatualizado; exigir open===true zerava o Radar indevidamente.
-  return marketIsFresh(asset);
+  // REGULAR: cada motor valida exclusivamente a atualidade do próprio feed.
+  // M1 usa candles de 60 s; M5 usa o feed nativo de 300 s.
+  return strategyTimeframe() === "M5" ? m5MarketIsFresh(asset) : marketIsFresh(asset);
 }
 
 function otcMarketUsable(asset) {
