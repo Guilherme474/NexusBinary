@@ -13,6 +13,13 @@ jobs:
      with: {distribution: temurin, java-version: '17'}
    - uses: gradle/actions/setup-gradle@v4
      with: {gradle-version: '8.9'}
-   - run: cd v2/android && gradle :app:assembleDebug
+   - name: Restore official signing key
+     env: {NEXUS_KEYSTORE_B64: "${{ secrets.NEXUS_KEYSTORE_B64 }}"}
+     run: printf '%s' "$NEXUS_KEYSTORE_B64" | base64 --decode > "$GITHUB_WORKSPACE/nexus-release.jks"
+   - name: Build signed release
+     env:
+       NEXUS_KEYSTORE_PATH: "${{ github.workspace }}/nexus-release.jks"
+       NEXUS_KEYSTORE_PASSWORD: "${{ secrets.NEXUS_KEYSTORE_PASSWORD }}"
+     run: cd v2/android && gradle :app:assembleRelease
    - uses: actions/upload-artifact@v4
-     with: {name: NEXUS-V2-debug, path: v2/android/app/build/outputs/apk/debug/*.apk}
+     with: {name: NEXUS-V2-v7.0.0-SIGNED, path: v2/android/app/build/outputs/apk/release/*.apk}
