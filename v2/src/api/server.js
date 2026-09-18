@@ -1,8 +1,9 @@
-import http from "node:http";import {URL} from "node:url";import {parseScope} from "./scope.js";import {ok,fail,historyResponse} from "./contracts.js";
+import http from "node:http";import fs from "node:fs";import path from "node:path";import {fileURLToPath} from "node:url";import {URL} from "node:url";import {parseScope} from "./scope.js";import {ok,fail,historyResponse} from "./contracts.js";
 function json(res,status,body){res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"});res.end(JSON.stringify(body));}
 function bearer(req){return String(req.headers.authorization||"").replace(/^Bearer\s+/i,"").trim();}
 export function createApiServer(runtime,{port=8080,verifyToken=async()=>({sub:"dev"}),requireAccess=async()=>true}={}){
  const server=http.createServer(async(req,res)=>{try{const url=new URL(req.url,"http://localhost");
+  if(req.method==="GET"&&(url.pathname==="/"||url.pathname.startsWith("/src/")||["/app.js","/style.css","/sw.js","/manifest.webmanifest"].includes(url.pathname))){const file=staticFile(url.pathname);if(file)return sendFile(res,file);}
   if(req.method==="GET"&&url.pathname==="/health")return json(res,200,ok({service:"nexus-v2",status:"online",time:Date.now()}));
   if(req.method==="GET"&&url.pathname==="/api/app-update")return json(res,200,ok(runtime.updates?.metadata?.()||{version:"2.0.0"}));
   if(url.pathname.startsWith("/api/v2/")){const user=await verifyToken(bearer(req));if(!user?.sub)return json(res,401,fail("unauthorized","Authentication required"));if(!await requireAccess(user))return json(res,403,fail("access_required","Commercial access required"));
