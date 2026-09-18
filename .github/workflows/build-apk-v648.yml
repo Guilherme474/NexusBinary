@@ -159,3 +159,5 @@ jobs:
           path: NEXUS-Binary-v6.7.52.apk
           if-no-files-found: error
           retention-days: 30
+
+# rebuild exact v6.7.52
