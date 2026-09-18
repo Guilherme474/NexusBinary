@@ -2203,6 +2203,10 @@ async function accessLogin(){
   const email=($('accessLoginEmail')?.value.trim()||'').toLowerCase(),pass=$('accessLoginPassword')?.value||'';
   if(!email||!pass){toast('Digite seu e-mail e sua senha.');return}
   if(!accessRequireFirebase())return;
+  const btn=$('accessLoginBtn');
+  if(btn?.dataset?.busy==='1')return;
+  if(btn){btn.dataset.busy='1';btn.disabled=true;}
+  accessSetAuthPending(true);
   try{
     const persistence=firebase.auth.Auth.Persistence.LOCAL;
     await nexusFirebaseAuth.setPersistence(persistence);
@@ -2217,7 +2221,12 @@ async function accessLogin(){
     if(!t?.startedAt||t?.server!==true){accessOpenTrial();toast('Conta autenticada • validando acesso no servidor');return}
     if(t.endsAt&&Date.now()>=t.endsAt){localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);accessSetGate(true);openSubscriptionScreen();toast('Seu período grátis terminou • escolha um plano para continuar');return}
     accessUnlock();
-  }catch(err){toast(firebaseErrorMessage(err))}
+  }catch(err){
+    accessSetAuthPending(false);
+    toast(firebaseErrorMessage(err));
+  }finally{
+    if(btn){btn.dataset.busy='0';btn.disabled=false;}
+  }
 }
 async function accessForgotPassword(){
   const email=($('accessLoginEmail')?.value.trim()||'').toLowerCase();
