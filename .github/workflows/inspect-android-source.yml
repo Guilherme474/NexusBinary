@@ -1,0 +1,37 @@
+name: Inspect Android source for device binding
+
+on:
+  push:
+    branches:
+      - security/device-binding-v6.7.54
+    paths:
+      - '.github/workflows/inspect-android-source.yml'
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract Android source
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf extracted inspect-source
+          mkdir -p extracted inspect-source
+          unzip -q NexusBinary_v6_7_46_Project.zip -d extracted
+          ROOT=$(find extracted -type f -name settings.gradle -printf '%h\n' | head -1)
+          test -n "$ROOT"
+          JAVA="$ROOT/app/src/main/java/com/nexus/binarysignals"
+          cp "$JAVA/NexusDeviceIdentity.java" inspect-source/
+          cp "$JAVA/CloudClient.java" inspect-source/
+          cp "$JAVA/MainActivity.java" inspect-source/
+          cp "$ROOT/app/build.gradle" inspect-source/app-build.gradle
+
+      - name: Upload selected source
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-android-source-inspection
+          path: inspect-source/
+          if-no-files-found: error
+          retention-days: 1
