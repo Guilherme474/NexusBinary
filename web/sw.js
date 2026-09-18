@@ -11,27 +11,7 @@ firebase.initializeApp({
 });
 try{firebase.messaging()}catch(e){}
 
-try{
-  const messaging=firebase.messaging();
-  messaging.onBackgroundMessage(payload=>{
-    const d=payload?.data||{};
-    const n=payload?.notification||{};
-    const kind=String(d.kind||"").toUpperCase();
-    const tag=String(d.tag||"nexus-current-operation");
-    if(kind==="CLEAR"){
-      self.registration.getNotifications({tag}).then(items=>items.forEach(x=>x.close()));
-      return;
-    }
-    const title=String(n.title||d.title||"NEXUS");
-    const body=String(n.body||d.body||"");
-    self.registration.getNotifications({tag}).then(items=>{
-      items.forEach(x=>x.close());
-      return self.registration.showNotification(title,{body,tag,renotify:true,data:d});
-    });
-  });
-}catch(e){}
-
-const CACHE='nexus-web-v6.9.10';
+const CACHE='nexus-web-v6.9.8';
 const SHELL=['/','/index.html','/styles.css','/app.js','/web-shim.js','/firebase-config.js','/manifest.webmanifest','/icon.svg'];
 self.addEventListener('install',event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).catch(()=>{}));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
