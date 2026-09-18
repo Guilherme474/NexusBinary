@@ -21,8 +21,8 @@ for p in (java_dir, manifest, gradle, proguard, main, identity, index_html):
     if not p.exists():
         raise SystemExit(f"Arquivo esperado ausente: {p}")
 
-version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.59")
-version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "6759")
+version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.60")
+version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "6760")
 try:
     numeric_version_code = int(version_code)
 except ValueError:
@@ -294,7 +294,7 @@ subprocess.run([sys.executable, str(patcher), str(root)], check=True)
 # 6: regras mínimas para manter a ponte JS e serviços chamados por reflexão/manifest.
 rules = proguard.read_text(encoding="utf-8")
 extra = """
-# NEXUS v6.7.59 security hardening
+# NEXUS v6.7.60 security hardening
 -keepattributes *Annotation*
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
@@ -302,7 +302,7 @@ extra = """
 -keep class com.nexus.binarysignals.MainActivity$NexusBridge { *; }
 -keep class com.nexus.binarysignals.NexusFirebaseMessagingService { *; }
 """
-if "NEXUS v6.7.59 security hardening" not in rules:
+if "NEXUS v6.7.60 security hardening" not in rules:
     proguard.write_text(rules.rstrip() + "\n" + extra, encoding="utf-8")
 
 checks = {
