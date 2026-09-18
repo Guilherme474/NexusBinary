@@ -10,7 +10,7 @@ export function createApiServer(runtime,{port=8080,verifyToken=async()=>({sub:"d
   if(req.method==="GET"&&url.pathname==="/health")return json(res,200,ok({service:"nexus-v2",status:"online",time:Date.now()}));
   if(req.method==="GET"&&url.pathname==="/api/app-update")return json(res,200,ok(runtime.updates?.metadata?.()||{version:"2.0.0"}));
   if(url.pathname.startsWith("/api/v2/")){const user=await verifyToken(bearer(req));if(!user?.sub)return json(res,401,fail("unauthorized","Authentication required"));if(!await requireAccess(user))return json(res,403,fail("access_required","Commercial access required"));
-   if(req.method==="GET"&&url.pathname==="/api/v2/snapshot"){const scope=parseScope(Object.fromEntries(url.searchParams));return json(res,200,ok(runtime.snapshots.snapshot({scope,date:url.searchParams.get("date")||null})));}
+   if(req.method==="GET"&&url.pathname==="/api/v2/diagnostics"){const scope=parseScope(Object.fromEntries(url.searchParams));return json(res,200,ok(runtime.diagnostics.snapshot(scope)));}\n   if(req.method==="GET"&&url.pathname==="/api/v2/snapshot"){const scope=parseScope(Object.fromEntries(url.searchParams));return json(res,200,ok(runtime.snapshots.snapshot({scope,date:url.searchParams.get("date")||null})));}
    if(req.method==="GET"&&url.pathname==="/api/v2/history"){const scope=parseScope(Object.fromEntries(url.searchParams));return json(res,200,historyResponse(runtime.historyStore.query({scope,date:url.searchParams.get("date")||null,offset:Number(url.searchParams.get("offset")||0),limit:Math.min(250,Number(url.searchParams.get("limit")||250))})));}
   }
   return json(res,404,fail("not_found","Route not found"));
