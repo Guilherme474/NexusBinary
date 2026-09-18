@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 from pathlib import Path
-import json
 import os
 import re
 import shutil
@@ -12,114 +11,175 @@ java_dir = app / "src/main/java/com/nexus/binarysignals"
 manifest = app / "src/main/AndroidManifest.xml"
 gradle = app / "build.gradle"
 proguard = app / "proguard-rules.pro"
-google_services = app / "google-services.json"
+main = java_dir / "MainActivity.java"
+identity = java_dir / "NexusDeviceIdentity.java"
+index_html = app / "src/main/assets/index.html"
 
-for p in (java_dir, manifest, gradle, proguard):
+for p in (java_dir, manifest, gradle, proguard, main, identity, index_html):
     if not p.exists():
         raise SystemExit(f"Arquivo esperado ausente: {p}")
 
 version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.53")
 version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "109")
 cert_sha = os.getenv("NEXUS_CERT_SHA256", "").replace(":", "").strip().upper()
-if not cert_sha:
-    raise SystemExit("NEXUS_CERT_SHA256 ausente")
+if not re.fullmatch(r"[A-F0-9]{64}", cert_sha):
+    raise SystemExit("NEXUS_CERT_SHA256 inválido ou ausente")
 
-project_number = 0
-try:
-    project_number = int(json.loads(google_services.read_text(encoding="utf-8"))["project_info"]["project_number"])
-except Exception:
-    project_number = int(os.getenv("NEXUS_PLAY_PROJECT_NUMBER", "0") or "0")
-
+# 2, 3 e 6: certificado oficial, build não-debug e R8/ProGuard.
 g = gradle.read_text(encoding="utf-8")
 g = re.sub(r'versionCode\s+\d+', f'versionCode {version_code}', g, count=1)
 g = re.sub(r'versionName\s+"[^"]+"', f'versionName "{version_name}"', g, count=1)
-
-legacy_key_block = '''        def nexusCloudKey = (System.getenv("NEXUS_CLOUD_API_KEY") ?: System.getenv("NEXUS_API_KEY") ?: "").trim()
-        def nexusCloudKeyEscaped = nexusCloudKey
-                .replace("\\\\", "\\\\\\\\")
-                .replace("\\\"", "\\\\\"")
-'''
-g = g.replace(legacy_key_block, "")
-g = re.sub(
-    r'(?m)^\s*buildConfigField\s+"String",\s*"NEXUS_CLOUD_API_KEY".*$',
-    '        buildConfigField "String", "NEXUS_CLOUD_API_KEY", "\\\"\\\""',
-    g,
-)
-
 cloud_url_line = '        buildConfigField "String", "NEXUS_CLOUD_URL", "\\"https://nexusbinary-production.up.railway.app\\""'
-if 'NEXUS_CERT_SHA256' not in g:
-    g = g.replace(
-        cloud_url_line,
-        cloud_url_line
-        + f'\n        buildConfigField "String", "NEXUS_CERT_SHA256", "\\"{cert_sha}\\""'
-        + f'\n        buildConfigField "long", "NEXUS_PLAY_PROJECT_NUMBER", "{project_number}L"'
-    )
-
+cert_line = f'        buildConfigField "String", "NEXUS_CERT_SHA256", "\\"{cert_sha}\\""'
+if "NEXUS_CERT_SHA256" not in g:
+    if cloud_url_line not in g:
+        raise SystemExit("NEXUS_CLOUD_URL não encontrado no Gradle")
+    g = g.replace(cloud_url_line, cloud_url_line + "\n" + cert_line)
+else:
+    g = re.sub(r'(?m)^\s*buildConfigField\s+"String",\s*"NEXUS_CERT_SHA256".*$', cert_line, g)
 g = g.replace("minifyEnabled false", "minifyEnabled true\n            shrinkResources true")
-if "com.google.android.play:integrity" not in g:
-    g = g.replace("dependencies {", "dependencies {\n    implementation 'com.google.android.play:integrity:1.4.0'")
 gradle.write_text(g, encoding="utf-8")
 
 m = manifest.read_text(encoding="utf-8")
-if 'android:networkSecurityConfig=' not in m:
-    m = m.replace(
-        'android:usesCleartextTraffic="false"',
-        'android:usesCleartextTraffic="false"\n        android:networkSecurityConfig="@xml/network_security_config"'
-    )
 if 'android:debuggable=' not in m:
     m = m.replace('android:allowBackup="false"', 'android:allowBackup="false"\n        android:debuggable="false"')
+else:
+    m = re.sub(r'android:debuggable="[^"]+"', 'android:debuggable="false"', m)
 manifest.write_text(m, encoding="utf-8")
 
-main = java_dir / "MainActivity.java"
+# 1: o bridge continua compatível com o JS atual, mas a WebView só navega
+# dentro do conteúdo empacotado ou do site oficial. URLs externas saem da WebView.
 t = main.read_text(encoding="utf-8")
+if "import android.net.Uri;" not in t:
+    t = t.replace("import android.graphics.Color;", "import android.graphics.Color;\nimport android.net.Uri;")
+if "import android.webkit.WebResourceRequest;" not in t:
+    t = t.replace("import android.webkit.JavascriptInterface;", "import android.webkit.JavascriptInterface;\nimport android.webkit.WebResourceRequest;")
+
 if "NexusAppIntegrity.isSignatureValid" not in t:
     t = t.replace(
         "super.onCreate(savedInstanceState);",
-        "super.onCreate(savedInstanceState);\n        if (!NexusAppIntegrity.isSignatureValid(this)) { finishAndRemoveTask(); return; }"
+        "super.onCreate(savedInstanceState);\n"
+        "        if (!NexusAppIntegrity.isSignatureValid(this) || !NexusRuntimeGuard.isRuntimeTrusted(this)) {\n"
+        "            finishAndRemoveTask();\n"
+        "            return;\n"
+        "        }",
+        1,
     )
-if "setWebContentsDebuggingEnabled(false)" not in t:
+
+if "WebView.setWebContentsDebuggingEnabled(false);" not in t:
     t = t.replace(
         "WebSettings s = webView.getSettings();",
-        "WebView.setWebContentsDebuggingEnabled(false);\n        WebSettings s = webView.getSettings();"
+        "WebView.setWebContentsDebuggingEnabled(false);\n        WebSettings s = webView.getSettings();",
+        1,
     )
-t = t.replace("s.setAllowContentAccess(true);", "s.setAllowContentAccess(false);")
-if "setAllowFileAccessFromFileURLs(false)" not in t:
-    t = t.replace(
-        "s.setAllowFileAccess(true);",
-        "s.setAllowFileAccess(true);\n        s.setAllowFileAccessFromFileURLs(false);\n        s.setAllowUniversalAccessFromFileURLs(false);"
-    )
-if "MIXED_CONTENT_NEVER_ALLOW" not in t:
-    t = t.replace(
-        "s.setMediaPlaybackRequiresUserGesture(false);",
-        "s.setMediaPlaybackRequiresUserGesture(false);\n        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);"
-    )
+
+client_old = '''        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                // v6.5.6: o NEXUS Cloud sÃ³ inicia depois que a camada de acesso libera o app.
+                // Isso deixa o fluxo pronto para Firebase/licenciamento sem expor o feed antes do login.
+            }
+        });'''
+client_new = '''        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return handleWebNavigation(request == null || request.getUrl() == null ? "" : request.getUrl().toString());
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleWebNavigation(url);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (!isTrustedWebUrl(url)) {
+                    try { view.removeJavascriptInterface("NexusAndroid"); } catch (Exception ignored) {}
+                }
+                // v6.5.6: o NEXUS Cloud só inicia depois que a camada de acesso libera o app.
+            }
+        });'''
+if client_old in t:
+    t = t.replace(client_old, client_new)
+elif "shouldOverrideUrlLoading(WebView view, WebResourceRequest request)" not in t:
+    raise SystemExit("Bloco WebViewClient esperado não encontrado")
+
+helper_anchor = '''    private void createNotificationChannel() {'''
+helpers = '''    private boolean handleWebNavigation(String url) {
+        if (isTrustedWebUrl(url)) return false;
+        try {
+            Uri uri = Uri.parse(url == null ? "" : url);
+            String scheme = uri.getScheme();
+            if ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme)) {
+                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            }
+        } catch (Exception ignored) {
+        }
+        return true;
+    }
+
+    private static boolean isTrustedWebUrl(String url) {
+        try {
+            String value = url == null ? "" : url.trim();
+            if (value.startsWith("file:///android_asset/")) return true;
+            Uri uri = Uri.parse(value);
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && "nexusbinary.up.railway.app".equalsIgnoreCase(uri.getHost());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+'''
+if "private static boolean isTrustedWebUrl" not in t:
+    if helper_anchor not in t:
+        raise SystemExit("Âncora de helpers da MainActivity ausente")
+    t = t.replace(helper_anchor, helpers + helper_anchor, 1)
+
+resume_old = '''    protected void onResume() {
+        super.onResume();
+'''
+resume_new = '''    protected void onResume() {
+        super.onResume();
+        if (!NexusAppIntegrity.isSignatureValid(this) || !NexusRuntimeGuard.isRuntimeTrusted(this)) {
+            finishAndRemoveTask();
+            return;
+        }
+'''
+if "finishAndRemoveTask();" not in t[t.find("protected void onResume()"):t.find("protected void onResume()")+350]:
+    if resume_old not in t:
+        raise SystemExit("onResume não encontrado")
+    t = t.replace(resume_old, resume_new, 1)
+
 main.write_text(t, encoding="utf-8")
 
-cloud = java_dir / "CloudClient.java"
-c = cloud.read_text(encoding="utf-8")
-c = c.replace('"/api/', '"/mobile-api/')
-if "NexusSecurityInterceptor" not in c:
-    c = c.replace(
-        ".retryOnConnectionFailure(true)\n                .build();",
-        ".retryOnConnectionFailure(true)\n                .addInterceptor(new NexusSecurityInterceptor(deviceIdentity, () -> firebaseIdToken))\n                .build();"
-    )
-if "NexusPlayIntegrity.refresh" not in c:
-    c = re.sub(
-        r'(?m)^(\s*)(?:this\.)?firebaseIdToken\s*=\s*token\s*==\s*null\s*\?\s*""\s*:\s*token\.trim\(\);',
-        lambda m: m.group(0) + f'\n{m.group(1)}if (!firebaseIdToken.isEmpty()) NexusPlayIntegrity.refresh(webView.getContext(), firebaseIdToken);',
-        c,
-        count=1,
-    )
-cloud.write_text(c, encoding="utf-8")
+# Impede iframes/objects de terceiros de herdarem acesso ao JavascriptInterface.
+h = index_html.read_text(encoding="utf-8")
+csp = '<meta http-equiv="Content-Security-Policy" content="frame-src \'none\'; object-src \'none\'; base-uri \'none\';">'
+if csp not in h:
+    if "<head>" in h:
+        h = h.replace("<head>", "<head>\n  " + csp, 1)
+    else:
+        raise SystemExit("<head> não encontrado")
+index_html.write_text(h, encoding="utf-8")
 
-upd = java_dir / "NexusUpdateManager.java"
-u = upd.read_text(encoding="utf-8").replace('"/api/app-update"', '"/mobile-api/app-update"')
-upd.write_text(u, encoding="utf-8")
+# 4: a identidade criptográfica já existente precisa permanecer no Android Keystore.
+identity_text = identity.read_text(encoding="utf-8")
+if "AndroidKeyStore" not in identity_text or "PURPOSE_SIGN" not in identity_text or "SHA256withECDSA" not in identity_text:
+    raise SystemExit("NexusDeviceIdentity sem identidade de assinatura no Android Keystore")
 
+# 2, 5 e 7: classes de integridade/runtime e atualizador autenticado.
 overlay = Path("apk-security")
-for name in ("NexusSecurityInterceptor.java", "NexusAppIntegrity.java", "NexusPlayIntegrity.java"):
-    shutil.copy2(overlay / name, java_dir / name)
+for name in ("NexusAppIntegrity.java", "NexusRuntimeGuard.java", "NexusUpdateManager.java"):
+    source = overlay / name
+    if not source.exists():
+        raise SystemExit(f"Overlay de segurança ausente: {source}")
+    shutil.copy2(source, java_dir / name)
 
+# 6: regras mínimas para manter a ponte JS e serviços chamados por reflexão/manifest.
 rules = proguard.read_text(encoding="utf-8")
 extra = """
 # NEXUS v6.7.53 security hardening
@@ -134,12 +194,18 @@ if "NEXUS v6.7.53 security hardening" not in rules:
     proguard.write_text(rules.rstrip() + "\n" + extra, encoding="utf-8")
 
 checks = {
-    "cloud_secret_removed": 'NEXUS_CLOUD_API_KEY", "\\"\\"' in gradle.read_text(encoding="utf-8"),
-    "mobile_routes": '"/mobile-api/' in cloud.read_text(encoding="utf-8"),
-    "request_signing": "NexusSecurityInterceptor" in cloud.read_text(encoding="utf-8"),
-    "app_signature_check": "NexusAppIntegrity.isSignatureValid" in main.read_text(encoding="utf-8"),
+    "bridge_restricted": "isTrustedWebUrl" in main.read_text(encoding="utf-8")
+                         and "frame-src 'none'" in index_html.read_text(encoding="utf-8"),
+    "official_cert": "NexusAppIntegrity.isSignatureValid" in main.read_text(encoding="utf-8"),
+    "debug_disabled": "setWebContentsDebuggingEnabled(false)" in main.read_text(encoding="utf-8")
+                      and 'android:debuggable="false"' in manifest.read_text(encoding="utf-8"),
+    "keystore_identity": "AndroidKeyStore" in identity_text and "PURPOSE_SIGN" in identity_text,
+    "runtime_guard": "NexusRuntimeGuard.isRuntimeTrusted" in main.read_text(encoding="utf-8"),
+    "r8": "minifyEnabled true" in gradle.read_text(encoding="utf-8"),
+    "signed_update": "fetchAndVerifyProof" in (java_dir / "NexusUpdateManager.java").read_text(encoding="utf-8")
+                     and "hasOfficialPackageSignature" in (java_dir / "NexusUpdateManager.java").read_text(encoding="utf-8"),
 }
 if not all(checks.values()):
     raise SystemExit(f"Hardening incompleto: {checks}")
 
-print(f"Hardened NEXUS Android {version_name} ({version_code}); Play project {project_number}; {checks}")
+print(f"Hardened NEXUS Android {version_name} ({version_code}); {checks}")
