@@ -1,5 +1,5 @@
 (function(){
-  const CLOUD='https://nexusbinary-production.up.railway.app';
+  const CLOUD=location.origin;
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmt=t=>{const n=Number(t||0);return n?new Date(n).toLocaleDateString('pt-BR'):'—'};
   const parsePayload=v=>{if(v&&typeof v==='object')return v;if(typeof v==='string'){try{return JSON.parse(v)}catch(e){return null}}return null};
@@ -58,7 +58,7 @@
   async function directAdminAccounts(){
     const u=window.firebase?.auth?.().currentUser;if(!u)throw Error('login_required');
     const t=await u.getIdToken();
-    const r=await fetch(CLOUD+'/web-api/admin/accounts',{headers:{Authorization:'Bearer '+t,'X-Request-Id':crypto.randomUUID?.()||String(Date.now())},cache:'no-store'});
+    const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),8000);let r;try{r=await fetch(CLOUD+'/web-api/admin/accounts',{headers:{Authorization:'Bearer '+t,'X-Request-Id':crypto.randomUUID?.()||String(Date.now())},cache:'no-store',signal:ctl.signal})}finally{clearTimeout(timer)};
     const p=await r.json();if(!r.ok)throw Error(p?.error||('http_'+r.status));return p;
   }
   async function load(force=false){
