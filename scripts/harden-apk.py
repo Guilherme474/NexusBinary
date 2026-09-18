@@ -33,27 +33,27 @@ except Exception:
 g = gradle.read_text(encoding="utf-8")
 g = re.sub(r'versionCode\s+\d+', f'versionCode {version_code}', g, count=1)
 g = re.sub(r'versionName\s+"[^"]+"', f'versionName "{version_name}"', g, count=1)
+
+legacy_key_block = '''        def nexusCloudKey = (System.getenv("NEXUS_CLOUD_API_KEY") ?: System.getenv("NEXUS_API_KEY") ?: "").trim()
+        def nexusCloudKeyEscaped = nexusCloudKey
+                .replace("\\\\", "\\\\\\\\")
+                .replace("\\\"", "\\\\\"")
+'''
+g = g.replace(legacy_key_block, "")
 g = re.sub(
-    r'\s*def nexusCloudKey = \(System\.getenv\("NEXUS_CLOUD_API_KEY"\) \?: System\.getenv\("NEXUS_API_KEY"\) \?: ""\)\.trim\(\)\s*'
-    r'def nexusCloudKeyEscaped = nexusCloudKey\s*'
-    r'\.replace\("\\\\", "\\\\\\\\"\)\s*'
-    r'\.replace\("\\\"", "\\\\\\""\)\s*',
-    "\n",
-    g,
-    flags=re.S,
-)
-g = re.sub(
-    r'buildConfigField\s+"String",\s*"NEXUS_CLOUD_API_KEY",\s*"\\\""\s*\+\s*nexusCloudKeyEscaped\s*\+\s*"\\\""',
-    'buildConfigField "String", "NEXUS_CLOUD_API_KEY", "\\\"\\\""',
+    r'(?m)^\s*buildConfigField\s+"String",\s*"NEXUS_CLOUD_API_KEY".*$',
+    '        buildConfigField "String", "NEXUS_CLOUD_API_KEY", "\\\"\\\""',
     g,
 )
+
+cloud_url_line = '        buildConfigField "String", "NEXUS_CLOUD_URL", "\\"https://nexusbinary-production.up.railway.app\\""'
 if 'NEXUS_CERT_SHA256' not in g:
-    needle = 'buildConfigField "String", "NEXUS_CLOUD_URL", "\\"https://nexusbinary-production.up.railway.app\\""'
-    repl = needle + f'\n        buildConfigField "String", "NEXUS_CERT_SHA256", "\\"{cert_sha}\\""' + f'\n        buildConfigField "long", "NEXUS_PLAY_PROJECT_NUMBER", "{project_number}L"'
-    g = g.replace(needle, repl)
-else:
-    g = re.sub(r'buildConfigField\s+"String",\s*"NEXUS_CERT_SHA256".*', f'buildConfigField "String", "NEXUS_CERT_SHA256", "\\"{cert_sha}\\""', g)
-    g = re.sub(r'buildConfigField\s+"long",\s*"NEXUS_PLAY_PROJECT_NUMBER".*', f'buildConfigField "long", "NEXUS_PLAY_PROJECT_NUMBER", "{project_number}L"', g)
+    g = g.replace(
+        cloud_url_line,
+        cloud_url_line
+        + f'\n        buildConfigField "String", "NEXUS_CERT_SHA256", "\\"{cert_sha}\\""'
+        + f'\n        buildConfigField "long", "NEXUS_PLAY_PROJECT_NUMBER", "{project_number}L"'
+    )
 
 g = g.replace("minifyEnabled false", "minifyEnabled true\n            shrinkResources true")
 if "com.google.android.play:integrity" not in g:
@@ -62,7 +62,10 @@ gradle.write_text(g, encoding="utf-8")
 
 m = manifest.read_text(encoding="utf-8")
 if 'android:networkSecurityConfig=' not in m:
-    m = m.replace('android:usesCleartextTraffic="false"', 'android:usesCleartextTraffic="false"\n        android:networkSecurityConfig="@xml/network_security_config"')
+    m = m.replace(
+        'android:usesCleartextTraffic="false"',
+        'android:usesCleartextTraffic="false"\n        android:networkSecurityConfig="@xml/network_security_config"'
+    )
 if 'android:debuggable=' not in m:
     m = m.replace('android:allowBackup="false"', 'android:allowBackup="false"\n        android:debuggable="false"')
 manifest.write_text(m, encoding="utf-8")
@@ -101,9 +104,11 @@ if "NexusSecurityInterceptor" not in c:
         ".retryOnConnectionFailure(true)\n                .addInterceptor(new NexusSecurityInterceptor(deviceIdentity, () -> firebaseIdToken))\n                .build();"
     )
 if "NexusPlayIntegrity.refresh" not in c:
-    c = c.replace(
-        "this.firebaseIdToken = token == null ? \"\" : token.trim();",
-        "this.firebaseIdToken = token == null ? \"\" : token.trim();\n        if (!this.firebaseIdToken.isEmpty()) NexusPlayIntegrity.refresh(webView.getContext(), this.firebaseIdToken);"
+    c = re.sub(
+        r'(?m)^(\s*)(?:this\.)?firebaseIdToken\s*=\s*token\s*==\s*null\s*\?\s*""\s*:\s*token\.trim\(\);',
+        lambda m: m.group(0) + f'\n{m.group(1)}if (!firebaseIdToken.isEmpty()) NexusPlayIntegrity.refresh(webView.getContext(), firebaseIdToken);',
+        c,
+        count=1,
     )
 cloud.write_text(c, encoding="utf-8")
 
@@ -128,4 +133,13 @@ extra = """
 if "NEXUS v6.7.53 security hardening" not in rules:
     proguard.write_text(rules.rstrip() + "\n" + extra, encoding="utf-8")
 
-print(f"Hardened NEXUS Android {version_name} ({version_code}); Play project {project_number}")
+checks = {
+    "cloud_secret_removed": 'NEXUS_CLOUD_API_KEY", "\\"\\"' in gradle.read_text(encoding="utf-8"),
+    "mobile_routes": '"/mobile-api/' in cloud.read_text(encoding="utf-8"),
+    "request_signing": "NexusSecurityInterceptor" in cloud.read_text(encoding="utf-8"),
+    "app_signature_check": "NexusAppIntegrity.isSignatureValid" in main.read_text(encoding="utf-8"),
+}
+if not all(checks.values()):
+    raise SystemExit(f"Hardening incompleto: {checks}")
+
+print(f"Hardened NEXUS Android {version_name} ({version_code}); Play project {project_number}; {checks}")
