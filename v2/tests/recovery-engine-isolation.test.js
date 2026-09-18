@@ -1,0 +1,2 @@
+import test from "node:test";import assert from "node:assert/strict";import {StrategyStore} from "../src/core/strategy-store.js";
+test("recovery selector cannot create a second engine operation",()=>{const s=new StrategyStore(),a={timeframe:"M1",market:"REGULAR",recovery:"NONE"},b={...a,recovery:"G2"};s.update(a,x=>{x.operation={id:"one"};return x;});assert.equal(s.read(b).operation.id,"one");s.update(b,x=>{x.radar.monitored=9;return x;});assert.equal(s.read(a).radar.monitored,9);});
