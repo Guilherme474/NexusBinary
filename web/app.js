@@ -2317,9 +2317,13 @@ function accessInitFirebase(){
             nexusStartCloudTokenRefresh(user);
           }catch(e){}
           const cachedAdmin=localStorage.getItem('nexusAdminV1')==='1';
+          const cachedSession=localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1';
           const t=accessTrial();
-          const cachedSession=localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt);
-          if(cachedAdmin||cachedSession){
+          const validTrial=!!(t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt));
+          // Firebase LOCAL already proves the same signed-in account. Preserve an
+          // authorized session across browser/PWA restarts instead of requiring
+          // trial metadata to exist locally on every boot.
+          if(cachedAdmin||cachedSession||validTrial){
             accessUnlock({silent:true});
             void nexusRefreshAdmin(user);
             return;
