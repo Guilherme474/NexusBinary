@@ -3205,6 +3205,11 @@ function subscribeMarket() {
   for (const [activeId, asset] of ACTIVES.entries()) {
     subscribeActive(activeId, asset);
   }
+
+  // A initialization-data pode corrigir os IDs dos pares regulares depois da
+  // primeira assinatura. Requisita os metadados logo após assinar para que
+  // registerActive() remapeie e reassine qualquer ID alterado pela IQ.
+  requestMarketMeta();
 }
 
 function send(obj) {
