@@ -21,8 +21,8 @@ for p in (java_dir, manifest, gradle, proguard, main, identity, index_html):
     if not p.exists():
         raise SystemExit(f"Arquivo esperado ausente: {p}")
 
-version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.61")
-version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "6761")
+version_name = os.getenv("NEXUS_SECURE_VERSION_NAME", "6.7.62")
+version_code = os.getenv("NEXUS_SECURE_VERSION_CODE", "6762")
 try:
     numeric_version_code = int(version_code)
 except ValueError:
@@ -180,6 +180,34 @@ if "finishAndRemoveTask();" not in t[t.find("protected void onResume()"):t.find(
         raise SystemExit("onResume não encontrado")
     t = t.replace(resume_old, resume_new, 1)
 
+# NEXUS v6.7.62: APK deve expor somente Mercado/OTC e retomar o estado do Cloud
+# sem reintroduzir o perfil legado BOTH. A interface Web já usa este contrato.
+asset_app = assets_dir / "app.js"
+if asset_app.exists():
+    a = asset_app.read_text(encoding="utf-8")
+    a = a.replace("localStorage.getItem('nexusMarketMode')||'BOTH'", "localStorage.getItem('nexusMarketMode')||'REGULAR'")
+    a = a.replace("localStorage.getItem('nexusMarketMode')||marketMode||'BOTH'", "localStorage.getItem('nexusMarketMode')||marketMode||'REGULAR'")
+    a = a.replace("mode||'BOTH'", "mode||'REGULAR'")
+    # Migração defensiva: instalações antigas que salvaram BOTH passam para Mercado.
+    migration = "if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='BOTH'){localStorage.setItem('nexusMarketMode','REGULAR');}"
+    if migration not in a:
+        a = migration + "\n" + a
+    asset_app.write_text(a, encoding="utf-8")
+
+# Ao voltar do background, força sincronização imediata. O Cloud continua sendo
+# a fonte de verdade; isso evita aguardar o próximo ciclo normal do scheduler.
+resume_sync = '''        try {
+            if (webView != null) webView.evaluateJavascript("if(window.NexusAppResume){window.NexusAppResume();}else if(window.NexusAndroid&&NexusAndroid.requestCloudSync){NexusAndroid.requestCloudSync();}", null);
+        } catch (Exception ignored) {}
+'''
+resume_pos = t.find("protected void onResume()")
+if resume_pos >= 0:
+    body_pos = t.find("        if (!NexusAppIntegrity.isSignatureValid", resume_pos)
+    if body_pos >= 0 and "window.NexusAppResume" not in t[resume_pos:resume_pos+1200]:
+        # Executa depois das validações de integridade inseridas acima.
+        insert_pos = t.find("        }\n", body_pos) + len("        }\n")
+        t = t[:insert_pos] + resume_sync + t[insert_pos:]
+
 # Restaura a ponte administrativa da v6.7.52 sem ampliar acesso:
 # o endpoint continua validando Firebase + ADMIN no servidor.
 if "private volatile String firebaseIdToken" not in t:
@@ -297,7 +325,7 @@ subprocess.run([sys.executable, str(patcher), str(root)], check=True)
 # 6: regras mínimas para manter a ponte JS e serviços chamados por reflexão/manifest.
 rules = proguard.read_text(encoding="utf-8")
 extra = """
-# NEXUS v6.7.61 security hardening
+# NEXUS v6.7.62 security hardening
 -keepattributes *Annotation*
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
@@ -305,7 +333,7 @@ extra = """
 -keep class com.nexus.binarysignals.MainActivity$NexusBridge { *; }
 -keep class com.nexus.binarysignals.NexusFirebaseMessagingService { *; }
 """
-if "NEXUS v6.7.61 security hardening" not in rules:
+if "NEXUS v6.7.62 security hardening" not in rules:
     proguard.write_text(rules.rstrip() + "\n" + extra, encoding="utf-8")
 
 checks = {
