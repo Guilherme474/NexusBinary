@@ -1,9 +1,2 @@
-import {ROLES} from "../security/roles.js";
-export class AccountStore{
- #accounts=new Map();
- create({uid,email,role=ROLES.USER,commercialUntil=null}){if(!uid)throw new Error("uid_required");if(this.#accounts.has(uid))throw new Error("account_exists");const a={uid,email:String(email||"").toLowerCase(),role,commercialUntil,createdAt:Date.now(),disabled:false};this.#accounts.set(uid,a);return structuredClone(a);}
- get(uid){const a=this.#accounts.get(uid);return a?structuredClone(a):null;}
- list(){return [...this.#accounts.values()].map(structuredClone);}
- setRole(uid,role){const a=this.#accounts.get(uid);if(!a)throw new Error("account_not_found");a.role=role;return structuredClone(a);}
- setDisabled(uid,disabled){const a=this.#accounts.get(uid);if(!a)throw new Error("account_not_found");a.disabled=Boolean(disabled);return structuredClone(a);}
-}
+import fs from "node:fs";import path from "node:path";import {ROLES} from "../security/roles.js";
+export class AccountStore{#accounts=new Map();#file=null;constructor({file=null}={}){this.#file=file;if(file)try{for(const x of JSON.parse(fs.readFileSync(file,"utf8")))this.#accounts.set(x.uid,x);}catch{}}#save(){if(!this.#file)return;fs.mkdirSync(path.dirname(this.#file),{recursive:true});const t=this.#file+".tmp";fs.writeFileSync(t,JSON.stringify([...this.#accounts.values()]));fs.renameSync(t,this.#file);}create({uid,email,role=ROLES.USER,commercialUntil=null}){if(!uid)throw Error("uid_required");if(this.#accounts.has(uid))throw Error("account_exists");const a={uid,email:String(email||"").toLowerCase(),role,commercialUntil,createdAt:Date.now(),disabled:false};this.#accounts.set(uid,a);this.#save();return structuredClone(a);}get(uid){const a=this.#accounts.get(uid);return a?structuredClone(a):null;}list(){return [...this.#accounts.values()].map(structuredClone);}setRole(uid,role){const a=this.#accounts.get(uid);if(!a)throw Error("account_not_found");a.role=role;this.#save();return structuredClone(a);}setDisabled(uid,disabled){const a=this.#accounts.get(uid);if(!a)throw Error("account_not_found");a.disabled=Boolean(disabled);this.#save();return structuredClone(a);}setCommercialUntil(uid,until){const a=this.#accounts.get(uid);if(!a)throw Error("account_not_found");a.commercialUntil=until;this.#save();return structuredClone(a);}}
