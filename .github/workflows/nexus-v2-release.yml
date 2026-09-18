@@ -1,0 +1,20 @@
+name: NEXUS V2 Release
+on:
+  workflow_dispatch:
+jobs:
+  test-and-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: cd v2 && npm install && npm test
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - run: cd v2/android && gradle :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-V2-validated
+          path: v2/android/app/build/outputs/apk/debug/*.apk
