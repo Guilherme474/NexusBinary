@@ -17,4 +17,4 @@ jobs:
           set -euo pipefail
           unzip -q NexusBinary_v6_7_46_Project.zip
           F=NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
-          sed -n '150,260p' "$F"
+          sed -n '80,150p' "$F"
