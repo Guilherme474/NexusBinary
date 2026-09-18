@@ -1,7 +1,1 @@
-export class PushRegistry{
- #tokens=new Map();
- register(uid,token){if(!uid||String(token).length<16)throw Error("invalid_push_token");const a=this.#tokens.get(uid)||[];this.#tokens.set(uid,[token,...a.filter(x=>x!==token)].slice(0,5));}
- unregister(uid,token){const a=(this.#tokens.get(uid)||[]).filter(x=>x!==token);if(a.length)this.#tokens.set(uid,a);else this.#tokens.delete(uid);}
- targets(uid){return [...(this.#tokens.get(uid)||[])];}
- users(){return [...this.#tokens.keys()];}
-}
+import fs from "node:fs";import path from "node:path";export class PushRegistry{#tokens=new Map();#file=null;constructor({file=null}={}){this.#file=file;if(file)try{for(const [k,v] of Object.entries(JSON.parse(fs.readFileSync(file,"utf8"))))this.#tokens.set(k,v);}catch{}}#save(){if(!this.#file)return;fs.mkdirSync(path.dirname(this.#file),{recursive:true});const t=this.#file+".tmp";fs.writeFileSync(t,JSON.stringify(Object.fromEntries(this.#tokens)));fs.renameSync(t,this.#file);}register(uid,token){if(!uid||String(token).length<16)throw Error("invalid_push_token");const a=this.#tokens.get(uid)||[];this.#tokens.set(uid,[token,...a.filter(x=>x!==token)].slice(0,5));this.#save();}unregister(uid,token){const a=(this.#tokens.get(uid)||[]).filter(x=>x!==token);if(a.length)this.#tokens.set(uid,a);else this.#tokens.delete(uid);this.#save();}targets(uid){return [...(this.#tokens.get(uid)||[])];}users(){return [...this.#tokens.keys()];}}
