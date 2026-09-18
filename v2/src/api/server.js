@@ -14,6 +14,8 @@ export function createApiServer(runtime,{port=8080,verifyToken=async()=>({sub:"d
   if(url.pathname.startsWith("/api/v2/")){const user=await verifyToken(bearer(req));if(!user?.sub)return json(res,401,fail("unauthorized","Authentication required"));if(!await requireAccess(user))return json(res,403,fail("access_required","Commercial access required"));
    if(req.method==="GET"&&url.pathname==="/api/v2/config")return json(res,200,ok(runtime.preferences.get(user.sub)));
    if(req.method==="POST"&&url.pathname==="/api/v2/config")return json(res,200,ok(runtime.preferences.set(user.sub,await bodyJson(req))));
+   if(req.method==="POST"&&url.pathname==="/api/v2/push/register"){const x=await bodyJson(req);runtime.pushRegistry.register(user.sub,x.token);return json(res,200,ok({registered:true}));}
+   if(req.method==="DELETE"&&url.pathname==="/api/v2/push/register"){const x=await bodyJson(req);runtime.pushRegistry.unregister(user.sub,x.token);return json(res,200,ok({registered:false}));}
    if(req.method==="GET"&&url.pathname==="/api/v2/admin/overview"){const account=runtime.accountStore.get(user.sub);if(account?.role!=="ADMIN")return json(res,403,fail("forbidden","Admin required"));return json(res,200,ok(runtime.admin.overview()));}
    if(req.method==="GET"&&url.pathname==="/api/v2/diagnostics"){const scope=parseScope(Object.fromEntries(url.searchParams));return json(res,200,ok(runtime.diagnostics.snapshot(scope)));}
    if(req.method==="GET"&&url.pathname==="/api/v2/snapshot"){const scope=parseScope(Object.fromEntries(url.searchParams));return json(res,200,ok(runtime.snapshots.snapshot({scope,date:url.searchParams.get("date")||null})));}
