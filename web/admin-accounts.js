@@ -56,7 +56,13 @@
   function ensure(){void ensurePersistentLogin();installNativeHooks();reconcileAdminBoot();const row=document.getElementById('nexusAdminAccountsRow');if(!row)return;if(panel&&!panel.isConnected){panel=null;list=null;summary=null}if(panel)return;style();document.querySelectorAll('.nexus-admin-users').forEach(el=>el.remove());panel=document.createElement('div');panel.className='nexus-admin-users';panel.hidden=true;panel.innerHTML=`<div class="nexus-admin-users-head"><b>Acessos comerciais</b><button type="button" class="nexus-admin-refresh">Atualizar</button></div><div class="nexus-admin-summary">Aguardando acesso…</div><div class="nexus-admin-list"></div>`;row.insertAdjacentElement('afterend',panel);summary=panel.querySelector('.nexus-admin-summary');list=panel.querySelector('.nexus-admin-list');panel.querySelector('button').onclick=()=>load(true);const obs=new MutationObserver(sync);obs.observe(row,{attributes:true,attributeFilter:['hidden']});sync()}
   function sync(){const row=document.getElementById('nexusAdminAccountsRow');if(!row||!panel)return;const admin=window.NEXUS_IS_ADMIN===true; if(row.hidden===admin)row.hidden=!admin;panel.hidden=!admin;if(admin&&!loaded&&!busy&&Date.now()-lastLoad>3000)load()}
   async function directAdminAccounts(){
-    const auth=window.firebase?.auth?.();const u=auth?.currentUser;if(!u)throw Error('login_required');
+    const auth=window.firebase?.auth?.();if(!auth)throw Error('auth_unavailable');
+    let u=auth.currentUser;
+    if(!u)u=await new Promise((resolve,reject)=>{
+      let off=null,done=false;
+      const timer=setTimeout(()=>{if(done)return;done=true;try{off?.()}catch(_){};reject(Error('login_required'))},12000);
+      off=auth.onAuthStateChanged(user=>{if(done||!user)return;done=true;clearTimeout(timer);try{off?.()}catch(_){};resolve(user)},err=>{if(done)return;done=true;clearTimeout(timer);reject(err)});
+    });
     const t=await u.getIdToken();
     const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),8000);let r;try{r=await fetch(CLOUD+'/web-api/admin/accounts',{headers:{Authorization:'Bearer '+t,'X-Request-Id':crypto.randomUUID?.()||String(Date.now())},cache:'no-store',signal:ctl.signal})}finally{clearTimeout(timer)};
     const p=await r.json();if(!r.ok)throw Error(p?.error||('http_'+r.status));return p;
@@ -76,7 +82,7 @@
       const c=p.counts||{};
       summary.textContent=`${c.total||0} contas • ${c.trialActive||0} teste ativo • ${c.trialCompleted||0} teste concluído • ${c.planActive||0} plano ativo`;
       list.innerHTML=(p.accounts||[]).map(a=>{const date=a.status==='PLAN_ACTIVE'||a.status==='PLAN_EXPIRED'?a.planEndsAt:a.trialEndsAt;return `<div class="nexus-admin-user"><div class="nexus-admin-user-copy"><b>${esc(a.name||a.email||'Conta NEXUS')}</b><small>${esc(a.email||'')} • ${date?'até '+fmt(date):'sem vencimento'}</small></div><span class="nexus-admin-tag ${esc(a.status)}">${esc(a.label)}</span></div>`}).join('')||'<div class="nexus-admin-summary">Nenhuma conta com teste ou plano.</div>';
-    }catch(e){console.warn('[NEXUS Admin Accounts]',e);if(!loaded){if(e?.message==='login_required'){summary.textContent='Aguardando autenticação…';lastLoad=0}else{summary.textContent='Não foi possível carregar os acessos';lastLoad=Date.now()}}}
+    }catch(e){console.warn('[NEXUS Admin Accounts]',e);if(!loaded){if(e?.message==='login_required'||e?.message==='auth_unavailable'){summary.textContent='Aguardando autenticação…';lastLoad=Date.now()}else{summary.textContent='Não foi possível carregar os acessos';lastLoad=Date.now()}}}
     finally{busy=false;if(btn)btn.disabled=false}
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensure);else ensure();
