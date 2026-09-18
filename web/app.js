@@ -2300,8 +2300,6 @@ function accessInitFirebase(){
     if(!firebase.apps.length)firebase.initializeApp(cfg);
     nexusFirebaseAuth=firebase.auth();
     nexusFirebaseDb=firebase.firestore();
-    // Keep Firebase login persisted across PWA/browser restarts.
-    nexusFirebaseAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{});
     nexusFirebaseAuth.onAuthStateChanged(async user=>{
       nexusAuthReady=true;
       try{
@@ -2316,23 +2314,15 @@ function accessInitFirebase(){
             setTimeout(()=>syncCloudStrategy(),120);
             nexusStartCloudTokenRefresh(user);
           }catch(e){}
-          const cachedAdmin=localStorage.getItem('nexusAdminV1')==='1';
-          const cachedSession=localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1';
-          const t=accessTrial();
-          const validTrial=!!(t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt));
-          // Firebase LOCAL already proves the same signed-in account. Preserve an
-          // authorized session across browser/PWA restarts instead of requiring
-          // trial metadata to exist locally on every boot.
-          if(cachedAdmin||cachedSession||validTrial){
-            accessUnlock({silent:true});
-            void nexusRefreshAdmin(user);
-            return;
-          }
           const isAdmin=await nexusRefreshAdmin(user);
+          const t=accessTrial();
           if(isAdmin){accessUnlock({silent:true});return}
           try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}
-          accessPauseCloud();accessSetGate(true);accessSetAuthPending(false);
-          accessFinishBootVisual({hideGate:false});
+          if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});
+          else{
+            accessPauseCloud();accessSetGate(true);accessSetAuthPending(false);
+            accessFinishBootVisual({hideGate:false});
+          }
         }else{
           try{if(window.NexusAndroid&&typeof NexusAndroid.setCloudAuthToken==='function')NexusAndroid.setCloudAuthToken('')}catch(e){}
           nexusIsAdmin=false;window.NEXUS_IS_ADMIN=false;localStorage.removeItem('nexusAdminV1');
