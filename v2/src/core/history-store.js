@@ -1,16 +1,6 @@
-import { strategyKey } from "./contract.js";
-export class HistoryStore {
-  #rows=[];
-  append(row){
-    if(!row?.id) throw new Error("history_id_required");
-    if(this.#rows.some(x=>x.id===row.id)) return false;
-    this.#rows.push(structuredClone(row)); return true;
-  }
-  query({scope,date,offset=0,limit=250}){
-    const key=strategyKey(scope);
-    const all=this.#rows.filter(x=>strategyKey(x.scope)===key&&(!date||x.date===date)).sort((a,b)=>b.entryAt-a.entryAt);
-    const rows=all.slice(offset,offset+limit);
-    const winDirect=all.filter(x=>x.result==="WIN_DIRECT").length,winG1=all.filter(x=>x.result==="WIN_G1").length,winG2=all.filter(x=>x.result==="WIN_G2").length,losses=all.filter(x=>x.result==="LOSS").length,draws=all.filter(x=>x.result==="DRAW").length,resolved=winDirect+winG1+winG2+losses,wins=winDirect+winG1+winG2;
-    return {scope:{...scope},date:date||null,offset,limit,total:all.length,rows:structuredClone(rows),stats:{wins,losses,winDirect,winG1,winG2,draws,resolved,accuracy:resolved?Number((wins/resolved*100).toFixed(1)):0,total:all.length},hasMore:offset+rows.length<all.length};
-  }
+function projected(row,recovery){const d=String(row.direct?.result||""),g1=String(row.g1?.result||""),g2=String(row.g2?.result||"");let result="PENDING";if(d==="WIN")result="WIN_DIRECT";else if(d==="DRAW")result="DRAW";else if(d==="LOSS"){if(recovery==="NONE")result="LOSS";else if(g1==="WIN")result="WIN_G1";else if(g1==="DRAW")result="DRAW";else if(g1==="LOSS"){if(recovery==="G1")result="LOSS";else if(g2==="WIN")result="WIN_G2";else if(g2==="DRAW")result="DRAW";else if(g2==="LOSS")result="LOSS";}}return {...row,scope:{...row.scope,recovery},result};}
+export class HistoryStore{
+ #rows=[];
+ append(row){if(!row?.id)throw new Error("history_id_required");const i=this.#rows.findIndex(x=>x.id===row.id);if(i>=0)this.#rows[i]=structuredClone(row);else this.#rows.push(structuredClone(row));return i<0;}
+ query({scope,date,offset=0,limit=250}){const all=this.#rows.filter(x=>x.scope?.timeframe===scope.timeframe&&x.scope?.market===scope.market&&(!date||x.date===date)).map(x=>projected(x,scope.recovery)).sort((a,b)=>b.entryAt-a.entryAt),rows=all.slice(offset,offset+limit),winDirect=all.filter(x=>x.result==="WIN_DIRECT").length,winG1=all.filter(x=>x.result==="WIN_G1").length,winG2=all.filter(x=>x.result==="WIN_G2").length,losses=all.filter(x=>x.result==="LOSS").length,draws=all.filter(x=>x.result==="DRAW").length,resolved=winDirect+winG1+winG2+losses,wins=winDirect+winG1+winG2;return {scope:{...scope},date:date||null,offset,limit,total:all.length,rows:structuredClone(rows),stats:{wins,losses,winDirect,winG1,winG2,draws,resolved,accuracy:resolved?Number((wins/resolved*100).toFixed(1)):0,total:all.length},hasMore:offset+rows.length<all.length};}
 }
