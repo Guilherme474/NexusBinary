@@ -2314,9 +2314,13 @@ function accessInitFirebase(){
             setTimeout(()=>syncCloudStrategy(),120);
             nexusStartCloudTokenRefresh(user);
           }catch(e){}
-          const isAdmin=await nexusRefreshAdmin(user);
+          const adminCheck=nexusRefreshAdmin(user);
+          const isAdmin=await Promise.race([
+            adminCheck,
+            new Promise(resolve=>setTimeout(()=>resolve(localStorage.getItem('nexusAdminV1')==='1'),4500))
+          ]);
           const t=accessTrial();
-          if(isAdmin){accessUnlock({silent:true});return}
+          if(isAdmin){accessUnlock({silent:true});void adminCheck;return}
           try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}
           if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});
           else{
