@@ -61,8 +61,8 @@ jobs:
       - name: Aplicar hardening dos itens 1 a 7 e device proof
         shell: bash
         env:
-          NEXUS_SECURE_VERSION_NAME: "6.7.60"
-          NEXUS_SECURE_VERSION_CODE: "6760"
+          NEXUS_SECURE_VERSION_NAME: "6.7.61"
+          NEXUS_SECURE_VERSION_CODE: "6761"
         run: |
           python3 scripts/harden-apk.py NexusBinary_v6_7_46
           grep -q 'isTrustedWebUrl' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
@@ -88,6 +88,10 @@ jobs:
           grep -q 'ATUALIZAÇÃO OFICIAL • NEXUS' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
           grep -q 'Este aviso foi gerado pelo próprio aplicativo NEXUS' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
           grep -q 'class NexusUpdateManager' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
+          grep -q 'promptVisible' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
+          ! grep -q 'PROMPT_INTERVAL_MS' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
+          ! grep -q 'last_prompt_at' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusUpdateManager.java
+          ! grep -q 'webView.postDelayed(() -> { if (updateManager != null) updateManager.checkNow(); }, 1800);' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
           grep -q '/mobile-api/user-snapshot' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/CloudClient.java
           grep -q 'X-NEXUS-Request-Signature' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/NexusRequestSigner.java
           ! grep -q 'android:networkSecurityConfig=' NexusBinary_v6_7_46/app/src/main/AndroidManifest.xml
@@ -114,34 +118,34 @@ jobs:
         run: |
           APK_PATH=$(find NexusBinary_v6_7_46/app/build/outputs/apk -type f -name "*.apk" | head -1)
           test -n "$APK_PATH" || { echo "Nenhum APK encontrado"; exit 1; }
-          cp "$APK_PATH" NEXUS-Binary-v6.7.60.apk
-          test -s NEXUS-Binary-v6.7.60.apk
+          cp "$APK_PATH" NEXUS-Binary-v6.7.61.apk
+          test -s NEXUS-Binary-v6.7.61.apk
 
-          APK_SHA=$(sha256sum NEXUS-Binary-v6.7.60.apk | awk '{print $1}')
+          APK_SHA=$(sha256sum NEXUS-Binary-v6.7.61.apk | awk '{print $1}')
           test -n "$APK_SHA" || exit 1
-          printf '%s' "$APK_SHA" > NEXUS-Binary-v6.7.60.apk.sha256
+          printf '%s' "$APK_SHA" > NEXUS-Binary-v6.7.61.apk.sha256
 
           javac scripts/SignUpdate.java
-          java -cp scripts SignUpdate             "$GITHUB_WORKSPACE/nexus-release.jks"             "$NEXUS_KEYSTORE_PASSWORD"             nexus             NEXUS-Binary-v6.7.60.apk.sha256             NEXUS-Binary-v6.7.60.apk.sha256.sig
+          java -cp scripts SignUpdate             "$GITHUB_WORKSPACE/nexus-release.jks"             "$NEXUS_KEYSTORE_PASSWORD"             nexus             NEXUS-Binary-v6.7.61.apk.sha256             NEXUS-Binary-v6.7.61.apk.sha256.sig
 
-          test -s NEXUS-Binary-v6.7.60.apk.sha256
-          test -s NEXUS-Binary-v6.7.60.apk.sha256.sig
+          test -s NEXUS-Binary-v6.7.61.apk.sha256
+          test -s NEXUS-Binary-v6.7.61.apk.sha256.sig
 
       - name: Verificar assinatura do APK
         shell: bash
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -n "$APKSIGNER" || { echo "apksigner não encontrado"; exit 1; }
-          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.60.apk
+          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.61.apk
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-Binary-v6.7.60-SIGNED
+          name: NEXUS-Binary-v6.7.61-SIGNED
           path: |
-            NEXUS-Binary-v6.7.60.apk
-            NEXUS-Binary-v6.7.60.apk.sha256
-            NEXUS-Binary-v6.7.60.apk.sha256.sig
+            NEXUS-Binary-v6.7.61.apk
+            NEXUS-Binary-v6.7.61.apk.sha256
+            NEXUS-Binary-v6.7.61.apk.sha256.sig
           if-no-files-found: error
           retention-days: 30
 
