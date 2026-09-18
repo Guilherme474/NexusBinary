@@ -9,6 +9,7 @@ export function createApiServer(runtime,{port=8080,verifyToken=async()=>({sub:"d
  const server=http.createServer(async(req,res)=>{try{const url=new URL(req.url,"http://localhost");
   if(req.method==="GET"&&(url.pathname==="/"||url.pathname.startsWith("/src/")||["/app.js","/style.css","/sw.js","/manifest.webmanifest"].includes(url.pathname))){const file=staticFile(url.pathname);if(file)return sendFile(res,file);}
   if(req.method==="GET"&&url.pathname==="/health")return json(res,200,ok({service:"nexus-v2",status:"online",time:Date.now()}));
+  if(req.method==="GET"&&url.pathname==="/api/firebase-config")return json(res,200,ok({apiKey:process.env.FIREBASE_WEB_API_KEY||"",authDomain:process.env.FIREBASE_AUTH_DOMAIN||"nexus-binary.firebaseapp.com",projectId:process.env.FIREBASE_PROJECT_ID||"nexus-binary",appId:process.env.FIREBASE_WEB_APP_ID||""}));
   if(req.method==="GET"&&url.pathname==="/api/app-update")return json(res,200,ok(runtime.updates?.metadata?.()||{version:"2.0.0"}));
   if(url.pathname.startsWith("/api/v2/")){const user=await verifyToken(bearer(req));if(!user?.sub)return json(res,401,fail("unauthorized","Authentication required"));if(!await requireAccess(user))return json(res,403,fail("access_required","Commercial access required"));
    if(req.method==="GET"&&url.pathname==="/api/v2/config")return json(res,200,ok(runtime.preferences.get(user.sub)));
