@@ -22,7 +22,7 @@ if fields_old not in t and fields_new not in t:
     raise SystemExit("Campos esperados do CloudClient não encontrados")
 t = t.replace(fields_old, fields_new, 1)
 
-ctor_old = """        this.deviceIdentity = new NexusDeviceIdentity(webView.getContext());\n        this.http = new OkHttpClient.Builder()\n                .connectTimeout(12, TimeUnit.SECONDS)"""
+ctor_old = """        this.deviceIdentity = new NexusDeviceIdentity(webView.getContext());\n        this.http = new OkHttpClient.Builder()\n                .connectTimeout(5, TimeUnit.SECONDS)"""
 ctor_new = """        this.deviceIdentity = new NexusDeviceIdentity(webView.getContext());\n        this.requestSigner = new NexusRequestSigner(deviceIdentity);\n        this.http = new OkHttpClient.Builder()\n                .addInterceptor(requestSigner)\n                .connectTimeout(12, TimeUnit.SECONDS)"""
 if ctor_old not in t and ctor_new not in t:
     raise SystemExit("Construtor esperado do CloudClient não encontrado")
@@ -52,7 +52,7 @@ bind_new = r'''
         if (force) deviceProofBlockedReason = "";
 
         long now = System.currentTimeMillis();
-        if (!force && now - lastDeviceProofAttemptAt < 60000L) return;
+        if (!force && now - lastDeviceProofAttemptAt < 3000L) return;
         if (!deviceProofEnrollmentInFlight.compareAndSet(false, true)) return;
         lastDeviceProofAttemptAt = now;
         final String tokenAtStart = token;
