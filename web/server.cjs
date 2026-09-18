@@ -6,7 +6,7 @@ const assets=new Set(['index.html','styles.css','app.js','web-shim.js','history-
 const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
 function handler(req,res){
   const url=new URL(req.url,'http://localhost');
-  if(/^\/(web-api|mobile-api|api)\//.test(url.pathname)){
+  if(url.pathname==='/health'||/^\/(web-api|mobile-api|api)\//.test(url.pathname)){
     const headers={...req.headers,host:upstream.host};
     delete headers.connection;
     const proxy=https.request({hostname:upstream.hostname,port:443,path:req.url,method:req.method,headers},response=>{
@@ -18,7 +18,7 @@ function handler(req,res){
     req.on('aborted',()=>proxy.destroy());req.pipe(proxy);return;
   }
   if(!['GET','HEAD'].includes(req.method)){res.writeHead(405);res.end();return;}
-  if(url.pathname==='/health'){res.writeHead(200,{'content-type':'application/json'});res.end('{"ok":true}');return;}
+  if(url.pathname==='/ready'){res.writeHead(200,{'content-type':'application/json'});res.end('{"ok":true}');return;}
   const name=url.pathname==='/'?'index.html':url.pathname.slice(1);
   if(!assets.has(name)){res.writeHead(404);res.end();return;}
   fs.readFile(path.join(__dirname,name),(error,data)=>{
