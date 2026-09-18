@@ -69,6 +69,15 @@ assert.throws(() => authority.verifyRequest({
 
 const pair2 = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
 const publicKey2 = b64(pair2.publicKey.export({ format: "der", type: "spki" }));
-assert.throws(() => authority.createChallenge(uid, deviceId, publicKey2), err => err.code === "device_key_changed");
+assert.throws(() => authority.createChallenge(uid, deviceId, publicKey2), err =>
+  err.code === "device_key_changed" && /^[a-f0-9]{64}$/.test(String(err.deviceFingerprint || ""))
+);
+
+const reset = authority.reset(activated.deviceFingerprint, uid);
+assert.strictEqual(reset.ok, true);
+const challenge2 = authority.createChallenge(uid, deviceId, publicKey2);
+const activated2 = authority.activate(uid, deviceId, publicKey2, challenge2.challenge, sign(pair2.privateKey, challenge2.challenge));
+assert.strictEqual(activated2.ok, true);
+assert.notStrictEqual(activated2.keyId, activated.keyId);
 
 console.log("device-proof tests passed");
