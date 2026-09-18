@@ -44,17 +44,18 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
 public final class NexusUpdateManager {
-    private static final String PREFS = "nexus_update";
     private static final String APK_NAME = "nexus-update.apk";
-    private static final long PROMPT_INTERVAL_MS = 12L * 60L * 60L * 1000L;
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
 
+    private final AtomicBoolean checkRunning = new AtomicBoolean(false);
+    private final AtomicBoolean promptVisible = new AtomicBoolean(false);
     private final Activity activity;
     private final OkHttpClient http = new OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
@@ -66,6 +67,7 @@ public final class NexusUpdateManager {
     public NexusUpdateManager(Activity activity) { this.activity = activity; }
 
     public void checkNow() {
+        if (promptVisible.get() || !checkRunning.compareAndSet(false, true)) return;
         EXECUTOR.execute(() -> {
             try {
                 Request.Builder rb = new Request.Builder()
@@ -85,15 +87,15 @@ public final class NexusUpdateManager {
                     String notes = json.optString("notes", "Nova versão do NEXUS.").trim();
                     if (latestCode <= BuildConfig.VERSION_CODE || downloadUrl.isEmpty() || !downloadUrl.startsWith("https://")) return;
 
-                    long now = System.currentTimeMillis();
-                    android.content.SharedPreferences prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                    int lastCode = prefs.getInt("last_prompt_code", 0);
-                    long lastAt = prefs.getLong("last_prompt_at", 0L);
-                    if (latestCode == lastCode && now - lastAt < PROMPT_INTERVAL_MS) return;
-                    prefs.edit().putInt("last_prompt_code", latestCode).putLong("last_prompt_at", now).apply();
-                    activity.runOnUiThread(() -> showUpdateDialog(latestVersion, downloadUrl, notes));
+                    activity.runOnUiThread(() -> {
+                        if (activity.isFinishing() || (Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) return;
+                        if (!promptVisible.compareAndSet(false, true)) return;
+                        showUpdateDialog(latestVersion, downloadUrl, notes);
+                    });
                 }
             } catch (Exception ignored) {
+            } finally {
+                checkRunning.set(false);
             }
         });
     }
@@ -102,6 +104,7 @@ public final class NexusUpdateManager {
         if (activity.isFinishing() || (Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) return;
 
         final Dialog dialog = new Dialog(activity);
+        dialog.setOnDismissListener(d -> promptVisible.set(false));
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCancelable(true);
         dialog.setCanceledOnTouchOutside(true);
