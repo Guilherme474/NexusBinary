@@ -5765,12 +5765,16 @@ async function webAccountBind(req,res){
     return res.status(400).json({ok:false,error:"invalid_device"});
   }
   const fp=deviceHash(deviceId),existing=accountBindings[fp];
-  if(existing?.uid&&existing.uid!==user.uid){
+  // Administradores autenticados não ficam sujeitos ao limite comercial de dispositivos.
+  // O vínculo continua sendo registrado, mas não bloqueia o login do administrador.
+  const entitlement=await commercialAccessStatus(user);
+  const isAdmin=String(entitlement?.type||"").toUpperCase()==="ADMIN";
+  if(existing?.uid&&existing.uid!==user.uid&&!isAdmin){
     securityLog("device_secondary_account_blocked",req);
     return res.status(409).json({ok:false,error:"secondary_account_not_allowed"});
   }
   const otherDevices=Object.values(accountBindings).filter(x=>x?.uid===user.uid&&String(x?.deviceFingerprint||"")!==fp);
-  if(!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT){
+  if(!isAdmin&&!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT){
     securityLog("account_device_limit",req,{count:otherDevices.length,max:MAX_DEVICES_PER_ACCOUNT});
     return res.status(409).json({ok:false,error:"account_device_limit_reached",maxDevices:MAX_DEVICES_PER_ACCOUNT});
   }
