@@ -3756,7 +3756,10 @@ function requestOperationHistory(asset) {
 
   const isM5 = strategyTimeframe() === "M5";
   const stage = operation?.g2 || operation?.g1 || operation?.direct;
-  const nowSec = Math.floor(Math.min(now(), Number(stage?.expiryAt || now()) + strategyDuration()) / 1000);
+  // A recuperação precisa pedir o histórico até o tempo ATUAL. Limitar "to"
+  // a expiryAt + 1 timeframe fazia alguns pares REGULAR devolverem uma janela
+  // sem a vela fechada necessária para liquidar o sinal.
+  const nowSec = Math.floor(now() / 1000);
   send({
     name: "sendMessage",
     msg: {
@@ -3766,7 +3769,7 @@ function requestOperationHistory(asset) {
         active_id: activeId,
         size: isM5 ? 300 : 60,
         to: nowSec,
-        count: isM5 ? 40 : 40
+        count: isM5 ? 60 : 80
       }
     },
     request_id: `${isM5 ? "hist5" : "hist"}-${activeId}-operation-recovery-${now()}`
