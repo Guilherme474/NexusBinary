@@ -3581,14 +3581,11 @@ function scan(boundary, { allowEntry = true } = {}) {
   resolveRecoveryTests();
   resolveOperation();
 
-  // REGULAR permanece no universo de análise mesmo se o estado open/schedule atrasar.
-  // OTC mantém o gate operacional existente.
+  // O Radar só recebe ativos realmente utilizáveis. Assim, quando o feed
+  // REGULAR está parado/fechado, nenhum sinal Mercado aparece; ao voltar a
+  // receber candles atuais, marketUsable() libera automaticamente.
   const allKnownAssets = [...new Set(ACTIVES.values())];
-  const assets = allKnownAssets.filter(asset => {
-    const meta = market[asset];
-    if (!meta) return false;
-    return meta.isOtc ? otcMarketUsable(asset) : true;
-  });
+  const assets = allKnownAssets.filter(asset => marketUsable(asset));
   const allCandidates = assets
     .map(a => timedCandidate(a, boundary))
     .filter(Boolean)
@@ -3604,7 +3601,7 @@ function scan(boundary, { allowEntry = true } = {}) {
   // REGULAR jamais envia OTC; OTC jamais envia REGULAR.
   const selectable = analysisCandidates
     .filter(executionMarketAllowed)
-    .filter(o => o?.isOtc ? entryMarketAvailable(o) : true)
+    .filter(entryMarketAvailable)
     .filter(o => repeatGuardAllows(actualCandidateForRepeatGuard(o), boundary))
     .sort(sortTimedCandidates);
 
@@ -4173,7 +4170,7 @@ function m5FreshScan(boundary) {
     .map(asset => m5FreshCandidate(asset, boundary))
     .filter(Boolean)
     .filter(executionMarketAllowed)
-    .filter(o => o?.isOtc ? entryMarketAvailable(o) : true)
+    .filter(entryMarketAvailable)
     .filter(o => !pairIsQuarantined(o.asset))
     .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
 
@@ -4186,7 +4183,7 @@ function m5FreshScan(boundary) {
       .filter(executionMarketAllowed)
       // Mesmo comportamento do caminho principal: REGULAR não é bloqueado
       // pelo gate operacional; OTC mantém entryMarketAvailable.
-      .filter(o => o?.isOtc ? entryMarketAvailable(o) : true)
+      .filter(entryMarketAvailable)
       .filter(o => !pairIsQuarantined(o.asset))
       .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
     fallbackUsed = opportunities.length > 0;
