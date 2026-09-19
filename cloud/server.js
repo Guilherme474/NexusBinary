@@ -5300,12 +5300,21 @@ app.get("/api/history", async (req, res) => {
   if(req.headers.authorization){const user=await requireFirebaseUser(req,res);if(!user)return;prefs=getUserPrefs(user.uid);}
   const limit = Math.max(1, Math.min(HISTORY_PAGE_MAX, Number(req.query.limit) || 250));
   const offset = Math.max(0, Number(req.query.offset) || 0);
-  const timeframe = normalizeHistoryFilter(req.query.timeframe, ["ALL", "M1", "M5"], "ALL");
+  const timeframe = normalizeHistoryFilter(req.query.timeframe, ["ALL", "M1", "M5"], prefs?.timeframe || "ALL");
   const recovery = normalizeHistoryFilter(req.query.recovery, ["ALL", "NONE", "G1", "G2"], "ALL");
-  const marketFilter = normalizeHistoryFilter(req.query.market, ["ALL", "REGULAR", "OTC"], "ALL");
+  // Authenticated APK history must follow the market selected in the request.
+  // Previously historyForProfile() was scoped with the stored preference first,
+  // so switching OTC -> Mercado could still return the old OTC profile.
+  const requestedMarket = normalizeHistoryFilter(req.query.market, ["ALL", "REGULAR", "OTC"], prefs?.marketMode || "ALL");
+  const marketFilter = prefs && requestedMarket === "ALL" ? prefs.marketMode : requestedMarket;
   const date = validDateKey(req.query.date) || saoPauloDateKey();
   const dayRows = rowsForDate(date);
-  const scoped = prefs ? historyForProfile(dayRows,prefs) : dayRows;
+  const scopedPrefs = prefs ? {
+    ...prefs,
+    timeframe: timeframe === "ALL" ? prefs.timeframe : timeframe,
+    marketMode: marketFilter === "ALL" ? prefs.marketMode : marketFilter
+  } : null;
+  const scoped = scopedPrefs ? historyForProfile(dayRows,scopedPrefs) : dayRows;
   const filtered = filterHistoryRows(scoped, { timeframe, recovery, market: marketFilter });
   const rows = filtered.slice(offset, offset + limit);
   const stats = buildStats(filtered);
