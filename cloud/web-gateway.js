@@ -29,10 +29,12 @@ express.application.listen=function(){
   app.use("/web",express.static(path.join(__dirname,"../web"),{index:"index.html",etag:false,maxAge:0}));
   app.get("/web-api/:resource",async(req,res)=>{
     try{const bearer=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"").trim();await verifyFirebase(bearer);
-      const map={snapshot:"/api/user-snapshot",history:"/api/history?limit=500",config:"/api/user-config"};const target=map[req.params.resource];if(!target)return res.status(404).json({error:"not_found"});
+      const map={snapshot:"/api/user-snapshot",history:"/api/history",config:"/api/user-config"};let target=map[req.params.resource];if(!target)return res.status(404).json({error:"not_found"});
+      if(req.params.resource==="history"){const q=new URLSearchParams(req.query||{});if(!q.has("limit"))q.set("limit","500");target+="?"+q.toString()}
       const out=await internal(target,"GET",bearer);res.status(out.status).type(out.type||"application/json").send(out.body);
     }catch(e){res.status(401).json({ok:false,error:"unauthorized"})}
   });
   app.post("/web-api/config",async(req,res)=>{try{const bearer=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"").trim();await verifyFirebase(bearer);const out=await internal("/api/user-config","POST",bearer,req.body||{});res.status(out.status).type(out.type||"application/json").send(out.body)}catch(e){res.status(401).json({ok:false,error:"unauthorized"})}});
+  app.post("/web-api/history/clear",async(req,res)=>{try{const bearer=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"").trim();await verifyFirebase(bearer);const out=await internal("/api/history/clear","POST",bearer,req.body||{});res.status(out.status).type(out.type||"application/json").send(out.body)}catch(e){res.status(401).json({ok:false,error:"unauthorized"})}});
   return originalListen.apply(app,arguments);
 };
