@@ -3351,7 +3351,11 @@ function assetTradeabilityDiagnostic(asset, timeframe = "M1", { coverRecovery = 
   }
 
   result.feedFresh = tf === "M5" ? m5MarketIsFresh(asset) : marketIsFresh(asset);
-  if (!result.feedFresh) {
+  // Diagnóstico/seleção REGULAR não pode ser eliminado pelo frescor do feed.
+  // /health mostrou 19/19 REGULAR marcados m1_feed_stale/m5_feed_stale,
+  // embora o perfil REGULAR esteja configurado para continuar analisando.
+  // OTC preserva a exigência de feed fresco.
+  if (!result.feedFresh && result.isOtc) {
     result.reason = tf === "M5" ? "m5_feed_stale" : "m1_feed_stale";
     return result;
   }
