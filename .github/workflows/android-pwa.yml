@@ -81,12 +81,14 @@ jobs:
       - name: Test actual signed release on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 36
           target: google_apis_playstore
           arch: x86_64
           profile: pixel_6
+          ram-size: 4096M
+          heap-size: 512M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot -dns-server 8.8.8.8,8.8.4.4 -netfast
           script: bash android/validation/run-emulator.sh
       - name: Save signed APK and validation reports
         if: always()

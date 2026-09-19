@@ -12,6 +12,11 @@ collect_evidence() {
 }
 trap collect_evidence EXIT
 adb shell getprop ro.build.tags > validation/emulator-build-tags.txt
+adb shell svc wifi enable
+adb shell svc data enable
+adb shell settings put global private_dns_mode off
+adb shell wm size 720x1600
+adb shell wm density 280
 adb install -r -g android/app/build/outputs/apk/release/app-release.apk
 adb install -r android/app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
 timeout 240s adb shell am instrument -w -r com.nexus.binarysignals.test/com.nexus.binarysignals.ReleaseSmokeRunner | tee validation/instrumentation.txt

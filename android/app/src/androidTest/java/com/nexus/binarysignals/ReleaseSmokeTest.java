@@ -71,6 +71,20 @@ public class ReleaseSmokeTest {
     }
     public void signedReleaseLoadsOfficialPwaAndPreservesKey() throws Exception {
         Context context=instrumentation.getTargetContext();
+        // A cold emulator may report boot complete before DNS/network is ready.
+        long networkDeadline=SystemClock.elapsedRealtime()+90000;
+        boolean reachable=false;
+        while(!reachable&&SystemClock.elapsedRealtime()<networkDeadline) {
+            java.net.HttpURLConnection connection=null;
+            try {
+                connection=(java.net.HttpURLConnection)new java.net.URL("https://nexusbinary.up.railway.app/ready").openConnection();
+                connection.setConnectTimeout(5000);connection.setReadTimeout(5000);
+                reachable=connection.getResponseCode()==200;
+            } catch(java.io.IOException ignored) {
+            } finally {if(connection!=null)connection.disconnect();}
+            if(!reachable)SystemClock.sleep(1500);
+        }
+        assertTrue("emulator network can reach official site",reachable);
         Intent launch=context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         assertNotNull(launch);launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Activity activity=instrumentation.startActivitySync(launch);

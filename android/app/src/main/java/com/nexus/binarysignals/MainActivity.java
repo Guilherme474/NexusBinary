@@ -83,8 +83,11 @@ public class MainActivity extends Activity {
         }
         webView.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                // Embedded Firebase frames follow the same navigation as the
+                // website; the native transport still requires the main frame.
+                if (!request.isForMainFrame()) return false;
                 if (isOfficial(request.getUrl())) return false;
-                if (request.isForMainFrame()) openExternal(request.getUrl());
+                openExternal(request.getUrl());
                 return true;
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
