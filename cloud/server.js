@@ -2258,7 +2258,15 @@ function scan(boundary, { allowEntry = true } = {}) {
   resolveRecoveryTests();
   resolveOperation();
 
-  const assets = eligibleAssets();
+  // O Mercado REGULAR não depende mais do gate de "aberto" para entrar no
+  // universo de análise. Se há candles suficientes, o motor continua analisando
+  // o par; OTC mantém o gate operacional existente.
+  const allKnownAssets = [...new Set(ACTIVES.values())];
+  const assets = allKnownAssets.filter(asset => {
+    const meta = market[asset];
+    if (!meta) return false;
+    return meta.isOtc ? otcMarketUsable(asset) : true;
+  });
   const allCandidates = assets
     .map(a => timedCandidate(a, boundary))
     .filter(Boolean)
@@ -2275,7 +2283,10 @@ function scan(boundary, { allowEntry = true } = {}) {
   // REGULAR jamais envia OTC; OTC jamais envia REGULAR.
   const selectable = analysisCandidates
     .filter(executionMarketAllowed)
-    .filter(entryMarketAvailable)
+    // REGULAR: não bloquear sinal por open/schedule/feed gate. A estratégia
+    // (score, direção, filtros técnicos e timing) permanece inalterada.
+    // OTC continua exigindo sua disponibilidade operacional normal.
+    .filter(o => o?.isOtc ? entryMarketAvailable(o) : true)
     .sort(sortTimedCandidates);
 
   const scheduledEntryAt = nextTimedEntryAt(boundary);
