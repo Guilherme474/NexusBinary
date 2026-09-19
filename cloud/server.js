@@ -4745,8 +4745,12 @@ function emitCommission(msg, requestId = "") {
 
 function handleHistory(root) {
   const requestId = String(root.request_id || "");
-  const m5Match = requestId.match(/^hist5-(\d+)-/);
-  const m1Match = requestId.match(/^hist-(\d+)-/);
+  // Aceita tanto o histórico inicial quanto as requisições de recuperação
+  // de resultado (hist-<id>-operation-recovery-* / hist5-...). Antes o regex
+  // exigia um "-" depois do ID; o request de recovery usa exatamente esse
+  // formato e deve cair no mesmo handler, como ocorre com o fluxo OTC.
+  const m5Match = requestId.match(/^hist5-(\d+)(?:-|$)/);
+  const m1Match = requestId.match(/^hist-(\d+)(?:-|$)/);
   const match = m5Match || m1Match;
   if (!match) return;
 
