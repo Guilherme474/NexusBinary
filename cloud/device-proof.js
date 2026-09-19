@@ -89,6 +89,7 @@ class DeviceProofAuthority {
     this.lastPersistAt = 0;
     this._load();
     this._recoverStaleApkProof();
+    this._completeStaleApkRecovery();
   }
 
   // One-time, operator-authorized recovery of the confirmed stale APK proof.
@@ -121,6 +122,35 @@ class DeviceProofAuthority {
       this._load();
       throw err;
     }
+  }
+
+  // Complete the operator-authorized reset after the retained legacy key also
+  // rejected the APK. Keep UID ownership; only a signed activation can repin it.
+  _completeStaleApkRecovery() {
+    const fingerprint = "525da247b713a168e51b388b673abfef4ad058c4bf496303c1e8af1078c55094";
+    const uid = "HCpOWIetsZbZgidUW28ubjLPe6J3";
+    const prior = path.join(this.dataDir, "device-proof-recovery-20260919.json");
+    const marker = path.join(this.dataDir, "device-key-reenrollment-20260919.json");
+    if (fs.existsSync(marker) || !fs.existsSync(prior) || this.devices[fingerprint]) return;
+    const recovery = JSON.parse(fs.readFileSync(prior, "utf8"));
+    if (recovery.deviceFingerprint !== fingerprint
+        || recovery.action !== "remove_stale_proof_keep_legacy_key") return;
+    const bindings = this._legacyBindings();
+    const current = bindings[fingerprint];
+    if (current?.uid !== uid
+        || current.publicKeyHash !== "1d2eefbc15225e09f09c6d9c94f290d56e8575b3dfca83a6b9fe64e566893377") return;
+    const backup = this.legacyAccountFile + ".before-reenrollment-20260919";
+    if (!fs.existsSync(backup)) fs.copyFileSync(this.legacyAccountFile, backup, fs.constants.COPYFILE_EXCL);
+    // Retain the device slot and owner; the next challenge still requires this UID.
+    const next = { ...bindings, [fingerprint]: { ...current } };
+    delete next[fingerprint].publicKeyHash;
+    const tmp = this.legacyAccountFile + ".recovery.tmp";
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+    fs.renameSync(tmp, this.legacyAccountFile);
+    fs.writeFileSync(marker + ".tmp", JSON.stringify({ version: 1, recoveredAt: Date.now(),
+      deviceFingerprint: fingerprint, action: "reenroll_key_keep_uid", backup }));
+    fs.renameSync(marker + ".tmp", marker);
+    console.log("NEXUS DEVICE PROOF recovery: one-time key reenrollment ready; UID ownership retained");
   }
 
   _load() {
