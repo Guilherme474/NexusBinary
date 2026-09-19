@@ -4275,7 +4275,19 @@ function reconcileExpiredHistoryRows() {
     const store = tf === 'M5' ? candlesM5 : candles;
     const asset = row.asset || row.direct?.asset;
     const rows = store[asset] || [];
-    if (!asset || !rows.length) continue;
+    if (!asset || !rows.length) {
+      // Registro órfão antigo: se já passou do mesmo limite de segurança usado
+      // pelo motor e não há candles para confirmar o resultado, remove em vez
+      // de deixá-lo eternamente "EM ANDAMENTO".
+      const stage = row.g2 || row.g1 || row.direct;
+      const expiryAt = Number(stage?.expiryAt || (Number(stage?.entryAt || 0) + duration));
+      const staleAfter = tf === "M5" ? STALE_OPERATION_RELEASE_M5_MS : STALE_OPERATION_RELEASE_M1_MS;
+      if (expiryAt > 0 && t >= expiryAt + staleAfter) {
+        row.__removeOrphan = true;
+        changed = true;
+      }
+      continue;
+    }
 
     const settleStage = (stage) => {
       if (!stage || String(stage.result || 'PENDING').toUpperCase() !== 'PENDING') return false;
@@ -4341,7 +4353,20 @@ function reconcileExpiredHistoryRows() {
     }
   }
 
-  if (changed) saveState();
+  if (changed) {
+    const orphanIds = new Set(history.filter(row => row?.__removeOrphan).map(row => String(row.id)));
+    if (orphanIds.size) {
+      const affectedDates = new Set(history.filter(row => orphanIds.has(String(row?.id))).map(historyRowDateKey));
+      history = history.filter(row => !orphanIds.has(String(row?.id)));
+      for (const dateKey of affectedDates) {
+        const remaining = readDailyHistory(dateKey).filter(row => !orphanIds.has(String(row?.id)));
+        const file = dailyHistoryFile(dateKey);
+        if (remaining.length) writeDailyHistory(dateKey, remaining);
+        else if (file && fs.existsSync(file)) fs.unlinkSync(file);
+      }
+    }
+    saveState();
+  }
   return changed;
 }
 
