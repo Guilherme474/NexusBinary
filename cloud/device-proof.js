@@ -152,7 +152,10 @@ class DeviceProofAuthority {
 
     const legacy = this._legacyBindings()[fingerprint];
     if (legacy?.uid && legacy.uid !== uid) throw proofError("secondary_account_not_allowed", 409, { deviceFingerprint: fingerprint });
-    if (legacy?.publicKeyHash && !secureEqualText(legacy.publicKeyHash, this._legacyPublicKeyHash(publicKeyB64))) {
+    // The device-proof ledger is authoritative for key rotation. The legacy
+    // account ledger still enforces UID ownership, but must not reject a key
+    // that the cryptographic proof flow is responsible for validating.
+    if (!current?.keyId && legacy?.publicKeyHash && !secureEqualText(legacy.publicKeyHash, this._legacyPublicKeyHash(publicKeyB64))) {
       throw proofError("device_key_changed", 409, { deviceFingerprint: fingerprint });
     }
   }
