@@ -4112,7 +4112,9 @@ function m5FreshScan(boundary) {
       .map(asset => m5FreshCandidate(asset, boundary, {relaxed:true}))
       .filter(Boolean)
       .filter(executionMarketAllowed)
-      .filter(entryMarketAvailable)
+      // Mesmo comportamento do caminho principal: REGULAR não é bloqueado
+      // pelo gate operacional; OTC mantém entryMarketAvailable.
+      .filter(o => o?.isOtc ? entryMarketAvailable(o) : true)
       .filter(o => !pairIsQuarantined(o.asset))
       .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
     fallbackUsed = opportunities.length > 0;
