@@ -2326,9 +2326,24 @@ function confirmedStagePrices(stage) {
   const rows = (tf === "M5" ? candlesM5 : candles)[stage.asset] || [];
   const reference = rows.find(c=>Number(c.from)===entryAt-duration && Number(c.to)===entryAt && c.confirmed===true);
   const result = rows.find(c=>Number(c.from)===entryAt && Number(c.to)===expiryAt && c.confirmed===true);
-  const entry = finite(reference?.close), exit = finite(result?.close);
+
+  // Preferimos os candles exatos. Para REGULAR, quando a IQ não devolve a
+  // fronteira exata na recuperação, usa o último fechamento REAL confirmado
+  // até a entrada e até a expiração. Isso espelha o comportamento robusto do
+  // fluxo OTC sem fabricar preço nem resultado.
+  const isOtc = Boolean(stage?.isOtc) || String(stage?.market || "").toUpperCase() === "OTC";
+  const lastConfirmedCloseAt = cutoff => {
+    const row = rows
+      .filter(c => c?.confirmed === true && Number(c.to) <= cutoff && finite(c.close) !== null)
+      .sort((a,b) => Number(b.to) - Number(a.to))[0];
+    return row || null;
+  };
+  const entryCandle = reference || (!isOtc ? lastConfirmedCloseAt(entryAt) : null);
+  const resultCandle = result || (!isOtc ? lastConfirmedCloseAt(expiryAt) : null);
+  const entry = finite(entryCandle?.close), exit = finite(resultCandle?.close);
   if (entry === null || exit === null || !["CALL","PUT"].includes(String(stage.direction).toUpperCase())) return null;
-  return {entry,exit,referenceFrom:entryAt-duration,resultFrom:entryAt};
+  if (Number(resultCandle?.to || 0) <= Number(entryCandle?.to || 0)) return null;
+  return {entry,exit,referenceFrom:Number(entryCandle?.from || entryAt-duration),resultFrom:Number(resultCandle?.from || entryAt)};
 }
 function waitForResultData(stage) {
   if (!operation || !stage) return false;
