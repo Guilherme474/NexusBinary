@@ -2311,8 +2311,18 @@ function waitForResultData(stage) {
   if (expiryAt > 0 && now() >= expiryAt + staleAfter) {
     const releasedId = operation.id;
     operation.awaitingData = true;
-    operation.reason = "stale_operation_released_pending_reconciliation";
-    recordOperation();
+    operation.reason = "stale_operation_released_without_result";
+    // Sem resultado confirmado, o sinal não deve permanecer no histórico/placar.
+    // Captura a chave antes de liberar a operação e remove o registro órfão.
+    const orphanDate = historyRowDateKey(operation);
+    const orphanId = String(operation.id || "");
+    if (orphanId) {
+      history = history.filter(row => String(row?.id || "") !== orphanId);
+      const archivedRows = readDailyHistory(orphanDate).filter(row => String(row?.id || "") !== orphanId);
+      const orphanFile = dailyHistoryFile(orphanDate);
+      if (archivedRows.length) writeDailyHistory(orphanDate, archivedRows);
+      else if (orphanFile && fs.existsSync(orphanFile)) fs.unlinkSync(orphanFile);
+    }
 
     if (tf === "M5") {
       lastSequenceEndAt = Math.max(Number(lastSequenceEndAt) || 0, expiryAt);
