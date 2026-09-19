@@ -863,6 +863,36 @@ saveState();
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
 try { for (const row of history) archiveHistoryRecord(row); } catch (e) { console.error("NEXUS history migration:", e.message); }
 
+// Correção pontual solicitada: remove do histórico REGULAR de 18/09/2026
+// tudo a partir de 18:00 (America/Sao_Paulo). O marcador no volume impede
+// que a limpeza seja repetida em futuros restarts.
+try {
+  const marker = path.join(DATA_DIR || ".", ".purged-regular-2026-09-18-from-1800-v1");
+  if (!fs.existsSync(marker)) {
+    const cutoff = Date.parse("2026-09-18T21:00:00.000Z");
+    const dateKey = "2026-09-18";
+    const shouldDrop = row => {
+      const isOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC" || String(row?.asset || "").toUpperCase().endsWith("-OTC");
+      return !isOtc && historyRowDateKey(row) === dateKey && historyRowEpoch(row) >= cutoff;
+    };
+    const beforeMem = history.length;
+    history = history.filter(row => !shouldDrop(row));
+    const dailyBefore = readDailyHistory(dateKey);
+    const dailyAfter = dailyBefore.filter(row => !shouldDrop(row));
+    writeDailyHistory(dateKey, dailyAfter);
+    for (const tf of ["M1","M5"]) {
+      const e = engines[tf];
+      if (e?.operation && shouldDrop({ ...e.operation, direct:e.operation.direct })) e.operation = null;
+      if (e?.queuedDirect && shouldDrop({ ...e.queuedDirect, direct:e.queuedDirect.direct })) e.queuedDirect = null;
+    }
+    fs.writeFileSync(marker, new Date().toISOString());
+    saveState();
+    console.log(`NEXUS HISTORY PURGE • REGULAR 2026-09-18 >=18:00 • memory=${beforeMem-history.length} daily=${dailyBefore.length-dailyAfter.length}`);
+  }
+} catch (e) {
+  console.error("NEXUS history purge:", e.message);
+}
+
 function upsertCandleStore(store, asset, c, limit = 420) {
   const list = store[asset];
   if (!list) return;
@@ -1526,6 +1556,19 @@ function recordOperationObject(op, { honorHistoryReset = false } = {}) {
 
 function recordOperation() {
   recordOperationObject(operation, { honorHistoryReset: true });
+}
+
+// Remove uma operação sem resultado confirmado sem fabricar WIN/LOSS/DRAW.
+// Também apaga a cópia diária, para que ela não reapareça após atualizar a página.
+function dropOperationWithoutResult(op, reason = "result_data_unavailable") {
+  if (!op?.id) return false;
+  const id = String(op.id);
+  const dateKey = historyRowDateKey({ ...op, direct: op.direct });
+  history = history.filter(row => String(row?.id || "") !== id);
+  const daily = readDailyHistory(dateKey).filter(row => String(row?.id || "") !== id);
+  writeDailyHistory(dateKey, daily);
+  console.warn(`NEXUS • operação removida sem resultado confirmado: ${id} • ${reason}`);
+  return true;
 }
 
 function invertDirection(direction) {
@@ -2555,7 +2598,12 @@ function recoverStuckOperation() {
       `NEXUS • operação destravada sem dados suficientes: ${stage.asset} ` +
       `(${operation.status})`
     );
-    finalize("DRAW", "result_data_timeout");
+    const stale = operation;
+    dropOperationWithoutResult(stale, "m1_result_data_timeout");
+    operation = null;
+    queuedDirect = null;
+    lastG1PreviewAt = 0;
+    saveState();
     return true;
   }
 
@@ -2912,7 +2960,12 @@ function recoverStuckM5Operation() {
       `NEXUS M5 • operação destravada sem dados suficientes: ${stage.asset} ` +
       `(${operation.status})`
     );
-    finalize("DRAW", "m5_result_data_timeout");
+    const stale = operation;
+    dropOperationWithoutResult(stale, "m5_result_data_timeout");
+    operation = null;
+    queuedDirect = null;
+    lastG1PreviewAt = 0;
+    saveState();
     return true;
   }
 
