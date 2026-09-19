@@ -5528,8 +5528,13 @@ function radarForUser(scanState, prefs) {
     return true;
   };
 
-  const monitoredAssets = [...new Set(ACTIVES.values())].filter(wants).filter(a=>
-    prefs.timeframe === "M5" ? m5MarketIsFresh(a) : marketIsFresh(a));
+  // O contador do Radar representa os pares mapeados para o perfil escolhido.
+  // REGULAR não deve aparecer como "0 pares" apenas porque o marcador de frescor
+  // da IQ atrasou; OTC mantém a regra de frescor existente.
+  const monitoredAssets = [...new Set(ACTIVES.values())].filter(wants).filter(a=>{
+    if (!isOtcAsset(a)) return true;
+    return prefs.timeframe === "M5" ? m5MarketIsFresh(a) : marketIsFresh(a);
+  });
   const opportunities = Array.isArray(scanState.opportunities)
     ? scanState.opportunities.filter(o => wants(o?.asset))
     : [];
