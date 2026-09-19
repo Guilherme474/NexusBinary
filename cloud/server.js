@@ -1629,6 +1629,45 @@ config.timeframe = "M1";
 ensurePermanentEngineProfiles();
 saveState();
 
+// Limpeza operacional solicitada em 2026-09-18:
+ // remove TODOS os sinais REGULAR (M1 e M5) entre 18:00 e 23:09, inclusive.
+ // OTC e registros fora da janela são preservados.
+try {
+  const cleanupDate = "2026-09-18";
+  const cleanupStart = Date.parse("2026-09-18T18:00:00.000-03:00");
+  const cleanupEnd = Date.parse("2026-09-18T23:09:59.999-03:00");
+  const allRows = rowsForDate(cleanupDate);
+  const targetIds = new Set(allRows.filter(row => {
+    const rowMarket = (Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC") ? "OTC" : "REGULAR";
+    const ts = historyRowEpoch(row);
+    return row?.id && rowMarket === "REGULAR" && ts >= cleanupStart && ts <= cleanupEnd;
+  }).map(row => String(row.id)));
+
+  // Também libera qualquer operação/queue REGULAR pertencente à mesma janela,
+  // para que um registro removido não seja recriado pelo reconciliador.
+  for (const tf of ["M1","M5"]) {
+    const e = engines[tf];
+    for (const key of ["operation","queuedDirect"]) {
+      const op = e?.[key];
+      const ts = historyRowEpoch(op);
+      const isOtc = Boolean(op?.isOtc) || String(op?.market || "").toUpperCase() === "OTC";
+      if (op && !isOtc && ts >= cleanupStart && ts <= cleanupEnd) e[key] = null;
+    }
+  }
+
+  if (targetIds.size) {
+    history = history.filter(row => !targetIds.has(String(row?.id || "")));
+    const remaining = allRows.filter(row => !targetIds.has(String(row?.id || "")));
+    const file = dailyHistoryFile(cleanupDate);
+    if (remaining.length) writeDailyHistory(cleanupDate, remaining);
+    else if (file && fs.existsSync(file)) fs.unlinkSync(file);
+    saveState();
+    console.log(`NEXUS history cleanup • ${targetIds.size} REGULAR removidos de 18:00 a 23:09 em 18/09`);
+  }
+} catch (e) {
+  console.error("NEXUS history cleanup 18-23:09:", e.message);
+}
+
 // Limpeza operacional solicitada em 2026-09-16:
 // remove somente o histórico do perfil M1 + Mercado (REGULAR) até 12:06,
 // preservando M1 OTC, M5 e qualquer operação ainda ativa.
