@@ -373,4 +373,3 @@ if not all(checks.values()):
     raise SystemExit(f"Hardening incompleto: {checks}")
 
 print(f"Hardened NEXUS Android {version_name} ({version_code}); {checks}")
-, update_cert_line, g)
