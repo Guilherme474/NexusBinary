@@ -2382,6 +2382,17 @@ function waitForResultData(stage) {
       lastSequenceEndAt = Math.max(Number(lastSequenceEndAt) || 0, expiryAt);
     }
 
+    // Se o par não entregou dados suficientes nem para liquidar a operação,
+    // não o seleciona repetidamente com o mesmo snapshot antigo. O repeatGuard
+    // só o libera quando chegar um candle confirmado posterior à expiração.
+    repeatGuard = {
+      asset: stage.asset,
+      direction: String(stage.direction || operation.direction || "").toUpperCase(),
+      sequenceEndAt: expiryAt,
+      finalizedAt: now(),
+      result: "NO_RESULT"
+    };
+
     operation = null;
     lastG1PreviewAt = 0;
     lastOperationHistoryRequestAt = 0;
