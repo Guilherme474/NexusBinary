@@ -1630,12 +1630,12 @@ ensurePermanentEngineProfiles();
 saveState();
 
 // Limpeza operacional solicitada em 2026-09-18:
- // remove TODOS os sinais REGULAR (M1 e M5) entre 18:00 e 23:09, inclusive.
+ // remove TODOS os sinais REGULAR (M1 e M5) a partir das 18:00 até o fim do dia.
  // OTC e registros fora da janela são preservados.
 try {
   const cleanupDate = "2026-09-18";
   const cleanupStart = Date.parse("2026-09-18T18:00:00.000-03:00");
-  const cleanupEnd = Date.parse("2026-09-18T23:09:59.999-03:00");
+  const cleanupEnd = Date.parse("2026-09-18T23:59:59.999-03:00");
   const allRows = rowsForDate(cleanupDate);
   const targetIds = new Set(allRows.filter(row => {
     const rowMarket = (Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC") ? "OTC" : "REGULAR";
@@ -1662,7 +1662,7 @@ try {
     if (remaining.length) writeDailyHistory(cleanupDate, remaining);
     else if (file && fs.existsSync(file)) fs.unlinkSync(file);
     saveState();
-    console.log(`NEXUS history cleanup • ${targetIds.size} REGULAR removidos de 18:00 a 23:09 em 18/09`);
+    console.log(`NEXUS history cleanup • ${targetIds.size} REGULAR removidos a partir das 18:00 em 18/09`);
   }
 } catch (e) {
   console.error("NEXUS history cleanup 18-23:09:", e.message);
