@@ -346,7 +346,11 @@ function renderScanner(scan){
   renderAssets();
     let visibleMonitored;
   if(currentMode==='REGULAR'){
-    visibleMonitored=Number(scan.regularMonitored ?? opp.filter(o=>!(Boolean(o?.isOtc)||String(o?.asset||'').toUpperCase().endsWith('-OTC'))).length);
+    // O Cloud pode manter regularMonitored=0 por metadado antigo mesmo com
+    // oportunidades REGULAR visíveis. Nesse caso, exibe a contagem real da lista.
+    const regularRows=opp.filter(o=>!(Boolean(o?.isOtc)||String(o?.asset||'').toUpperCase().endsWith('-OTC'))).length;
+    const reported=Number(scan.regularMonitored);
+    visibleMonitored=Number.isFinite(reported)&&reported>0?reported:regularRows;
   }else if(currentMode==='OTC'){
     visibleMonitored=Number(scan.otcMonitored ?? opp.filter(o=>Boolean(o?.isOtc)||String(o?.asset||'').toUpperCase().endsWith('-OTC')).length);
   }else{
