@@ -359,7 +359,7 @@ public final class NexusUpdateManager {
         byte[] signature = Base64.decode(signatureB64, Base64.DEFAULT);
         if (signature.length < 32) throw new SecurityException("invalid_update_signature");
 
-        if (!verifyWithInstalledCertificate(shaText.getBytes(StandardCharsets.US_ASCII), signature)) {
+        if (!verifyWithOfficialCertificate(shaText.getBytes(StandardCharsets.US_ASCII), signature)) {
             throw new SecurityException("untrusted_update_signature");
         }
         return new UpdateProof(shaText);
@@ -375,23 +375,22 @@ public final class NexusUpdateManager {
         }
     }
 
-    private boolean verifyWithInstalledCertificate(byte[] data, byte[] signatureBytes) {
+    private boolean verifyWithOfficialCertificate(byte[] data, byte[] signatureBytes) {
         try {
-            for (Signature signature : installedSignatures()) {
-                PublicKey key = CertificateFactory.getInstance("X.509")
-                        .generateCertificate(new ByteArrayInputStream(signature.toByteArray()))
-                        .getPublicKey();
-                String keyAlg = key.getAlgorithm();
-                String algorithm = "EC".equalsIgnoreCase(keyAlg) || "ECDSA".equalsIgnoreCase(keyAlg)
-                        ? "SHA256withECDSA" : "SHA256withRSA";
-                java.security.Signature verifier = java.security.Signature.getInstance(algorithm);
-                verifier.initVerify(key);
-                verifier.update(data);
-                if (verifier.verify(signatureBytes)) return true;
-            }
+            byte[] certBytes = Base64.decode(BuildConfig.NEXUS_UPDATE_CERT_B64, Base64.DEFAULT);
+            PublicKey key = CertificateFactory.getInstance("X.509")
+                    .generateCertificate(new ByteArrayInputStream(certBytes))
+                    .getPublicKey();
+            String keyAlg = key.getAlgorithm();
+            String algorithm = "EC".equalsIgnoreCase(keyAlg) || "ECDSA".equalsIgnoreCase(keyAlg)
+                    ? "SHA256withECDSA" : "SHA256withRSA";
+            java.security.Signature verifier = java.security.Signature.getInstance(algorithm);
+            verifier.initVerify(key);
+            verifier.update(data);
+            return verifier.verify(signatureBytes);
         } catch (Exception ignored) {
+            return false;
         }
-        return false;
     }
 
     private boolean hasOfficialPackageSignature(File apk) {
