@@ -45,6 +45,7 @@ if "NEXUS_CERT_SHA256" not in g:
     g = g.replace(cloud_url_line, cloud_url_line + "\n" + cert_line)
 else:
     g = re.sub(r'(?m)^\s*buildConfigField\s+"String",\s*"NEXUS_CERT_SHA256".*$', cert_line, g)
+g = g.replace("minifyEnabled false", "minifyEnabled true\n            shrinkResources true\n            debuggable false")
 gradle.write_text(g, encoding="utf-8")
 
 m = manifest.read_text(encoding="utf-8")
