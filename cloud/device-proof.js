@@ -88,6 +88,39 @@ class DeviceProofAuthority {
     this.devices = {};
     this.lastPersistAt = 0;
     this._load();
+    this._recoverStaleApkProof();
+  }
+
+  // One-time, operator-authorized recovery of the confirmed stale APK proof.
+  // The newer legacy binding keeps UID ownership and pins the replacement key;
+  // activation must still prove possession of that key. No general rotation bypass.
+  _recoverStaleApkProof() {
+    const fingerprint = "525da247b713a168e51b388b673abfef4ad058c4bf496303c1e8af1078c55094";
+    const uid = "HCpOWIetsZbZgidUW28ubjLPe6J3";
+    const marker = path.join(this.dataDir, "device-proof-recovery-20260919.json");
+    if (fs.existsSync(marker)) return;
+    const current = this.devices[fingerprint];
+    const legacy = this._legacyBindings()[fingerprint];
+    if (current?.uid !== uid || legacy?.uid !== uid || current?.status !== "ACTIVE"
+        || current?.keyId !== "cb0997c5f6611758b19751db48f365350422b508e54571af0f9b0cca3efa99db"
+        || current?.publicKeyHash !== "ddf4d8abafdae7497157e3d11ae91860c2fcc8aa19cbc90f825d1c2dbe9eb814"
+        || legacy?.publicKeyHash !== "1d2eefbc15225e09f09c6d9c94f290d56e8575b3dfca83a6b9fe64e566893377") return;
+    const backup = this.file + ".before-recovery-20260919";
+    try {
+      // Never overwrite the original backup, including after an interrupted restart.
+      if (!fs.existsSync(backup)) fs.copyFileSync(this.file, backup, fs.constants.COPYFILE_EXCL);
+      delete this.devices[fingerprint];
+      this._persist();
+      const tmp = marker + ".tmp";
+      fs.writeFileSync(tmp, JSON.stringify({ version: 1, recoveredAt: Date.now(),
+        deviceFingerprint: fingerprint, action: "remove_stale_proof_keep_legacy_key", backup }));
+      fs.renameSync(tmp, marker);
+      console.log("NEXUS DEVICE PROOF recovery: stale proof removed; replacement key remains pinned");
+    } catch (err) {
+      // Re-read the durable state if the atomic persistence step failed.
+      this._load();
+      throw err;
+    }
   }
 
   _load() {
@@ -351,3 +384,4 @@ module.exports = {
   verifySignature,
   proofError
 };
+
