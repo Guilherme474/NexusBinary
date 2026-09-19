@@ -66,6 +66,31 @@ let cloudTodayKey='';
 let historySelectedDate='';
 let cloudHistoryStats=null;
 let cloudHistoryDays=[];
+const cloudHistoryViewCache=new Map();
+function historyViewKey(tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey()){
+  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase()].join('|');
+}
+function saveHistoryViewCache(){
+  cloudHistoryViewCache.set(historyViewKey(),{
+    rows:cloudPagedHistory.slice(),offset:cloudHistoryPageOffset,total:cloudHistoryPageTotal,
+    hasMore:cloudHistoryHasMore,stats:cloudHistoryStats?{...cloudHistoryStats}:null
+  });
+}
+function restoreHistoryViewCache(){
+  const cached=cloudHistoryViewCache.get(historyViewKey());
+  if(!cached)return false;
+  cloudPagedHistory=cached.rows.slice();cloudHistoryPageOffset=cached.offset;cloudHistoryPageTotal=cached.total;
+  cloudHistoryHasMore=cached.hasMore;cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=true;
+  cloudHistoryStats=cached.stats?{...cached.stats}:null;
+  return true;
+}
+function switchHistoryViewInstant(){
+  saveHistoryViewCache();
+  cloudHistoryStats=null;resetHistoryPaging();
+  restoreHistoryViewCache();
+  renderHistory();
+  requestMoreHistory();
+}
 let nexusOperation=null;
 const CLOUD_SOURCE_OF_TRUTH=true;
 const OPERATION_KEY='nexusActiveOperationV60';
@@ -1027,9 +1052,7 @@ function setRecoveryMode(mode,showToast=false){
   localStorage.setItem('nexusMG1',next==='NONE'?'0':'1');
   qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===next));
   refreshStrategyLabels();
-  cloudHistoryStats=null;resetHistoryPaging();
-  renderHistory();
-  requestMoreHistory();
+  switchHistoryViewInstant();
   if(lastCloudRawSnapshot){
     try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}
   }
@@ -1116,7 +1139,7 @@ function startDemoScanner(){clearInterval(demoScanTimer);runDemoScan(false);demo
 $('scanBtn').onclick=()=>demoMode?runDemoScan(true):toast('Scanner automático: não é necessário analisar manualmente.');
 
 qsa('.nav-item').forEach(b=>b.onclick=()=>{qsa('.nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');qsa('.view').forEach(v=>v.classList.remove('active'));$(b.dataset.view).classList.add('active');window.scrollTo({top:0,behavior:'smooth'});if(b.dataset.view==='home')setTimeout(drawChart,50);});
-qsa('[data-history-market]').forEach(b=>b.onclick=()=>{historyMarketFilter=b.dataset.historyMarket||'ALL';qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',x===b));cloudHistoryStats=null;resetHistoryPaging();renderHistory();requestMoreHistory();});
+qsa('[data-history-market]').forEach(b=>b.onclick=()=>{historyMarketFilter=b.dataset.historyMarket||'ALL';qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',x===b));switchHistoryViewInstant();});
 if($('historyDate'))$('historyDate').onchange=()=>selectHistoryDate($('historyDate').value,true);
 syncHistoryDateUi();
 
@@ -1853,6 +1876,7 @@ window.NexusCloud={
       if(Array.isArray(payload?.availableDays))cloudHistoryDays=payload.availableDays.map(String);
       if(payload?.date&&String(payload.date)===String(historySelectedDate))cloudHistoryStats={...(payload.stats||{}),total:Number(payload?.stats?.total??cloudHistoryPageTotal)};
       syncHistoryDateUi();
+      saveHistoryViewCache();
       const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
       renderHistory();
     }catch(e){cloudHistoryPageLoading=false;}
