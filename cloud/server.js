@@ -2017,7 +2017,9 @@ function scoreAsset(asset, boundary, { includeLive = false, timeframe = null } =
   const confirmOk=direction==="CALL"?confirmUp:direction==="PUT"?confirmDown:false;
   const regimeOk=atr&&e9!==null&&e21!==null?Math.abs(e9-e21)>=atr*.18:false;
   const meta=market[asset], freshnessAnchor=includeLive?Number(last.from):Number(last.to);
-  const fresh=freshnessAnchor>0&&boundary-freshnessAnchor<=duration;
+  const feedFresh=freshnessAnchor>0&&boundary-freshnessAnchor<=duration;
+  // REGULAR usa o último candle disponível; OTC preserva o gate de frescor.
+  const fresh=meta.isOtc?feedFresh:true;
   const otcVolOk=meta.isOtc?(atr!==null&&atrAvg!==null?atr>=atrAvg*.72:volOk):volOk;
   const emaStackAligned=direction==="CALL"?(e9>e21&&(e50===null||e21>e50)&&(e200===null||e50===null||e50>e200)):direction==="PUT"?(e9<e21&&(e50===null||e21<e50)&&(e200===null||e50===null||e50<e200)):false;
   const regimeStrength=atr&&Number.isFinite(atr)&&atr>0?Math.abs(e9-e21)/atr:0;
@@ -3499,7 +3501,14 @@ function scan(boundary, { allowEntry = true } = {}) {
   resolveRecoveryTests();
   resolveOperation();
 
-  const assets = eligibleAssets();
+  // REGULAR permanece no universo de análise mesmo se o estado open/schedule atrasar.
+  // OTC mantém o gate operacional existente.
+  const allKnownAssets = [...new Set(ACTIVES.values())];
+  const assets = allKnownAssets.filter(asset => {
+    const meta = market[asset];
+    if (!meta) return false;
+    return meta.isOtc ? otcMarketUsable(asset) : true;
+  });
   const allCandidates = assets
     .map(a => timedCandidate(a, boundary))
     .filter(Boolean)
@@ -3515,7 +3524,7 @@ function scan(boundary, { allowEntry = true } = {}) {
   // REGULAR jamais envia OTC; OTC jamais envia REGULAR.
   const selectable = analysisCandidates
     .filter(executionMarketAllowed)
-    .filter(entryMarketAvailable)
+    .filter(o => o?.isOtc ? entryMarketAvailable(o) : true)
     .filter(o => repeatGuardAllows(actualCandidateForRepeatGuard(o), boundary))
     .sort(sortTimedCandidates);
 
@@ -3865,7 +3874,6 @@ function m5FreshCandidate(asset, boundary, options = {}) {
   const isOtc = Boolean(meta.isOtc) || String(asset).toUpperCase().endsWith('-OTC');
   const lastTo = Number(last.to) || 0;
   const feedFresh = lastTo > 0 && Number(boundary) - lastTo <= M5;
-  if (!feedFresh) return null;
 
   // v3.20.40: Mercado / OTC é aplicado ANTES da seleção do sinal.
   // Assim o M5 não mistura universos: REGULAR só escolhe regular, OTC só OTC,
@@ -3875,6 +3883,8 @@ function m5FreshCandidate(asset, boundary, options = {}) {
   if (marketMode === 'OTC' && !isOtc) return null;
   if (isOtc && !otcModeEnabled()) return null;
   if (!isOtc && !regularModeEnabled()) return null;
+  // OTC mantém feed vivo obrigatório; REGULAR não é interrompido por esse marcador.
+  if (isOtc && !feedFresh) return null;
 
   const payout = knownPayout(meta);
   if (payout !== null && payout < MIN_PAYOUT) return null;
@@ -4080,7 +4090,7 @@ function m5FreshScan(boundary) {
     .map(asset => m5FreshCandidate(asset, boundary))
     .filter(Boolean)
     .filter(executionMarketAllowed)
-    .filter(entryMarketAvailable)
+    .filter(o => o?.isOtc ? entryMarketAvailable(o) : true)
     .filter(o => !pairIsQuarantined(o.asset))
     .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
 
