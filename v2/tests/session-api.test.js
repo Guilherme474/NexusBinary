@@ -1,0 +1,2 @@
+import test from "node:test";import assert from "node:assert/strict";import {SessionStore} from "../src/core/session-store.js";
+test("revoked sessions reject older issued tokens",()=>{const s=new SessionStore();const before=Date.now()-1000;assert.equal(s.valid("u",before),true);const revoked=s.revoke("u");assert.equal(s.valid("u",before),false);assert.equal(s.valid("u",revoked+1),true);});
