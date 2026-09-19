@@ -14,7 +14,7 @@ android {
         targetSdk 35
         versionCode 6769
         versionName '6.7.69'
-        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        testInstrumentationRunner 'com.nexus.binarysignals.ReleaseSmokeRunner'
         buildConfigField 'String', 'NEXUS_WEB_URL', quoted('https://nexusbinary.up.railway.app')
         buildConfigField 'String', 'NEXUS_CLOUD_URL', quoted('https://nexusbinary.up.railway.app')
         buildConfigField 'String', 'NEXUS_CLOUD_API_KEY', quoted(System.getenv('NEXUS_CLOUD_API_KEY') ?: System.getenv('NEXUS_API_KEY') ?: '')
@@ -49,7 +49,4 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation platform('com.google.firebase:firebase-bom:34.18.0')
     implementation 'com.google.firebase:firebase-messaging'
-    androidTestImplementation 'androidx.test:runner:1.6.2'
-    androidTestImplementation 'androidx.test:rules:1.6.1'
-    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }

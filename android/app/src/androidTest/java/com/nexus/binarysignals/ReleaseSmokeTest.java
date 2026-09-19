@@ -1,6 +1,5 @@
 package com.nexus.binarysignals;
 
-import static org.junit.Assert.*;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
@@ -10,10 +9,6 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
-import androidx.test.ext.junit.runners.AndroidJUnit4;
-import androidx.test.platform.app.InstrumentationRegistry;
-import org.junit.Test;
-import org.junit.runner.RunWith;
 import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -24,8 +19,16 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-@RunWith(AndroidJUnit4.class)
 public class ReleaseSmokeTest {
+    private final Instrumentation instrumentation;
+    ReleaseSmokeTest(Instrumentation instrumentation) { this.instrumentation = instrumentation; }
+    private static void assertTrue(String message, boolean value) { if (!value) throw new AssertionError(message); }
+    private static void assertNotNull(Object value) { assertNotNull("not null", value); }
+    private static void assertNotNull(String message, Object value) { if (value == null) throw new AssertionError(message); }
+    private static void assertEquals(Object expected, Object actual) { assertEquals("equal", expected, actual); }
+    private static void assertEquals(String message, Object expected, Object actual) {
+        if (!java.util.Objects.equals(expected, actual)) throw new AssertionError(message + ": expected=" + expected + ", actual=" + actual);
+    }
     private WebView findWebView(View view) {
         if (view instanceof WebView) return (WebView)view;
         if (view instanceof ViewGroup) {
@@ -36,11 +39,10 @@ public class ReleaseSmokeTest {
     }
     private String evaluate(WebView view,String script) throws Exception {
         CountDownLatch done=new CountDownLatch(1);AtomicReference<String> out=new AtomicReference<>();
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(()->view.evaluateJavascript(script,s->{out.set(s);done.countDown();}));
+        instrumentation.runOnMainSync(()->view.evaluateJavascript(script,s->{out.set(s);done.countDown();}));
         assertTrue("WebView response",done.await(20,TimeUnit.SECONDS));return out.get();
     }
-    @Test public void signedReleaseLoadsOfficialPwaAndPreservesKey() throws Exception {
-        Instrumentation instrumentation=InstrumentationRegistry.getInstrumentation();
+    public void signedReleaseLoadsOfficialPwaAndPreservesKey() throws Exception {
         Context context=instrumentation.getTargetContext();
         Intent launch=context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         assertNotNull(launch);launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -59,6 +61,10 @@ public class ReleaseSmokeTest {
         assertEquals("login required","true",evaluate(view,"Boolean(document.querySelector('input[type=password]'))"));
         assertEquals("no legacy bridge","true",evaluate(view,"typeof NexusAndroid.connectIqOption==='function' && NexusAndroid.connectIqOption.toString().replace(/\\s/g,'').includes('{}')"));
         NexusDeviceIdentity before=new NexusDeviceIdentity(context);
+        evaluate(view,"window.__nativeIdentityTest=null;window.__nativeTestListener=NexusNativeTransport.onmessage;NexusNativeTransport.onmessage=function(e){const p=JSON.parse(e.data);if(p.id===990001){window.__nativeIdentityTest=p;NexusNativeTransport.onmessage=window.__nativeTestListener;}else{window.__nativeTestListener(e)}};NexusNativeTransport.postMessage(JSON.stringify({id:990001,method:'identity',args:{}}));");
+        long nativeEnd=SystemClock.elapsedRealtime()+20000;
+        while(SystemClock.elapsedRealtime()<nativeEnd&&!"true".equals(evaluate(view,"Boolean(window.__nativeIdentityTest&&window.__nativeIdentityTest.ok)")))SystemClock.sleep(100);
+        assertEquals("native messaging works in release","true",evaluate(view,"Boolean(window.__nativeIdentityTest&&window.__nativeIdentityTest.ok)"));
         String key=before.publicKeyBase64(),id=before.deviceId(),challenge="NEXUS_RELEASE_SMOKE_2026_09_19";
         byte[] pub=android.util.Base64.decode(key,android.util.Base64.DEFAULT);
         Signature verify=Signature.getInstance("SHA256withECDSA");
@@ -73,7 +79,7 @@ public class ReleaseSmokeTest {
         assertEquals("device key stable after recreation",key,after.publicKeyBase64());
         assertEquals(id,after.deviceId());
         try(FileOutputStream out=new FileOutputStream(new File(dir,"release-smoke.json"))){
-            JSONObject report=new JSONObject().put("version","6.7.69").put("officialPwaLoaded",true).put("marketRecoverySelectors",true).put("deviceKeySignature",true).put("deviceKeyStable",true).put("authenticatedCloudValidation",false);
+            JSONObject report=new JSONObject().put("version","6.7.69").put("officialPwaLoaded",true).put("marketTimeframeRecoverySelectors",true).put("nativeMessaging",true).put("deviceKeySignature",true).put("deviceKeyStable",true).put("authenticatedCloudValidation",false);
             out.write(report.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
     }

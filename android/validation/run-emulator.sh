@@ -12,4 +12,7 @@ collect_evidence() {
 }
 trap collect_evidence EXIT
 adb shell getprop ro.build.tags > validation/emulator-build-tags.txt
-gradle -p android :app:connectedReleaseAndroidTest --stacktrace
+adb install -r -g android/app/build/outputs/apk/release/app-release.apk
+adb install -r android/app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
+timeout 240s adb shell am instrument -w -r com.nexus.binarysignals.test/com.nexus.binarysignals.ReleaseSmokeRunner | tee validation/instrumentation.txt
+grep -q NEXUS_RELEASE_VALIDATED validation/instrumentation.txt
