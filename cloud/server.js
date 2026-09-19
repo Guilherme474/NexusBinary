@@ -5261,8 +5261,22 @@ app.get("/api/access/status", async (req, res) => {
   const fp = deviceHash(deviceId);
   const status = accessStatus(user.uid, fp);
   if (deviceTrials[fp]) { deviceTrials[fp].lastSeenAt = Date.now(); persistDeviceTrials(); }
+  // The APK uses this response to keep its Cloud session alive. A missing or
+  // expired trial must not override server-verified admin/subscription access.
+  const entitlement = await commercialAccessStatus(user);
+  const allowed = Boolean(entitlement.allowed);
   res.set("Cache-Control", "no-store");
-  res.json({ok:true, ...status});
+  res.json({
+    ok:true, ...status,
+    active:allowed,
+    accessAllowed:allowed,
+    accessType:entitlement.type,
+    plan:entitlement.plan || null,
+    // Older APKs require startedAt even for permanent access. This is response
+    // compatibility only: it does not create or extend a trial in the ledger.
+    startedAt:allowed ? Number(entitlement.startedAt || status.startedAt || Date.now()) : Number(status.startedAt || 0),
+    endsAt:allowed ? Number(entitlement.endsAt || 0) : Number(status.endsAt || 0)
+  });
 });
 
 app.get("/api/state", (req, res) => {
