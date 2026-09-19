@@ -1630,42 +1630,44 @@ ensurePermanentEngineProfiles();
 saveState();
 
 // Limpeza operacional solicitada em 2026-09-18:
- // remove TODOS os sinais REGULAR (M1 e M5) a partir das 18:00 até o fim do dia.
- // OTC e registros fora da janela são preservados.
+// remove TODOS os sinais REGULAR (M1 e M5) a partir das 18:00 até o fim do dia.
+// Executada em todo boot de forma idempotente: remove memória + arquivo diário
+// e limpa operações/filas do mesmo intervalo para impedir recriação.
 try {
   const cleanupDate = "2026-09-18";
   const cleanupStart = Date.parse("2026-09-18T18:00:00.000-03:00");
   const cleanupEnd = Date.parse("2026-09-18T23:59:59.999-03:00");
-  const allRows = rowsForDate(cleanupDate);
-  const targetIds = new Set(allRows.filter(row => {
-    const rowMarket = (Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC") ? "OTC" : "REGULAR";
+  const isTarget = row => {
     const ts = historyRowEpoch(row);
-    return row?.id && rowMarket === "REGULAR" && ts >= cleanupStart && ts <= cleanupEnd;
-  }).map(row => String(row.id)));
+    const isOtc = Boolean(row?.isOtc) ||
+      String(row?.market || "").toUpperCase() === "OTC" ||
+      String(row?.asset || row?.direct?.asset || "").toUpperCase().endsWith("-OTC");
+    return !isOtc && historyRowDateKey(row) === cleanupDate &&
+      ts >= cleanupStart && ts <= cleanupEnd;
+  };
 
-  // Também libera qualquer operação/queue REGULAR pertencente à mesma janela,
-  // para que um registro removido não seja recriado pelo reconciliador.
+  let removed = 0;
+  const beforeMem = history.length;
+  history = history.filter(row => !isTarget(row));
+  removed += beforeMem - history.length;
+
+  const diskRows = readDailyHistory(cleanupDate);
+  const diskRemaining = diskRows.filter(row => !isTarget(row));
+  removed += diskRows.length - diskRemaining.length;
+  writeDailyHistory(cleanupDate, diskRemaining);
+
   for (const tf of ["M1","M5"]) {
     const e = engines[tf];
     for (const key of ["operation","queuedDirect"]) {
       const op = e?.[key];
-      const ts = historyRowEpoch(op);
-      const isOtc = Boolean(op?.isOtc) || String(op?.market || "").toUpperCase() === "OTC";
-      if (op && !isOtc && ts >= cleanupStart && ts <= cleanupEnd) e[key] = null;
+      if (op && isTarget({ ...op, direct: op.direct })) e[key] = null;
     }
   }
 
-  if (targetIds.size) {
-    history = history.filter(row => !targetIds.has(String(row?.id || "")));
-    const remaining = allRows.filter(row => !targetIds.has(String(row?.id || "")));
-    const file = dailyHistoryFile(cleanupDate);
-    if (remaining.length) writeDailyHistory(cleanupDate, remaining);
-    else if (file && fs.existsSync(file)) fs.unlinkSync(file);
-    saveState();
-    console.log(`NEXUS history cleanup • ${targetIds.size} REGULAR removidos a partir das 18:00 em 18/09`);
-  }
+  saveState();
+  console.log(`NEXUS HISTORY PURGE VERIFIED • REGULAR 18/09 >=18:00 • removed=${removed} • remaining=${rowsForDate(cleanupDate).filter(isTarget).length}`);
 } catch (e) {
-  console.error("NEXUS history cleanup 18-23:09:", e.message);
+  console.error("NEXUS HISTORY PURGE 18/09:", e.message);
 }
 
 // Limpeza operacional solicitada em 2026-09-16:
