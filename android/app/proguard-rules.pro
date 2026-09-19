@@ -1,0 +1,4 @@
+-keepattributes *Annotation*
+-keep class com.nexus.binarysignals.MainActivity { *; }
+-keep class com.nexus.binarysignals.NexusDeviceIdentity { *; }
+-keep class com.nexus.binarysignals.NexusFirebaseMessagingService { *; }

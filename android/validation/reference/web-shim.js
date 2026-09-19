@@ -1,0 +1,271 @@
+// Browser bridge for the original NEXUS APK interface.
+(function(){
+  if(window.NexusAndroid)return;
+  const CLOUD=location.origin;
+  const WEB_VERSION='6.9.7';
+  let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
+  let historyGeneration=0;
+  let lastRescanAt=0,rescanBusy=false;
+  let notifications=localStorage.getItem('nexusNotif')!=='0',messaging=null,webPushToken='';
+  const token=async()=>{const u=window.firebase?.auth?.().currentUser;if(!u)throw new Error('login_required');return u.getIdToken();};
+  async function request(path,method='GET',body=null){
+    const t=await token();
+    const opt={method,headers:{Authorization:'Bearer '+t,Accept:'application/json','X-Request-Id':crypto.randomUUID?.()||String(Date.now())},cache:'no-store'};
+    if(body!==null){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
+    const r=await fetch(CLOUD+path,opt);
+    let payload=null;try{payload=await r.json()}catch(e){}
+    if(!r.ok){const err=new Error(String(payload?.error||('HTTP '+r.status)));err.status=r.status;err.payload=payload||{ok:false,error:'http_'+r.status};throw err}
+    return payload;
+  }
+  async function maybeRescan(snapshot){
+    const t=Date.now();
+    if(rescanBusy||t-lastRescanAt<2500)return;
+    const tf=String(timeframe||'M1').toUpperCase();
+    const op=(snapshot?.operations&&Object.prototype.hasOwnProperty.call(snapshot.operations,tf))?snapshot.operations[tf]:snapshot?.operation;
+    const radar=(snapshot?.radars&&Object.prototype.hasOwnProperty.call(snapshot.radars,tf))?snapshot.radars[tf]:snapshot?.radar;
+    const reason=String(radar?.signalRejectedReason||'').toLowerCase();
+    const opportunities=Array.isArray(radar?.opportunities)?radar.opportunities:[];
+    if(op)return;
+    if(opportunities.length>0 && !['active_operation','slot_already_sent','no_analysis_candidate','no_executable_candidate_in_selected_market'].includes(reason))return;
+    lastRescanAt=t;rescanBusy=true;
+    try{await request('/web-api/rescan','POST',{});}catch(e){}finally{rescanBusy=false;}
+  }
+  function releaseStaleLiveOperation(snapshot){
+    if(!snapshot||snapshot.nexus!=='online')return snapshot;
+    const now=Number(snapshot.time)||Date.now();
+    const limits={M1:15*60*1000,M5:30*60*1000};
+    const isStale=(op,tf)=>{
+      if(!op)return false;
+      const status=String(op.status||'').toUpperCase();
+      const stage=status==='MG2'?op.g2:status==='MG1'?op.g1:status==='WAIT_G2'?(op.g1||op.direct):status==='WAIT_G1'?op.direct:op.direct;
+      const entryAt=Number(stage?.entryAt||op.entryAt||0);
+      const fallbackTf=String(tf||stage?.timeframe||op.timeframe||'M1').toUpperCase();
+      const expiryAt=Number(stage?.expiryAt||op.expiryAt||(entryAt?entryAt+(fallbackTf==='M5'?300000:60000):0));
+      if(!Number.isFinite(expiryAt)||expiryAt<=0)return false;
+      return now-expiryAt>(limits[fallbackTf]||limits.M1);
+    };
+    let changed=false;
+    const out={...snapshot};
+    if(snapshot.operations&&typeof snapshot.operations==='object'){
+      out.operations={...snapshot.operations};
+      for(const tf of ['M1','M5']){
+        if(isStale(out.operations[tf],tf)){out.operations[tf]=null;changed=true;}
+      }
+    }
+    if(snapshot.operation){
+      const tf=String(snapshot.operation.timeframe||snapshot.config?.timeframe||timeframe||'M1').toUpperCase();
+      if(isStale(snapshot.operation,tf)){out.operation=null;changed=true;}
+    }
+    if(changed){
+      try{localStorage.removeItem('nexusActiveOperationV60');localStorage.removeItem('nexusActiveSignalId');}catch(e){}
+    }
+    return out;
+  }
+  async function poll(){
+    if(!running||polling)return;polling=true;
+    try{
+      const raw=await request('/web-api/snapshot?t='+Date.now());
+      const p=releaseStaleLiveOperation(raw);void maybeRescan(p);failures=0;lastGoodSnapshot=p;try{localStorage.setItem('nexusLastCloudSnapshotV1',JSON.stringify({savedAt:Date.now(),snapshot:p}))}catch(e){};
+      window.NexusCloud?.onStatus?.({online:true,iq:!!p.connected,snapshotReady:true,http:200,message:'NEXUS Cloud sincronizado'});
+      window.NexusCloud?.onSnapshot?.(p);
+    }catch(e){
+      if(e?.payload?.error==='access_required'){
+        failures=0;pause();
+        const a=e.payload.access||{};
+        callbackJson('NexusSecureTrialStatus',{ok:true,active:false,accessAllowed:false,accessType:a.type||'NONE',consumed:Boolean(a.consumed),startedAt:Number(a.startedAt||0),endsAt:Number(a.endsAt||0)});
+        return;
+      }
+      failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'});
+    }finally{polling=false}
+  }
+  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.snapshot&&Date.now()-Number(cached.savedAt||0)<6*60*60*1000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,1000)}
+  function pause(){running=false;if(timer){clearInterval(timer);timer=null}}
+  async function syncConfig(){try{await request('/web-api/config','POST',{marketMode,timeframe,recovery,notifications});await poll()}catch(e){}}
+
+  async function ensureWebPush(requestPermission=false){
+    try{
+      if(!notifications||!('serviceWorker'in navigator)||!window.firebase?.messaging)return false;
+      if(Notification.permission==='denied')return false;
+      if(Notification.permission==='default'){
+        if(!requestPermission)return false;
+        const p=await Notification.requestPermission();
+        if(p!=='granted')return false;
+      }
+      const cfg=await request('/web-api/push-config');
+      if(!cfg?.enabled)return false;
+      const reg=await navigator.serviceWorker.ready;
+      messaging=messaging||firebase.messaging();
+      if(!messaging.__nexusForegroundBound){
+        messaging.__nexusForegroundBound=true;
+        messaging.onMessage(payload=>{
+          try{
+            const n=payload?.notification||{},d=payload?.data||{};
+            const title=String(n.title||d.title||'NEXUS');
+            const body=String(n.body||d.body||'');
+            if(Notification.permission==='granted')new Notification(title,{body});
+          }catch(e){}
+        });
+      }
+      const options={serviceWorkerRegistration:reg};
+      if(cfg.vapidKey)options.vapidKey=String(cfg.vapidKey);
+      const tokenValue=await messaging.getToken(options);
+      if(!tokenValue)return false;
+      webPushToken=String(tokenValue);
+      await request('/web-api/push/register','POST',{token:webPushToken});
+      return true;
+    }catch(e){return false}
+  }
+  async function disableWebPush(){
+    try{
+      if(webPushToken)await request('/web-api/push/unregister','POST',{token:webPushToken});
+      if(messaging&&webPushToken)try{await messaging.deleteToken(webPushToken)}catch(e){}
+    }catch(e){}
+    webPushToken='';
+  }
+  async function history(offset,limit,tf,rec,market,date,callback){
+    const o=Math.max(0,Number(offset)||0),l=Math.min(500,Math.max(1,Number(limit)||250));
+    const t=String(tf||timeframe||'M1').toUpperCase(),r=String(rec||recovery||'NONE').toUpperCase(),m=String(market||'ALL').toUpperCase();
+    const generation=historyGeneration;
+    try{
+      const engineMode=String(marketMode||'REGULAR').toUpperCase();
+      let u='/web-api/history?limit='+l+'&offset='+o+'&timeframe='+encodeURIComponent(t)+'&recovery='+encodeURIComponent(r)+'&market='+encodeURIComponent(m)+'&engineMode='+encodeURIComponent(engineMode);
+      if(date)u+='&date='+encodeURIComponent(date);
+      const p=await request(u);
+      // A resposta pertence ao filtro que iniciou a requisição. Se o usuário já mudou
+      // M1/M5 ou Sem Gale/G1/G2, não deixamos a resposta antiga repintar a tela atual.
+      const currentTf=String(localStorage.getItem('nexusStrategyTf')||timeframe||'M1').toUpperCase();
+      const currentRec=String(localStorage.getItem('nexusRecoveryMode')||recovery||'NONE').toUpperCase();
+      const currentMode=String(localStorage.getItem('nexusMarketMode')||marketMode||'REGULAR').toUpperCase();
+      if(generation!==historyGeneration||t!==currentTf||r!==currentRec||engineMode!==currentMode)return;
+      if(Array.isArray(p?.rows)){const byId=new Map();for(const row of p.rows){const id=String(row?.id||'');if(id&&!byId.has(id))byId.set(id,row)}p.rows=[...byId.values()]}
+      if(callback&&typeof window[callback]==='function')window[callback](p);else window.NexusCloud?.onHistoryPage?.(p);
+    }catch(e){
+      if(generation!==historyGeneration)return;
+      if(callback&&typeof window[callback]==='function')window[callback]({error:'network',rows:[]});else window.NexusCloud?.onHistoryPage?.({error:'network',rows:[],offset:o,total:0,hasMore:false});
+    }
+  }
+  function refreshExplicitMode(){const saved=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();if(saved==='BOTH'){marketMode='REGULAR';localStorage.setItem('nexusMarketMode','REGULAR');return;}if(['REGULAR','OTC'].includes(saved))marketMode=saved;}
+  const DEVICE_ID_KEY='nexusWebDeviceIdV1';
+  const SECURITY_DB='nexus-security-v1';
+  const SECURITY_STORE='deviceKeys';
+  function bytesToB64(buf){let s='';for(const b of new Uint8Array(buf))s+=String.fromCharCode(b);return btoa(s)}
+  function openSecurityDb(){
+    return new Promise((resolve,reject)=>{
+      const req=indexedDB.open(SECURITY_DB,1);
+      req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains(SECURITY_STORE))db.createObjectStore(SECURITY_STORE)};
+      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('indexeddb_failed'));
+    });
+  }
+  async function securityDbGet(key){
+    const db=await openSecurityDb();
+    return new Promise((resolve,reject)=>{const tx=db.transaction(SECURITY_STORE,'readonly'),q=tx.objectStore(SECURITY_STORE).get(key);q.onsuccess=()=>resolve(q.result||null);q.onerror=()=>reject(q.error);tx.oncomplete=()=>db.close()});
+  }
+  async function securityDbPut(key,value){
+    const db=await openSecurityDb();
+    return new Promise((resolve,reject)=>{const tx=db.transaction(SECURITY_STORE,'readwrite');tx.objectStore(SECURITY_STORE).put(value,key);tx.oncomplete=()=>{db.close();resolve(true)};tx.onerror=()=>{db.close();reject(tx.error)}});
+  }
+  async function ensureDeviceIdentity(){
+    if(!window.crypto?.subtle||!window.indexedDB)throw new Error('secure_storage_unavailable');
+    let deviceId=String(localStorage.getItem(DEVICE_ID_KEY)||'');
+    if(!deviceId){deviceId=crypto.randomUUID();localStorage.setItem(DEVICE_ID_KEY,deviceId)}
+    const saved=await securityDbGet('identity');
+    if(saved?.deviceId===deviceId&&saved?.publicKey&&saved?.privateKey)return saved;
+
+    const generated=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+    const publicKey=bytesToB64(await crypto.subtle.exportKey('spki',generated.publicKey));
+    const privateJwk=await crypto.subtle.exportKey('jwk',generated.privateKey);
+    const privateKey=await crypto.subtle.importKey('jwk',privateJwk,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+    const identity={deviceId,publicKey,privateKey,createdAt:Date.now()};
+    await securityDbPut('identity',identity);
+    return identity;
+  }
+  async function signDeviceChallenge(identity,challenge){
+    const sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},identity.privateKey,new TextEncoder().encode(String(challenge)));
+    return bytesToB64(sig);
+  }
+  function callbackJson(name,payload){
+    try{if(typeof window[name]==='function')window[name](JSON.stringify(payload||{ok:false,error:'unknown'}))}catch(e){}
+  }
+  window.NexusAndroid={
+    setCloudAuthToken(v){authToken=String(v||'').trim();if(!authToken)pause()},
+    setCloudConfig(otc,mg1){refreshExplicitMode();const saved=String(localStorage.getItem('nexusRecoveryMode')||'').toUpperCase();recovery=['NONE','G1','G2'].includes(saved)?saved:(mg1?'G1':'NONE');syncConfig()},
+    setCloudStrategy(otc,tf,rec){refreshExplicitMode();const nextTf=String(tf||timeframe).toUpperCase(),nextRec=String(rec||recovery).toUpperCase();if(nextTf!==timeframe||nextRec!==recovery)historyGeneration++;timeframe=nextTf;recovery=nextRec;syncConfig()},
+    setCloudStrategyMode(mode,tf,rec){const explicit=String(mode||'REGULAR').toUpperCase(),prevMode=marketMode;marketMode=['REGULAR','OTC'].includes(explicit)?explicit:'REGULAR';localStorage.setItem('nexusMarketMode',marketMode);const nextTf=String(tf||timeframe).toUpperCase(),nextRec=String(rec||recovery).toUpperCase();if(marketMode!==prevMode||nextTf!==timeframe||nextRec!==recovery)historyGeneration++;timeframe=nextTf;recovery=nextRec;return syncConfig()},
+    setPushEnabled(v,requestPermission=false){notifications=Boolean(v);syncConfig();if(notifications)void ensureWebPush(Boolean(requestPermission));else void disableWebPush()},startCloud:start,pauseCloud:pause,requestCloudSync:poll,
+    notifySignal(title,body){try{if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
+    connectIqOption(){},forgetIqOptionSession(){},
+    requestCloudHistoryPage(offset,limit,tf,rec,market,date){history(offset,limit,tf,rec,market,date)},
+    requestHistoryBackfill(offset,date,callback){
+      // Backfill must reconcile every timeframe/recovery combination, not only
+      // whichever filter happens to be selected when the page boots.
+      const tfs=['M1','M5'], recs=['NONE','G1','G2'];
+      Promise.all(tfs.flatMap(tf=>recs.map(rec=>new Promise(resolve=>{
+        const cb='NexusBackfillPart'+Math.random().toString(36).slice(2);
+        window[cb]=p=>{delete window[cb];resolve(p)};
+        history(offset,500,tf,rec,'ALL',date,cb);
+      })))).then(parts=>{
+        const rows=[], days=new Set(); let hasMore=false, resolvedDate=date||'';
+        for(const p of parts){if(!p||p.error)continue;if(Array.isArray(p.rows))rows.push(...p.rows);if(Array.isArray(p.availableDays))p.availableDays.forEach(d=>days.add(String(d)));if(p.hasMore)hasMore=true;if(!resolvedDate&&p.date)resolvedDate=String(p.date)}
+        const byId=new Map();for(const row of rows){const id=String(row?.id||'');if(id&&!byId.has(id))byId.set(id,row)}
+        if(callback&&typeof window[callback]==='function')window[callback]({rows:[...byId.values()],availableDays:[...days],hasMore,date:resolvedDate});
+      }).catch(()=>{if(callback&&typeof window[callback]==='function')window[callback]({error:'network',rows:[]})});
+    },
+    async clearCloudHistoryDate(date){
+      try{
+        const tf=String(localStorage.getItem('nexusStrategyTf')||timeframe||'M1').toUpperCase();
+        const mode=String(localStorage.getItem('nexusMarketMode')||marketMode||'REGULAR').toUpperCase();
+        const p=await request('/web-api/history/clear','POST',{confirm:'CLEAR_HISTORY',date,timeframe:tf,marketMode:mode});
+        window.NexusCloud?.onHistoryCleared?.(p);
+      }catch(e){
+        window.NexusCloud?.onHistoryCleared?.(e.payload||{ok:false,error:String(e.message||'history_clear_failed')});
+      }
+    },
+    async getAdminOverview(){
+      return request('/web-api/admin/overview');
+    },
+    async endCloudSession(){
+      try{return await request('/web-api/session/end','POST',{})}
+      catch(e){return e.payload||{ok:false,error:String(e.message||'session_end_failed')}}
+    },
+    async bindAccountSecure(){
+      try{
+        const id=await ensureDeviceIdentity();
+        const r=await request('/web-api/account/device/bind','POST',{deviceId:id.deviceId,publicKey:id.publicKey});
+        callbackJson('NexusAccountBindResult',r);
+      }catch(e){callbackJson('NexusAccountBindResult',e.payload||{ok:false,error:String(e.message||'device_bind_failed')})}
+    },
+    async checkTrialSecure(){
+      try{
+        const id=await ensureDeviceIdentity();
+        const r=await request('/web-api/access/status?deviceId='+encodeURIComponent(id.deviceId));
+        callbackJson('NexusSecureTrialStatus',r);
+      }catch(e){callbackJson('NexusSecureTrialStatus',e.payload||{ok:false,error:String(e.message||'trial_status_failed')})}
+    },
+    async activateTrialSecure(){
+      try{
+        const id=await ensureDeviceIdentity();
+        const challenge=await request('/web-api/device/challenge','POST',{deviceId:id.deviceId,publicKey:id.publicKey});
+        if(!challenge?.challenge)throw new Error('challenge_failed');
+        const signature=await signDeviceChallenge(id,challenge.challenge);
+        const r=await request('/web-api/access/trial/activate','POST',{deviceId:id.deviceId,publicKey:id.publicKey,challenge:challenge.challenge,signature});
+        callbackJson('NexusSecureTrialResult',r);
+      }catch(e){callbackJson('NexusSecureTrialResult',e.payload||{ok:false,error:String(e.message||'trial_activation_failed')})}
+    }
+  };
+  if(window.firebase?.auth){firebase.auth().onAuthStateChanged(async u=>{if(u){authToken=await u.getIdToken();refreshExplicitMode();await syncConfig();start();void ensureWebPush(false)}else{authToken='';pause();lastGoodSnapshot=null}})}
+
+  setTimeout(()=>{
+    try{
+      if(typeof window.selectHistoryDate==='function'&&typeof window.requestMoreHistory==='function'){
+        const original=window.selectHistoryDate;
+        window.selectHistoryDate=function(date,load=true){const ids=['histRate','histWinDirect','histWinG1','histWinG2','histLoss','histRateVisible','histWin','histLossVisible','histScore','todaySignals','todayWins','accuracy','avgScore','historyList','historyLoadMeta'];const saved=new Map();for(const id of ids){const el=document.getElementById(id);if(el)saved.set(id,{html:el.innerHTML,hidden:el.hidden})}original(date,false);for(const [id,state] of saved){const el=document.getElementById(id);if(el){el.innerHTML=state.html;el.hidden=state.hidden}}if(load)window.requestMoreHistory()};
+      }
+    }catch(e){}
+  },0);
+
+  window.NEXUS_WEB_VERSION=WEB_VERSION;
+  document.documentElement.dataset.nexusWebVersion=WEB_VERSION;
+  console.info('NEXUS Web v'+WEB_VERSION);
+  if('serviceWorker'in navigator){navigator.serviceWorker.register('/sw.js?v='+WEB_VERSION,{updateViaCache:'none'}).then(reg=>{reg.update().catch(()=>{});setInterval(()=>reg.update().catch(()=>{}),60000)}).catch(()=>{});navigator.serviceWorker.addEventListener('controllerchange',()=>{if(sessionStorage.getItem('nexusSwReloaded')==='1')return;sessionStorage.setItem('nexusSwReloaded','1');location.reload()})}
+})();
+

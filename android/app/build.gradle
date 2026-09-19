@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+    id 'com.google.gms.google-services'
+}
+
+def quoted = { String value -> '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"' }
+android {
+    namespace 'com.nexus.binarysignals'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'com.nexus.binarysignals'
+        minSdk 26
+        targetSdk 35
+        versionCode 6769
+        versionName '6.7.69'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        buildConfigField 'String', 'NEXUS_WEB_URL', quoted('https://nexusbinary.up.railway.app')
+        buildConfigField 'String', 'NEXUS_CLOUD_URL', quoted('https://nexusbinary.up.railway.app')
+        buildConfigField 'String', 'NEXUS_CLOUD_API_KEY', quoted(System.getenv('NEXUS_CLOUD_API_KEY') ?: System.getenv('NEXUS_API_KEY') ?: '')
+        buildConfigField 'String', 'NEXUS_CERT_SHA256', quoted(System.getenv('NEXUS_CERT_SHA256') ?: '')
+        buildConfigField 'String', 'NEXUS_UPDATE_CERT_B64', quoted(System.getenv('NEXUS_UPDATE_CERT_B64') ?: '')
+    }
+    signingConfigs {
+        release {
+            def ksPath = System.getenv('NEXUS_KEYSTORE_PATH')
+            def ksPassword = System.getenv('NEXUS_KEYSTORE_PASSWORD')
+            if (ksPath && ksPassword) {
+                storeFile file(ksPath)
+                storePassword ksPassword
+                keyAlias 'nexus'
+                keyPassword ksPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled true
+            shrinkResources true
+            debuggable false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    testBuildType 'release'
+}
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation platform('com.google.firebase:firebase-bom:34.18.0')
+    implementation 'com.google.firebase:firebase-messaging'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test:rules:1.6.1'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}

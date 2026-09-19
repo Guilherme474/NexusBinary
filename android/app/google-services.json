@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1033962537197",
+    "project_id": "nexus-binary",
+    "storage_bucket": "nexus-binary.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1033962537197:android:bf120f52bc070040d8cce4",
+        "android_client_info": {
+          "package_name": "com.nexus.binarysignals"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC_aN7VUZiDKumWiHn_irozVfsPWwaGRqQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
