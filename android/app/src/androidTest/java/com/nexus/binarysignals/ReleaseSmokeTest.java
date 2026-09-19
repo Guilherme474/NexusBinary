@@ -8,6 +8,7 @@ import android.graphics.Bitmap;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.webkit.WebView;
 import android.webkit.WebChromeClient;
 import android.webkit.ConsoleMessage;
@@ -44,7 +45,24 @@ public class ReleaseSmokeTest {
         instrumentation.runOnMainSync(()->view.evaluateJavascript(script,s->{out.set(s);done.countDown();}));
         assertTrue("WebView response",done.await(20,TimeUnit.SECONDS));return out.get();
     }
+    private void prepareScreenshot(WebView view) throws Exception {
+        // A stock-image Launcher ANR can cover a healthy app. Dismiss only that
+        // specific system dialog; an ANR from NEXUS must remain a test failure.
+        AccessibilityNodeInfo root=instrumentation.getUiAutomation().getRootInActiveWindow();
+        if(root!=null&&!root.findAccessibilityNodeInfosByText("Pixel Launcher isn't responding").isEmpty()) {
+            java.util.List<AccessibilityNodeInfo> wait=root.findAccessibilityNodeInfosByViewId("android:id/aerr_wait");
+            assertTrue("dismiss stock launcher dialog",!wait.isEmpty()&&wait.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK));
+            SystemClock.sleep(750);
+        }
+        CountDownLatch rendered=new CountDownLatch(1);
+        instrumentation.runOnMainSync(()->view.postVisualStateCallback(1,new WebView.VisualStateCallback(){
+            @Override public void onComplete(long requestId){rendered.countDown();}
+        }));
+        assertTrue("WebView rendered its frame",rendered.await(30,TimeUnit.SECONDS));
+        SystemClock.sleep(500);
+    }
     private void capture(Context context, WebView view, String name) throws Exception {
+        prepareScreenshot(view);
         File dir=context.getExternalFilesDir("validation");assertNotNull(dir);dir.mkdirs();
         String state=evaluate(view,"JSON.stringify({href:location.href,ready:document.readyState,version:window.NEXUS_WEB_VERSION||null,bridge:typeof window.NexusAndroid,nativeTransport:typeof window.NexusNativeTransport,resume:typeof window.NexusAppResume,firebase:typeof window.firebase,history:!!document.querySelector('#historyList'),scripts:Array.from(document.scripts).map(x=>x.src),body:document.body?.innerText.slice(0,3000),resources:performance.getEntriesByType('resource').map(x=>({name:x.name,duration:x.duration,bytes:x.transferSize}))})");
         try(FileOutputStream out=new FileOutputStream(new File(dir,name+".json"))){out.write(state.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
@@ -67,7 +85,7 @@ public class ReleaseSmokeTest {
         }));
         // The frozen site's version marker is not reliably assigned before its
         // Firebase bootstrap. Assert its working UI, bridge and initialized auth.
-        String condition="Boolean(location.origin==='https://nexusbinary.up.railway.app' && document.readyState==='complete' && window.NexusAndroid && document.querySelector('#historyList') && window.NexusAppResume && window.firebase?.apps?.length && typeof window.accessLogin==='function')";
+        String condition="Boolean(location.origin==='https://nexusbinary.up.railway.app' && document.readyState==='complete' && window.NexusAndroid && document.querySelector('#historyList') && window.NexusAppResume && window.firebase?.apps?.length && typeof window.accessLogin==='function' && !document.querySelector('.access-gate.auth-pending'))";
         long end=SystemClock.elapsedRealtime()+90000;
         while(SystemClock.elapsedRealtime()<end&&!"true".equals(evaluate(view,condition)))SystemClock.sleep(750);
         capture(context,view,"loaded-page");
@@ -96,6 +114,7 @@ public class ReleaseSmokeTest {
         verify.update(challenge.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         assertTrue("native device key signs valid challenges",verify.verify(android.util.Base64.decode(before.sign(challenge),android.util.Base64.DEFAULT)));
         File dir=context.getExternalFilesDir("validation");assertNotNull(dir);dir.mkdirs();
+        prepareScreenshot(view);
         Bitmap screenshot=instrumentation.getUiAutomation().takeScreenshot();
         try(FileOutputStream out=new FileOutputStream(new File(dir,"official-login.png"))){screenshot.compress(Bitmap.CompressFormat.PNG,100,out);}
         instrumentation.runOnMainSync(activity::recreate);
