@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: nexus-android-pwa-validation
+  cancel-in-progress: true
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -84,15 +87,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: |
-            adb shell getprop ro.build.tags > validation/emulator-build-tags.txt
-            cd android && gradle :app:connectedReleaseAndroidTest --stacktrace
-      - name: Collect emulator validation evidence
-        if: always()
-        run: |
-          mkdir -p validation
-          adb pull /sdcard/Android/data/com.nexus.binarysignals/files/validation/. validation/ || true
-          adb logcat -d -s AndroidRuntime > validation/android-runtime.log || true
+          script: bash android/validation/run-emulator.sh
       - name: Save signed APK and validation reports
         if: always()
         uses: actions/upload-artifact@v4

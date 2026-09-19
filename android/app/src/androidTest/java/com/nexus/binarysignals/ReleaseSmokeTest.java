@@ -53,6 +53,7 @@ public class ReleaseSmokeTest {
         while(SystemClock.elapsedRealtime()<end&&!"true".equals(evaluate(view,condition)))SystemClock.sleep(750);
         assertEquals("official site and its web bridge loaded","true",evaluate(view,condition));
         assertEquals("market selectors","[\"REGULAR\",\"OTC\"]",evaluate(view,"Array.from(document.querySelectorAll('[data-market-mode]')).map(x=>x.dataset.marketMode)"));
+        assertEquals("timeframe selectors","[\"M1\",\"M5\"]",evaluate(view,"Array.from(document.querySelectorAll('[data-strategy-tf]')).map(x=>x.dataset.strategyTf)"));
         assertEquals("recovery selectors","[\"NONE\",\"G1\",\"G2\"]",evaluate(view,"Array.from(document.querySelectorAll('[data-recovery]')).map(x=>x.dataset.recovery)"));
         assertEquals("official history transport","true",evaluate(view,"NexusAndroid.requestCloudHistoryPage.toString().includes('history(offset,limit,tf,rec,market,date)')"));
         assertEquals("login required","true",evaluate(view,"Boolean(document.querySelector('input[type=password]'))"));
@@ -64,13 +65,13 @@ public class ReleaseSmokeTest {
         verify.initVerify(KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(pub)));
         verify.update(challenge.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         assertTrue("native device key signs valid challenges",verify.verify(android.util.Base64.decode(before.sign(challenge),android.util.Base64.DEFAULT)));
+        File dir=context.getExternalFilesDir("validation");assertNotNull(dir);dir.mkdirs();
+        Bitmap screenshot=instrumentation.getUiAutomation().takeScreenshot();
+        try(FileOutputStream out=new FileOutputStream(new File(dir,"official-login.png"))){screenshot.compress(Bitmap.CompressFormat.PNG,100,out);}
         instrumentation.runOnMainSync(activity::recreate);
         NexusDeviceIdentity after=new NexusDeviceIdentity(context);
         assertEquals("device key stable after recreation",key,after.publicKeyBase64());
         assertEquals(id,after.deviceId());
-        File dir=context.getExternalFilesDir("validation");assertNotNull(dir);dir.mkdirs();
-        Bitmap screenshot=instrumentation.getUiAutomation().takeScreenshot();
-        try(FileOutputStream out=new FileOutputStream(new File(dir,"official-login.png"))){screenshot.compress(Bitmap.CompressFormat.PNG,100,out);}
         try(FileOutputStream out=new FileOutputStream(new File(dir,"release-smoke.json"))){
             JSONObject report=new JSONObject().put("version","6.7.69").put("officialPwaLoaded",true).put("marketRecoverySelectors",true).put("deviceKeySignature",true).put("deviceKeyStable",true).put("authenticatedCloudValidation",false);
             out.write(report.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
