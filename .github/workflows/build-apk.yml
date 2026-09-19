@@ -63,7 +63,6 @@ jobs:
         env:
           NEXUS_SECURE_VERSION_NAME: "6.7.68"
           NEXUS_SECURE_VERSION_CODE: "6768"
-          NEXUS_UPDATE_CERT_B64: ${{ secrets.NEXUS_UPDATE_CERT_B64 }}
         run: |
           python3 scripts/harden-apk.py NexusBinary_v6_7_46
           grep -q 'isTrustedWebUrl' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
