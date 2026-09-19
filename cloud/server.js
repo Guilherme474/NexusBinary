@@ -1630,13 +1630,13 @@ ensurePermanentEngineProfiles();
 saveState();
 
 // Limpeza operacional solicitada em 2026-09-18:
-// remove os sinais REGULAR (M1 e M5) das 18:00 até 23:38:59; sinais novos de 23:39 em diante são preservados.
+// remove TODOS os sinais REGULAR (M1 e M5) das 18:00 até o fim de 18/09/2026.
 // Executada em todo boot de forma idempotente: remove memória + arquivo diário
 // e limpa operações/filas do mesmo intervalo para impedir recriação.
 try {
   const cleanupDate = "2026-09-18";
   const cleanupStart = Date.parse("2026-09-18T18:00:00.000-03:00");
-  const cleanupEnd = Date.parse("2026-09-18T23:38:59.999-03:00");
+  const cleanupEnd = Date.parse("2026-09-18T23:59:59.999-03:00");
   const isTarget = row => {
     const ts = historyRowEpoch(row);
     const isOtc = Boolean(row?.isOtc) ||
