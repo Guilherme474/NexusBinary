@@ -65,11 +65,19 @@ public class ReleaseSmokeTest {
                 return true;
             }
         }));
-        String condition="Boolean(location.origin==='https://nexusbinary.up.railway.app' && window.NEXUS_WEB_VERSION && window.NexusAndroid && document.querySelector('#historyList') && window.NexusAppResume)";
+        // The frozen site's version marker is not reliably assigned before its
+        // Firebase bootstrap. Assert its working UI, bridge and initialized auth.
+        String condition="Boolean(location.origin==='https://nexusbinary.up.railway.app' && document.readyState==='complete' && window.NexusAndroid && document.querySelector('#historyList') && window.NexusAppResume && window.firebase?.apps?.length && typeof window.accessLogin==='function')";
         long end=SystemClock.elapsedRealtime()+90000;
         while(SystemClock.elapsedRealtime()<end&&!"true".equals(evaluate(view,condition)))SystemClock.sleep(750);
         capture(context,view,"loaded-page");
         assertEquals("official site and its web bridge loaded","true",evaluate(view,condition));
+        instrumentation.runOnMainSync(()->{
+            int[] position=new int[2];view.getLocationOnScreen(position);
+            android.view.WindowInsets insets=activity.getWindow().getDecorView().getRootWindowInsets();
+            assertTrue("web content below status bar",position[1]>=insets.getSystemWindowInsetTop());
+            assertTrue("web content above navigation bar",position[1]+view.getHeight()<=activity.getWindow().getDecorView().getHeight()-insets.getSystemWindowInsetBottom());
+        });
         assertEquals("market selectors","[\"REGULAR\",\"OTC\"]",evaluate(view,"Array.from(document.querySelectorAll('[data-market-mode]')).map(x=>x.dataset.marketMode)"));
         assertEquals("timeframe selectors","[\"M1\",\"M5\"]",evaluate(view,"Array.from(document.querySelectorAll('[data-strategy-tf]')).map(x=>x.dataset.strategyTf)"));
         assertEquals("recovery selectors","[\"NONE\",\"G1\",\"G2\"]",evaluate(view,"Array.from(document.querySelectorAll('[data-recovery]')).map(x=>x.dataset.recovery)"));

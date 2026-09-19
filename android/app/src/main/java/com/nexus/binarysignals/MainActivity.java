@@ -16,6 +16,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayOutputStream;
@@ -37,12 +38,18 @@ public class MainActivity extends Activity {
         NexusFirebaseMessagingService.createChannel(this);
         webView = new WebView(this);
         webView.setBackgroundColor(Color.rgb(5, 7, 13));
-        webView.setOnApplyWindowInsetsListener((view, insets) -> {
+        // Size the WebView itself outside the system bars. WebView padding does
+        // not protect the site's fixed-position login and navigation elements.
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(Color.rgb(5, 7, 13));
+        container.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        container.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                     insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             return insets.consumeSystemWindowInsets();
         });
-        setContentView(webView);
+        setContentView(container);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
