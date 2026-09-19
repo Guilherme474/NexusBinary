@@ -9,6 +9,8 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
+import android.webkit.WebChromeClient;
+import android.webkit.ConsoleMessage;
 import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -42,6 +44,13 @@ public class ReleaseSmokeTest {
         instrumentation.runOnMainSync(()->view.evaluateJavascript(script,s->{out.set(s);done.countDown();}));
         assertTrue("WebView response",done.await(20,TimeUnit.SECONDS));return out.get();
     }
+    private void capture(Context context, WebView view, String name) throws Exception {
+        File dir=context.getExternalFilesDir("validation");assertNotNull(dir);dir.mkdirs();
+        String state=evaluate(view,"JSON.stringify({href:location.href,ready:document.readyState,version:window.NEXUS_WEB_VERSION||null,bridge:typeof window.NexusAndroid,nativeTransport:typeof window.NexusNativeTransport,resume:typeof window.NexusAppResume,firebase:typeof window.firebase,history:!!document.querySelector('#historyList'),scripts:Array.from(document.scripts).map(x=>x.src),body:document.body?.innerText.slice(0,3000),resources:performance.getEntriesByType('resource').map(x=>({name:x.name,duration:x.duration,bytes:x.transferSize}))})");
+        try(FileOutputStream out=new FileOutputStream(new File(dir,name+".json"))){out.write(state.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+        Bitmap screenshot=instrumentation.getUiAutomation().takeScreenshot();
+        if(screenshot!=null)try(FileOutputStream out=new FileOutputStream(new File(dir,name+".png"))){screenshot.compress(Bitmap.CompressFormat.PNG,100,out);}
+    }
     public void signedReleaseLoadsOfficialPwaAndPreservesKey() throws Exception {
         Context context=instrumentation.getTargetContext();
         Intent launch=context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
@@ -50,9 +59,16 @@ public class ReleaseSmokeTest {
         AtomicReference<WebView> holder=new AtomicReference<>();
         instrumentation.runOnMainSync(()->holder.set(findWebView(activity.getWindow().getDecorView())));
         WebView view=holder.get();assertNotNull("release activity must remain open",view);
+        instrumentation.runOnMainSync(()->view.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onConsoleMessage(ConsoleMessage message) {
+                android.util.Log.i("NexusReleaseTest",message.messageLevel()+": "+message.message()+" at "+message.sourceId()+":"+message.lineNumber());
+                return true;
+            }
+        }));
         String condition="Boolean(location.origin==='https://nexusbinary.up.railway.app' && window.NEXUS_WEB_VERSION && window.NexusAndroid && document.querySelector('#historyList') && window.NexusAppResume)";
         long end=SystemClock.elapsedRealtime()+90000;
         while(SystemClock.elapsedRealtime()<end&&!"true".equals(evaluate(view,condition)))SystemClock.sleep(750);
+        capture(context,view,"loaded-page");
         assertEquals("official site and its web bridge loaded","true",evaluate(view,condition));
         assertEquals("market selectors","[\"REGULAR\",\"OTC\"]",evaluate(view,"Array.from(document.querySelectorAll('[data-market-mode]')).map(x=>x.dataset.marketMode)"));
         assertEquals("timeframe selectors","[\"M1\",\"M5\"]",evaluate(view,"Array.from(document.querySelectorAll('[data-strategy-tf]')).map(x=>x.dataset.strategyTf)"));
