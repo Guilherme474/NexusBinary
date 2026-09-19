@@ -39,10 +39,6 @@ g = re.sub(r'versionCode\s+\d+', f'versionCode {version_code}', g, count=1)
 g = re.sub(r'versionName\s+"[^"]+"', f'versionName "{version_name}"', g, count=1)
 cloud_url_line = '        buildConfigField "String", "NEXUS_CLOUD_URL", "\\"https://nexusbinary-production.up.railway.app\\""'
 cert_line = f'        buildConfigField "String", "NEXUS_CERT_SHA256", "\\"{cert_sha}\\""'
-update_cert_b64 = os.getenv("NEXUS_UPDATE_CERT_B64", "").strip()
-if not update_cert_b64:
-    raise SystemExit("NEXUS_UPDATE_CERT_B64 ausente")
-update_cert_line = f'        buildConfigField "String", "NEXUS_UPDATE_CERT_B64", "\\"{update_cert_b64}\\""'
 if "NEXUS_CERT_SHA256" not in g:
     if cloud_url_line not in g:
         raise SystemExit("NEXUS_CLOUD_URL não encontrado no Gradle")
