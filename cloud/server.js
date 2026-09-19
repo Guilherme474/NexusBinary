@@ -2060,8 +2060,8 @@ function scoreAsset(asset, boundary, { includeLive = false, timeframe = null } =
   const regimeOk=atr&&e9!==null&&e21!==null?Math.abs(e9-e21)>=atr*.18:false;
   const meta=market[asset], freshnessAnchor=includeLive?Number(last.from):Number(last.to);
   const feedFresh=freshnessAnchor>0&&boundary-freshnessAnchor<=duration;
-  // REGULAR usa o último candle disponível; OTC preserva o gate de frescor.
-  const fresh=meta.isOtc?feedFresh:true;
+  // M1/M5 só podem gerar sinal com feed atual. Quando o REGULAR fechar e os candles pararem, ele fica bloqueado automaticamente; ao voltar a receber candles, libera sozinho.
+  const fresh=feedFresh;
   const otcVolOk=meta.isOtc?(atr!==null&&atrAvg!==null?atr>=atrAvg*.72:volOk):volOk;
   const emaStackAligned=direction==="CALL"?(e9>e21&&(e50===null||e21>e50)&&(e200===null||e50===null||e50>e200)):direction==="PUT"?(e9<e21&&(e50===null||e21<e50)&&(e200===null||e50===null||e50<e200)):false;
   const regimeStrength=atr&&Number.isFinite(atr)&&atr>0?Math.abs(e9-e21)/atr:0;
@@ -3353,11 +3353,9 @@ function assetTradeabilityDiagnostic(asset, timeframe = "M1", { coverRecovery = 
   }
 
   result.feedFresh = tf === "M5" ? m5MarketIsFresh(asset) : marketIsFresh(asset);
-  // Diagnóstico/seleção REGULAR não pode ser eliminado pelo frescor do feed.
-  // /health mostrou 19/19 REGULAR marcados m1_feed_stale/m5_feed_stale,
-  // embora o perfil REGULAR esteja configurado para continuar analisando.
-  // OTC preserva a exigência de feed fresco.
-  if (!result.feedFresh && result.isOtc) {
+  // O mesmo bloqueio do motor vale no diagnóstico: sem candle atual,
+  // REGULAR e OTC ficam indisponíveis até o feed voltar.
+  if (!result.feedFresh) {
     result.reason = tf === "M5" ? "m5_feed_stale" : "m1_feed_stale";
     return result;
   }
