@@ -192,6 +192,9 @@ if asset_app.exists():
     migration = "if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='BOTH'){localStorage.setItem('nexusMarketMode','REGULAR');}"
     if migration not in a:
         a = migration + "\n" + a
+    # O APK não deve exibir a opção legada Ambos em nenhum seletor de mercado.
+    a = re.sub(r'(?is)<option[^>]*value=[\\\"\\\']BOTH[\\\"\\\'][^>]*>.*?</option>', '', a)
+    a = re.sub(r'(?is)<button[^>]*data-market-mode=[\\\"\\\']BOTH[\\\"\\\'][^>]*>.*?</button>', '', a)
     asset_app.write_text(a, encoding="utf-8")
 
 # Ao voltar do background, força sincronização imediata. O Cloud continua sendo
