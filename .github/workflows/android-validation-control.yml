@@ -1,0 +1,18 @@
+name: Stop stalled Android validation evidence collection
+on:
+  push:
+    branches: [android/pwa-v6.7.69]
+    paths: ['.github/workflows/android-validation-control.yml']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  stop-own-attempt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Cancel only the stalled Android review attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run cancel 35439337150 --repo "$GH_REPO"
