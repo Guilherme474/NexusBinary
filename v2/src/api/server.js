@@ -13,6 +13,7 @@ export function createApiServer(runtime,{port=8080,verifyToken=async()=>({sub:"d
   if(req.method==="GET"&&url.pathname==="/api/firebase-config")return json(res,200,ok({apiKey:process.env.FIREBASE_WEB_API_KEY||"",authDomain:process.env.FIREBASE_AUTH_DOMAIN||"nexus-binary.firebaseapp.com",projectId:process.env.FIREBASE_PROJECT_ID||"nexus-binary",appId:process.env.FIREBASE_WEB_APP_ID||""}));
   if(req.method==="GET"&&url.pathname==="/api/app-update")return json(res,200,ok(runtime.updates?.metadata?.()||{version:"2.0.0"}));
   if(url.pathname.startsWith("/api/v2/")){const user=await verifyToken(bearer(req));if(!user?.sub)return json(res,401,fail("unauthorized","Authentication required"));
+   if(runtime.sessions&&user.iat&&!runtime.sessions.valid(user.sub,Number(user.iat)*1000))return json(res,401,fail("session_revoked","Session revoked"));
    if(req.method==="POST"&&url.pathname==="/api/v2/device/challenge"){const x=await bodyJson(req);return json(res,200,ok(runtime.deviceProof.challenge(user.sub,x.deviceId,x.publicKey)));}
    if(req.method==="POST"&&url.pathname==="/api/v2/device/activate"){const x=await bodyJson(req);return json(res,200,ok(runtime.deviceProof.activate(user.sub,x.deviceId,x.publicKey,x.challenge,x.signature)));}
    if(req.method==="GET"&&url.pathname==="/api/v2/access")return json(res,200,ok(runtime.firebaseAccess?await runtime.firebaseAccess.state(user):runtime.access?.state(user.sub)||{allowed:await requireAccess(user)}));
