@@ -1203,7 +1203,11 @@ function scoreAsset(asset, boundary, { includeLive = false, timeframe = null } =
   const confirmOk=direction==="CALL"?confirmUp:direction==="PUT"?confirmDown:false;
   const regimeOk=atr&&e9!==null&&e21!==null?Math.abs(e9-e21)>=atr*.18:false;
   const meta=market[asset], freshnessAnchor=includeLive?Number(last.from):Number(last.to);
-  const fresh=freshnessAnchor>0&&boundary-freshnessAnchor<=duration;
+  // REGULAR não é bloqueado por atraso do gate de frescor/open da IQ.
+  // O candle disponível continua sendo usado normalmente pela análise técnica.
+  // OTC preserva a validação de frescor existente.
+  const feedFresh=freshnessAnchor>0&&boundary-freshnessAnchor<=duration;
+  const fresh=meta.isOtc?feedFresh:true;
   const otcVolOk=meta.isOtc?(atr!==null&&atrAvg!==null?atr>=atrAvg*.72:volOk):volOk;
   const emaStackAligned=direction==="CALL"?(e9>e21&&(e50===null||e21>e50)&&(e200===null||e50===null||e50>e200)):direction==="PUT"?(e9<e21&&(e50===null||e21<e50)&&(e200===null||e50===null||e50<e200)):false;
   const regimeStrength=atr&&Number.isFinite(atr)&&atr>0?Math.abs(e9-e21)/atr:0;
@@ -2652,7 +2656,6 @@ function m5FreshCandidate(asset, boundary) {
   const isOtc = Boolean(meta.isOtc) || String(asset).toUpperCase().endsWith('-OTC');
   const lastTo = Number(last.to) || 0;
   const feedFresh = lastTo > 0 && Number(boundary) - lastTo <= M5;
-  if (!feedFresh) return null;
 
   // v3.20.40: Mercado / OTC / Ambos é aplicado ANTES da seleção do sinal.
   // Assim o M5 não mistura universos: REGULAR só escolhe regular, OTC só OTC,
@@ -2662,6 +2665,9 @@ function m5FreshCandidate(asset, boundary) {
   if (marketMode === 'OTC' && !isOtc) return null;
   if (isOtc && !otcModeEnabled()) return null;
   if (!isOtc && !regularModeEnabled()) return null;
+  // OTC mantém o gate de feed vivo. REGULAR continua analisando o último
+  // candle disponível mesmo quando a IQ atrasa o marcador de frescor.
+  if (isOtc && !feedFresh) return null;
 
   const payout = knownPayout(meta);
   if (payout !== null && payout < MIN_PAYOUT) return null;
