@@ -49,10 +49,6 @@ if "NEXUS_CERT_SHA256" not in g:
     g = g.replace(cloud_url_line, cloud_url_line + "\n" + cert_line)
 else:
     g = re.sub(r'(?m)^\s*buildConfigField\s+"String",\s*"NEXUS_CERT_SHA256".*$', cert_line, g)
-if "NEXUS_UPDATE_CERT_B64" not in g:
-    g = g.replace(cert_line, cert_line + "\n" + update_cert_line)
-else:
-    g = re.sub(r'(?m)^\s*buildConfigField\s+"String",\s*"NEXUS_UPDATE_CERT_B64".*$', update_cert_line, g)
 gradle.write_text(g, encoding="utf-8")
 
 m = manifest.read_text(encoding="utf-8")
