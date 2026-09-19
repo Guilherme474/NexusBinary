@@ -5902,8 +5902,12 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
-  res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
-    hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
+  // Estatísticas devem refletir exatamente a recuperação selecionada na tela.
+  // Antes, as linhas eram projetadas para G2/NONE/G1, mas o placar recebia
+  // buildStats() sem essa projeção e podia ficar 0x0 com operações visíveis.
+  const projectedRows = rows.map(row => projectHistoryRow(row, viewRecovery));
+  res.set("Cache-Control","no-store").json({rows:projectedRows.slice(offset,offset+limit),offset,limit,total:projectedRows.length,
+    hasMore:offset+limit<projectedRows.length,stats:buildStats(projectedRows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
 });
 
 app.post("/web-api/history/clear",async(req,res)=>{
