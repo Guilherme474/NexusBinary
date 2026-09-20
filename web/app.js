@@ -1954,8 +1954,44 @@ function nexusForegroundRefresh(){
   },550);
 }
 window.NexusAppResume=nexusForegroundRefresh;
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)nexusForegroundRefresh();});
-window.addEventListener('focus',nexusForegroundRefresh);
+
+// Picture-in-Picture / janela flutuante: o navegador pode marcar a página
+// como oculta mesmo enquanto ela continua visível sobre outro app. Não
+// pausamos o Cloud nem dependemos de foco para manter a tela sincronizada.
+let nexusBackgroundSyncTimer=null;
+function nexusKeepAliveSync(){
+  try{
+    if(!nexusCloudSessionAuthorized())return;
+    if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function'){
+      NexusAndroid.requestCloudSync();
+    }else if(lastCloudRawSnapshot){
+      applyCloudLiveView(lastCloudRawSnapshot);
+      updateClock();
+    }
+  }catch(e){}
+}
+function nexusSetBackgroundSync(active){
+  if(active){
+    if(nexusBackgroundSyncTimer)return;
+    nexusKeepAliveSync();
+    nexusBackgroundSyncTimer=setInterval(nexusKeepAliveSync,2000);
+    return;
+  }
+  if(nexusBackgroundSyncTimer){clearInterval(nexusBackgroundSyncTimer);nexusBackgroundSyncTimer=null;}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+    nexusSetBackgroundSync(true);
+  }else{
+    nexusSetBackgroundSync(false);
+    nexusForegroundRefresh();
+  }
+});
+window.addEventListener('blur',()=>nexusSetBackgroundSync(true));
+window.addEventListener('focus',()=>{
+  nexusSetBackgroundSync(false);
+  nexusForegroundRefresh();
+});
 window.addEventListener('pageshow',nexusForegroundRefresh);
 
 
