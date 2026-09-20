@@ -146,7 +146,10 @@ public class MainActivity extends Activity {
     }
     @Override protected void onPause() {
         CookieManager.getInstance().flush();
-        if (webView != null) webView.onPause();
+        // Keep the WebView alive while Android moves NEXUS to a floating/PiP
+        // window. Pausing WebView here freezes JavaScript/rendering as soon as
+        // another app receives focus. The Activity lifecycle still handles
+        // destruction normally, so this does not change Cloud/signal logic.
         super.onPause();
     }
     @Override public void onBackPressed() {
