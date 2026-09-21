@@ -2,7 +2,7 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD=location.origin;
-  const WEB_VERSION='6.9.7';
+  const WEB_VERSION='6.9.8';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historyGeneration=0;
   let lastRescanAt=0,rescanBusy=false;
@@ -19,7 +19,7 @@
   }
   async function maybeRescan(snapshot){
     const t=Date.now();
-    if(rescanBusy||t-lastRescanAt<2500)return;
+    if(rescanBusy||t-lastRescanAt<750)return;
     const tf=String(timeframe||'M1').toUpperCase();
     const op=(snapshot?.operations&&Object.prototype.hasOwnProperty.call(snapshot.operations,tf))?snapshot.operations[tf]:snapshot?.operation;
     const radar=(snapshot?.radars&&Object.prototype.hasOwnProperty.call(snapshot.radars,tf))?snapshot.radars[tf]:snapshot?.radar;
@@ -78,7 +78,7 @@
       failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'});
     }finally{polling=false}
   }
-  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.snapshot&&Date.now()-Number(cached.savedAt||0)<6*60*60*1000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,1000)}
+  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.snapshot&&Date.now()-Number(cached.savedAt||0)<6*60*60*1000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,500)}
   function pause(){running=false;if(timer){clearInterval(timer);timer=null}}
   async function syncConfig(){try{await request('/web-api/config','POST',{marketMode,timeframe,recovery,notifications});await poll()}catch(e){}}
 
