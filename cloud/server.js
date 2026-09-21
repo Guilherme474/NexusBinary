@@ -280,6 +280,38 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
   }
 }
 
+
+const NEXUS_BOT_SIGNAL_URL = String(process.env.NEXUS_BOT_SIGNAL_URL || "").trim();
+const NEXUS_BOT_SIGNAL_TOKEN = String(process.env.NEXUS_BOT_SIGNAL_TOKEN || "").trim();
+
+async function sendNexusBotSignal(stage, asset, direction, entryAt, timeframe = "M1", signalId = "") {
+  if (String(stage || "ENTRY").toUpperCase() !== "ENTRY" || !NEXUS_BOT_SIGNAL_URL || !NEXUS_BOT_SIGNAL_TOKEN) return false;
+  try {
+    const payload = JSON.stringify({
+      pair: String(asset || "").toUpperCase(),
+      direction: String(direction || "").toUpperCase(),
+      time: nexusEntryTime(entryAt),
+      expiry: String(timeframe || "M1").toUpperCase(),
+      market: String(asset || "").toUpperCase().endsWith("-OTC") ? "OTC" : "MERCADO",
+      operationType: "Binária",
+      signal_id: String(signalId || `NEXUS-${timeframe}-${entryAt}-${asset}-${direction}`)
+    });
+    await httpsJson(NEXUS_BOT_SIGNAL_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${NEXUS_BOT_SIGNAL_TOKEN}`,
+        "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(payload)
+      }
+    }, payload);
+    console.log("NEXUS BOT SIGNAL", asset, direction, nexusEntryTime(entryAt), timeframe);
+    return true;
+  } catch (err) {
+    console.error("NEXUS BOT SIGNAL falhou:", err.message);
+    return false;
+  }
+}
+
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({
@@ -2634,6 +2666,7 @@ function startDirect(scan, o) {
   operation = buildDirectOperation(scan, o);
   recordOperation();
   void sendNexusPush("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe);
+  void sendNexusBotSignal("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe, operation.direct.id);
   console.log("NEXUS SIGNAL", operation.asset, operation.direction, operation.payout + "%");
   return true;
 }
@@ -2652,6 +2685,7 @@ function queueNextDirect(scan, o) {
   recordOperationObject(queuedDirect);
   lastTimedEntryAt = scan.entryAt;
   void sendNexusPush("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe);
+  void sendNexusBotSignal("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe, queuedDirect.direct.id);
   console.log("NEXUS M5 QUEUED DIRECT", queuedDirect.asset, queuedDirect.direction, new Date(scan.entryAt).toISOString());
   saveState();
   return true;
