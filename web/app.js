@@ -1022,16 +1022,15 @@ function mg1Enabled(){return recoveryEnabled();}
 function setStrategyTf(tf,showToast=false){
   const next=String(tf||'M1').toUpperCase();
   if(!['M1','M5'].includes(next))return;
+  if(next===selectedTimeframe)return;
+  saveHistoryViewCache();
   selectedTimeframe=next;
   localStorage.setItem('nexusStrategyTf',next);
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===next));
   refreshStrategyLabels();
   cloudHistoryStats=null;resetHistoryPaging();
+  restoreHistoryViewCache();
   renderHistory();
-  // M1 e M5 usam exatamente o mesmo fluxo de histórico.
-  // Ao trocar o timeframe, busca imediatamente a data + recuperação atual
-  // no Cloud, em vez de depender apenas do snapshot/localStorage.
-  requestMoreHistory();
   if(lastCloudRawSnapshot){
     try{
       cacheCloudTimeframes(lastCloudRawSnapshot);
@@ -1041,7 +1040,8 @@ function setStrategyTf(tf,showToast=false){
     resetLiveVisualForTimeframe(next);
     paintIdleCard();
   }
-  syncCloudStrategy();
+  const syncResult=syncCloudStrategy();
+  Promise.resolve(syncResult).finally(()=>requestMoreHistory());
   if(showToast)toast(`Timeframe ${next} selecionado`);
 }
 function setRecoveryMode(mode,showToast=false){
@@ -1081,17 +1081,17 @@ paintMarketMode();
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
   if(!['REGULAR','OTC'].includes(mode))return;
+  saveHistoryViewCache();
   localStorage.setItem('nexusMarketMode',mode);
   localStorage.setItem('nexusOTC',mode==='REGULAR'?'0':'1');
   paintMarketMode();
 
-  // O histórico acompanha o MOTOR selecionado, não apenas o tipo do ativo.
-  // Limpa imediatamente qualquer página carregada do motor anterior.
   historyMarketFilter='ALL';
   qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',String(x.dataset.historyMarket||'ALL').toUpperCase()==='ALL'));
   cloudHistoryStats=null;
   cloudStatsMatrix=null;
   resetHistoryPaging();
+  restoreHistoryViewCache();
   renderHistory();
 
   if(latestScan)renderScanner(latestScan);
