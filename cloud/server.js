@@ -283,6 +283,9 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
 
 const NEXUS_BOT_SIGNAL_URL = String(process.env.NEXUS_BOT_SIGNAL_URL || "").trim();
 const NEXUS_BOT_SIGNAL_TOKEN = String(process.env.NEXUS_BOT_SIGNAL_TOKEN || "").trim();
+const NEXUS_BOT_RESULT_URL = String(process.env.NEXUS_BOT_RESULT_URL || "").trim() || (NEXUS_BOT_SIGNAL_URL ? NEXUS_BOT_SIGNAL_URL.replace(/\/signal\/?$/, "/nexus-result") : "");
+const sentNexusBotResults = new Set();
+
 
 async function sendNexusBotSignal(stage, asset, direction, entryAt, timeframe = "M1", signalId = "") {
   if (String(stage || "ENTRY").toUpperCase() !== "ENTRY" || !NEXUS_BOT_SIGNAL_URL || !NEXUS_BOT_SIGNAL_TOKEN) return false;
@@ -308,6 +311,37 @@ async function sendNexusBotSignal(stage, asset, direction, entryAt, timeframe = 
     return true;
   } catch (err) {
     console.error("NEXUS BOT SIGNAL falhou:", err.message);
+    return false;
+  }
+}
+
+async function sendNexusBotResult(signalId, result, asset, timeframe = "M1") {
+  const id = String(signalId || "").trim();
+  const finalResult = String(result || "").toUpperCase();
+  if (!id || !["WIN_DIRECT","WIN_G1","WIN_G2","LOSS","DRAW"].includes(finalResult) || !NEXUS_BOT_RESULT_URL || !NEXUS_BOT_SIGNAL_TOKEN) return false;
+  const dedup = id + "|" + finalResult;
+  if (sentNexusBotResults.has(dedup)) return true;
+  try {
+    const payload = JSON.stringify({
+      signal_id: id,
+      result: finalResult,
+      pair: String(asset || "").toUpperCase(),
+      expiry: String(timeframe || "M1").toUpperCase(),
+      market: String(asset || "").toUpperCase().endsWith("-OTC") ? "OTC" : "MERCADO"
+    });
+    await httpsJson(NEXUS_BOT_RESULT_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${NEXUS_BOT_SIGNAL_TOKEN}`,
+        "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(payload)
+      }
+    }, payload);
+    sentNexusBotResults.add(dedup);
+    console.log("NEXUS BOT RESULT", id, finalResult);
+    return true;
+  } catch (err) {
+    console.error("NEXUS BOT RESULT falhou:", err.message);
     return false;
   }
 }
@@ -2801,6 +2835,7 @@ function finalize(result, reason = null) {
     result: String(result || "")
   };
   console.log("NEXUS RESULT", finishedAsset, result);
+  void sendNexusBotResult(operation.id, result, finishedAsset, finishedTf);
   void sendNexusWebPush(
     "RESULT",
     finishedAsset,
