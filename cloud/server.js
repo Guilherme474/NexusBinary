@@ -3674,25 +3674,6 @@ function scan(boundary, { allowEntry = true } = {}) {
     .filter(o => repeatGuardAllows(actualCandidateForRepeatGuard(o), boundary))
     .sort(sortTimedCandidates);
 
-  // OTC only: stricter precision gate for both M1 and M5. REGULAR is untouched.
-  // IMPORTANT: use the active engine profile, not the UI/global market selector.
-  // This keeps the permanent M1 REGULAR engine completely isolated from OTC filtering.
-  if (String(currentEnginePrefs().marketMode || "").toUpperCase() === "OTC") {
-    selectable = selectable.filter(o =>
-      o.isOtc === true &&
-      o.dataFresh !== false &&
-      o.volatilityOk !== false &&
-      o.regimeOk !== false &&
-      o.trendAligned === true &&
-      o.reversalBlocked !== true &&
-      Number(o.confidence) >= 92 &&
-      Number(o.edge) >= 24 &&
-      Number(o.precisionRank) >= 72 &&
-      Number(o.regimeStrength) >= 0.8 &&
-      Number(o.reversalRisk || 0) <= 3
-    );
-  }
-
   const scheduledEntryAt = nextTimedEntryAt(boundary);
   const scanLead = strategyTimeframe() === "M5" ? M5 : M1;
   // v3.20.33: restaura o ciclo do M5 da geração antiga (v6.3.4):
@@ -3705,7 +3686,7 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   const scanState = {
     event: "scan",
-    scannerId: "NEXUS-CLOUD-v3.20.48-OTC-STRICT-ISOLATED",
+    scannerId: "NEXUS-CLOUD-v3.20.45-M5-INVERSE-DIRECTION",
     timeframe: strategyTimeframe(),
     generatedAt: boundary,
     entryAt: scheduledEntryAt,
