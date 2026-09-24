@@ -418,3 +418,7 @@ body.nexus-booting .access-gate{transition:none!important}
 #binaryBottomNav .nav-item>span{font-size:18px;line-height:1}
 #binaryBottomNav .nav-item>b{font-size:7px;white-space:nowrap}
 .nexus-bot-view{height:calc(100dvh - 78px)!important}
+
+/* Shared navigation icon sizing: match the original NEXUS touch targets. */
+#binaryBottomNav .nav-item>span{font-size:25px!important;line-height:1!important;min-height:27px;display:flex;align-items:center;justify-content:center}
+#binaryBottomNav .nav-item>b{font-size:9px!important;font-weight:800!important}
