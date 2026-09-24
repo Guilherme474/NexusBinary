@@ -1138,7 +1138,36 @@ function resolveDemo(id){const h=getDemoHistory(),i=h.findIndex(x=>x.id===id);if
 function startDemoScanner(){clearInterval(demoScanTimer);runDemoScan(false);demoScanTimer=setInterval(()=>runDemoScan(false),15000);}
 $('scanBtn').onclick=()=>demoMode?runDemoScan(true):toast('Scanner automático: não é necessário analisar manualmente.');
 
-qsa('.nav-item').forEach(b=>b.onclick=()=>{qsa('.nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');qsa('.view').forEach(v=>v.classList.remove('active'));$(b.dataset.view).classList.add('active');window.scrollTo({top:0,behavior:'smooth'});if(b.dataset.view==='home')setTimeout(drawChart,50);});
+function nexusBotFrameWindow(){return $('nexusBotFrame')?.contentWindow||null}
+function setBinaryNavMode(botMode){
+  const binary=$('binaryNavSet'),bot=$('botNavSet');
+  if(binary)binary.hidden=!!botMode;
+  if(bot)bot.hidden=!botMode;
+}
+function sendBotNavigation(target){
+  const w=nexusBotFrameWindow();if(!w)return;
+  try{
+    if(target==='bot')w.navegarBot?.();
+    else if(target==='sessao'||target==='config')w.navegarAba?.(target);
+  }catch(e){}
+}
+qsa('#binaryNavSet .nav-item').forEach(b=>b.onclick=()=>{
+  qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');
+  qsa('.view').forEach(v=>v.classList.remove('active'));$(b.dataset.view)?.classList.add('active');
+  const inBot=b.dataset.view==='nexusBot';setBinaryNavMode(inBot);
+  window.scrollTo({top:0,behavior:'smooth'});if(b.dataset.view==='home')setTimeout(drawChart,50);
+});
+qsa('#botNavSet .nav-item').forEach(b=>b.onclick=()=>{
+  const target=b.dataset.botNav;
+  if(target==='back'){
+    setBinaryNavMode(false);
+    qsa('.view').forEach(v=>v.classList.remove('active'));$('home')?.classList.add('active');
+    qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view==='home'));
+    setTimeout(drawChart,50);return;
+  }
+  qsa('#botNavSet .nav-item').forEach(x=>x.classList.toggle('active',x===b));
+  sendBotNavigation(target);
+});
 qsa('[data-history-market]').forEach(b=>b.onclick=()=>{historyMarketFilter=b.dataset.historyMarket||'ALL';qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',x===b));switchHistoryViewInstant();});
 if($('historyDate'))$('historyDate').onchange=()=>selectHistoryDate($('historyDate').value,true);
 syncHistoryDateUi();
