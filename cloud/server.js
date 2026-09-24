@@ -3675,8 +3675,9 @@ function scan(boundary, { allowEntry = true } = {}) {
     .sort(sortTimedCandidates);
 
   // OTC only: stricter precision gate for both M1 and M5. REGULAR is untouched.
-  // A DIRECT is allowed only when the OTC setup is strongly aligned and clean.
-  if (currentMarketMode() === "OTC") {
+  // IMPORTANT: use the active engine profile, not the UI/global market selector.
+  // This keeps the permanent M1 REGULAR engine completely isolated from OTC filtering.
+  if (String(currentEnginePrefs().marketMode || "").toUpperCase() === "OTC") {
     selectable = selectable.filter(o =>
       o.isOtc === true &&
       o.dataFresh !== false &&
@@ -3704,7 +3705,7 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   const scanState = {
     event: "scan",
-    scannerId: "NEXUS-CLOUD-v3.20.47-OTC-STRICT",
+    scannerId: "NEXUS-CLOUD-v3.20.48-OTC-STRICT-ISOLATED",
     timeframe: strategyTimeframe(),
     generatedAt: boundary,
     entryAt: scheduledEntryAt,
