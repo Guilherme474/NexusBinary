@@ -414,7 +414,7 @@ body.nexus-booting .access-gate{transition:none!important}
 #binaryNavSet,#botNavSet{grid-template-columns:repeat(4,minmax(0,1fr));width:100%;height:100%;align-items:center}
 #binaryNavSet:not([hidden]),#botNavSet:not([hidden]){display:grid!important}
 #binaryNavSet[hidden],#botNavSet[hidden]{display:none!important}
-#binaryBottomNav .nav-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;background:transparent;color:inherit;min-width:0}
+#binaryBottomNav .nav-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;background:transparent;min-width:0}
 #binaryBottomNav .nav-item>span{font-size:18px;line-height:1}
 #binaryBottomNav .nav-item>b{font-size:7px;white-space:nowrap}
 .nexus-bot-view{height:calc(100dvh - 78px)!important}
@@ -423,7 +423,6 @@ body.nexus-booting .access-gate{transition:none!important}
 #binaryBottomNav .nav-item>span{font-size:25px!important;line-height:1!important;min-height:27px;display:flex;align-items:center;justify-content:center}
 #binaryBottomNav .nav-item>b{font-size:9px!important;font-weight:800!important}
 
-/* Preserve the original NEXUS Binary SVG navigation language in both modes. */
-#binaryBottomNav .nav-item>svg{width:24px!important;height:24px!important;fill:none!important;stroke:currentColor!important;stroke-width:1.8!important;stroke-linecap:round!important;stroke-linejoin:round!important;display:block!important}
+/* Use the original .nav-item icon sizing, stroke and active/inactive colors in both modes. */
 #binaryBottomNav .nav-item>span{font-size:inherit!important;min-height:0!important;display:inline!important;line-height:normal!important}
 #binaryBottomNav .nav-item>b{font-size:8px!important;font-weight:700!important;line-height:1.1!important}
