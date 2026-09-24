@@ -3674,9 +3674,9 @@ function scan(boundary, { allowEntry = true } = {}) {
     .filter(o => repeatGuardAllows(actualCandidateForRepeatGuard(o), boundary))
     .sort(sortTimedCandidates);
 
-  // M5 OTC only: stricter precision gate. M1 and REGULAR are untouched.
+  // OTC only: stricter precision gate for both M1 and M5. REGULAR is untouched.
   // A DIRECT is allowed only when the OTC setup is strongly aligned and clean.
-  if (strategyTimeframe() === "M5" && currentMarketMode() === "OTC") {
+  if (currentMarketMode() === "OTC") {
     selectable = selectable.filter(o =>
       o.isOtc === true &&
       o.dataFresh !== false &&
@@ -3704,7 +3704,7 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   const scanState = {
     event: "scan",
-    scannerId: "NEXUS-CLOUD-v3.20.46-M5-OTC-STRICT",
+    scannerId: "NEXUS-CLOUD-v3.20.47-OTC-STRICT",
     timeframe: strategyTimeframe(),
     generatedAt: boundary,
     entryAt: scheduledEntryAt,
