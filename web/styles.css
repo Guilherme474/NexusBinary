@@ -422,3 +422,8 @@ body.nexus-booting .access-gate{transition:none!important}
 /* Shared navigation icon sizing: match the original NEXUS touch targets. */
 #binaryBottomNav .nav-item>span{font-size:25px!important;line-height:1!important;min-height:27px;display:flex;align-items:center;justify-content:center}
 #binaryBottomNav .nav-item>b{font-size:9px!important;font-weight:800!important}
+
+/* Preserve the original NEXUS Binary SVG navigation language in both modes. */
+#binaryBottomNav .nav-item>svg{width:24px!important;height:24px!important;fill:none!important;stroke:currentColor!important;stroke-width:1.8!important;stroke-linecap:round!important;stroke-linejoin:round!important;display:block!important}
+#binaryBottomNav .nav-item>span{font-size:inherit!important;min-height:0!important;display:inline!important;line-height:normal!important}
+#binaryBottomNav .nav-item>b{font-size:8px!important;font-weight:700!important;line-height:1.1!important}
