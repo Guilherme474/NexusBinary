@@ -404,3 +404,7 @@ body.nexus-booting .access-gate{transition:none!important}
   .bottom-nav .nav-item span{font-size:5.8px!important;letter-spacing:0!important}
   .nexus-bot-view{height:calc(100dvh - 72px)}
 }
+
+/* Binary navigation: four equal entries; NEXUS BOT renders its own Bot/Sessão/Ajustes navigation inside the embedded app. */
+.bottom-nav{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+.bottom-nav .nav-item{width:auto!important;min-width:0!important}
