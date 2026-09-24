@@ -3668,11 +3668,29 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   // A trava de EXECUÇÃO continua rígida e separada:
   // REGULAR jamais envia OTC; OTC jamais envia REGULAR.
-  const selectable = analysisCandidates
+  let selectable = analysisCandidates
     .filter(executionMarketAllowed)
     .filter(entryMarketAvailable)
     .filter(o => repeatGuardAllows(actualCandidateForRepeatGuard(o), boundary))
     .sort(sortTimedCandidates);
+
+  // M5 OTC only: stricter precision gate. M1 and REGULAR are untouched.
+  // A DIRECT is allowed only when the OTC setup is strongly aligned and clean.
+  if (strategyTimeframe() === "M5" && currentMarketMode() === "OTC") {
+    selectable = selectable.filter(o =>
+      o.isOtc === true &&
+      o.dataFresh !== false &&
+      o.volatilityOk !== false &&
+      o.regimeOk !== false &&
+      o.trendAligned === true &&
+      o.reversalBlocked !== true &&
+      Number(o.confidence) >= 92 &&
+      Number(o.edge) >= 24 &&
+      Number(o.precisionRank) >= 72 &&
+      Number(o.regimeStrength) >= 0.8 &&
+      Number(o.reversalRisk || 0) <= 3
+    );
+  }
 
   const scheduledEntryAt = nextTimedEntryAt(boundary);
   const scanLead = strategyTimeframe() === "M5" ? M5 : M1;
@@ -3686,7 +3704,7 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   const scanState = {
     event: "scan",
-    scannerId: "NEXUS-CLOUD-v3.20.45-M5-INVERSE-DIRECTION",
+    scannerId: "NEXUS-CLOUD-v3.20.46-M5-OTC-STRICT",
     timeframe: strategyTimeframe(),
     generatedAt: boundary,
     entryAt: scheduledEntryAt,
