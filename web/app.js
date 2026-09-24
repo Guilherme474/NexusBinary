@@ -1146,10 +1146,7 @@ function setBinaryNavMode(botMode){
 }
 function sendBotNavigation(target){
   const w=nexusBotFrameWindow();if(!w)return;
-  try{
-    if(target==='bot')w.navegarBot?.();
-    else if(target==='sessao'||target==='config')w.navegarAba?.(target);
-  }catch(e){}
+  w.postMessage({type:'NEXUS_BOT_NAV',target:target},'*');
 }
 qsa('#binaryNavSet .nav-item').forEach(b=>b.onclick=()=>{
   qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');
