@@ -60,6 +60,7 @@ function fetchBackfillPage(offset,date){
 }
 async function runHistoryBackfill(){
   if(historyBackfillRunning||!historyBackfillNeeded||Date.now()<historyBackfillRetryAt)return;
+  if(cloudHistoryPageLoading||!cloudHistoryPageLoadedOnce)return;
   if(!window.NexusAndroid||typeof NexusAndroid.requestHistoryBackfill!=='function')return;
   historyBackfillRunning=true;historyBackfillNeeded=false;
   const generation=historyBackfillGeneration;
@@ -83,10 +84,10 @@ async function runHistoryBackfill(){
         const merged=mergeBackfillHistory(getRealHistory(),p.rows.map(cloudHistoryRow),protectedIds,historyRowFreshness);
         const pinned=merged.filter(x=>protectedIds.has(String(x.id)));
         saveRealHistory([...pinned,...merged.filter(x=>!protectedIds.has(String(x.id))).slice(0,Math.max(0,1000-pinned.length))]);
-        cloudHistoryStats=null;renderHistory();
+        renderHistory();
         if(!p.hasMore)break;
         if(!p.rows.length)throw new Error('empty history page');
-        offset+=p.rows.length;
+        offset=Number(p.nextOffset)||offset+p.rows.length;
       }while(true);
     }
     localStorage.setItem('nexusHistoryBackfillAt',String(started));

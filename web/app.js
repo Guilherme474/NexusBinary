@@ -56,25 +56,31 @@ let demoMgPending=null;
 let iqMarketMeta={};
 let historyMarketFilter='ALL';
 let cloudStatsMatrix=null;
+let cloudStatsScope=null;
 let cloudPagedHistory=[];
 let cloudHistoryPageOffset=0;
 let cloudHistoryPageTotal=0;
 let cloudHistoryHasMore=false;
 let cloudHistoryPageLoading=false;
 let cloudHistoryPageLoadedOnce=false;
+let cloudHistoryRetryAt=0;
 let cloudTodayKey='';
 let historySelectedDate='';
 let cloudHistoryStats=null;
 let cloudHistoryDays=[];
 const cloudHistoryViewCache=new Map();
-function historyViewKey(tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey()){
-  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase()].join('|');
+function historyViewKey(tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey(),engineMode=marketMode()){
+  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase()].join('|');
 }
 function saveHistoryViewCache(){
-  cloudHistoryViewCache.set(historyViewKey(),{
+  const stats=currentCloudStats(),key=historyViewKey();
+  if(!cloudHistoryPageLoadedOnce&&!cloudPagedHistory.length&&!stats)return;
+  cloudHistoryViewCache.delete(key);
+  cloudHistoryViewCache.set(key,{
     rows:cloudPagedHistory.slice(),offset:cloudHistoryPageOffset,total:cloudHistoryPageTotal,
-    hasMore:cloudHistoryHasMore,stats:cloudHistoryStats?{...cloudHistoryStats}:null
+    hasMore:cloudHistoryHasMore,stats:stats?{...stats}:null
   });
+  if(cloudHistoryViewCache.size>24)cloudHistoryViewCache.delete(cloudHistoryViewCache.keys().next().value);
 }
 function restoreHistoryViewCache(){
   const cached=cloudHistoryViewCache.get(historyViewKey());
@@ -84,12 +90,11 @@ function restoreHistoryViewCache(){
   cloudHistoryStats=cached.stats?{...cached.stats}:null;
   return true;
 }
-function switchHistoryViewInstant(){
-  saveHistoryViewCache();
+function switchHistoryViewInstant(load=true){
   cloudHistoryStats=null;resetHistoryPaging();
   restoreHistoryViewCache();
   renderHistory();
-  requestMoreHistory();
+  if(load)requestMoreHistory(true);
 }
 let nexusOperation=null;
 const CLOUD_SOURCE_OF_TRUTH=true;
@@ -618,9 +623,11 @@ function projectHistoryForRecovery(row,recovery=selectedRecovery){
   };
 }
 
+let historyDateFormatter=null;
 function saoPauloDateKey(ts=Date.now()){
   try{
-    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(Number(ts)||Date.now()));
+    historyDateFormatter=historyDateFormatter||new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
+    const parts=historyDateFormatter.formatToParts(new Date(Number(ts)||Date.now()));
     const m={};parts.forEach(x=>m[x.type]=x.value);return `${m.year}-${m.month}-${m.day}`;
   }catch(e){return new Date(Number(ts)||Date.now()).toISOString().slice(0,10);}
 }
@@ -635,7 +642,8 @@ function syncHistoryDateUi(){
 }
 function selectHistoryDate(date,load=true){
   const next=/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))?String(date):cloudTodayKey||saoPauloDateKey();
-  historySelectedDate=next;cloudHistoryStats=null;resetHistoryPaging();syncHistoryDateUi();renderHistory();if(load)requestMoreHistory();
+  saveHistoryViewCache();
+  historySelectedDate=next;syncHistoryDateUi();switchHistoryViewInstant(load);
 }
 function historyMatchesStrategy(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
@@ -668,6 +676,7 @@ function refreshStrategyLabels(){
 function currentCloudStats(){
   if(cloudHistoryStats)return cloudHistoryStats;
   if(historySelectedDate&&cloudTodayKey&&historySelectedDate!==cloudTodayKey)return null;
+  if(cloudStatsScope?.timeframe!==selectedTimeframe||cloudStatsScope?.market!==marketMode()||cloudStatsScope?.date!==cloudTodayKey)return null;
   try{return cloudStatsMatrix?.[selectedTimeframe]?.[selectedRecovery]?.[historyMarketFilter]||null}catch(e){return null}
 }
 function mergedRealHistory(){
@@ -719,14 +728,14 @@ function historyRowFreshness(row){
   ) || 0;
 }
 function resetHistoryPaging(){
-  cloudPagedHistory=[];cloudHistoryPageOffset=0;cloudHistoryPageTotal=0;cloudHistoryHasMore=false;cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=false;
+  cloudPagedHistory=[];cloudHistoryPageOffset=0;cloudHistoryPageTotal=0;cloudHistoryHasMore=false;cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=false;cloudHistoryRetryAt=0;
   const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
 }
-function requestMoreHistory(){
+function requestMoreHistory(refresh=false){
   if(demoMode||cloudHistoryPageLoading)return;
   if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
-  try{NexusAndroid.requestCloudHistoryPage(cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
+  try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
 }
 function updateHistoryLoadUi(loadedCount){
   const b=$('loadMoreHistory'),m=$('historyLoadMeta');if(!b||!m)return;
@@ -771,7 +780,8 @@ function renderHistory(){
   const histLossVisible=$('histLossVisible');if(histLossVisible)histLossVisible.textContent=losses;
   const histScore=$('histScore');if(histScore)histScore.textContent=`${wins} x ${losses}`;$('todaySignals').textContent=resolved;$('todayWins').textContent=`${wins} WIN • ${losses} LOSS`;$('accuracy').textContent=resolved?`${(wins/resolved*100).toFixed(1)}%`:'--';
   const scored=settled.filter(x=>Number.isFinite(Number(x.confidence)));$('avgScore').textContent=scored.length?Math.round(scored.reduce((a,x)=>a+Number(x.confidence),0)/scored.length):'--';
-  $('historyList').innerHTML=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',market=x.isOtc||x.market==='OTC'?' • OTC':'',rec=` • ${recoveryLabel(x.recoveryMode||'NONE')}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${x.timeframe||'M1'}${rec}${market} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
+  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',market=x.isOtc||x.market==='OTC'?' • OTC':'',rec=` • ${recoveryLabel(x.recoveryMode||'NONE')}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${x.timeframe||'M1'}${rec}${market} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
+  if($('historyList').innerHTML!==historyHtml)$('historyList').innerHTML=historyHtml;
   updateHistoryLoadUi(visible.length);
   refreshStrategyLabels();
 }
@@ -1028,9 +1038,8 @@ function setStrategyTf(tf,showToast=false){
   localStorage.setItem('nexusStrategyTf',next);
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===next));
   refreshStrategyLabels();
-  cloudHistoryStats=null;resetHistoryPaging();
-  restoreHistoryViewCache();
-  renderHistory();
+  syncCloudStrategy();
+  switchHistoryViewInstant();
   if(lastCloudRawSnapshot){
     try{
       cacheCloudTimeframes(lastCloudRawSnapshot);
@@ -1040,23 +1049,22 @@ function setStrategyTf(tf,showToast=false){
     resetLiveVisualForTimeframe(next);
     paintIdleCard();
   }
-  const syncResult=syncCloudStrategy();
-  Promise.resolve(syncResult).finally(()=>requestMoreHistory());
   if(showToast)toast(`Timeframe ${next} selecionado`);
 }
 function setRecoveryMode(mode,showToast=false){
   const next=String(mode||'NONE').toUpperCase();
   if(!['NONE','G1','G2'].includes(next))return;
+  saveHistoryViewCache();
   selectedRecovery=next;
   localStorage.setItem('nexusRecoveryMode',next);
   localStorage.setItem('nexusMG1',next==='NONE'?'0':'1');
   qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===next));
   refreshStrategyLabels();
+  syncCloudStrategy();
   switchHistoryViewInstant();
   if(lastCloudRawSnapshot){
     try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}
   }
-  syncCloudStrategy();
   if(showToast)toast(next==='NONE'?'Sem Gale ativado':`${next} ativado`);
 }
 function syncCloudStrategy(){
@@ -1090,21 +1098,15 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',String(x.dataset.historyMarket||'ALL').toUpperCase()==='ALL'));
   cloudHistoryStats=null;
   cloudStatsMatrix=null;
-  resetHistoryPaging();
-  restoreHistoryViewCache();
-  renderHistory();
+  cloudStatsScope=null;
+  syncCloudStrategy();
+  switchHistoryViewInstant();
 
   if(latestScan)renderScanner(latestScan);
   if(lastCloudRawSnapshot){
     try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}
   }
 
-  const syncResult=syncCloudStrategy();
-  Promise.resolve(syncResult).finally(()=>{
-    resetHistoryPaging();
-    renderHistory();
-    requestMoreHistory();
-  });
   toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'Mercado + OTC');
 });
 $('notifToggle').checked=localStorage.getItem('nexusNotif')!=='0';
@@ -1152,6 +1154,8 @@ qsa('#binaryNavSet .nav-item').forEach(b=>b.onclick=()=>{
   qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');
   qsa('.view').forEach(v=>v.classList.remove('active'));$(b.dataset.view)?.classList.add('active');
   const inBot=b.dataset.view==='nexusBot';setBinaryNavMode(inBot);
+  if(inBot)sendBotNavigation('refresh');
+  if(b.dataset.view==='history')requestMoreHistory(true);
   window.scrollTo({top:0,behavior:'smooth'});if(b.dataset.view==='home')setTimeout(drawChart,50);
 });
 qsa('#botNavSet .nav-item').forEach(b=>b.onclick=()=>{
@@ -1165,7 +1169,7 @@ qsa('#botNavSet .nav-item').forEach(b=>b.onclick=()=>{
   qsa('#botNavSet .nav-item').forEach(x=>x.classList.toggle('active',x===b));
   sendBotNavigation(target);
 });
-qsa('[data-history-market]').forEach(b=>b.onclick=()=>{historyMarketFilter=b.dataset.historyMarket||'ALL';qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',x===b));switchHistoryViewInstant();});
+qsa('[data-history-market]').forEach(b=>b.onclick=()=>{saveHistoryViewCache();historyMarketFilter=b.dataset.historyMarket||'ALL';qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',x===b));switchHistoryViewInstant();});
 if($('historyDate'))$('historyDate').onchange=()=>selectHistoryDate($('historyDate').value,true);
 syncHistoryDateUi();
 
@@ -1800,8 +1804,12 @@ function applyCloudSnapshot(s){
   const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
   const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
   saveRealHistory(merged);
-  if(s.statsByStrategy){cloudStatsMatrix=s.statsByStrategy;if(historySelectedDate===cloudTodayKey)cloudHistoryStats=null;}
-  if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading)setTimeout(requestMoreHistory,80);
+  if(s.statsByStrategy){
+    cloudStatsMatrix=s.statsByStrategy;
+    cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey};
+    if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
+  }
+  if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
   cloudNotifyNewHistory(Array.isArray(s.history)?s.history:[]);
 
   applyCloudLiveView(s);
@@ -1864,6 +1872,7 @@ window.NexusCloud={
       const btn=$('clearHistory');
       if(payload?.ok){
         historyBackfillGeneration++;
+        cloudHistoryViewCache.clear();
         const clearedDate=String(payload?.date||historySelectedDate||cloudTodayKey||saoPauloDateKey());
         const clearedTf=String(payload?.timeframe||selectedTimeframe||'M1').toUpperCase();
         const preserved=new Set((Array.isArray(payload?.preservedIds)?payload.preservedIds:[]).map(String));
@@ -1892,10 +1901,17 @@ window.NexusCloud={
   },
   onHistoryPage(payload){
     try{
+      if(payload?.viewKey&&payload.viewKey!==historyViewKey())return;
+      if(payload?.date&&String(payload.date)!==String(historySelectedDate||cloudTodayKey||saoPauloDateKey()))return;
+      if(payload?.error){
+        cloudHistoryPageLoading=false;cloudHistoryRetryAt=Date.now()+3000;
+        const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Tentar novamente';}
+        return;
+      }
       cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=true;
       const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
-      const map=new Map(cloudPagedHistory.map(x=>[String(x.id),x]));for(const r of rows)map.set(String(r.id),r);cloudPagedHistory=[...map.values()];
-      cloudHistoryPageOffset=Number(payload?.offset||0)+rows.length;
+      const map=new Map(cloudPagedHistory.map(x=>[String(x.id),x]));for(const r of rows){const old=map.get(String(r.id));if(!old||historyRowFreshness(r)>=historyRowFreshness(old))map.set(String(r.id),r);}cloudPagedHistory=[...map.values()];
+      cloudHistoryPageOffset=Number(payload?.offset||0)+(payload?.rows||[]).length;
       cloudHistoryPageTotal=Number(payload?.total||0);
       cloudHistoryHasMore=Boolean(payload?.hasMore);
       if(payload?.todayKey)cloudTodayKey=String(payload.todayKey);
