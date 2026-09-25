@@ -3109,6 +3109,40 @@ function timedCandidate(asset, boundary) {
   };
 }
 
+function otcRecentPairQuality(o) {
+  if (!o?.isOtc || !o.asset) return 0;
+  const tf = String(o.timeframe || strategyTimeframe()).toUpperCase();
+  const asset = String(o.asset);
+  const rows = history
+    .filter(row =>
+      String(row?.asset || row?.direct?.asset || "") === asset &&
+      String(row?.direct?.timeframe || row?.timeframe || "M1").toUpperCase() === tf &&
+      String(row?.finalResult || "").toUpperCase() !== "" &&
+      String(row?.finalResult || "").toUpperCase() !== "PENDING" &&
+      (row?.direct?.isOtc === true || String(row?.asset || row?.direct?.asset || "").toUpperCase().endsWith("-OTC"))
+    )
+    .sort((a,b) => Number(b?.finalizedAt || b?.createdAt || 0) - Number(a?.finalizedAt || a?.createdAt || 0))
+    .slice(0, 8);
+
+  if (!rows.length) return 0;
+
+  let score = 0;
+  let lossStreak = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const r = String(rows[i]?.finalResult || "").toUpperCase();
+    const weight = Math.max(0.35, 1 - i * 0.09);
+    if (r === "WIN_DIRECT") score += 7 * weight;
+    else if (r === "WIN_G1") score += 4 * weight;
+    else if (r === "WIN_G2") score -= 2 * weight;
+    else if (r === "LOSS") score -= 8 * weight;
+    if (i === lossStreak && r === "LOSS") lossStreak++;
+  }
+  // Sequências recentes de LOSS recebem penalidade extra no ranking, mas
+  // nunca bloqueiam o motor: se for a melhor opção disponível, ainda pode sair.
+  score -= lossStreak * 4;
+  return Math.max(-24, Math.min(24, score));
+}
+
 function sortTimedCandidates(a, b) {
   // A análise não bloqueia a emissão. Ela apenas escolhe o melhor candidato
   // disponível naquele slot de 3 minutos. Primeiro prioriza leitura mais limpa;
@@ -3133,7 +3167,8 @@ function sortTimedCandidates(a, b) {
       Math.min(18, (Number(o.confidence) || 0) * 0.18) +
       Math.min(12, (Number(o.edge) || 0) * 0.30) +
       Math.min(8, (Number(o.regimeStrength) || 0) * 5) -
-      Math.min(12, (Number(o.reversalRisk) || 0) * 2);
+      Math.min(12, (Number(o.reversalRisk) || 0) * 2) +
+      otcRecentPairQuality(o);
     const qualityDiff = otcQuality(b) - otcQuality(a);
     if (Math.abs(qualityDiff) > 0.0001) return qualityDiff;
   }
