@@ -3119,6 +3119,25 @@ function sortTimedCandidates(a, b) {
   const bFresh = b.dataFresh === false ? 0 : 1;
   const aRegime = a.regimeOk === false ? 0 : 1;
   const bRegime = b.regimeOk === false ? 0 : 1;
+
+  // OTC: melhora apenas o ranking, sem criar trava mínima.
+  // O objetivo é favorecer setups mais limpos para aumentar a chance de
+  // encerrar no DIRECT/G1, sem repetir o problema de deixar o motor sem sinais.
+  // REGULAR/Mercado continua exatamente com a ordenação anterior.
+  if (a.isOtc === true && b.isOtc === true) {
+    const otcQuality = o =>
+      (o.trendAligned === true ? 18 : 0) +
+      (o.regimeOk !== false ? 10 : 0) +
+      (o.reversalBlocked !== true ? 10 : 0) +
+      Math.min(24, (Number(o.precisionRank) || 0) * 0.24) +
+      Math.min(18, (Number(o.confidence) || 0) * 0.18) +
+      Math.min(12, (Number(o.edge) || 0) * 0.30) +
+      Math.min(8, (Number(o.regimeStrength) || 0) * 5) -
+      Math.min(12, (Number(o.reversalRisk) || 0) * 2);
+    const qualityDiff = otcQuality(b) - otcQuality(a);
+    if (Math.abs(qualityDiff) > 0.0001) return qualityDiff;
+  }
+
   return bSafe - aSafe ||
     bFresh - aFresh ||
     bRegime - aRegime ||
