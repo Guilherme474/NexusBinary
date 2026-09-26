@@ -70,7 +70,7 @@ let cloudHistoryStats=null;
 let cloudHistoryDays=[];
 const cloudHistoryViewCache=new Map();
 function historyViewKey(tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey(),engineMode=marketMode()){
-  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase()].join('|');
+  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase(),engineSource()].join('|');
 }
 function saveHistoryViewCache(){
   const stats=currentCloudStats(),key=historyViewKey();
@@ -305,6 +305,13 @@ function marketMode(){
   return localStorage.getItem('nexusOTC')==='1'?'OTC':'REGULAR';
 }
 
+function engineSource(){
+  return String(localStorage.getItem('nexusEngineSource')||'CURRENT').toUpperCase()==='QUOTEX'?'QUOTEX':'CURRENT';
+}
+function paintEngineSource(){
+  const source=engineSource();
+  qsa('[data-engine-source]').forEach(b=>b.classList.toggle('selected',b.dataset.engineSource===source));
+}
 function otcEnabled(){return marketMode()==='OTC';}
 function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
@@ -1079,6 +1086,21 @@ function syncCloudStrategy(){
   }catch(e){}
   return null;
 }
+qsa('[data-engine-source]').forEach(b=>b.onclick=()=>{
+  const source=String(b.dataset.engineSource||'CURRENT').toUpperCase()==='QUOTEX'?'QUOTEX':'CURRENT';
+  saveHistoryViewCache();
+  localStorage.setItem('nexusEngineSource',source);
+  if(source==='QUOTEX'){
+    localStorage.setItem('nexusMarketMode','OTC');
+    localStorage.setItem('nexusOTC','1');
+  }
+  paintEngineSource();paintMarketMode();
+  historyMarketFilter='ALL';cloudHistoryStats=null;cloudStatsMatrix=null;cloudStatsScope=null;
+  try{window.NexusAndroid?.setCloudEngineSource?.(source);}catch(e){}
+  syncCloudStrategy();switchHistoryViewInstant();
+  toast(source==='QUOTEX'?'Motor Quotex selecionado':'Motor atual selecionado');
+});
+paintEngineSource();
 qsa('[data-strategy-tf]').forEach(b=>b.onclick=()=>setStrategyTf(b.dataset.strategyTf,true));
 qsa('[data-recovery]').forEach(b=>b.onclick=()=>setRecoveryMode(b.dataset.recovery,true));
 if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='BOTH'){
