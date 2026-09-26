@@ -102,6 +102,8 @@ class QuotexFeed extends EventEmitter {
     this.ws.on("message", data => this.onMessage(String(data)));
     this.ws.on("close", () => {
       this.connected = false; this.authenticated = false;
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
       this.emit("status", {state:"OFFLINE"});
       this.scheduleReconnect();
     });
