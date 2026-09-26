@@ -1652,7 +1652,7 @@ function loadState() {
         for (const [key,src] of Object.entries(raw.engines)) {
           const m = String(key).match(/^(M1|M5):(REGULAR|OTC)(?::(NONE|G1|G2))?$/);
           if (!m || !src || typeof src !== "object") continue;
-          const p = normalizeUserPrefs(src.prefs || {timeframe:m[1],marketMode:m[2],recovery:"G2"});
+          const p = normalizeUserPrefs(src.prefs || {timeframe:m[1],marketMode:m[2],engineSource:"CURRENT",recovery:"G2"});
           const destKey = `${p.timeframe}:${p.marketMode}`;
           const prev = migratedProfiles.get(destKey);
           const srcEntry = Number(src.operation?.direct?.entryAt || src.operation?.createdAt || 0);
@@ -1662,7 +1662,7 @@ function loadState() {
         for (const [destKey,src] of migratedProfiles) {
           const [tf,mode] = destKey.split(":");
           const base = ensureProfileEngine({timeframe:tf,marketMode:mode,recovery:"G2"});
-          engines[destKey] = {...base,...src,prefs:{timeframe:tf,marketMode:mode,recovery:"G2"}};
+          engines[destKey] = {...base,...src,prefs:{timeframe:tf,marketMode:mode,engineSource:"CURRENT",recovery:"G2"}};
           if (engines[destKey].operation) {
             engines[destKey].operation.recoveryMode = "G2";
             engines[destKey].operation.profileKey = destKey;
