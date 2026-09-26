@@ -4456,7 +4456,7 @@ function m5FreshTick() {
 }
 
 function scanEngineTick() {
-  if (!connected) return;
+  if (currentEnginePrefs().engineSource === "QUOTEX" ? quotexFeedState !== "READY" : !connected) return;
 
   restorePendingOperationForActiveProfile();
   updateG1Preview();
@@ -4478,10 +4478,11 @@ function scanEngineTick() {
   // v3.20.20: ACTIVES cresce durante a sessão quando a IQ anuncia novos ativos.
   // ASSETS é apenas o snapshot inicial e podia deixar o watchdog M5 sem rodar
   // mesmo com dezenas de pares dinâmicos já visíveis no Radar.
-  const liveAssets = [...new Set(ACTIVES.values())];
-  const assetsWithHistory = strategyTimeframe() === "M5"
-    ? liveAssets.filter(a => (candlesM5[a] || []).length >= 80).length
-    : liveAssets.filter(a => (candles[a] || []).length >= 80).length;
+  const liveAssets = currentEnginePrefs().engineSource === "QUOTEX"
+    ? quotexKnownAssets(strategyTimeframe())
+    : [...new Set(ACTIVES.values())];
+  const activeStore = activeCandleStore(strategyTimeframe());
+  const assetsWithHistory = liveAssets.filter(a => (activeStore[a] || []).length >= 80).length;
   if (assetsWithHistory <= 0) return;
 
   const scheduledEntryAt = nextTimedEntryAt(boundary);
@@ -5435,7 +5436,8 @@ function snapshotChart(tf = config.timeframe, prefs = null) {
     || null;
   const asset = opAsset || scanAsset;
   if (!asset) return { asset: null, candles: [] };
-  return { asset, candles: ((String(tf).toUpperCase() === "M5" ? candlesM5[asset] : candles[asset]) || []).slice(-44) };
+  const source = prefs?.engineSource || state?.prefs?.engineSource || "CURRENT";
+  return { asset, candles: (candleStoreFor(source, tf)[asset] || []).slice(-44), engineSource:normalizeEngineSource(source) };
 }
 
 function apiAuth(req, res, next) {
@@ -5836,7 +5838,10 @@ function radarForUser(scanState, prefs) {
   // O contador do Radar representa os pares mapeados para o perfil escolhido.
   // REGULAR não deve aparecer como "0 pares" apenas porque o marcador de frescor
   // da IQ atrasou; OTC mantém a regra de frescor existente.
-  const monitoredAssets = [...new Set(ACTIVES.values())].filter(wants).filter(a=>{
+  const monitoredAssets = (normalizeEngineSource(prefs?.engineSource) === "QUOTEX"
+    ? quotexKnownAssets(prefs.timeframe)
+    : [...new Set(ACTIVES.values())]).filter(wants).filter(a=>{
+    if (normalizeEngineSource(prefs?.engineSource) === "QUOTEX") return marketUsableForPrefs(a,prefs);
     if (!isOtcAsset(a)) return true;
     return prefs.timeframe === "M5" ? m5MarketIsFresh(a) : marketIsFresh(a);
   });
@@ -5860,6 +5865,14 @@ function radarForUser(scanState, prefs) {
   };
 }
 
+function marketUsableForPrefs(asset,prefs) {
+  if (normalizeEngineSource(prefs?.engineSource) !== "QUOTEX") return true;
+  const store = candleStoreFor("QUOTEX", prefs?.timeframe);
+  const last = (store[asset] || []).at(-1);
+  const duration = String(prefs?.timeframe).toUpperCase() === "M5" ? M5 : M1;
+  return quotexFeedState === "READY" && Number(last?.to || 0) > 0 && now() - Number(last.to) <= duration * 3;
+}
+
 function userSnapshot(prefs,uid=null) {
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
   const today=saoPauloDateKey();
@@ -5870,13 +5883,16 @@ function userSnapshot(prefs,uid=null) {
   return {
     nexus:"online",
     version:"3.27.6",
-    module:"Commercial Web/PWA • 4 isolated engines (REGULAR/OTC × M1/M5)",
-    connected,
+    module:"Commercial Web/PWA • CURRENT + QUOTEX isolated engines",
+    connected: normalizeEngineSource(prefs.engineSource) === "QUOTEX" ? quotexFeedState === "READY" : connected,
+    engineSource: normalizeEngineSource(prefs.engineSource),
+    quotex:{state:quotexFeedState,lastCandleAt:quotexLastCandleAt},
     time:now(),
     config:{
       timeframe:prefs.timeframe,
       recovery:prefs.recovery,
       marketMode:prefs.marketMode,
+      engineSource:normalizeEngineSource(prefs.engineSource),
       otc:prefs.marketMode !== "REGULAR",
       mg1:prefs.recovery !== "NONE"
     },
