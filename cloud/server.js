@@ -3109,109 +3109,22 @@ function timedCandidate(asset, boundary) {
   };
 }
 
-// MHI - Master: motor analítico independente. Não altera M1/M5 nem publica sinais
-// até a camada MHI ser explicitamente ativada na interface/roteamento.
-const MHI_LOOKBACK_MS = 2 * 60 * 60 * 1000;
-const MHI_RECOVERY_WINS_REQUIRED = 3;
-const mhiPairState = Object.create(null);
-
-function mhiTradeResult(direction, entry, exit) {
-  if (!Number.isFinite(entry) || !Number.isFinite(exit) || entry === exit) return entry === exit ? "DRAW" : null;
-  return direction === "CALL" ? (exit > entry ? "WIN" : "LOSS") : (exit < entry ? "WIN" : "LOSS");
-}
-
-function mhiOccurrence(asset, signalAt, inverted = false) {
-  const rows = candles[asset] || [];
-  const baseFrom = Number(signalAt) - 6 * M1; // :04 -> :10, :09 -> :15, ...
-  const base = rows.find(c => Number(c.from) === baseFrom && c.confirmed) || null;
-  if (!base || Number(base.close) === Number(base.open)) return null;
-  let direction = Number(base.close) > Number(base.open) ? "CALL" : "PUT";
-  if (inverted) direction = direction === "CALL" ? "PUT" : "CALL";
-  const stages = [0, 1, 2].map(g => {
-    const entryAt = Number(signalAt) + g * M1;
-    const ref = rows.find(c => Number(c.from) === entryAt - M1 && c.confirmed) || null;
-    const out = rows.find(c => Number(c.from) === entryAt && c.confirmed) || null;
-    return ref && out ? mhiTradeResult(direction, Number(ref.close), Number(out.close)) : null;
-  });
-  if (!stages[0]) return null;
-  const finalResult = stages[0] === "WIN" ? "WIN_DIRECT" : stages[1] === "WIN" ? "WIN_G1" : stages[2] === "WIN" ? "WIN_G2" : stages[2] === "LOSS" ? "LOSS" : "PENDING";
-  return {asset,signalAt,baseFrom,direction,stages,finalResult,inverted};
-}
-
-function mhiRecentOccurrences(asset, boundary, inverted = false) {
-  const out = [];
-  const start = Number(boundary) - MHI_LOOKBACK_MS;
-  for (let t = Math.floor(Number(boundary) / M1) * M1; t >= start && out.length < 24; t -= M1) {
-    const minute = Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/Sao_Paulo",minute:"2-digit",hour12:false}).format(new Date(t)));
-    if (minute % 5 !== 0) continue;
-    const occ = mhiOccurrence(asset,t,inverted);
-    if (occ && occ.finalResult !== "PENDING") out.push(occ);
-  }
-  return out;
-}
-
-function mhiReversalConfirmation(asset, boundary, baseDirection) {
-  const rows = (candles[asset] || []).filter(c => c.confirmed && Number(c.to) <= boundary).slice(-30);
-  if (rows.length < 12) return {strong:false,score:0};
-  const last = rows.at(-1), range = Math.max(1e-10, Number(last.high)-Number(last.low));
-  const body = Math.abs(Number(last.close)-Number(last.open));
-  const upper = Number(last.high)-Math.max(Number(last.open),Number(last.close));
-  const lower = Math.min(Number(last.open),Number(last.close))-Number(last.low);
-  const highs = rows.slice(-12,-1).map(x=>Number(x.high));
-  const lows = rows.slice(-12,-1).map(x=>Number(x.low));
-  const nearResistance = Number(last.high) >= Math.max(...highs) * 0.9997;
-  const nearSupport = Number(last.low) <= Math.min(...lows) * 1.0003;
-  const bearishReject = nearResistance && upper/range >= .38 && Number(last.close) < Number(last.open) && body/range >= .22;
-  const bullishReject = nearSupport && lower/range >= .38 && Number(last.close) > Number(last.open) && body/range >= .22;
-  const confirmed = baseDirection === "CALL" ? bearishReject : bullishReject;
-  return {strong:confirmed,score:confirmed?20:0,nearResistance,nearSupport,bearishReject,bullishReject};
-}
-
-function mhiAnalyzeCandidate(asset, boundary) {
-  const normal = mhiRecentOccurrences(asset,boundary,false);
-  if (!normal.length) return null;
-  const inverted = mhiRecentOccurrences(asset,boundary,true);
-  const last3 = normal.slice(0,3);
-  const galeOrLoss = last3.filter(x => ["WIN_G1","WIN_G2","LOSS"].includes(x.finalResult)).length;
-  const shouldInvertHistory = last3.length === 3 && galeOrLoss >= 2;
-  const nextAt = Math.ceil((Number(boundary)+M1)/M5)*M5;
-  const preview = mhiOccurrence(asset,nextAt,false);
-  if (!preview) return null;
-  const reversal = mhiReversalConfirmation(asset,boundary,preview.direction);
-  const useInverse = shouldInvertHistory || reversal.strong;
-  const chosen = useInverse ? mhiOccurrence(asset,nextAt,true) : preview;
-  const scoreSet = useInverse ? inverted : normal;
-  let quality = 0;
-  for (let i=0;i<Math.min(12,scoreSet.length);i++) {
-    const w=Math.max(.35,1-i*.07), r=scoreSet[i].finalResult;
-    quality += (r==="WIN_DIRECT"?9:r==="WIN_G1"?5:r==="WIN_G2"?1:r==="LOSS"?-10:0)*w;
-  }
-  const baseRows=(candles[asset]||[]).filter(c=>c.confirmed&&Number(c.to)<=boundary).slice(-20);
-  const last=baseRows.at(-1); let candleQuality=0, volatilityQuality=0;
-  if(last){const rg=Math.max(1e-10,last.high-last.low);candleQuality=Math.min(10,Math.abs(last.close-last.open)/rg*10);}
-  if(baseRows.length>=10){const ranges=baseRows.map(x=>Math.max(0,x.high-x.low));const avg=ranges.reduce((a,b)=>a+b,0)/ranges.length;const recent=ranges.slice(-3).reduce((a,b)=>a+b,0)/3;volatilityQuality=avg>0&&recent/avg>=.55&&recent/avg<=1.8?8:-4;}
-  const state=mhiPairState[asset]||{blocked:false,winStreak:0};
-  return {asset,signalAt:nextAt,direction:chosen.direction,inverted:useInverse,inversionReason:reversal.strong?"STRONG_REVERSAL_CONFIRMED":shouldInvertHistory?"RECENT_GALE_PATTERN":null,qualityScore:quality+candleQuality+volatilityQuality+reversal.score,recent:last3.map(x=>x.finalResult),normal2h:normal,inverted2h:inverted,reversal,blocked:Boolean(state.blocked),recoveryWins:Number(state.winStreak)||0};
-}
-
-function mhiMasterRanking(boundary) {
-  return Object.keys(market).map(asset=>mhiAnalyzeCandidate(asset,boundary)).filter(Boolean).filter(x=>!x.blocked).sort((a,b)=>b.qualityScore-a.qualityScore);
-}
-
-function mhiRegisterPublishedResult(asset, result) {
-  if (String(result).toUpperCase() === "LOSS") mhiPairState[asset]={blocked:true,winStreak:0,since:now()};
-}
-
-function mhiRecoveryTick(boundary) {
-  for (const [asset,state] of Object.entries(mhiPairState)) {
-    if (!state?.blocked || state.lastBoundary === boundary) continue;
-    const ranked=mhiAnalyzeCandidate(asset,boundary); if(!ranked) continue;
-    const occ=mhiOccurrence(asset,ranked.signalAt,ranked.inverted); if(!occ || occ.finalResult==="PENDING") continue;
-    state.lastBoundary=boundary;
-    if (occ.finalResult.startsWith("WIN")) state.winStreak=(Number(state.winStreak)||0)+1; else state.winStreak=0;
-    if (state.winStreak>=MHI_RECOVERY_WINS_REQUIRED) delete mhiPairState[asset];
-  }
-}
+// MHI - Master: motor independente do M1/M5.
+const MHI_LOOKBACK_MS=2*60*60*1000,MHI_RECOVERY_WINS_REQUIRED=3;
+const mhiPairState=Object.create(null),mhiHistory=[];
+let mhiSignal=null,mhiLastPrepAt=0;
+function mhiResult(direction,entry,exit){if(!Number.isFinite(entry)||!Number.isFinite(exit))return null;if(entry===exit)return "DRAW";return direction==="CALL"?(exit>entry?"WIN":"LOSS"):(exit<entry?"WIN":"LOSS");}
+function mhiBaseDirection(asset,signalAt,invert=false){const rows=candles[asset]||[],baseFrom=Number(signalAt)-6*M1,base=rows.find(c=>Number(c.from)===baseFrom&&c.confirmed);if(!base||!Number.isFinite(Number(base.open))||!Number.isFinite(Number(base.close))||Number(base.open)===Number(base.close))return null;let direction=Number(base.close)>Number(base.open)?"CALL":"PUT";if(invert)direction=direction==="CALL"?"PUT":"CALL";return {direction,baseFrom,base};}
+function mhiOccurrence(asset,signalAt,invert=false){const base=mhiBaseDirection(asset,signalAt,invert);if(!base)return null;const rows=candles[asset]||[],stages=[];for(let g=0;g<3;g++){const at=Number(signalAt)+g*M1,ref=rows.find(c=>Number(c.from)===at-M1&&c.confirmed),out=rows.find(c=>Number(c.from)===at&&c.confirmed),next=rows.some(c=>Number(c.from)>=at+M1);if(!ref||!out||!next){stages.push(null);continue;}stages.push(mhiResult(base.direction,Number(ref.close),Number(out.close)));}let finalResult="PENDING";if(stages[0]==="WIN")finalResult="WIN_DIRECT";else if(stages[0]==="LOSS"&&stages[1]==="WIN")finalResult="WIN_G1";else if(stages[0]==="LOSS"&&stages[1]==="LOSS"&&stages[2]==="WIN")finalResult="WIN_G2";else if(stages[0]==="LOSS"&&stages[1]==="LOSS"&&stages[2]==="LOSS")finalResult="LOSS";else if(stages[0]==="DRAW")finalResult="DRAW";return {asset,signalAt,baseFrom:base.baseFrom,direction:base.direction,stages,finalResult,inverted:invert};}
+function mhiRecent(asset,boundary,invert=false){const out=[],start=Number(boundary)-MHI_LOOKBACK_MS,latest=Math.floor((Number(boundary)-3*M1)/M5)*M5;for(let t=latest;t>=start;t-=M5){const o=mhiOccurrence(asset,t,invert);if(o&&o.finalResult!=="PENDING")out.push(o);}return out;}
+function mhiReversalConfirmation(asset,boundary,baseDirection){const rows=(candles[asset]||[]).filter(c=>c.confirmed&&Number(c.to)<=boundary).slice(-30);if(rows.length<12)return {strong:false,score:0};const last=rows.at(-1),range=Math.max(1e-10,Number(last.high)-Number(last.low)),body=Math.abs(Number(last.close)-Number(last.open)),upper=Number(last.high)-Math.max(Number(last.open),Number(last.close)),lower=Math.min(Number(last.open),Number(last.close))-Number(last.low),prior=rows.slice(-12,-1),res=Math.max(...prior.map(x=>Number(x.high))),sup=Math.min(...prior.map(x=>Number(x.low))),nearResistance=Number(last.high)>=res*.9997,nearSupport=Number(last.low)<=sup*1.0003,bearishReject=nearResistance&&upper/range>=.38&&Number(last.close)<Number(last.open)&&body/range>=.22,bullishReject=nearSupport&&lower/range>=.38&&Number(last.close)>Number(last.open)&&body/range>=.22,strong=baseDirection==="CALL"?bearishReject:bullishReject;return {strong,score:strong?20:0,nearResistance,nearSupport,bearishReject,bullishReject};}
+function mhiAnalyzeCandidate(asset,boundary,signalAt){const normal=mhiRecent(asset,boundary,false),inverse=mhiRecent(asset,boundary,true),base=mhiBaseDirection(asset,signalAt,false);if(!base||normal.length<3)return null;const last3=normal.slice(0,3),galeOrLoss=last3.filter(x=>["WIN_G1","WIN_G2","LOSS"].includes(x.finalResult)).length,historyInvert=galeOrLoss>=2,reversal=mhiReversalConfirmation(asset,boundary,base.direction),useInverse=historyInvert||reversal.strong,direction=useInverse?(base.direction==="CALL"?"PUT":"CALL"):base.direction,set=useInverse?inverse:normal;let quality=0;for(let i=0;i<Math.min(12,set.length);i++){const w=Math.max(.35,1-i*.07),r=set[i].finalResult;quality+=(r==="WIN_DIRECT"?9:r==="WIN_G1"?5:r==="WIN_G2"?1:r==="LOSS"?-10:0)*w;}const recent=(candles[asset]||[]).filter(c=>c.confirmed&&Number(c.to)<=boundary).slice(-20);let candleQuality=0,volatilityQuality=0;if(recent.length){const x=recent.at(-1),rg=Math.max(1e-10,x.high-x.low);candleQuality=Math.min(10,Math.abs(x.close-x.open)/rg*10);}if(recent.length>=10){const ranges=recent.map(x=>Math.max(0,x.high-x.low)),avg=ranges.reduce((x,y)=>x+y,0)/ranges.length,r3=ranges.slice(-3).reduce((x,y)=>x+y,0)/3;volatilityQuality=avg>0&&r3/avg>=.55&&r3/avg<=1.8?8:-4;}const state=mhiPairState[asset]||{};return {asset,signalAt,direction,inverted:useInverse,inversionReason:reversal.strong?"STRONG_REVERSAL_CONFIRMED":historyInvert?"RECENT_GALE_PATTERN":null,qualityScore:Number((quality+candleQuality+volatilityQuality+reversal.score).toFixed(2)),recent:last3.map(x=>x.finalResult),reversal,blocked:Boolean(state.blocked),recoveryWins:Number(state.winStreak)||0,isOtc:Boolean(market[asset]?.isOtc)};}
+function mhiUsable(asset){const m=market[asset];return Boolean(m&&platformTradeableNow(asset)&&marketIsFresh(asset));}
+function mhiMasterRanking(boundary,signalAt){return [...new Set(ACTIVES.values())].filter(mhiUsable).map(a=>mhiAnalyzeCandidate(a,boundary,signalAt)).filter(Boolean).filter(x=>!x.blocked).sort((a,b)=>b.qualityScore-a.qualityScore);}
+function mhiRecoveryTick(boundary){const completedAt=Math.floor((Number(boundary)-3*M1)/M5)*M5;if(completedAt<=0)return;for(const [asset,state] of Object.entries(mhiPairState)){if(!state?.blocked||Number(state.lastTestEntryAt||0)>=completedAt)continue;const normal=mhiRecent(asset,boundary,false),last3=normal.slice(0,3),historyInvert=last3.length===3&&last3.filter(x=>["WIN_G1","WIN_G2","LOSS"].includes(x.finalResult)).length>=2,base=mhiBaseDirection(asset,completedAt,false);if(!base)continue;const reversal=mhiReversalConfirmation(asset,completedAt-M1,base.direction),invert=historyInvert||reversal.strong,occ=mhiOccurrence(asset,completedAt,invert);if(!occ||occ.finalResult==="PENDING")continue;state.lastTestEntryAt=completedAt;state.lastVirtualResult=occ.finalResult;if(String(occ.finalResult).startsWith("WIN"))state.winStreak=(Number(state.winStreak)||0)+1;else state.winStreak=0;if(state.winStreak>=MHI_RECOVERY_WINS_REQUIRED)delete mhiPairState[asset];}}
+function mhiResolveSignal(boundary){if(!mhiSignal||mhiSignal.finalResult)return;const occ=mhiOccurrence(mhiSignal.asset,mhiSignal.entryAt,mhiSignal.inverted);if(!occ||occ.finalResult==="PENDING")return;mhiSignal.finalResult=occ.finalResult;mhiSignal.stages=occ.stages;mhiSignal.finalizedAt=now();mhiHistory.unshift({...mhiSignal});if(mhiHistory.length>500)mhiHistory.length=500;if(occ.finalResult==="LOSS")mhiPairState[mhiSignal.asset]={blocked:true,winStreak:0,since:now(),lastTestEntryAt:mhiSignal.entryAt,lastVirtualResult:"LOSS"};mhiSignal=null;}
+function mhiTick(boundary=Math.floor(now()/M1)*M1){if(!connected)return;mhiResolveSignal(boundary);mhiRecoveryTick(boundary);if(boundary%M5!==0||mhiLastPrepAt===boundary)return;const signalAt=boundary+M5;mhiLastPrepAt=boundary;const ranking=mhiMasterRanking(boundary,signalAt);const best=ranking[0]||null;if(best)mhiSignal={id:`MHI-${signalAt}-${String(best.asset).replace(/[^A-Z0-9]/gi,"")}`,engine:"MHI_MASTER",asset:best.asset,direction:best.direction,entryAt:signalAt,createdAt:now(),qualityScore:best.qualityScore,inverted:best.inverted,inversionReason:best.inversionReason,recent:best.recent,reversal:best.reversal,isOtc:best.isOtc,finalResult:null};}
+function mhiSnapshot(){const boundary=Math.floor(now()/M1)*M1,signalAt=boundary%M5===0?boundary+M5:Math.ceil(boundary/M5)*M5,ranking=mhiMasterRanking(boundary,signalAt);return {engine:"MHI_MASTER",active:Boolean(connected),rule:"04→10 • 09→15 • 14→20",lookbackHours:2,recoveryWinsRequired:3,signal:mhiSignal,ranking:ranking.slice(0,8),quarantine:Object.entries(mhiPairState).filter(([,v])=>v?.blocked).map(([asset,v])=>({asset,winStreak:Number(v.winStreak)||0,lastVirtualResult:v.lastVirtualResult||null})),history:mhiHistory.slice(0,50)};}
 
 function otcRecentPairQuality(o) {
   if (!o?.isOtc || !o.asset) return 0;
