@@ -1,0 +1,26 @@
+name: Quotex Web Test
+
+on:
+  push:
+    branches: [quotex-web-test]
+    paths:
+      - "web/**"
+      - ".github/workflows/quotex-web-test.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax
+        working-directory: web
+        run: |
+          node --check app.js
+          node --check web-shim.js
+          node --check server.cjs
+      - name: Web regression
+        working-directory: web
+        run: node tests/refresh.test.cjs
