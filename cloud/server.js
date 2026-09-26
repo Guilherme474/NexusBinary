@@ -3442,15 +3442,16 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
     return true;
   }
 
-  // REGULAR: o feed nativo recente é a autoridade operacional.
-  // A IQ pode listar o ativo no catálogo com produto indisponível/sem payout
-  // para esta conta e ainda entregar candles regulares M1/M5 normalmente.
-  // Como feedFresh já foi validado acima, não transforme esse catálogo parcial
-  // em 0 PARES no Radar.
+  // REGULAR: fallback para o feed nativo somente quando a IQ ainda não
+  // forneceu evidência de catálogo para o ativo. Se o catálogo informou o
+  // produto como fechado/suspenso/stale/sem payout, essa evidência prevalece.
   if(!m.isOtc){
-    m.availableInstrumentTypes=["regular-live-feed"];
-    m.preferredInstrumentType="regular-live-feed";
-    return true;
+    const hasCatalogueEvidence=products.some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
+    if(!hasCatalogueEvidence){
+      m.availableInstrumentTypes=["regular-live-feed"];
+      m.preferredInstrumentType="regular-live-feed";
+      return true;
+    }
   }
 
   return false;
