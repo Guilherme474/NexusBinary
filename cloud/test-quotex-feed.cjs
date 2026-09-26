@@ -1,6 +1,6 @@
 "use strict";
 const assert = require("assert");
-const { normalizeAsset, normalizeCandle, tokenFromEnv } = require("./quotex-feed");
+const { QuotexFeed, normalizeAsset, normalizeCandle, tokenFromEnv } = require("./quotex-feed");
 
 assert.equal(normalizeAsset("EURUSD_otc"), "EUR/USD-OTC");
 assert.equal(normalizeAsset("GBPUSD"), "GBP/USD");
