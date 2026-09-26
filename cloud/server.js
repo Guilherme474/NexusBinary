@@ -1093,16 +1093,23 @@ function persistUserHistoryClears(){
     fs.renameSync(tmp,USER_HISTORY_CLEARS_FILE);
   }catch(err){console.error("NEXUS USER HISTORY CLEARS save:",err.message)}
 }
-function userHistoryClearKey(date,tf,marketMode=""){
+function userHistoryClearKey(date,tf,marketMode="",engineSource="CURRENT"){
   const mode=String(marketMode||"").toUpperCase();
-  return mode ? `${String(date)}|${String(tf).toUpperCase()}|${mode}` : `${String(date)}|${String(tf).toUpperCase()}`;
+  const source=normalizeEngineSource(engineSource);
+  return `${String(date)}|${String(tf).toUpperCase()}|${mode||"ALL"}|${source}`;
 }
-function userHistoryClearRecord(uid,date,tf,marketMode=""){
-  return userHistoryClears?.[uid]?.[userHistoryClearKey(date,tf,marketMode)]||null;
+function userHistoryClearRecord(uid,date,tf,marketMode="",engineSource="CURRENT"){
+  const modern=userHistoryClears?.[uid]?.[userHistoryClearKey(date,tf,marketMode,engineSource)]||null;
+  if(modern)return modern;
+  // Legacy clear records belong only to CURRENT; never let them hide QUOTEX history.
+  if(normalizeEngineSource(engineSource)!=="CURRENT")return null;
+  const mode=String(marketMode||"").toUpperCase();
+  const legacyKey=mode ? `${String(date)}|${String(tf).toUpperCase()}|${mode}` : `${String(date)}|${String(tf).toUpperCase()}`;
+  return userHistoryClears?.[uid]?.[legacyKey]||null;
 }
-function applyUserHistoryClear(rows,uid,date,tf,marketMode=""){
+function applyUserHistoryClear(rows,uid,date,tf,marketMode="",engineSource="CURRENT"){
   if(!uid)return rows;
-  const rec=userHistoryClearRecord(uid,date,tf,marketMode);
+  const rec=userHistoryClearRecord(uid,date,tf,marketMode,engineSource);
   if(!rec)return rows;
   const cutoff=Number(rec.clearedAt||0);
   const preserved=new Set((Array.isArray(rec.preservedIds)?rec.preservedIds:[]).map(String));
@@ -1114,12 +1121,14 @@ function applyUserHistoryClear(rows,uid,date,tf,marketMode=""){
     return historyRowEpoch(row)>cutoff;
   });
 }
-function setUserHistoryClear(uid,date,tf,preservedIds=[],marketMode=""){
+function setUserHistoryClear(uid,date,tf,preservedIds=[],marketMode="",engineSource="CURRENT"){
   if(!userHistoryClears[uid]||typeof userHistoryClears[uid]!=="object")userHistoryClears[uid]={};
-  const key=userHistoryClearKey(date,tf,marketMode);
+  const source=normalizeEngineSource(engineSource);
+  const key=userHistoryClearKey(date,tf,marketMode,source);
   userHistoryClears[uid][key]={
     clearedAt:now(),
     marketMode:String(marketMode||"").toUpperCase()||null,
+    engineSource:source,
     preservedIds:[...new Set(preservedIds.filter(Boolean).map(String))]
   };
   persistUserHistoryClears();
@@ -5888,7 +5897,7 @@ function userSnapshot(prefs,uid=null) {
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
   const today=saoPauloDateKey();
   const profileRows=historyForProfile(rowsForDate(today),prefs);
-  const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe,prefs.marketMode),{
+  const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe,prefs.marketMode,prefs.engineSource),{
     timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode
   });
   return {
@@ -6218,7 +6227,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
   const profileRows=historyForProfile(rowsForDate(date),scopedPrefs);
-  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
+  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode,scopedPrefs.engineSource),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   // Estatísticas devem refletir exatamente a recuperação selecionada na tela.
@@ -6237,11 +6246,11 @@ app.post("/web-api/history/clear",async(req,res)=>{
   const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
   const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC"],prefs.marketMode);
   const scopedPrefs={...prefs,timeframe,marketMode};
-  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode,scopedPrefs.engineSource);
   const state=engineData(timeframe,scopedPrefs);
   const preservedIds=[state?.operation?.id,state?.queuedDirect?.id].filter(Boolean).map(String);
-  setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode);
-  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode,scopedPrefs.engineSource);
+  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode,scopedPrefs.engineSource);
   const afterIds=new Set(after.map(x=>String(x?.id||"")));
   const removed=before.filter(x=>!afterIds.has(String(x?.id||""))).length;
   res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,marketMode,operationPreserved:preservedIds.length>0,preservedIds});
@@ -6359,7 +6368,7 @@ async function serveMobileHistory(req,res){
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
   const profileRows=historyForProfile(rowsForDate(date),scopedPrefs);
-  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
+  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode,scopedPrefs.engineSource),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
@@ -6399,11 +6408,11 @@ app.post("/mobile-api/history/clear",requireMobileDeviceProof,async(req,res)=>{
   const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
   const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC"],prefs.marketMode);
   const scopedPrefs={...prefs,timeframe,marketMode};
-  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode,scopedPrefs.engineSource);
   const state=engineData(timeframe,scopedPrefs);
   const preservedIds=[state?.operation?.id,state?.queuedDirect?.id].filter(Boolean).map(String);
-  setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode);
-  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode,scopedPrefs.engineSource);
+  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode,scopedPrefs.engineSource);
   const afterIds=new Set(after.map(x=>String(x?.id||"")));
   const removed=before.filter(x=>!afterIds.has(String(x?.id||""))).length;
   res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,marketMode,operationPreserved:preservedIds.length>0,preservedIds});
