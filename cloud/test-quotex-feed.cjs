@@ -9,13 +9,13 @@ assert.equal(tokenFromEnv("plain-token"), "plain-token");
 
 const m1 = normalizeCandle("EURUSD_otc", {timestamp:1000,open:1,high:2,low:.5,close:1.5}, 60);
 assert.equal(m1.asset, "EUR/USD-OTC");
-assert.equal(m1.from, 1000);
-assert.equal(m1.to, 1060);
+assert.equal(m1.from, 1000000);
+assert.equal(m1.to, 1060000);
 assert.equal(m1.timeframe, "M1");
 assert.equal(m1.source, "QUOTEX");
 
 const m5 = normalizeCandle("EURUSD_otc", {timestamp:1000,open:1,high:2,low:.5,close:1.5}, 300);
-assert.equal(m5.to, 1300);
+assert.equal(m5.to, 1300000);
 assert.equal(m5.timeframe, "M5");
 assert.equal(m5.source, "QUOTEX");
 
