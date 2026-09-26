@@ -852,6 +852,24 @@ const candles = Object.fromEntries(ASSETS.map(a => [a, []]));
 // v3.20.33: feed M5 nativo, separado do M1. O NEXUS antigo que funcionava
 // assinava candles de 300s diretamente da IQ Option; M1 permanece em 60s.
 const candlesM5 = Object.fromEntries(ASSETS.map(a => [a, []]));
+// QUOTEX uses completely separate candle stores. Never share these with CURRENT/IQ.
+const quotexCandles = Object.create(null);
+const quotexCandlesM5 = Object.create(null);
+
+function normalizeEngineSource(value) {
+  return String(value || "").toUpperCase() === "QUOTEX" ? "QUOTEX" : "CURRENT";
+}
+function candleStoreFor(source, timeframe) {
+  const q = normalizeEngineSource(source) === "QUOTEX";
+  const m5 = String(timeframe || "M1").toUpperCase() === "M5";
+  return q ? (m5 ? quotexCandlesM5 : quotexCandles) : (m5 ? candlesM5 : candles);
+}
+function activeCandleStore(timeframe = strategyTimeframe()) {
+  return candleStoreFor(currentEnginePrefs().engineSource, timeframe);
+}
+function candleRowsForEngine(asset, timeframe = strategyTimeframe()) {
+  return activeCandleStore(timeframe)[asset] || [];
+}
 const market = Object.fromEntries(
   ASSETS.map(a => [a, {
     asset: a,
@@ -1106,7 +1124,7 @@ function setUserHistoryClear(uid,date,tf,preservedIds=[],marketMode=""){
 }
 
 function defaultUserPrefs() {
-  return { timeframe: "M1", recovery: "NONE", marketMode: "REGULAR", notifications: true };
+  return { timeframe: "M1", recovery: "NONE", marketMode: "REGULAR", engineSource: "CURRENT", notifications: true };
 }
 
 function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
@@ -1114,10 +1132,14 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   const tf = String(input.timeframe || "").toUpperCase();
   const rec = String(input.recovery || "").toUpperCase();
   const mode = String(input.marketMode || "").toUpperCase();
+  const source = normalizeEngineSource(input.engineSource || out.engineSource);
   if (["M1","M5"].includes(tf)) out.timeframe = tf;
   if (["NONE","G1","G2"].includes(rec)) out.recovery = rec;
   if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;
   else if (mode === "BOTH") out.marketMode = "REGULAR";
+  out.engineSource = source;
+  // Quotex motor is OTC-only; CURRENT preserves existing REGULAR/OTC behavior.
+  if (source === "QUOTEX") out.marketMode = "OTC";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
   return out;
 }
@@ -1478,26 +1500,28 @@ function profileKey(prefs) {
   const p = normalizeUserPrefs(prefs);
   // Recovery NÃO faz parte da identidade do motor. Sem Gale/G1/G2 são apenas
   // projeções de histórico; a execução real sempre percorre até G2.
-  return `${p.timeframe}:${p.marketMode}`;
+  return p.engineSource === "QUOTEX"
+    ? `QUOTEX:${p.timeframe}:OTC`
+    : `${p.timeframe}:${p.marketMode}`;
 }
 function ensureProfileEngine(prefs) {
   const p = normalizeUserPrefs(prefs), key = profileKey(p);
   if (!engines[key]) engines[key] = {
-    prefs:{timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G2"},
+    prefs:{timeframe:p.timeframe,marketMode:p.marketMode,engineSource:p.engineSource,recovery:"G2"},
     operation:null,queuedDirect:null,latestScan:null,pairRecovery:{},
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
     lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null
   };
   // Mesmo após carregar estado antigo, a execução desse perfil é sempre G2.
-  engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G2"};
+  engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,engineSource:p.engineSource,recovery:"G2"};
   if (engines[key].operation) engines[key].operation.recoveryMode = "G2";
   if (engines[key].queuedDirect) engines[key].queuedDirect.recoveryMode = "G2";
   return engines[key];
 }
 function currentEnginePrefs() {
   return engines[activeEngineKey]?.prefs || {
-    timeframe:strategyTimeframe(),marketMode:"REGULAR",recovery:operation?.recoveryMode || "NONE"
+    timeframe:strategyTimeframe(),marketMode:"REGULAR",engineSource:"CURRENT",recovery:operation?.recoveryMode || "NONE"
   };
 }
 const PERMANENT_ENGINE_MODES = ["REGULAR","OTC"];
@@ -2092,7 +2116,7 @@ function scoreAsset(asset, boundary, { includeLive = false, timeframe = null } =
   const duration = tf === "M5" ? M5 : M1;
   // M5 usa candles nativos de 300s, como no motor v6.3.4 que gerava entradas.
   // M1 continua usando exclusivamente o feed de 60s.
-  const rawBase = (tf === "M5" ? (candlesM5[asset] || []) : (candles[asset] || [])).slice(-420);
+  const rawBase = candleRowsForEngine(asset, tf).slice(-420);
   const source = rawBase;
   const rows = source.filter(c => includeLive ? Number(c.from) < boundary : Number(c.to) <= boundary).slice(tf === "M5" ? -90 : -260);
   if (rows.length < (tf === "M5" ? 35 : 80)) return null;
@@ -4018,7 +4042,7 @@ function m5FreshBoundary() {
 }
 
 function m5FreshRows(asset, boundary, limit = 260) {
-  return (candlesM5[asset] || [])
+  return candleRowsForEngine(asset, "M5")
     .filter(c => Number(c.to) <= Number(boundary))
     .slice(-limit);
 }
