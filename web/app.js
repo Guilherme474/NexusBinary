@@ -70,7 +70,7 @@ let cloudHistoryStats=null;
 let cloudHistoryDays=[];
 const cloudHistoryViewCache=new Map();
 function historyViewKey(tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey(),engineMode=marketMode()){
-  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase(),engineSource()].join('|');
+  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase()].join('|');
 }
 function saveHistoryViewCache(){
   const stats=currentCloudStats(),key=historyViewKey();
@@ -1089,6 +1089,7 @@ function syncCloudStrategy(){
 qsa('[data-engine-source]').forEach(b=>b.onclick=()=>{
   const source=String(b.dataset.engineSource||'CURRENT').toUpperCase()==='QUOTEX'?'QUOTEX':'CURRENT';
   saveHistoryViewCache();
+  cloudHistoryViewCache.clear();
   localStorage.setItem('nexusEngineSource',source);
   if(source==='QUOTEX'){
     localStorage.setItem('nexusMarketMode','OTC');
