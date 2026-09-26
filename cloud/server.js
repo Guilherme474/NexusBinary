@@ -5324,6 +5324,8 @@ function projectHistoryRow(row, recovery = "G2") {
 
 function normalizedProfileKeyFromRow(row) {
   const raw = String(row?.profileKey || "").toUpperCase();
+  const q = raw.match(/^QUOTEX:(M1|M5):OTC(?::(?:NONE|G1|G2))?$/);
+  if (q) return `QUOTEX:${q[1]}:OTC`;
   const m = raw.match(/^(M1|M5):(REGULAR|OTC|BOTH)(?::(?:NONE|G1|G2))?$/);
   if (m) return `${m[1]}:${m[2]}`;
   return "";
@@ -5340,6 +5342,7 @@ function historyForProfile(rows,prefs) {
   const wantedKey = profileKey(prefs);
   const tf = String(prefs?.timeframe || "M1").toUpperCase();
   const mode = String(prefs?.marketMode || "REGULAR").toUpperCase();
+  const source = normalizeEngineSource(prefs?.engineSource);
   const chosen = new Map();
 
   const priority = row => {
@@ -5353,6 +5356,8 @@ function historyForProfile(rows,prefs) {
   for (const row of rows) {
     const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
     if (rowTf !== tf) continue;
+    const rowSource = normalizeEngineSource(row?.engineSource || (String(row?.profileKey || "").toUpperCase().startsWith("QUOTEX:") ? "QUOTEX" : "CURRENT"));
+    if (rowSource !== source) continue;
 
     const rowKey = normalizedProfileKeyFromRow(row);
     const rowOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC";
@@ -5366,7 +5371,7 @@ function historyForProfile(rows,prefs) {
     }
 
     const entryAt = historyRowEpoch(row);
-    const slotKey = `${tf}|${mode}|${entryAt}`;
+    const slotKey = `${source}|${tf}|${mode}|${entryAt}`;
     const prev = chosen.get(slotKey);
     if (!prev || priority(row) > priority(prev)) chosen.set(slotKey,row);
   }
