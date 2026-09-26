@@ -3663,6 +3663,9 @@ function regularEntryMarketOpen(asset) {
 
 function entryMarketAvailable(o) {
   if (!o?.asset) return false;
+  if (currentEnginePrefs().engineSource === "QUOTEX") {
+    return String(o.asset).toUpperCase().endsWith("-OTC") && quotexFeedState === "READY";
+  }
   const m = market[o.asset];
   if (!m) return false;
   if (m.isOtc && !otcModeEnabled()) return false;
@@ -3680,6 +3683,14 @@ function otcMarketUsable(asset) {
   return platformTradeableNow(asset);
 }
 function marketUsable(asset) {
+  if (currentEnginePrefs().engineSource === "QUOTEX") {
+    const rows = candleRowsForEngine(asset, strategyTimeframe());
+    const last = rows.at(-1);
+    return String(asset).toUpperCase().endsWith("-OTC") &&
+      quotexFeedState === "READY" &&
+      Number(last?.to || 0) > 0 &&
+      now() - Number(last.to) <= (strategyTimeframe() === "M5" ? M5 * 2 : M1 * 3);
+  }
   const m = market[asset];
   if (!m) return false;
   return m.isOtc ? otcMarketUsable(asset) : regularMarketUsable(asset);
@@ -3689,7 +3700,9 @@ function eligibleAssets() {
   // ACTIVES pode crescer durante a sessão quando a IQ Option anuncia
   // novos ativos. Não usamos a constante ASSETS aqui porque ela é apenas
   // o snapshot inicial e faria o Radar ignorar ativos descobertos depois.
-  const allAssets = [...new Set(ACTIVES.values())];
+  const allAssets = currentEnginePrefs().engineSource === "QUOTEX"
+    ? quotexKnownAssets(strategyTimeframe())
+    : [...new Set(ACTIVES.values())];
   return allAssets.filter(asset => marketUsable(asset));
 }
 
@@ -3716,9 +3729,7 @@ function repeatGuardAllows(candidate, boundary = now()) {
   const sequenceEndAt = Number(repeatGuard.sequenceEndAt || 0);
   if (!sequenceEndAt) return true;
 
-  const rows = strategyTimeframe() === "M5"
-    ? (candlesM5[candidate.asset] || [])
-    : (candles[candidate.asset] || []);
+  const rows = candleRowsForEngine(candidate.asset, strategyTimeframe());
 
   return rows.some(c =>
     c?.confirmed !== false &&
@@ -3733,7 +3744,7 @@ function actualCandidateForRepeatGuard(candidate) {
 }
 
 function scan(boundary, { allowEntry = true } = {}) {
-  if (!connected) return;
+  if (currentEnginePrefs().engineSource === "QUOTEX" ? quotexFeedState !== "READY" : !connected) return;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
 
   resolveRecoveryTests();
@@ -3742,7 +3753,9 @@ function scan(boundary, { allowEntry = true } = {}) {
   // O Radar só recebe ativos realmente utilizáveis. Assim, quando o feed
   // REGULAR está parado/fechado, nenhum sinal Mercado aparece; ao voltar a
   // receber candles atuais, marketUsable() libera automaticamente.
-  const allKnownAssets = [...new Set(ACTIVES.values())];
+  const allKnownAssets = currentEnginePrefs().engineSource === "QUOTEX"
+    ? quotexKnownAssets(strategyTimeframe())
+    : [...new Set(ACTIVES.values())];
   const assets = allKnownAssets.filter(asset => marketUsable(asset));
   const allCandidates = assets
     .map(a => timedCandidate(a, boundary))
@@ -4292,7 +4305,7 @@ function m5FreshResolveOperation() {
 }
 
 function m5FreshScan(boundary) {
-  if (!connected) return;
+  if (currentEnginePrefs().engineSource === "QUOTEX" ? quotexFeedState !== "READY" : !connected) return;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
   if (!operation && !engineAcceptsNewSignals()) return;
   // v3.20.40: FINALIZED é histórico, não operação ativa.
@@ -4323,7 +4336,10 @@ function m5FreshScan(boundary) {
 
   if (Number(lastTimedEntryAt) === Number(scheduledEntryAt)) return;
 
-  const liveAssets = [...new Set(ACTIVES.values())].filter(asset=>executionMarketAllowed({asset,isOtc:market[asset]?.isOtc}));
+  const liveAssets = (currentEnginePrefs().engineSource === "QUOTEX"
+    ? quotexKnownAssets("M5")
+    : [...new Set(ACTIVES.values())])
+    .filter(asset=>executionMarketAllowed({asset,isOtc:String(asset).toUpperCase().endsWith("-OTC") || market[asset]?.isOtc}));
   let opportunities = liveAssets
     .map(asset => m5FreshCandidate(asset, boundary))
     .filter(Boolean)
@@ -5929,7 +5945,7 @@ async function saveUserConfig(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
   const body = req.body || {};
-  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR"],recovery:["NONE","G1","G2"]})) {
+  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR"],engineSource:["CURRENT","QUOTEX"],recovery:["NONE","G1","G2"]})) {
     if (body[field] !== undefined && !allowed.includes(String(body[field]).toUpperCase())) return res.status(400).json({ok:false,error:"invalid_config"});
   }
   res.set("Cache-Control","no-store").json({ok:true,config:setUserPrefs(user.uid,body)});
