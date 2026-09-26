@@ -5040,6 +5040,8 @@ function handleLiveCandle(msg) {
   // antigo que funcionava. A chegada de uma nova vela nativa de 300 s marca
   // a fronteira M5: analisamos a vela que acabou de fechar e reservamos o
   // DIRECT para a próxima fronteira. O watchdog continua apenas como fallback.
+  if (!isM5Candle) mhiTick(Math.floor(Number(c.to || now()) / M1) * M1);
+
   if (isM5Candle) {
     forEachEngineContext(tf => {
       if (tf !== "M5") return;
@@ -5862,7 +5864,8 @@ function userSnapshot(prefs,uid=null) {
     engineStatus:{
       M1:engineStatusForUser("M1",prefs),
       M5:engineStatusForUser("M5",prefs)
-    }
+    },
+    mhi:mhiSnapshot()
   };
 }
 
@@ -6084,6 +6087,7 @@ app.get("/web-api/admin/overview",async(req,res)=>{
 });
 
 app.get("/web-api/snapshot",requireCommercialAccess,serveUserSnapshot);
+app.get("/web-api/mhi",requireCommercialAccess,async(req,res)=>{res.set("Cache-Control","no-store").json({ok:true,...mhiSnapshot()});});
 app.post("/web-api/rescan",requireCommercialAccess,rescanForUser);
 app.post("/web-api/config",saveUserConfig);
 app.get("/web-api/config",async(req,res)=>{
