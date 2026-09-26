@@ -1831,6 +1831,16 @@ function upsertM5Candle(asset, c) {
   upsertCandleStore(candlesM5, asset, c, 320);
 }
 
+function upsertQuotexCandle(asset, c, timeframe = "M1") {
+  const store = String(timeframe).toUpperCase() === "M5" ? quotexCandlesM5 : quotexCandles;
+  if (!store[asset]) store[asset] = [];
+  upsertCandleStore(store, asset, c, String(timeframe).toUpperCase() === "M5" ? 320 : 420);
+}
+
+function quotexKnownAssets(timeframe = strategyTimeframe()) {
+  return Object.keys(candleStoreFor("QUOTEX", timeframe));
+}
+
 function normalizeCandle(asset, row, duration = M1) {
   const from = normalizeEpochMs(row.from);
   const to = from ? from + duration : 0;
@@ -6345,6 +6355,26 @@ process.on("uncaughtException",err=>{
   setTimeout(()=>process.exit(1),50);
 });
 
+const { QuotexFeed } = require("./quotex-feed");
+const quotexFeed = new QuotexFeed();
+let quotexFeedState = "DISABLED";
+let quotexLastCandleAt = 0;
+
+quotexFeed.on("status", info => {
+  quotexFeedState = String(info?.state || "UNKNOWN");
+  console.log(`NEXUS QUOTEX • ${quotexFeedState}`);
+});
+quotexFeed.on("error", err => console.error("NEXUS QUOTEX:", String(err?.message || err)));
+quotexFeed.on("candle", c => {
+  if (!c?.asset) return;
+  quotexLastCandleAt = now();
+  upsertQuotexCandle(c.asset, c, c.timeframe);
+});
+quotexFeed.on("history", packet => {
+  const tf = Number(packet?.timeframe) === 300 ? "M5" : "M1";
+  for (const c of packet?.candles || []) if (c?.asset) upsertQuotexCandle(c.asset, c, tf);
+});
+
 app.listen(PORT, () => {
   console.log(`NEXUS Cloud v3.27.1 — regular live-feed authority fallback ouvindo na porta ${PORT}`);
 
@@ -6352,4 +6382,5 @@ app.listen(PORT, () => {
     console.error("Inicialização IQ Option:", err.message);
     scheduleReconnect();
   });
+  quotexFeed.start();
 });
