@@ -201,20 +201,22 @@ async function sendFcmTokenMessage(token, notification, data = {}) {
   return true;
 }
 
-function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "REGULAR") {
+function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "REGULAR", signalEngineSource = "CURRENT") {
   const tf = String(timeframe || "M1").toUpperCase();
   const mode = normalizeMarketMode(signalMarketMode, true);
+  const source = normalizeEngineSource(signalEngineSource);
   const targets = [];
   for (const [uid, record] of Object.entries(webPushTokens)) {
     const prefs = getUserPrefs(uid);
     if (prefs.notifications === false || String(prefs.timeframe).toUpperCase() !== tf) continue;
     if (String(prefs.marketMode).toUpperCase() !== mode) continue;
+    if (normalizeEngineSource(prefs.engineSource) !== source) continue;
     for (const token of Array.isArray(record?.tokens) ? record.tokens : []) if (token) targets.push({uid,token});
   }
   return targets;
 }
 
-async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "REGULAR", signalProfileKey = "") {
+async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "REGULAR", signalProfileKey = "", signalEngineSource = "CURRENT") {
   const tf = String(timeframe || "M1").toUpperCase();
   const gale = kind === "G1" ? "G1" : kind === "G2" ? "G2" : "";
   const title = kind === "RESULT"
@@ -224,9 +226,9 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
     ? `${asset} • ${tf} • ${direction} • ${result}`
     : `${asset} • ${tf} • ${gale ? gale + " • " : ""}${direction} • ${nexusEntryTime(entryAt)}`;
 
-  for (const target of webPushTargetsForSignal(asset, tf, signalMarketMode)) {
+  for (const target of webPushTargetsForSignal(asset, tf, signalMarketMode, signalEngineSource)) {
     try {
-      await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,marketMode:signalMarketMode,profileKey:signalProfileKey,entryAt,result,title,body});
+      await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,marketMode:signalMarketMode,engineSource:normalizeEngineSource(signalEngineSource),profileKey:signalProfileKey,entryAt,result,title,body});
     } catch (err) {
       const code = String(err?.message || "");
       if (/UNREGISTERED|registration-token-not-registered|404/.test(code)) {
@@ -242,6 +244,7 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
 async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1") {
   const signalProfileKey = String(activeEngineKey || profileKey({timeframe,marketMode:"REGULAR",recovery:"G2"}));
   const signalMarketMode = String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase();
+  const signalEngineSource = normalizeEngineSource(currentEnginePrefs().engineSource);
   try {
     // Os dois motores geram histórico em paralelo, mas o push acompanha o
     // timeframe selecionado no app para não misturar M1 e M5 na notificação.
@@ -254,7 +257,7 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
     for (const [key, at] of sentPushEvents) if (Date.now() - at >= PUSH_DEDUP_TTL_MS) sentPushEvents.delete(key);
     const kind=String(stage||"ENTRY").toUpperCase();
     // Web/PWA recebe o evento independentemente do tópico legado do APK.
-    void sendNexusWebPush(kind, asset, direction, entryAt, timeframe, "", signalMarketMode, signalProfileKey);
+    void sendNexusWebPush(kind, asset, direction, entryAt, timeframe, "", signalMarketMode, signalProfileKey, signalEngineSource);
     const sa = readFirebaseServiceAccount();
     if (!sa?.project_id) return false;
     if (!FCM_TOPIC || signalMarketMode !== "BOTH") return true;
@@ -2895,7 +2898,8 @@ function finalize(result, reason = null) {
     finishedTf,
     result,
     String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase(),
-    String(activeEngineKey || "")
+    String(activeEngineKey || ""),
+    normalizeEngineSource(currentEnginePrefs().engineSource)
   );
   if (result === "LOSS") quarantinePair(finishedAsset, reason || "final_loss");
 
