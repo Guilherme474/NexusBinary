@@ -25,9 +25,15 @@ function normalizeAsset(value) {
   return otc ? `${core}-OTC` : core;
 }
 
+function epochMs(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return n < 10000000000 ? n * 1000 : n;
+}
+
 function normalizeCandle(asset, row, timeframe) {
-  const from = Number(row?.from ?? row?.timestamp ?? row?.time ?? row?.at);
-  const duration = Number(timeframe) === 300 ? 300 : 60;
+  const from = epochMs(row?.from ?? row?.timestamp ?? row?.time ?? row?.at);
+  const duration = Number(timeframe) === 300 ? 300000 : 60000;
   const open = Number(row?.open);
   const high = Number(row?.high);
   const low = Number(row?.low);
@@ -36,12 +42,12 @@ function normalizeCandle(asset, row, timeframe) {
   return {
     asset: normalizeAsset(asset),
     from,
-    to: Number(row?.to) || from + duration,
+    to: epochMs(row?.to) || from + duration,
     open, high, low, close,
     volume: Number(row?.volume || 0),
-    confirmed: (Number(row?.to) || from + duration) <= Math.floor(Date.now()/1000),
+    confirmed: (epochMs(row?.to) || from + duration) <= Date.now(),
     source: "QUOTEX",
-    timeframe: duration === 300 ? "M5" : "M1"
+    timeframe: duration === 300000 ? "M5" : "M1"
   };
 }
 
@@ -164,4 +170,4 @@ class QuotexFeed extends EventEmitter {
   }
 }
 
-module.exports = { QuotexFeed, normalizeAsset, normalizeCandle, tokenFromEnv };
+module.exports = { QuotexFeed, normalizeAsset, normalizeCandle, tokenFromEnv, epochMs };
