@@ -64,6 +64,8 @@ class QuotexFeed extends EventEmitter {
     this.reconnectTimer = null;
     this.backoffMs = 2000;
     this.closedByUser = false;
+    this.liveBuckets = new Map();
+    this.heartbeatTimer = null;
   }
 
   start() {
@@ -81,6 +83,8 @@ class QuotexFeed extends EventEmitter {
     this.ws = null;
     this.connected = false;
     this.authenticated = false;
+    clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
   }
 
   connect() {
@@ -128,10 +132,50 @@ class QuotexFeed extends EventEmitter {
   }
 
   subscribe() {
+    const nowSec = Math.floor(Date.now()/1000);
     for (const asset of this.assets) {
       for (const timeframe of [60,300]) {
+        // Current community clients use instruments/update for realtime prices
+        // and history/load to warm enough closed candles for analysis.
+        this.sendEvent("instruments/update", {asset,period:timeframe});
         this.sendEvent("subscribe_candles", {asset,timeframe});
+        this.sendEvent("history/load", {asset,index:Date.now(),time:nowSec,offset:timeframe*260,period:timeframe});
       }
+      this.sendEvent("chart_notification/get", {asset,version:"1.0.0"});
+      this.sendEvent("depth/follow", asset);
+    }
+  }
+
+  startHeartbeat() {
+    clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = setInterval(() => {
+      if (this.authenticated) this.sendEvent("tick");
+    }, 5000);
+  }
+
+  ingestTick(asset, timestamp, price) {
+    const normalized = normalizeAsset(asset);
+    const at = epochMs(timestamp);
+    const px = Number(price);
+    if (!normalized || !at || !Number.isFinite(px)) return;
+    for (const timeframe of [60,300]) {
+      const duration = timeframe*1000;
+      const from = Math.floor(at/duration)*duration;
+      const key = normalized+"|"+timeframe;
+      const previous = this.liveBuckets.get(key);
+      if (previous && previous.from < from) {
+        const closed = {...previous,to:previous.from+duration,confirmed:true};
+        this.emit("candle", closed);
+      }
+      let row = previous && previous.from === from ? {...previous} : {
+        asset:normalized,from,to:from+duration,open:px,high:px,low:px,close:px,
+        volume:0,confirmed:false,source:"QUOTEX",timeframe:timeframe===300?"M5":"M1"
+      };
+      row.high=Math.max(Number(row.high),px);
+      row.low=Math.min(Number(row.low),px);
+      row.close=px;
+      this.liveBuckets.set(key,row);
+      this.emit("candle", {...row});
     }
   }
 
@@ -145,6 +189,19 @@ class QuotexFeed extends EventEmitter {
     let frame;
     try { frame = JSON.parse(raw.slice(2)); } catch { return; }
     const [event,payload] = Array.isArray(frame) ? frame : [];
+    if (Array.isArray(event)) {
+      for (const tick of frame) {
+        if (Array.isArray(tick) && tick.length >= 3) this.ingestTick(tick[0],tick[1],tick[2]);
+      }
+      return;
+    }
+    if (event === "s_authorization") {
+      this.authenticated = true;
+      this.emit("status", {state:"READY"});
+      this.startHeartbeat();
+      this.sendEvent("instruments/get");
+      return this.subscribe();
+    }
     if (event === "authorization") {
       if (payload?.isSuccessful === false) {
         this.authenticated = false;
@@ -152,6 +209,8 @@ class QuotexFeed extends EventEmitter {
       }
       this.authenticated = true;
       this.emit("status", {state:"READY"});
+      this.startHeartbeat();
+      this.sendEvent("instruments/get");
       return this.subscribe();
     }
     if (event === "candle") {
