@@ -1,0 +1,167 @@
+"use strict";
+
+const WebSocket = require("ws");
+const { EventEmitter } = require("events");
+
+const DEFAULT_URL = process.env.QUOTEX_WS_URL || "wss://quotex.io/socket.io/?EIO=4&transport=websocket";
+const DEFAULT_ASSETS = String(process.env.QUOTEX_ASSETS || "")
+  .split(",").map(v => v.trim()).filter(Boolean);
+
+function tokenFromEnv(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const match = raw.match(/"session"\s*:\s*"([^"]+)"/);
+  return match ? match[1] : raw;
+}
+
+function normalizeAsset(value) {
+  const raw = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!raw) return "";
+  const otc = raw.endsWith("OTC");
+  const core = otc ? raw.slice(0, -3) : raw;
+  if (core.length === 6 && /^[A-Z]{6}$/.test(core)) {
+    return `${core.slice(0,3)}/${core.slice(3)}${otc ? "-OTC" : ""}`;
+  }
+  return otc ? `${core}-OTC` : core;
+}
+
+function normalizeCandle(asset, row, timeframe) {
+  const from = Number(row?.from ?? row?.timestamp ?? row?.time ?? row?.at);
+  const duration = Number(timeframe) === 300 ? 300 : 60;
+  const open = Number(row?.open);
+  const high = Number(row?.high);
+  const low = Number(row?.low);
+  const close = Number(row?.close);
+  if (![from,open,high,low,close].every(Number.isFinite)) return null;
+  return {
+    asset: normalizeAsset(asset),
+    from,
+    to: Number(row?.to) || from + duration,
+    open, high, low, close,
+    volume: Number(row?.volume || 0),
+    confirmed: (Number(row?.to) || from + duration) <= Math.floor(Date.now()/1000),
+    source: "QUOTEX",
+    timeframe: duration === 300 ? "M5" : "M1"
+  };
+}
+
+class QuotexFeed extends EventEmitter {
+  constructor(options = {}) {
+    super();
+    this.enabled = options.enabled ?? String(process.env.QUOTEX_ENABLED || "0") === "1";
+    this.url = options.url || DEFAULT_URL;
+    this.ssid = tokenFromEnv(options.ssid ?? process.env.QUOTEX_SSID);
+    this.assets = options.assets || DEFAULT_ASSETS;
+    this.ws = null;
+    this.connected = false;
+    this.authenticated = false;
+    this.reconnectTimer = null;
+    this.backoffMs = 2000;
+    this.closedByUser = false;
+  }
+
+  start() {
+    if (!this.enabled) return this.emit("status", {state:"DISABLED"});
+    if (!this.ssid) return this.emit("status", {state:"WAITING_SSID"});
+    this.closedByUser = false;
+    this.connect();
+  }
+
+  stop() {
+    this.closedByUser = true;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    try { this.ws?.close(); } catch {}
+    this.ws = null;
+    this.connected = false;
+    this.authenticated = false;
+  }
+
+  connect() {
+    if (this.closedByUser || !this.enabled || !this.ssid) return;
+    try {
+      this.ws = new WebSocket(this.url, {headers:{Origin:"https://quotex.io"}});
+    } catch (err) {
+      return this.scheduleReconnect(err);
+    }
+    this.ws.on("open", () => {
+      this.connected = true;
+      this.backoffMs = 2000;
+      this.emit("status", {state:"CONNECTED"});
+    });
+    this.ws.on("message", data => this.onMessage(String(data)));
+    this.ws.on("close", () => {
+      this.connected = false; this.authenticated = false;
+      this.emit("status", {state:"OFFLINE"});
+      this.scheduleReconnect();
+    });
+    this.ws.on("error", err => this.emit("error", err));
+  }
+
+  scheduleReconnect(err) {
+    if (err) this.emit("error", err);
+    if (this.closedByUser || this.reconnectTimer) return;
+    const wait = this.backoffMs;
+    this.backoffMs = Math.min(30000, Math.round(this.backoffMs * 1.7));
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, wait);
+  }
+
+  sendRaw(value) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(value);
+  }
+
+  sendEvent(name, payload = {}) {
+    this.sendRaw("42" + JSON.stringify([name,payload]));
+  }
+
+  authorize() {
+    this.sendEvent("authorization", {session:this.ssid,isDemo:1,tournamentId:0});
+  }
+
+  subscribe() {
+    for (const asset of this.assets) {
+      for (const timeframe of [60,300]) {
+        this.sendEvent("subscribe_candles", {asset,timeframe});
+      }
+    }
+  }
+
+  onMessage(raw) {
+    if (raw === "2") return this.sendRaw("3");
+    if (raw.startsWith("0")) {
+      this.sendRaw("40");
+      return this.authorize();
+    }
+    if (!raw.startsWith("42")) return;
+    let frame;
+    try { frame = JSON.parse(raw.slice(2)); } catch { return; }
+    const [event,payload] = Array.isArray(frame) ? frame : [];
+    if (event === "authorization") {
+      if (payload?.isSuccessful === false) {
+        this.authenticated = false;
+        return this.emit("status", {state:"AUTH_FAILED"});
+      }
+      this.authenticated = true;
+      this.emit("status", {state:"READY"});
+      return this.subscribe();
+    }
+    if (event === "candle") {
+      const tf = Number(payload?.timeframe || payload?.period || payload?.size) === 300 ? 300 : 60;
+      const candle = normalizeCandle(payload?.asset, payload, tf);
+      if (candle) this.emit("candle", candle);
+      return;
+    }
+    if (event === "history/load" || event === "candles") {
+      const asset = payload?.asset;
+      const tf = Number(payload?.timeframe || payload?.period || payload?.size) === 300 ? 300 : 60;
+      const rows = Array.isArray(payload?.candles) ? payload.candles : Array.isArray(payload?.data) ? payload.data : [];
+      const candles = rows.map(row => normalizeCandle(asset,row,tf)).filter(Boolean);
+      if (candles.length) this.emit("history", {asset:normalizeAsset(asset),timeframe:tf,candles});
+    }
+  }
+}
+
+module.exports = { QuotexFeed, normalizeAsset, normalizeCandle, tokenFromEnv };
