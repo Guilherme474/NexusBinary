@@ -2432,7 +2432,8 @@ function confirmedStagePrices(stage) {
   const duration = tf === "M5" ? M5 : M1;
   const entryAt = finite(stage.entryAt), expiryAt = finite(stage.expiryAt);
   if (!entryAt || expiryAt !== entryAt + duration || now() < expiryAt) return null;
-  const rows = (tf === "M5" ? candlesM5 : candles)[stage.asset] || [];
+  const source = normalizeEngineSource(operation?.engineSource || currentEnginePrefs().engineSource);
+  const rows = candleStoreFor(source, tf)[stage.asset] || [];
   const reference = rows.find(c=>Number(c.from)===entryAt-duration && Number(c.to)===entryAt && c.confirmed===true);
   const result = rows.find(c=>Number(c.from)===entryAt && Number(c.to)===expiryAt && c.confirmed===true);
 
@@ -4530,7 +4531,8 @@ function reconcileExpiredHistoryRows() {
 
     const tf = String(row.timeframe || row.direct?.timeframe || 'M1').toUpperCase() === 'M5' ? 'M5' : 'M1';
     const duration = tf === 'M5' ? M5 : M1;
-    const store = tf === 'M5' ? candlesM5 : candles;
+    const source = normalizeEngineSource(row.engineSource || (String(row.profileKey || "").startsWith("QUOTEX:") ? "QUOTEX" : "CURRENT"));
+    const store = candleStoreFor(source, tf);
     const asset = row.asset || row.direct?.asset;
     const rows = store[asset] || [];
     if (!asset || !rows.length) {
@@ -4629,7 +4631,7 @@ function reconcileExpiredHistoryRows() {
 }
 
 function scanWatchdogTick() {
-  if (!connected) return;
+  if (!connected && quotexFeedState !== "READY") return;
 
   reconcileExpiredHistoryRows();
   const tickAt = now();
