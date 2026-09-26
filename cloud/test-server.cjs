@@ -164,7 +164,8 @@ run(`{
   assert.equal(operation,null);
   assert.equal(history.find(x=>x.id===id).result,'DRAW');
 
-  // Missing candle never becomes DRAW; stale lock is released as PENDING.
+  // Missing candle never becomes DRAW; stale lock is released and the
+  // unresolved orphan is removed so it cannot pollute history/score.
   testTime+=M1;
   candles['TEST-OTC'].push({from:stage.expiryAt,to:stage.expiryAt+M1,close:7,confirmed:true});
   const at2=Math.floor(testTime/M1)*M1+M1;
@@ -174,10 +175,7 @@ run(`{
   testTime=operation.direct.expiryAt+STALE_OPERATION_RELEASE_M1_MS+OPERATION_DATA_TIMEOUT_MS+1;
   recoverStuckOperation();
   assert.equal(operation,null,'stale operation lock released');
-  const staleRow=history.find(x=>x.id===staleId);
-  assert(staleRow);
-  assert.equal(staleRow.result,'PENDING');
-  assert.equal(staleRow.reason,'stale_operation_released_pending_reconciliation');
+  assert.equal(history.some(x=>x.id===staleId),false,'unresolved stale operation removed from history');
   leaveEngine();
 }`);
 
