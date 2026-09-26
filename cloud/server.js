@@ -1560,16 +1560,18 @@ function engineAcceptsNewSignals() {
 function operationId(entryAt) {
   return `OP-${activeEngineKey || strategyTimeframe()}-${entryAt}`;
 }
-function forEachEngineContext(callback) {
-  // Eventos assíncronos da IQ (vela/histórico) não pertencem a um timeframe.
-  // Eles alimentam os dois motores de forma independente e sincronizam cada
-  // contexto antes de passar ao próximo.
-  for (const tf of runnableEngineKeys()) {
+function forEachEngineContext(callback, source = "CURRENT") {
+  // Eventos de uma corretora só podem acordar motores da mesma fonte.
+  // Isso impede candles/histórico da IQ de resolverem ou dispararem o motor QUOTEX.
+  const wantedSource = normalizeEngineSource(source);
+  for (const key of runnableEngineKeys()) {
+    const prefs = engines[key]?.prefs || {};
+    if (normalizeEngineSource(prefs.engineSource) !== wantedSource) continue;
     try {
-      enterEngine(tf);
+      enterEngine(key);
       callback(strategyTimeframe());
     } catch (e) {
-      console.error(`NEXUS ${tf} event context:`, e.message);
+      console.error(`NEXUS ${key} event context:`, e.message);
     } finally {
       syncActiveEngine();
     }
@@ -4468,8 +4470,11 @@ function scanEngineTick() {
 
   // Se o websocket aparenta conectado mas parou de entregar candles ao vivo,
   // força uma sessão nova em vez de deixar o NEXUS eternamente "online" sem dados.
-  if (lastLiveCandleAt > 0 && now() - lastLiveCandleAt > FEED_STALE_MS) {
+  if (currentEnginePrefs().engineSource !== "QUOTEX" && lastLiveCandleAt > 0 && now() - lastLiveCandleAt > FEED_STALE_MS) {
     forceIqReconnect("live_candle_feed_stale");
+    return;
+  }
+  if (currentEnginePrefs().engineSource === "QUOTEX" && quotexLastCandleAt > 0 && now() - quotexLastCandleAt > FEED_STALE_MS) {
     return;
   }
 
