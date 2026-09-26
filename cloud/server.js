@@ -2780,7 +2780,9 @@ function queueNextDirect(scan, o) {
   recordOperationObject(queuedDirect);
   lastTimedEntryAt = scan.entryAt;
   void sendNexusPush("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe);
-  void sendNexusBotSignal("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe, queuedDirect.direct.id);
+  if (currentEnginePrefs().engineSource !== "QUOTEX") {
+    void sendNexusBotSignal("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe, queuedDirect.direct.id);
+  }
   console.log("NEXUS M5 QUEUED DIRECT", queuedDirect.asset, queuedDirect.direction, new Date(scan.entryAt).toISOString());
   saveState();
   return true;
@@ -4152,8 +4154,9 @@ function m5FreshCandidate(asset, boundary, options = {}) {
 
   const confidence = Math.max(call, put);
   const edge = Math.abs(call - put);
-  const meta = market[asset] || {};
-  const isOtc = Boolean(meta.isOtc) || String(asset).toUpperCase().endsWith('-OTC');
+  const source = normalizeEngineSource(currentEnginePrefs().engineSource);
+  const meta = source === "QUOTEX" ? {} : (market[asset] || {});
+  const isOtc = source === "QUOTEX" || Boolean(meta.isOtc) || String(asset).toUpperCase().endsWith('-OTC');
   const lastTo = Number(last.to) || 0;
   const feedFresh = lastTo > 0 && Number(boundary) - lastTo <= M5;
 
@@ -4272,7 +4275,8 @@ function m5FreshResolveOperation() {
 
   const entryAt = Number(stage.entryAt);
   const expiryAt = Number(stage.expiryAt);
-  const rows = candlesM5[stage.asset] || [];
+  const source = normalizeEngineSource(operation?.engineSource || currentEnginePrefs().engineSource);
+  const rows = candleStoreFor(source, "M5")[stage.asset] || [];
   const reference = rows.find(c => Number(c.from) === entryAt - M5);
   const result = rows.find(c => Number(c.from) === entryAt);
   if (!reference || !result) return false;
@@ -4432,7 +4436,8 @@ function m5FreshScan(boundary) {
 }
 
 function m5FreshTick() {
-  if (!connected) return;
+  const source = normalizeEngineSource(currentEnginePrefs().engineSource);
+  if (source === "QUOTEX" ? quotexFeedState !== "READY" : !connected) return;
   restorePendingOperationForActiveProfile();
   // v3.20.40: limpa operação M5 já encerrada que tenha sobrevivido no estado.
   if (String(operation?.status || "").toUpperCase() === "FINALIZED") {
@@ -4448,8 +4453,9 @@ function m5FreshTick() {
   if (boundary <= 0) return;
 
   // O M5 novo so trabalha quando existe historico nativo de 300s suficiente.
-  const liveAssets = [...new Set(ACTIVES.values())];
-  const ready = liveAssets.some(a => (candlesM5[a] || []).filter(c => Number(c.to) <= boundary).length >= 80);
+  const liveAssets = source === "QUOTEX" ? quotexKnownAssets("M5") : [...new Set(ACTIVES.values())];
+  const m5Store = candleStoreFor(source, "M5");
+  const ready = liveAssets.some(a => (m5Store[a] || []).filter(c => Number(c.to) <= boundary).length >= 80);
   if (!ready) {
     latestScan = {
       event:'scan', scannerId:'NEXUS-CLOUD-v3.20.45-M5-INVERSE', timeframe:'M5',
