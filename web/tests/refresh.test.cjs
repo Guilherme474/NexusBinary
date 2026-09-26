@@ -47,7 +47,7 @@ test('rapid configuration changes serialize writes and keep the latest choice',a
   n.setCloudStrategyMode('OTC','M5','G1');n.setCloudStrategyMode('OTC','M1','G2');
   await flush();assert.equal(b.requests.length,1);
   b.reply(0,{ok:true});await flush();assert.equal(b.requests.length,2);
-  assert.deepEqual(JSON.parse(b.requests[1].options.body),{marketMode:'OTC',timeframe:'M1',recovery:'G2',notifications:true});
+  assert.deepEqual(JSON.parse(b.requests[1].options.body),{marketMode:'OTC',engineSource:'CURRENT',timeframe:'M1',recovery:'G2',notifications:true});
   b.reply(1,{ok:true});await pending;
 });
 test('history from a previous login is never delivered to the new account',async()=>{
