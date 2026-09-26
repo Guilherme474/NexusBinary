@@ -1531,7 +1531,14 @@ function ensurePermanentEngineProfiles() {
   const keys = new Set();
   for (const marketMode of PERMANENT_ENGINE_MODES) {
     for (const timeframe of PERMANENT_ENGINE_TIMEFRAMES) {
-      const prefs = { timeframe, marketMode, recovery:"G2" };
+      const prefs = { timeframe, marketMode, engineSource:"CURRENT", recovery:"G2" };
+      ensureProfileEngine(prefs);
+      keys.add(profileKey(prefs));
+    }
+  }
+  if (String(process.env.QUOTEX_ENABLED || "0") === "1") {
+    for (const timeframe of PERMANENT_ENGINE_TIMEFRAMES) {
+      const prefs = { timeframe, marketMode:"OTC", engineSource:"QUOTEX", recovery:"G2" };
       ensureProfileEngine(prefs);
       keys.add(profileKey(prefs));
     }
@@ -2524,6 +2531,7 @@ function recordOperationObject(op, { honorHistoryReset = false } = {}) {
   const rec = {
     id: op.id,
     profileKey:op.profileKey || null,
+    engineSource: normalizeEngineSource(op.engineSource || (String(op.profileKey || "").startsWith("QUOTEX:") ? "QUOTEX" : "CURRENT")),
     reason:op.reason || null,
     awaitingData:op.awaitingData || false,
     asset: op.asset,
@@ -2652,6 +2660,7 @@ function restorePendingOperationForActiveProfile() {
   operation = {
     id: row.id,
     profileKey: row.profileKey || activeEngineKey,
+    engineSource: normalizeEngineSource(row.engineSource || (String(row.profileKey || "").startsWith("QUOTEX:") ? "QUOTEX" : "CURRENT")),
     status: String(row.status || "DIRECT").toUpperCase(),
     asset: row.asset,
     direction: row.direction,
@@ -2679,6 +2688,7 @@ function buildDirectOperation(scan, o) {
   return {
     id,
     profileKey:activeEngineKey,
+    engineSource: currentEnginePrefs().engineSource,
     status: "DIRECT",
     asset: o.asset,
     direction: o.direction,
@@ -2734,7 +2744,9 @@ function startDirect(scan, o) {
   operation = buildDirectOperation(scan, o);
   recordOperation();
   void sendNexusPush("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe);
-  void sendNexusBotSignal("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe, operation.direct.id);
+  if (currentEnginePrefs().engineSource !== "QUOTEX") {
+    void sendNexusBotSignal("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe, operation.direct.id);
+  }
   console.log("NEXUS SIGNAL", operation.asset, operation.direction, operation.payout + "%");
   return true;
 }
@@ -2869,7 +2881,9 @@ function finalize(result, reason = null) {
     result: String(result || "")
   };
   console.log("NEXUS RESULT", finishedAsset, result);
-  void sendNexusBotResult(operation.id, result, finishedAsset, finishedTf);
+  if (currentEnginePrefs().engineSource !== "QUOTEX") {
+    void sendNexusBotResult(operation.id, result, finishedAsset, finishedTf);
+  }
   void sendNexusWebPush(
     "RESULT",
     finishedAsset,
@@ -2897,7 +2911,7 @@ function resolveOperation() {
   const entryAt = Number(stage.entryAt);
   const expiryAt = Number(stage.expiryAt);
   const stageTf = String(stage.timeframe || strategyTimeframe()).toUpperCase();
-  const rows = stageTf === "M5" ? (candlesM5[stage.asset] || []) : (candles[stage.asset] || []);
+  const rows = candleRowsForEngine(stage.asset, stageTf);
 
   // REGRA DE RESULTADO DO NEXUS:
   // 1) preço de referência = fechamento da vela que TERMINOU no horário da entrada;
