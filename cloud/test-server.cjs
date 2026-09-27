@@ -551,6 +551,13 @@ const sourceHistoryRows=['CURRENT','QUOTEX'].map(source=>({
 }));
 context.sourceHistoryRows=sourceHistoryRows;
 run("rowsForDate=()=>sourceHistoryRows;requireFirebaseUser=async()=>({uid:'quotex-history-test'});setUserPrefs('quotex-history-test',{timeframe:'M1',marketMode:'OTC',engineSource:'CURRENT'});");
+run(`{
+  const previousConnected=connected,previousState=quotexFeedState;
+  connected=false;quotexFeedState='READY';
+  assert.equal(engineStatusForUser('M1',{timeframe:'M1',marketMode:'OTC',engineSource:'CURRENT'}).state,'OFFLINE');
+  assert.equal(engineStatusForUser('M1',{timeframe:'M1',marketMode:'OTC',engineSource:'QUOTEX'}).active,true,'Quotex status uses its own feed');
+  connected=previousConnected;quotexFeedState=previousState;
+}`);
 const historyRoute=routes.get('GET /web-api/history');
 assert.equal(typeof historyRoute,'function');
 function historyResponse(){return {body:null,set(){return this},json(value){this.body=value;return this}}}

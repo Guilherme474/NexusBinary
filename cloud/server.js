@@ -5438,15 +5438,16 @@ function buildStatsMatrix(rowsSource = history) {
 function engineStatusForUser(tf, prefs) {
   const normalizedTf = String(tf).toUpperCase() === "M5" ? "M5" : "M1";
   const state = engineData(normalizedTf, {...prefs,timeframe:normalizedTf});
+  const online = normalizeEngineSource(prefs?.engineSource) === "QUOTEX" ? quotexFeedState === "READY" : connected;
   const tickAt = Number(state?.lastTickAt || 0);
   const scanAt = Number(state?.lastScanAt || state?.latestScan?.receivedAt || state?.latestScan?.generatedAt || 0);
   const stallLimit = normalizedTf === "M5" ? ENGINE_SCAN_STALL_M5_MS : ENGINE_SCAN_STALL_M1_MS;
-  const stale = connected && scanAt > 0 && now() - scanAt > stallLimit;
+  const stale = online && scanAt > 0 && now() - scanAt > stallLimit;
   const op = state?.queuedDirect || state?.operation || null;
   return {
     timeframe: normalizedTf,
-    active: Boolean(connected && !stale),
-    state: !connected ? "OFFLINE" : stale ? "RECOVERING" : op ? String(op.status || "ACTIVE").toUpperCase() : "SCANNING",
+    active: Boolean(online && !stale),
+    state: !online ? "OFFLINE" : stale ? "RECOVERING" : op ? String(op.status || "ACTIVE").toUpperCase() : "SCANNING",
     operationId: op?.id || null,
     lastTickAt: tickAt,
     lastScanAt: scanAt,
