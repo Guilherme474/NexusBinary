@@ -57,6 +57,8 @@ test('history from a previous login is never delivered to the new account',async
 });
 test('switching engines discards in-flight history from the other source',async()=>{
   const b=bridge(),n=b.ctx.NexusAndroid;
+  const nativeSelections=[];
+  b.ctx.NexusNative={setWebStrategyMode:(...args)=>nativeSelections.push(args)};
   const old=n.requestCloudHistoryPage(0,250,'M1','NONE','ALL','2026-09-24');
   await flush();
   const config=n.setCloudEngineSource('QUOTEX');
@@ -64,6 +66,7 @@ test('switching engines discards in-flight history from the other source',async(
   await flush();
   assert.match(b.requests[0].url,/engineSource=CURRENT/);
   assert.match(b.requests[2].url,/engineSource=QUOTEX/);
+  assert.deepEqual([...nativeSelections.at(-1)],['QUOTEX','OTC','M1','NONE']);
   b.reply(2,{rows:[{id:'quotex'}],engineSource:'QUOTEX'});await current;
   b.reply(0,{rows:[{id:'current'}],engineSource:'CURRENT'});await old;
   assert.equal(b.pages.length,1);

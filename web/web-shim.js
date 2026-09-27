@@ -2,7 +2,7 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD=location.origin;
-  const WEB_VERSION='6.9.10';
+  const WEB_VERSION='6.9.11';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),engineSource=String(localStorage.getItem('nexusEngineSource')||'CURRENT').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historySequence=0,historyController=null,configPromise=null,pendingConfig=null;
   let lastRescanAt=0,rescanBusy=false;
@@ -94,6 +94,7 @@
     configPromise=(async()=>{
       while(pendingConfig){
         const config=pendingConfig;pendingConfig=null;
+        try{window.NexusNative?.setWebStrategyMode?.(config.engineSource,config.marketMode,config.timeframe,config.recovery)}catch(e){}
         try{await request('/web-api/config','POST',config);}catch(e){}
       }
       void poll();
@@ -221,8 +222,8 @@
     setCloudStrategy(otc,tf,rec){refreshExplicitMode();timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();return syncConfig()},
     setCloudStrategyMode(mode,tf,rec){const explicit=String(mode||'REGULAR').toUpperCase();marketMode=engineSource==='QUOTEX'?'OTC':['REGULAR','OTC'].includes(explicit)?explicit:'REGULAR';localStorage.setItem('nexusMarketMode',marketMode);timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();return syncConfig()},
     setCloudEngineSource(source){engineSource=String(source||'CURRENT').toUpperCase()==='QUOTEX'?'QUOTEX':'CURRENT';localStorage.setItem('nexusEngineSource',engineSource);if(engineSource==='QUOTEX'){marketMode='OTC';localStorage.setItem('nexusMarketMode','OTC');localStorage.setItem('nexusOTC','1');}lastGoodSnapshot=null;historySequence++;historyController?.abort();try{localStorage.removeItem('nexusLastCloudSnapshotV1')}catch(e){}return syncConfig()},
-    setPushEnabled(v,requestPermission=false){notifications=Boolean(v);syncConfig();if(notifications)void ensureWebPush(Boolean(requestPermission));else void disableWebPush()},startCloud:start,pauseCloud:pause,requestCloudSync:poll,
-    notifySignal(title,body){try{if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
+    setPushEnabled(v,requestPermission=false){notifications=Boolean(v);try{window.NexusNative?.setPushEnabled?.(notifications)}catch(e){}syncConfig();if(notifications)void ensureWebPush(Boolean(requestPermission));else void disableWebPush()},startCloud:start,pauseCloud:pause,requestCloudSync:poll,
+    notifySignal(title,body){try{if(window.NexusNative?.notifySignal){window.NexusNative.notifySignal(title,body);return}if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
     connectIqOption(){},forgetIqOptionSession(){},
     requestCloudHistoryPage(offset,limit,tf,rec,market,date){return history(offset,limit,tf,rec,market,date)},
     requestHistoryBackfill(offset,date,callback){
@@ -284,7 +285,7 @@
       }catch(e){callbackJson('NexusSecureTrialResult',e.payload||{ok:false,error:String(e.message||'trial_activation_failed')})}
     }
   };
-  if(window.firebase?.auth){firebase.auth().onAuthStateChanged(async u=>{if(u){authToken=await u.getIdToken();refreshExplicitMode();await syncConfig();start();void ensureWebPush(false)}else{authToken='';pause();lastGoodSnapshot=null}})}
+  if(window.firebase?.auth){firebase.auth().onAuthStateChanged(async u=>{if(u){authToken=await u.getIdToken();try{window.NexusNative?.setWebSession?.(true);window.NexusNative?.setPushEnabled?.(notifications)}catch(e){}refreshExplicitMode();await syncConfig();start();void ensureWebPush(false)}else{authToken='';try{window.NexusNative?.setWebSession?.(false)}catch(e){}pause();lastGoodSnapshot=null}})}
 
   window.NEXUS_WEB_VERSION=WEB_VERSION;
   document.documentElement.dataset.nexusWebVersion=WEB_VERSION;
