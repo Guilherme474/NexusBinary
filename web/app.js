@@ -69,8 +69,8 @@ let historySelectedDate='';
 let cloudHistoryStats=null;
 let cloudHistoryDays=[];
 const cloudHistoryViewCache=new Map();
-function historyViewKey(tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey(),engineMode=marketMode()){
-  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase()].join('|');
+function historyViewKey(tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey(),engineMode=marketMode(),source=engineSource()){
+  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase(),String(source).toUpperCase()].join('|');
 }
 function saveHistoryViewCache(){
   const stats=currentCloudStats(),key=historyViewKey();
@@ -305,11 +305,21 @@ function marketMode(){
   return localStorage.getItem('nexusOTC')==='1'?'OTC':'REGULAR';
 }
 
+function engineSource(){
+  return String(localStorage.getItem('nexusEngineSource')||'CURRENT').toUpperCase()==='QUOTEX'?'QUOTEX':'CURRENT';
+}
+function paintEngineSource(){
+  const source=engineSource();
+  qsa('[data-engine-source]').forEach(b=>b.classList.toggle('selected',b.dataset.engineSource===source));
+}
 function otcEnabled(){return marketMode()==='OTC';}
 function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
   const mode=marketMode();
-  qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.marketMode===mode));
+  qsa('[data-market-mode]').forEach(b=>{
+    b.classList.toggle('selected',b.dataset.marketMode===mode);
+    b.disabled=engineSource()==='QUOTEX'&&b.dataset.marketMode==='REGULAR';
+  });
 }
 function marketThresholds(o,scoreMin=MIN_SCORE_REAL,edgeMin=MIN_EDGE_REAL){return o?.isOtc?{score:Math.max(scoreMin,MIN_SCORE_OTC),edge:Math.max(edgeMin,MIN_EDGE_OTC)}:{score:scoreMin,edge:edgeMin};}
 function marketOpportunityEligible(o,scoreMin=MIN_SCORE_REAL,edgeMin=MIN_EDGE_REAL){
@@ -653,6 +663,12 @@ function historyMatchesEngineProfile(x){
   const mode=marketMode();
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const rawKey=String(x?.profileKey||'').toUpperCase();
+  const source=String(x?.engineSource||(rawKey.startsWith('QUOTEX:')?'QUOTEX':'CURRENT')).toUpperCase();
+  if(source!==engineSource())return false;
+  if(source==='QUOTEX'){
+    const q=rawKey.match(/^QUOTEX:(M1|M5):OTC(?::(?:NONE|G1|G2))?$/);
+    return mode==='OTC'&&tf===selectedTimeframe&&(rawKey===''||q?.[1]===tf);
+  }
   const m=rawKey.match(/^(M1|M5):(REGULAR|OTC|BOTH)(?::(?:NONE|G1|G2))?$/);
   if(m){
     if(m[1]!==tf||m[1]!==selectedTimeframe)return false;
@@ -676,7 +692,7 @@ function refreshStrategyLabels(){
 function currentCloudStats(){
   if(cloudHistoryStats)return cloudHistoryStats;
   if(historySelectedDate&&cloudTodayKey&&historySelectedDate!==cloudTodayKey)return null;
-  if(cloudStatsScope?.timeframe!==selectedTimeframe||cloudStatsScope?.market!==marketMode()||cloudStatsScope?.date!==cloudTodayKey)return null;
+  if(cloudStatsScope?.timeframe!==selectedTimeframe||cloudStatsScope?.market!==marketMode()||cloudStatsScope?.source!==engineSource()||cloudStatsScope?.date!==cloudTodayKey)return null;
   try{return cloudStatsMatrix?.[selectedTimeframe]?.[selectedRecovery]?.[historyMarketFilter]||null}catch(e){return null}
 }
 function mergedRealHistory(){
@@ -704,7 +720,8 @@ function mergedRealHistory(){
     const isOtc=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'||String(row?.asset||'').toUpperCase().endsWith('-OTC');
     const market=isOtc?'OTC':'REGULAR';
     const entryAt=Number(row?.entryAt||row?.direct?.entryAt||row?.createdAt||0);
-    const key=`${tf}|${market}|${entryAt}`;
+    const source=String(row?.engineSource||(String(row?.profileKey||'').toUpperCase().startsWith('QUOTEX:')?'QUOTEX':'CURRENT')).toUpperCase();
+    const key=`${source}|${tf}|${market}|${entryAt}`;
     const prev=bySlot.get(key);
     if(!prev || slotPriority(row)>slotPriority(prev) ||
        (slotPriority(row)===slotPriority(prev)&&historyRowFreshness(row)>=historyRowFreshness(prev))){
@@ -1079,6 +1096,28 @@ function syncCloudStrategy(){
   }catch(e){}
   return null;
 }
+qsa('[data-engine-source]').forEach(b=>b.onclick=()=>{
+  const source=String(b.dataset.engineSource||'CURRENT').toUpperCase()==='QUOTEX'?'QUOTEX':'CURRENT';
+  if(source===engineSource())return;
+  saveHistoryViewCache();
+  localStorage.setItem('nexusEngineSource',source);
+  if(source==='QUOTEX'){
+    localStorage.setItem('nexusMarketMode','OTC');
+    localStorage.setItem('nexusOTC','1');
+  }
+  paintEngineSource();paintMarketMode();
+  historyMarketFilter='ALL';cloudHistoryStats=null;cloudStatsMatrix=null;cloudStatsScope=null;
+  historyBackfillGeneration++;historyBackfillNeeded=true;historyNotificationCutoff=Date.now();
+  lastCloudRawSnapshot=null;
+  for(const tf of ['M1','M5'])cloudLiveByTf[tf]={operation:null,radar:null,chart:null};
+  localStorage.removeItem(OPERATION_KEY);
+  resetLiveVisualForTimeframe(selectedTimeframe);
+  paintCloudSyncIssue('Sincronizando dados do motor selecionado');
+  try{window.NexusAndroid?.setCloudEngineSource?.(source);}catch(e){}
+  syncCloudStrategy();switchHistoryViewInstant();
+  toast(source==='QUOTEX'?'Motor Quotex selecionado':'Motor atual selecionado');
+});
+paintEngineSource();
 qsa('[data-strategy-tf]').forEach(b=>b.onclick=()=>setStrategyTf(b.dataset.strategyTf,true));
 qsa('[data-recovery]').forEach(b=>b.onclick=()=>setRecoveryMode(b.dataset.recovery,true));
 if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='BOTH'){
@@ -1089,6 +1128,7 @@ paintMarketMode();
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
   if(!['REGULAR','OTC'].includes(mode))return;
+  if(engineSource()==='QUOTEX'&&mode!=='OTC')return;
   saveHistoryViewCache();
   localStorage.setItem('nexusMarketMode',mode);
   localStorage.setItem('nexusOTC',mode==='REGULAR'?'0':'1');
@@ -1548,6 +1588,7 @@ function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
 
   $('feedLabel').textContent='NEXUS CLOUD';
   $('feedLabel').className=cloudTransportOnline?'feed-live':'feed-off';
+  const broker=engineSource()==='QUOTEX'?'QUOTEX':'IQ OPTION';
 
   if(!cloudTransportOnline){
     $('feedHealth').textContent='RECONECTANDO';
@@ -1558,20 +1599,45 @@ function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
   }else if(cloudIqConnected){
     $('feedHealth').textContent='ONLINE';
     $('feedHealth').className='feed-live';
-    $('iqStatus').textContent='IQ OPTION CONECTADA';
+    $('iqStatus').textContent=`${broker} CONECTADA`;
     $('connectionMsg').textContent='NEXUS Cloud online • mercado em tempo real';
     $('clockSkew').textContent='ONLINE';
   }else{
-    $('feedHealth').textContent='IQ RECONECTANDO';
+    $('feedHealth').textContent=`${broker} RECONECTANDO`;
     $('feedHealth').className='feed-off';
-    $('iqStatus').textContent='NEXUS CLOUD ONLINE • IQ OPTION RECONECTANDO';
-    $('connectionMsg').textContent='Servidor acessível • aguardando feed da IQ Option';
+    $('iqStatus').textContent=`NEXUS CLOUD ONLINE • ${broker} RECONECTANDO`;
+    $('connectionMsg').textContent=`Servidor acessível • aguardando feed da ${broker}`;
     $('clockSkew').textContent='ONLINE';
   }
 
   $('accuracyLabel').textContent='Precisão registrada';
   $('accuracySource').textContent='Resultados NEXUS Cloud';
   $('scoreDescription').textContent='Média dos sinais concluídos.';
+}
+
+function paintQuotexAuthState(snapshot){
+  if(engineSource()!=='QUOTEX'||snapshot?.connected)return;
+  const state=String(snapshot?.quotex?.state||'').toUpperCase();
+  const messages={
+    WAITING_CREDENTIALS:'CREDENCIAIS DA QUOTEX NÃO CONFIGURADAS',
+    AUTHENTICATING:'AUTENTICANDO NA QUOTEX',
+    WAITING_DATA:'AGUARDANDO COTAÇÕES DA QUOTEX',
+    FEED_STALE:'COTAÇÕES DA QUOTEX INTERROMPIDAS',
+    AUTH_FAILED:'LOGIN DA QUOTEX RECUSADO',
+    VERIFICATION_REQUIRED:'QUOTEX EXIGE CÓDIGO DE VERIFICAÇÃO',
+    LOGIN_CHALLENGE:'QUOTEX EXIGE VERIFICAÇÃO NO SITE',
+    LOGIN_UNAVAILABLE:'LOGIN DA QUOTEX INDISPONÍVEL',
+    LOGIN_LAYOUT_CHANGED:'LOGIN DA QUOTEX MUDOU',
+    LOGIN_REDIRECT_BLOCKED:'LOGIN DA QUOTEX INDISPONÍVEL',
+    WAITING_ASSETS:'ATIVOS OTC DA QUOTEX INDISPONÍVEIS',
+    DISABLED:'MOTOR QUOTEX AGUARDANDO ATIVAÇÃO'
+  };
+  const message=messages[state];
+  if(!message)return;
+  $('iqStatus').textContent=message;
+  $('connectionMsg').textContent=message;
+  $('feedHealth').textContent='QUOTEX OFFLINE';
+  $('feedHealth').className='feed-off';
 }
 
 function paintCloudDisconnected(message='Reconectando ao NEXUS Cloud…'){
@@ -1751,6 +1817,7 @@ function paintEngineStatuses(status){
 
 function applyCloudSnapshot(s){
   if(!s||s.nexus!=='online')return;
+  if(String(s.engineSource||s.config?.engineSource||'CURRENT').toUpperCase()!==engineSource())return;
   const reconnected=!cloudLastSnapshotAt||Date.now()-cloudLastSnapshotAt>=7000;
   if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();}
   lastCloudRawSnapshot=s;
@@ -1758,6 +1825,7 @@ function applyCloudSnapshot(s){
   cloudLastSnapshotAt=Date.now();
   syncServerClock(Number(s.time)||Date.now());
   cloudSetOnline(true,Boolean(s.connected));
+  paintQuotexAuthState(s);
   cacheCloudTimeframes(s);
   paintEngineStatuses(s.engineStatus);
 
@@ -1806,7 +1874,7 @@ function applyCloudSnapshot(s){
   saveRealHistory(merged);
   if(s.statsByStrategy){
     cloudStatsMatrix=s.statsByStrategy;
-    cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey};
+    cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),source:engineSource(),date:cloudTodayKey};
     if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
   }
   if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
@@ -1878,12 +1946,16 @@ window.NexusCloud={
         const preserved=new Set((Array.isArray(payload?.preservedIds)?payload.preservedIds:[]).map(String));
         saveRealHistory(getRealHistory().filter(row=>{
           const rowTf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
-          const sameScope=historyRowDateKey(row)===clearedDate&&rowTf===clearedTf;
+          const rowSource=String(row?.engineSource||(String(row?.profileKey||'').toUpperCase().startsWith('QUOTEX:')?'QUOTEX':'CURRENT')).toUpperCase();
+          const rowMarket=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'?'OTC':'REGULAR';
+          const sameScope=historyRowDateKey(row)===clearedDate&&rowTf===clearedTf&&rowSource===String(payload?.engineSource||engineSource()).toUpperCase()&&rowMarket===String(payload?.marketMode||marketMode()).toUpperCase();
           return !sameScope||preserved.has(String(row?.id||''));
         }));
         cloudPagedHistory=cloudPagedHistory.filter(row=>{
           const rowTf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
-          const sameScope=historyRowDateKey(row)===clearedDate&&rowTf===clearedTf;
+          const rowSource=String(row?.engineSource||(String(row?.profileKey||'').toUpperCase().startsWith('QUOTEX:')?'QUOTEX':'CURRENT')).toUpperCase();
+          const rowMarket=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'?'OTC':'REGULAR';
+          const sameScope=historyRowDateKey(row)===clearedDate&&rowTf===clearedTf&&rowSource===String(payload?.engineSource||engineSource()).toUpperCase()&&rowMarket===String(payload?.marketMode||marketMode()).toUpperCase();
           return !sameScope||preserved.has(String(row?.id||''));
         });
         cloudStatsMatrix=null;cloudHistoryStats=null;resetHistoryPaging();
@@ -1902,6 +1974,7 @@ window.NexusCloud={
   onHistoryPage(payload){
     try{
       if(payload?.viewKey&&payload.viewKey!==historyViewKey())return;
+      if(payload?.engineSource&&String(payload.engineSource).toUpperCase()!==engineSource())return;
       if(payload?.date&&String(payload.date)!==String(historySelectedDate||cloudTodayKey||saoPauloDateKey()))return;
       if(payload?.error){
         cloudHistoryPageLoading=false;cloudHistoryRetryAt=Date.now()+3000;
@@ -1942,7 +2015,8 @@ window.NexusCloud={
         $('iqStatus').textContent=msg.toUpperCase();
         $('connectionMsg').textContent=msg;
         $('clockSkew').textContent=http?`SYNC ${http}`:'SYNC';
-        $('feedHealth').textContent=cloudIqConnected?'IQ ONLINE':'IQ RECONECTANDO';
+        const sourceLabel=engineSource()==='QUOTEX'?'QUOTEX':'IQ OPTION';
+        $('feedHealth').textContent=cloudIqConnected?`${sourceLabel} ONLINE`:`${sourceLabel} RECONECTANDO`;
         $('feedHealth').className=cloudIqConnected?'feed-live':'feed-off';
 
         // Mantém um snapshot recente durante uma oscilação curta. Depois disso,
