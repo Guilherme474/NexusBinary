@@ -20,4 +20,4 @@ O site/PWA correspondente está na branch `quotex-web-test`. O APK instalado que
 
 ## Validação real em 27/09/2026
 
-O serviço de teste no Railway tentou autenticar com as variáveis da conta e recebeu `LOGIN_CHALLENGE` antes da criação de uma sessão. Nenhum candle M1/M5 foi entregue. Isso não indica senha errada: o teste não alcançou a etapa de confirmação de credenciais. O motor permanece desligado na produção; não publicar a opção Quotex como conectada até haver um caminho de autenticação aceito pela plataforma.
+O serviço de teste no Railway tentou autenticar com as variáveis da conta e recebeu `LOGIN_CHALLENGE` antes da criação de uma sessão. Nenhum candle M1/M5 foi entregue. Esse estado, sozinho, não confirma se as credenciais estão certas ou erradas. O motor permanece desligado na produção; não publicar a opção Quotex como conectada até haver um caminho de autenticação aceito pela plataforma.
