@@ -84,7 +84,7 @@ if native_bridge not in t:
     raise SystemExit("NexusBridge original não encontrada")
 t = t.replace(native_bridge,
     '        nativeBridge = new NexusBridge(this, iqOptionClient, cloudClient);\n'
-    '        webView.addJavascriptInterface(nativeBridge, "NexusNative");', 1)
+    '        webView.addJavascriptInterface(new WebBridge(nativeBridge), "NexusNative");', 1)
 if '    private WebView webView;' not in t:
     raise SystemExit("Campo WebView original não encontrado")
 t = t.replace('    private WebView webView;',
@@ -201,6 +201,8 @@ helpers = '''    private boolean handleWebNavigation(String url) {
     private void showLocalFallback(WebView view, String failedUrl) {
         if (localFallbackLoaded || !isOfficialWebRoot(failedUrl)) return;
         localFallbackLoaded = true;
+        getSharedPreferences("nexus_fcm", MODE_PRIVATE).edit()
+                .putString("selected_engine_source", "CURRENT").apply();
         view.addJavascriptInterface(nativeBridge, "NexusAndroid");
         view.loadUrl("file:///android_asset/index.html");
     }
@@ -381,6 +383,33 @@ if "public void setWebSession(boolean authenticated)" not in t:
     if admin_bridge_anchor not in t:
         raise SystemExit("Âncora setPushEnabled da ponte web ausente")
     t = t.replace(admin_bridge_anchor, web_bridge_methods + admin_bridge_anchor, 1)
+
+web_bridge_class = '''    public static class WebBridge {
+        private final NexusBridge nativeBridge;
+
+        WebBridge(NexusBridge nativeBridge) { this.nativeBridge = nativeBridge; }
+
+        @JavascriptInterface
+        public void setWebSession(boolean authenticated) { nativeBridge.setWebSession(authenticated); }
+
+        @JavascriptInterface
+        public void setWebStrategyMode(String source, String marketMode, String timeframe, String recovery) {
+            nativeBridge.setWebStrategyMode(source, marketMode, timeframe, recovery);
+        }
+
+        @JavascriptInterface
+        public void setPushEnabled(boolean enabled) { nativeBridge.setPushEnabled(enabled); }
+
+        @JavascriptInterface
+        public void notifySignal(String title, String body) { nativeBridge.notifySignal(title, body); }
+    }
+
+'''
+if "public static class WebBridge" not in t:
+    class_anchor = '    public static class NexusBridge {'
+    if class_anchor not in t:
+        raise SystemExit("Classe NexusBridge original não encontrada")
+    t = t.replace(class_anchor, web_bridge_class + class_anchor, 1)
 
 main.write_text(t, encoding="utf-8")
 
