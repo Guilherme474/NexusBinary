@@ -3,8 +3,7 @@
 Experimental Motor V2 sidecar. It reads the authorized IQ Option session and emits only asset metadata and closed candles as JSON Lines.
 
 Environment:
-- IQ_OPTION_EMAIL
-- IQ_OPTION_PASSWORD
+- IQ_IDENTIFIER (same variable already used by NexusBinary Production)\n- IQ_PASSWORD (same variable already used by NexusBinary Production)\n\nLegacy aliases IQ_OPTION_EMAIL/IQ_OPTION_PASSWORD are accepted only for local compatibility.
 
 Run:
 `python bridge.py`
