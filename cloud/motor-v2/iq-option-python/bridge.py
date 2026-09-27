@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+import json,os,sys,time,threading
+from iqoptionapi.stable_api import IQ_Option
+
+EMAIL=os.getenv("IQ_OPTION_EMAIL",""); PASSWORD=os.getenv("IQ_OPTION_PASSWORD","")
+if not EMAIL or not PASSWORD: raise SystemExit("IQ_OPTION_EMAIL/IQ_OPTION_PASSWORD required")
+iq=IQ_Option(EMAIL,PASSWORD)
+ok,reason=iq.connect()
+if not ok: raise SystemExit("IQ Option connect failed: "+str(reason))
+iq.set_max_reconnect(-1)
+
+def market_of(symbol):
+    return "OTC" if symbol.upper().endswith("-OTC") else "REGULAR"
+
+def list_assets():
+    raw=iq.get_all_open_time(); out=[]; seen=set()
+    for group,asset_class in (("turbo","FOREX"),("binary","FOREX"),("digital","FOREX"),("crypto","CRYPTO")):
+        for symbol,info in (raw.get(group) or {}).items():
+            key=(symbol,market_of(symbol))
+            if key in seen: continue
+            seen.add(key)
+            out.append({"symbol":symbol,"available":bool(info.get("open")),"market":market_of(symbol),"assetClass":asset_class,"timeframes":["M1","M5"]})
+    return out
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj,separators=(",",":"))+"\n");sys.stdout.flush()
+
+streams={}
+def stream(symbol,tf):
+    size=60 if tf=="M1" else 300
+    key=(symbol,size)
+    if key in streams:return
+    iq.start_candles_stream(symbol,size,5);streams[key]=True
+    def loop():
+        last=None
+        while key in streams:
+            try:
+                data=iq.get_realtime_candles(symbol,size) or {}
+                vals=sorted(data.values(),key=lambda c:c.get("from",0))
+                now=int(time.time())
+                for c in vals:
+                    start=int(c.get("from",0)); end=start+size
+                    if end>now or start==last: continue
+                    last=start
+                    emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":"CRYPTO" if symbol in {x["symbol"] for x in list_assets() if x["assetClass"]=="CRYPTO"} else "FOREX","candle":{"t":start*1000,"o":c.get("open"),"h":c.get("max"),"l":c.get("min"),"c":c.get("close"),"v":c.get("volume",0),"closed":True}})
+            except Exception as e: emit({"type":"error","message":str(e)})
+            time.sleep(0.5)
+    threading.Thread(target=loop,daemon=True).start()
+
+emit({"type":"ready","source":"IQ_OPTION"})
+for line in sys.stdin:
+    try:
+        m=json.loads(line)
+        if m.get("cmd")=="assets": emit({"type":"assets","items":list_assets()})
+        elif m.get("cmd")=="subscribe": stream(m["symbol"],m["timeframe"])
+        elif m.get("cmd")=="ping": emit({"type":"pong","source":"IQ_OPTION"})
+    except Exception as e: emit({"type":"error","message":str(e)})
