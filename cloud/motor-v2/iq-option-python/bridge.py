@@ -38,12 +38,22 @@ def stream(symbol,tf):
     size=60 if tf=="M1" else 300
     key=(symbol,size)
     if key in streams:return
-    iq.start_candles_stream(symbol,size,5);streams[key]=True
+    try:
+        iq.start_candles_stream(symbol,size,5)
+        streams[key]=True
+        emit({"type":"stream_started","symbol":symbol,"timeframe":tf,"size":size})
+    except Exception as e:
+        emit({"type":"error","message":"start_stream "+symbol+" "+tf+": "+str(e)})
+        return
     def loop():
         last=None
         while key in streams:
             try:
                 data=iq.get_realtime_candles(symbol,size) or {}
+                if not data:
+                    emit({"type":"stream_empty","symbol":symbol,"timeframe":tf})
+                    time.sleep(2)
+                    continue
                 vals=sorted(data.values(),key=lambda c:c.get("from",0))
                 now=int(time.time())
                 for c in vals:
