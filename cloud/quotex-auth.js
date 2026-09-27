@@ -26,7 +26,7 @@ function settingsToken(html) {
 }
 
 function hasChallenge(html) {
-  return /__cf_chl|cf-browser-verification|challenge-platform|verifying you are human|executando verifica[cç][aã]o de seguran[cç]a/i.test(String(html));
+  return /__cf_chl|cf-browser-verification|verifying you are human|executando verifica[cç][aã]o de seguran[cç]a/i.test(String(html));
 }
 
 async function loginQuotex({identifier, password, fetchImpl = fetch} = {}) {
@@ -75,7 +75,8 @@ async function loginQuotex({identifier, password, fetchImpl = fetch} = {}) {
       }
       const body = await response.text();
       if (body.length > 2_000_000) throw new QuotexAuthError("LOGIN_LAYOUT_CHANGED");
-      if (hasChallenge(body)) throw new QuotexAuthError("LOGIN_CHALLENGE");
+      if (response.headers.get("cf-mitigated") === "challenge" || hasChallenge(body))
+        throw new QuotexAuthError("LOGIN_CHALLENGE");
       if (response.status === 403 || response.status === 429) throw new QuotexAuthError("LOGIN_CHALLENGE");
       return {body,status:response.status,url};
     }
