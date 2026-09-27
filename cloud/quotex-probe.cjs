@@ -4,14 +4,14 @@
 const base = new URL("https://qxbroker.com");
 const cookies = new Map();
 
-async function inspect(step, path) {
+async function inspect(step, path, userAgent = "NexusBinary-Quotex-Feed/1.0") {
   let url = new URL(path, base);
   for (let hop = 0; hop < 6; hop++) {
     if (url.origin !== base.origin) throw new Error("cross-origin redirect");
     const headers = {
       Accept: "text/html,application/json",
       "Accept-Language": "pt-BR,pt;q=0.8,en;q=0.5",
-      "User-Agent": "NexusBinary-Quotex-Feed/1.0"
+      "User-Agent": userAgent
     };
     if (cookies.size) headers.Cookie = [...cookies]
       .map(([key, value]) => `${key}=${value}`).join("; ");
@@ -54,6 +54,12 @@ async function inspect(step, path) {
   const home = await inspect("home", "/en");
   if (home?.status === 200 && !home.mitigated)
     await inspect("sign-in-form", "/en/sign-in/modal/");
+  cookies.clear();
+  const browserUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+  const browserHome = await inspect("browser-home", "/en", browserUa);
+  if (browserHome?.status === 200 && !browserHome.mitigated)
+    await inspect("browser-sign-in-form", "/en/sign-in/modal/", browserUa);
 })().catch(error => {
   console.log("QUOTEX_PROBE_ERROR " + error.name);
   process.exitCode = 1;
