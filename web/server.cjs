@@ -23,7 +23,7 @@ function handler(req,res){
   if(!assets.has(name)){res.writeHead(404);res.end();return;}
   fs.readFile(path.join(__dirname,name),(error,data)=>{
     if(error){res.writeHead(404);res.end();return;}
-    res.writeHead(200,{'content-type':mime[path.extname(name)]||'application/octet-stream','cache-control':'no-cache','x-content-type-options':'nosniff'});
+    res.writeHead(200,{'content-type':mime[path.extname(name)]||'application/octet-stream','cache-control':'no-cache','x-content-type-options':'nosniff','content-security-policy':"frame-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"});
     res.end(req.method==='HEAD'?undefined:data);
   });
 }
