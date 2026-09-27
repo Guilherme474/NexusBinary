@@ -15,7 +15,7 @@ const requested=(process.env.MOTOR_V2_ASSETS||'').split(',').map(x=>x.trim().toU
 const discovered=await Promise.race([feed.connect(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('IQ_CONNECT_OR_CATALOG_TIMEOUT')),45000))]);
 console.log(`[MOTOR_V2] UNIVERSE_READY assets=${discovered.length}`);
 const selected=discovered.filter(a=>a.available&&(!requested.length||requested.includes(a.symbol)));
-for(const a of selected)for(const timeframe of a.timeframes){try{const r=await historical.runAsset(a,timeframe,{count:Number(process.env.MOTOR_V2_BACKTEST_CANDLES||1000)});console.log(`[MOTOR_V2] BACKTEST symbol=${a.symbol} tf=${timeframe} market=${a.market} signals=${r.signals} accuracy=${r.accuracy==null?'NA':(r.accuracy*100).toFixed(2)+'%'}`)}catch(e){console.error(`[MOTOR_V2] BACKTEST_ERROR symbol=${a.symbol} tf=${timeframe} error=${e.message}`)}}
+for(const a of selected)for(const timeframe of a.timeframes){try{const r=await historical.runAsset(a,timeframe,{count:Number(process.env.MOTOR_V2_BACKTEST_CANDLES||1000)});console.log(`[MOTOR_V2] BACKTEST symbol=${a.symbol} tf=${timeframe} market=${a.market} candles=${r.totalCandles}/${r.requestedCandles} signals=${r.signals} accuracy=${r.accuracy==null?'NA':(r.accuracy*100).toFixed(2)+'%'}`);await new Promise(r=>setTimeout(r,350))}catch(e){console.error(`[MOTOR_V2] BACKTEST_ERROR symbol=${a.symbol} tf=${timeframe} error=${e.message}`);await new Promise(r=>setTimeout(r,1000))}}
 let firstCandle=false;
 feed.on('candle',x=>{if(!firstCandle){firstCandle=true;console.log(`[MOTOR_V2] FIRST_CANDLE symbol=${x.symbol} tf=${x.timeframe} market=${x.market} t=${x.candle&&x.candle.t}`)}});
 for(const a of selected)for(const timeframe of a.timeframes){
