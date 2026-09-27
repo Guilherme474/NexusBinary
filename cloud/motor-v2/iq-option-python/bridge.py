@@ -71,5 +71,10 @@ for line in sys.stdin:
         m=json.loads(line)
         if m.get("cmd")=="assets": emit({"type":"assets","items":list_assets()})
         elif m.get("cmd")=="subscribe": stream(m["symbol"],m["timeframe"])
+        elif m.get("cmd")=="history":
+            symbol=m["symbol"]; tf=m["timeframe"]; size=60 if tf=="M1" else 300; count=min(int(m.get("count",120)),1000)
+            raw=iq.get_candles(symbol,size,count,time.time()) or []
+            items=[{"t":int(c.get("from",0))*1000,"o":c.get("open"),"h":c.get("max"),"l":c.get("min"),"c":c.get("close"),"v":c.get("volume",0),"closed":True} for c in raw]
+            emit({"type":"history","symbol":symbol,"timeframe":tf,"items":items})
         elif m.get("cmd")=="ping": emit({"type":"pong","source":"IQ_OPTION"})
     except Exception as e: emit({"type":"error","message":str(e)})
