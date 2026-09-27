@@ -13,7 +13,7 @@ def market_of(symbol):
     return "OTC" if symbol.upper().endswith("-OTC") else "REGULAR"
 
 def list_assets():
-    raw=iq.get_all_open_time(); out=[]; seen=set()
+    raw=iq.get_all_open_time(False); out=[]; seen=set()
     for group,asset_class in (("turbo","FOREX"),("binary","FOREX"),("digital","FOREX"),("crypto","CRYPTO")):
         for symbol,info in (raw.get(group) or {}).items():
             key=(symbol,market_of(symbol))
