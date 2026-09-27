@@ -145,6 +145,7 @@ jobs:
           "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.68.apk
 
       - name: Publicar APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: NEXUS-Binary-v6.7.68-SIGNED
