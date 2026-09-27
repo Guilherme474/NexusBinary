@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import base64
+import hashlib
 import os
 import re
 import shutil
@@ -32,6 +34,13 @@ if numeric_version_code <= 6752:
 cert_sha = os.getenv("NEXUS_CERT_SHA256", "").replace(":", "").strip().upper()
 if not re.fullmatch(r"[A-F0-9]{64}", cert_sha):
     raise SystemExit("NEXUS_CERT_SHA256 inválido ou ausente")
+cert_b64 = os.getenv("NEXUS_UPDATE_CERT_B64", "").strip()
+try:
+    cert_der = base64.b64decode(cert_b64, validate=True)
+except ValueError:
+    raise SystemExit("NEXUS_UPDATE_CERT_B64 inválido ou ausente")
+if not cert_der or hashlib.sha256(cert_der).hexdigest().upper() != cert_sha:
+    raise SystemExit("Certificado de atualização não corresponde ao certificado oficial")
 
 # 2, 3 e 6: certificado oficial, build não-debug e R8/ProGuard.
 g = gradle.read_text(encoding="utf-8")
@@ -39,12 +48,17 @@ g = re.sub(r'versionCode\s+\d+', f'versionCode {version_code}', g, count=1)
 g = re.sub(r'versionName\s+"[^"]+"', f'versionName "{version_name}"', g, count=1)
 cloud_url_line = '        buildConfigField "String", "NEXUS_CLOUD_URL", "\\"https://nexusbinary-production.up.railway.app\\""'
 cert_line = f'        buildConfigField "String", "NEXUS_CERT_SHA256", "\\"{cert_sha}\\""'
+update_cert_line = f'        buildConfigField "String", "NEXUS_UPDATE_CERT_B64", "\\"{cert_b64}\\""'
 if "NEXUS_CERT_SHA256" not in g:
     if cloud_url_line not in g:
         raise SystemExit("NEXUS_CLOUD_URL não encontrado no Gradle")
     g = g.replace(cloud_url_line, cloud_url_line + "\n" + cert_line)
 else:
     g = re.sub(r'(?m)^\s*buildConfigField\s+"String",\s*"NEXUS_CERT_SHA256".*$', cert_line, g)
+if "NEXUS_UPDATE_CERT_B64" not in g:
+    g = g.replace(cert_line, cert_line + "\n" + update_cert_line)
+else:
+    g = re.sub(r'(?m)^\s*buildConfigField\s+"String",\s*"NEXUS_UPDATE_CERT_B64".*$', update_cert_line, g)
 g = g.replace("minifyEnabled false", "minifyEnabled true\n            shrinkResources true\n            debuggable false")
 gradle.write_text(g, encoding="utf-8")
 

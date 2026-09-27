@@ -50,6 +50,9 @@ jobs:
           CERT_SHA=$(keytool -list -v -keystore "$GITHUB_WORKSPACE/nexus-release.jks" -storepass "$NEXUS_KEYSTORE_PASSWORD" -alias nexus | sed -n 's/.*SHA256: //p' | head -1 | tr -d ':[:space:]')
           test -n "$CERT_SHA" || { echo "Não foi possível obter SHA-256 do certificado"; exit 1; }
           echo "NEXUS_CERT_SHA256=$CERT_SHA" >> "$GITHUB_ENV"
+          CERT_B64=$(keytool -exportcert -keystore "$GITHUB_WORKSPACE/nexus-release.jks" -storepass "$NEXUS_KEYSTORE_PASSWORD" -alias nexus | base64 -w0)
+          test -n "$CERT_B64" || { echo "Certificado público da atualização ausente"; exit 1; }
+          echo "NEXUS_UPDATE_CERT_B64=$CERT_B64" >> "$GITHUB_ENV"
 
       - name: Extrair projeto NEXUS
         shell: bash
