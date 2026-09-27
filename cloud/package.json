@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node -r ./admin-accounts.js -r ./trial-guard.js -r ./web-gateway.js -r ./ws-error-guard.js server.js",
-    "test": "node test-server.cjs"
+    "test": "node test-server.cjs",
+    "test:motor-v2": "node motor-v2/test.cjs && node motor-v2/test-feed.cjs"
   },
   "engines": {
     "node": ">=20"
