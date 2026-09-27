@@ -13,7 +13,15 @@ def market_of(symbol):
     return "OTC" if symbol.upper().endswith("-OTC") else "REGULAR"
 
 def list_assets():
-    raw=iq.get_all_open_time(False); out=[]; seen=set()
+    raw={}; out=[]; seen=set()
+    # This fork's full open-time scan can block for tens of seconds.
+    # Query the option catalog only; crypto can still be subscribed explicitly.
+    for mode in ("digital","binary"):
+        try:
+            part=iq.get_all_open_time(mode) or {}
+            for k,v in part.items(): raw[k]=v
+        except Exception:
+            pass
     for group,asset_class in (("turbo","FOREX"),("binary","FOREX"),("digital","FOREX"),("crypto","CRYPTO")):
         for symbol,info in (raw.get(group) or {}).items():
             key=(symbol,market_of(symbol))
