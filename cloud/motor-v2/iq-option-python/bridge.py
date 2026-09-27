@@ -2,8 +2,9 @@
 import json,os,sys,time,threading
 from iqoptionapi.stable_api import IQ_Option
 
-EMAIL=os.getenv("IQ_OPTION_EMAIL",""); PASSWORD=os.getenv("IQ_OPTION_PASSWORD","")
-if not EMAIL or not PASSWORD: raise SystemExit("IQ_OPTION_EMAIL/IQ_OPTION_PASSWORD required")
+EMAIL=os.getenv("IQ_IDENTIFIER") or os.getenv("IQ_OPTION_EMAIL","")
+PASSWORD=os.getenv("IQ_PASSWORD") or os.getenv("IQ_OPTION_PASSWORD","")
+if not EMAIL or not PASSWORD: raise SystemExit("IQ_IDENTIFIER/IQ_PASSWORD required")
 iq=IQ_Option(EMAIL,PASSWORD)
 ok,reason=iq.connect()
 if not ok: raise SystemExit("IQ Option connect failed: "+str(reason))
