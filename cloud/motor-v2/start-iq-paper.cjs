@@ -18,7 +18,7 @@ feed.on('candle',x=>{if(!firstCandle){firstCandle=true;console.log(`[MOTOR_V2] F
 for(const a of selected)for(const timeframe of a.timeframes){
  try{
   const history=await transport.history({symbol:a.symbol,timeframe,count:120});
-  for(const candle of history)runtime.handle({source:'IQ_OPTION',market:a.market,symbol:a.symbol,timeframe,assetClass:a.assetClass,candle});
+  for(const candle of history)runtime.store.append({source:'IQ_OPTION',market:a.market,symbol:a.symbol,timeframe,assetClass:a.assetClass},candle);
   console.log(`[MOTOR_V2] HISTORY_LOADED symbol=${a.symbol} tf=${timeframe} candles=${history.length}`);
  }catch(e){console.error(`[MOTOR_V2] HISTORY_ERROR symbol=${a.symbol} tf=${timeframe} error=${e.message}`)}
  feed.subscribe({symbol:a.symbol,timeframe});console.log(`[MOTOR_V2] SUBSCRIBED symbol=${a.symbol} tf=${timeframe}`);
