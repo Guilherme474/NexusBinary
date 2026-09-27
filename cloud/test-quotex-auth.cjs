@@ -12,7 +12,8 @@ function response(status,body,headers={}) {
 async function main() {
   const seen=[];
   const replies=[
-    response(200,"home",{"set-cookie":"laravel_session=abc; HttpOnly"}),
+    response(200,'<script src="/cdn-cgi/challenge-platform/scripts/jsd/api.js"></script>',
+      {"set-cookie":"laravel_session=abc; HttpOnly"}),
     response(200,'<input value="csrf-token" name="_token">'),
     response(302,"",{location:"/en/trade","set-cookie":"remember=xyz; HttpOnly"}),
     response(200,'<script>window.settings = {"token":"html-token"};</script>'),
@@ -29,6 +30,7 @@ async function main() {
 
   const cases=[
     {responses:[response(403,"Just a moment... __cf_chl")],code:"LOGIN_CHALLENGE"},
+    {responses:[response(200,"home",{"cf-mitigated":"challenge"})],code:"LOGIN_CHALLENGE"},
     {responses:[response(200,"home"),response(200,'<input name="_token" value="csrf">'),
       response(200,'<input name="keep_code">')],code:"VERIFICATION_REQUIRED"},
     {responses:[response(302,"",{location:"https://example.com/session"})],code:"LOGIN_REDIRECT_BLOCKED"},
