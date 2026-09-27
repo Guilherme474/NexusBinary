@@ -1,0 +1,3 @@
+'use strict';
+function enforceIQOptionEvent(e={}){if(String(e.source||'').toUpperCase()!=='IQ_OPTION')throw new Error('SOURCE_NOT_IQ_OPTION');if(!e.symbol)throw new Error('SYMBOL_REQUIRED');if(!['M1','M5'].includes(String(e.timeframe||'').toUpperCase()))throw new Error('TIMEFRAME_NOT_ALLOWED');const market=String(e.market||'UNKNOWN').toUpperCase();if(!['OTC','REGULAR'].includes(market))throw new Error('MARKET_NOT_CLASSIFIED');return {...e,source:'IQ_OPTION',market,timeframe:String(e.timeframe).toUpperCase(),symbol:String(e.symbol).toUpperCase(),assetClass:String(e.assetClass||'UNKNOWN').toUpperCase()}}
+module.exports={enforceIQOptionEvent};
