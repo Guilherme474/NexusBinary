@@ -68,8 +68,8 @@ m = manifest.read_text(encoding="utf-8")
 m = re.sub(r'\s*android:debuggable="[^"]+"', '', m)
 manifest.write_text(m, encoding="utf-8")
 
-# 1: o bridge continua compatível com o JS atual, mas a WebView só navega
-# dentro do conteúdo empacotado ou do site oficial. URLs externas saem da WebView.
+# 1: o site oficial é a interface principal. A interface empacotada funciona
+# como recuperação quando a página principal não pode ser carregada.
 t = main.read_text(encoding="utf-8")
 # A checagem de atualização já acontece no onResume. Remove a segunda checagem
 # atrasada do onCreate para não reabrir o modal na mesma entrada do aplicativo.
@@ -78,6 +78,21 @@ if "import android.net.Uri;" not in t:
     t = t.replace("import android.graphics.Color;", "import android.graphics.Color;\nimport android.net.Uri;")
 if "import android.webkit.WebResourceRequest;" not in t:
     t = t.replace("import android.webkit.JavascriptInterface;", "import android.webkit.JavascriptInterface;\nimport android.webkit.WebResourceRequest;")
+
+native_bridge = '        webView.addJavascriptInterface(new NexusBridge(this, iqOptionClient, cloudClient), "NexusAndroid");'
+if native_bridge not in t:
+    raise SystemExit("NexusBridge original não encontrada")
+t = t.replace(native_bridge,
+    '        nativeBridge = new NexusBridge(this, iqOptionClient, cloudClient);\n'
+    '        webView.addJavascriptInterface(nativeBridge, "NexusNative");', 1)
+if '    private WebView webView;' not in t:
+    raise SystemExit("Campo WebView original não encontrado")
+t = t.replace('    private WebView webView;',
+    '    private WebView webView;\n    private NexusBridge nativeBridge;\n    private boolean localFallbackLoaded;', 1)
+local_load = '        webView.loadUrl("file:///android_asset/index.html");'
+if local_load not in t:
+    raise SystemExit("Página inicial empacotada não encontrada")
+t = t.replace(local_load, '        webView.loadUrl("https://nexusbinary.up.railway.app/");', 1)
 
 admin_imports = [
     "import java.io.BufferedReader;",
@@ -133,10 +148,32 @@ client_new = '''        webView.setWebViewClient(new WebViewClient() {
             }
 
             @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (request != null && request.isForMainFrame())
+                    showLocalFallback(view, request.getUrl().toString());
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public void onReceivedError(WebView view, int code, String description, String failedUrl) {
+                super.onReceivedError(view, code, description, failedUrl);
+                showLocalFallback(view, failedUrl);
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
+                super.onReceivedHttpError(view, request, response);
+                if (request != null && request.isForMainFrame() && response != null && response.getStatusCode() >= 500)
+                    showLocalFallback(view, request.getUrl().toString());
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (!isTrustedWebUrl(url)) {
                     try { view.removeJavascriptInterface("NexusAndroid"); } catch (Exception ignored) {}
+                    try { view.removeJavascriptInterface("NexusNative"); } catch (Exception ignored) {}
                 }
                 // NEXUS Cloud só inicia depois que a camada de acesso libera o app.
             }
@@ -159,6 +196,20 @@ helpers = '''    private boolean handleWebNavigation(String url) {
         } catch (Exception ignored) {
         }
         return true;
+    }
+
+    private void showLocalFallback(WebView view, String failedUrl) {
+        if (localFallbackLoaded || !isOfficialWebRoot(failedUrl)) return;
+        localFallbackLoaded = true;
+        view.addJavascriptInterface(nativeBridge, "NexusAndroid");
+        view.loadUrl("file:///android_asset/index.html");
+    }
+
+    private static boolean isOfficialWebRoot(String url) {
+        if (!isTrustedWebUrl(url)) return false;
+        Uri uri = Uri.parse(url);
+        String path = uri.getPath();
+        return path == null || path.isEmpty() || "/".equals(path);
     }
 
     private static boolean isTrustedWebUrl(String url) {
@@ -299,7 +350,55 @@ if "public String getAdminAccounts()" not in t:
         raise SystemExit("Âncora setPushEnabled da NexusBridge ausente")
     t = t.replace(admin_bridge_anchor, admin_bridge_methods + admin_bridge_anchor, 1)
 
+web_bridge_methods = '''        @JavascriptInterface
+        public void setWebSession(boolean authenticated) {
+            context.getSharedPreferences("nexus_fcm", Context.MODE_PRIVATE)
+                    .edit().putBoolean("authenticated", authenticated).apply();
+            boolean enabled = context.getSharedPreferences("nexus_fcm", Context.MODE_PRIVATE)
+                    .getBoolean("push_enabled", true);
+            if (authenticated && enabled) {
+                FirebaseMessaging.getInstance().subscribeToTopic("nexus-signals");
+            } else {
+                FirebaseMessaging.getInstance().unsubscribeFromTopic("nexus-signals");
+                NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (manager != null) manager.cancelAll();
+            }
+        }
+
+        @JavascriptInterface
+        public void setWebStrategyMode(String source, String marketMode, String timeframe, String recovery) {
+            String selectedSource = "QUOTEX".equalsIgnoreCase(source) ? "QUOTEX" : "CURRENT";
+            String selectedMarket = selectedSource.equals("QUOTEX") ? "OTC" : marketMode;
+            context.getSharedPreferences("nexus_fcm", Context.MODE_PRIVATE).edit()
+                    .putString("selected_engine_source", selectedSource)
+                    .putString("selected_market_mode", selectedMarket)
+                    .putString("selected_timeframe", timeframe)
+                    .putString("selected_recovery", recovery).apply();
+        }
+
+'''
+if "public void setWebSession(boolean authenticated)" not in t:
+    if admin_bridge_anchor not in t:
+        raise SystemExit("Âncora setPushEnabled da ponte web ausente")
+    t = t.replace(admin_bridge_anchor, web_bridge_methods + admin_bridge_anchor, 1)
+
 main.write_text(t, encoding="utf-8")
+
+# O tópico antigo não pode mostrar um sinal do motor Atual quando a WebView
+# apresenta a Quotex. Mensagens sem fonte pertencem ao motor Atual.
+fcm_service = java_dir / "NexusFirebaseMessagingService.java"
+fcm = fcm_service.read_text(encoding="utf-8")
+source_anchor = '        String msgTf = data.get("timeframe");'
+if source_anchor not in fcm:
+    raise SystemExit("Filtro FCM original não encontrado")
+fcm = fcm.replace(source_anchor,
+    '        String selectedSource = getSharedPreferences("nexus_fcm", MODE_PRIVATE)\n'
+    '                .getString("selected_engine_source", "CURRENT");\n'
+    '        String signalSource = data.get("engineSource");\n'
+    '        if (signalSource == null) signalSource = "CURRENT";\n'
+    '        if (!signalSource.equalsIgnoreCase(selectedSource)) return;\n\n'
+    + source_anchor, 1)
+fcm_service.write_text(fcm, encoding="utf-8")
 
 # Impede iframes/objects de terceiros de herdarem acesso ao JavascriptInterface.
 h = index_html.read_text(encoding="utf-8")
@@ -380,6 +479,8 @@ if "NEXUS v6.7.62 security hardening" not in rules:
 checks = {
     "bridge_restricted": "isTrustedWebUrl" in main.read_text(encoding="utf-8")
                          and "frame-src 'none'" in index_html.read_text(encoding="utf-8"),
+    "site_with_fallback": 'webView.loadUrl("https://nexusbinary.up.railway.app/")' in main.read_text(encoding="utf-8")
+                          and "showLocalFallback" in main.read_text(encoding="utf-8"),
     "official_cert": "NexusAppIntegrity.isSignatureValid" in main.read_text(encoding="utf-8"),
     "debug_disabled": "setWebContentsDebuggingEnabled(false)" in main.read_text(encoding="utf-8")
                       and "debuggable false" in gradle.read_text(encoding="utf-8")
