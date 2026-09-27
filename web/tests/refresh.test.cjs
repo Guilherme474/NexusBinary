@@ -134,6 +134,25 @@ test('Quotex history and score never appear in the current OTC view',()=>{
   assert.equal(a.run('currentCloudStats()'),null);
   assert.equal(a.run('cloudPagedHistory.length'),0);
 });
+
+test('Quotex login challenge is shown without claiming the IQ feed is connected',()=>{
+  const source=read('app.js');
+  const start=source.indexOf('function paintQuotexAuthState(');
+  const end=source.indexOf('function paintCloudDisconnected(',start);
+  assert(start>=0&&end>start);
+  const elements=new Map();
+  const ctx={engineSource:()=> 'QUOTEX',$:id=>{
+    if(!elements.has(id))elements.set(id,{});
+    return elements.get(id);
+  }};
+  vm.createContext(ctx);vm.runInContext(source.slice(start,end),ctx);
+  ctx.paintQuotexAuthState({connected:false,quotex:{state:'LOGIN_CHALLENGE'}});
+  assert.equal(elements.get('iqStatus').textContent,'QUOTEX EXIGE VERIFICAÇÃO NO SITE');
+  assert.equal(elements.get('feedHealth').textContent,'QUOTEX OFFLINE');
+  ctx.engineSource=()=> 'CURRENT';
+  ctx.paintQuotexAuthState({connected:false,quotex:{state:'AUTH_FAILED'}});
+  assert.equal(elements.get('iqStatus').textContent,'QUOTEX EXIGE VERIFICAÇÃO NO SITE');
+});
 test('old snapshots cannot supply a zero score for another timeframe',()=>{
   const a=historyApp();a.run("cloudStatsScope={timeframe:'M1',market:'REGULAR',source:'CURRENT',date:cloudTodayKey};cloudStatsMatrix={M1:{NONE:{ALL:{wins:4}}},M5:{NONE:{ALL:{wins:0}}}};");
   assert.equal(a.run('currentCloudStats().wins'),4);a.ctx.setStrategyTf('M5');assert.equal(a.run('currentCloudStats()'),null);

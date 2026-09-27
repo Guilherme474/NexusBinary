@@ -2,7 +2,7 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD=location.origin;
-  const WEB_VERSION='6.9.11';
+  const WEB_VERSION='6.9.12';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),engineSource=String(localStorage.getItem('nexusEngineSource')||'CURRENT').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historySequence=0,historyController=null,configPromise=null,pendingConfig=null;
   let lastRescanAt=0,rescanBusy=false;

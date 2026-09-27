@@ -1588,6 +1588,7 @@ function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
 
   $('feedLabel').textContent='NEXUS CLOUD';
   $('feedLabel').className=cloudTransportOnline?'feed-live':'feed-off';
+  const broker=engineSource()==='QUOTEX'?'QUOTEX':'IQ OPTION';
 
   if(!cloudTransportOnline){
     $('feedHealth').textContent='RECONECTANDO';
@@ -1598,20 +1599,43 @@ function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
   }else if(cloudIqConnected){
     $('feedHealth').textContent='ONLINE';
     $('feedHealth').className='feed-live';
-    $('iqStatus').textContent='IQ OPTION CONECTADA';
+    $('iqStatus').textContent=`${broker} CONECTADA`;
     $('connectionMsg').textContent='NEXUS Cloud online • mercado em tempo real';
     $('clockSkew').textContent='ONLINE';
   }else{
-    $('feedHealth').textContent='IQ RECONECTANDO';
+    $('feedHealth').textContent=`${broker} RECONECTANDO`;
     $('feedHealth').className='feed-off';
-    $('iqStatus').textContent='NEXUS CLOUD ONLINE • IQ OPTION RECONECTANDO';
-    $('connectionMsg').textContent='Servidor acessível • aguardando feed da IQ Option';
+    $('iqStatus').textContent=`NEXUS CLOUD ONLINE • ${broker} RECONECTANDO`;
+    $('connectionMsg').textContent=`Servidor acessível • aguardando feed da ${broker}`;
     $('clockSkew').textContent='ONLINE';
   }
 
   $('accuracyLabel').textContent='Precisão registrada';
   $('accuracySource').textContent='Resultados NEXUS Cloud';
   $('scoreDescription').textContent='Média dos sinais concluídos.';
+}
+
+function paintQuotexAuthState(snapshot){
+  if(engineSource()!=='QUOTEX'||snapshot?.connected)return;
+  const state=String(snapshot?.quotex?.state||'').toUpperCase();
+  const messages={
+    WAITING_CREDENTIALS:'CREDENCIAIS DA QUOTEX NÃO CONFIGURADAS',
+    AUTHENTICATING:'AUTENTICANDO NA QUOTEX',
+    AUTH_FAILED:'LOGIN DA QUOTEX RECUSADO',
+    VERIFICATION_REQUIRED:'QUOTEX EXIGE CÓDIGO DE VERIFICAÇÃO',
+    LOGIN_CHALLENGE:'QUOTEX EXIGE VERIFICAÇÃO NO SITE',
+    LOGIN_UNAVAILABLE:'LOGIN DA QUOTEX INDISPONÍVEL',
+    LOGIN_LAYOUT_CHANGED:'LOGIN DA QUOTEX MUDOU',
+    LOGIN_REDIRECT_BLOCKED:'LOGIN DA QUOTEX INDISPONÍVEL',
+    WAITING_ASSETS:'ATIVOS OTC DA QUOTEX INDISPONÍVEIS',
+    DISABLED:'MOTOR QUOTEX AGUARDANDO ATIVAÇÃO'
+  };
+  const message=messages[state];
+  if(!message)return;
+  $('iqStatus').textContent=message;
+  $('connectionMsg').textContent=message;
+  $('feedHealth').textContent='QUOTEX OFFLINE';
+  $('feedHealth').className='feed-off';
 }
 
 function paintCloudDisconnected(message='Reconectando ao NEXUS Cloud…'){
@@ -1799,6 +1823,7 @@ function applyCloudSnapshot(s){
   cloudLastSnapshotAt=Date.now();
   syncServerClock(Number(s.time)||Date.now());
   cloudSetOnline(true,Boolean(s.connected));
+  paintQuotexAuthState(s);
   cacheCloudTimeframes(s);
   paintEngineStatuses(s.engineStatus);
 
@@ -1988,7 +2013,8 @@ window.NexusCloud={
         $('iqStatus').textContent=msg.toUpperCase();
         $('connectionMsg').textContent=msg;
         $('clockSkew').textContent=http?`SYNC ${http}`:'SYNC';
-        $('feedHealth').textContent=cloudIqConnected?'IQ ONLINE':'IQ RECONECTANDO';
+        const sourceLabel=engineSource()==='QUOTEX'?'QUOTEX':'IQ OPTION';
+        $('feedHealth').textContent=cloudIqConnected?`${sourceLabel} ONLINE`:`${sourceLabel} RECONECTANDO`;
         $('feedHealth').className=cloudIqConnected?'feed-live':'feed-off';
 
         // Mantém um snapshot recente durante uma oscilação curta. Depois disso,
