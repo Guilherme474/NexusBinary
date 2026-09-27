@@ -70,6 +70,9 @@ class QuotexFeed extends EventEmitter {
     const configuredAssets = options.assets ?? DEFAULT_ASSETS;
     this.assets = [...new Set((Array.isArray(configuredAssets) ? configuredAssets : String(configuredAssets).split(","))
       .map(value => String(value).trim()).filter(value => normalizeAsset(value).endsWith("-OTC")))];
+    this.allowedAssets = new Set(this.assets.map(normalizeAsset));
+    this.historyRequests = new Map();
+    this.nextHistoryIndex = Math.floor(Date.now() / 10);
     this.ws = null;
     this.connected = false;
     this.authenticated = false;
@@ -123,6 +126,9 @@ class QuotexFeed extends EventEmitter {
     this.ssid = this.initialSsid;
     this.cookieHeader = "";
     this.authRejected = false;
+    this.historyRequests.clear();
+    this.liveBuckets.clear();
+    this.lastTickAt.clear();
     clearInterval(this.heartbeatTimer);
     this.heartbeatTimer = null;
   }
@@ -145,6 +151,7 @@ class QuotexFeed extends EventEmitter {
     this.ws.on("message", data => this.onMessage(String(data)));
     this.ws.on("close", () => {
       this.connected = false; this.authenticated = false;
+      this.historyRequests.clear();
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
       if (this.ssid) this.emit("status", {state:"OFFLINE"});
@@ -185,7 +192,9 @@ class QuotexFeed extends EventEmitter {
         // and history/load to warm enough closed candles for analysis.
         this.sendEvent("instruments/update", {asset,period:timeframe});
         this.sendEvent("subscribe_candles", {asset,timeframe});
-        this.sendEvent("history/load", {asset,index:Date.now(),time:nowSec,offset:timeframe*260,period:timeframe});
+        const index = ++this.nextHistoryIndex;
+        this.historyRequests.set(String(index), {asset:normalizeAsset(asset),timeframe});
+        this.sendEvent("history/load", {asset,index,time:nowSec,offset:timeframe*260,period:timeframe});
       }
       this.sendEvent("chart_notification/get", {asset,version:"1.0.0"});
       this.sendEvent("depth/follow", asset);
@@ -203,7 +212,7 @@ class QuotexFeed extends EventEmitter {
     const normalized = normalizeAsset(asset);
     const at = epochMs(timestamp);
     const px = Number(price);
-    if (!normalized.endsWith("-OTC") || !at || !Number.isFinite(px)) return;
+    if (!this.allowedAssets.has(normalized) || !at || !Number.isFinite(px)) return;
     for (const timeframe of [60,300]) {
       const duration = timeframe*1000;
       const from = Math.floor(at/duration)*duration;
@@ -235,10 +244,10 @@ class QuotexFeed extends EventEmitter {
       return;
     }
     if (raw === "40" || raw.startsWith("40{")) return this.authorize();
-    if (!raw.startsWith("42")) return;
     let frame;
-    try { frame = JSON.parse(raw.slice(2)); } catch { return; }
-    const [event,payload] = Array.isArray(frame) ? frame : [];
+    const eventFrame = raw.startsWith("42");
+    if (!eventFrame && !raw.startsWith("[") && !raw.startsWith("{")) return;
+    try { frame = JSON.parse(eventFrame ? raw.slice(2) : raw); } catch { return; }
     const ingestPrice = tick => {
       if (Array.isArray(tick)) {
         if (typeof tick[0] === "string" && tick.length >= 3) this.ingestTick(tick[0],tick[1],tick[2]);
@@ -247,13 +256,36 @@ class QuotexFeed extends EventEmitter {
         this.ingestTick(tick.asset, tick.timestamp ?? tick.time, tick.price ?? tick.value);
       }
     };
-    if (Array.isArray(event)) {
-      ingestPrice(frame);
+    const ingestHistory = data => {
+      const asset = normalizeAsset(data?.asset);
+      if (!this.allowedAssets.has(asset)) return;
+      const request = this.historyRequests.get(String(data?.index));
+      if (request && request.asset !== asset) return;
+      const explicitPeriod = Number(data?.timeframe ?? data?.period ?? data?.size);
+      const timeframe = [60,300].includes(explicitPeriod) ? explicitPeriod : request?.timeframe;
+      // A response without a period or request index cannot be assigned safely to M1/M5.
+      if (![60,300].includes(timeframe)) return;
+      const rows = Array.isArray(data?.candles) ? data.candles : Array.isArray(data?.data) ? data.data : [];
+      const candles = rows.map(row => normalizeCandle(asset,row,timeframe)).filter(Boolean);
+      if (candles.length) this.emit("history", {asset,timeframe,candles});
+    };
+    if (!eventFrame) {
+      if (Array.isArray(frame)) ingestPrice(frame);
+      else if (frame && typeof frame === "object") ingestHistory(frame);
       return;
     }
+    const [event,payload] = Array.isArray(frame) ? frame : [];
+    if (Array.isArray(event)) return ingestPrice(frame);
     if (event === "realtime_price") {
       ingestPrice(payload);
       return;
+    }
+    if (event === "authorization/reject") {
+      this.authenticated = false;
+      this.authRejected = true;
+      this.emit("status", {state:"AUTH_FAILED"});
+      if (this.identifier && this.password) { this.ssid = ""; this.cookieHeader = ""; }
+      return this.ws?.close();
     }
     if (event === "s_authorization") {
       if (payload?.isSuccessful === false || payload?.success === false) {
@@ -285,19 +317,14 @@ class QuotexFeed extends EventEmitter {
       this.sendEvent("instruments/get");
       return this.subscribe();
     }
-    if (event === "candle") {
+    if (event === "candle" || event === "candle-generated") {
+      if (!this.allowedAssets.has(normalizeAsset(payload?.asset))) return;
       const tf = Number(payload?.timeframe || payload?.period || payload?.size) === 300 ? 300 : 60;
       const candle = normalizeCandle(payload?.asset, payload, tf);
       if (candle) this.emit("candle", candle);
       return;
     }
-    if (event === "history/load" || event === "candles") {
-      const asset = payload?.asset;
-      const tf = Number(payload?.timeframe || payload?.period || payload?.size) === 300 ? 300 : 60;
-      const rows = Array.isArray(payload?.candles) ? payload.candles : Array.isArray(payload?.data) ? payload.data : [];
-      const candles = rows.map(row => normalizeCandle(asset,row,tf)).filter(Boolean);
-      if (candles.length) this.emit("history", {asset:normalizeAsset(asset),timeframe:tf,candles});
-    }
+    if (event === "history/load" || event === "candles") ingestHistory(payload);
   }
 }
 

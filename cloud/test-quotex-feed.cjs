@@ -36,9 +36,10 @@ missingCredentials.start();
 assert.equal(status,"WAITING_CREDENTIALS");
 
 const feed = new QuotexFeed({enabled:true,ssid:"test",assets:["EURUSD_otc"]});
-const sent=[], emitted=[];
+const sent=[], emitted=[], histories=[];
 feed.sendRaw = packet => sent.push(packet);
 feed.on("candle", candle => emitted.push(candle));
+feed.on("history", history => histories.push(history));
 feed.onMessage('0{"sid":"socket-test"}');
 assert.deepEqual(sent,["40"],"wait for namespace CONNECT before authorizing");
 feed.onMessage('40{"sid":"namespace-test"}');
@@ -46,15 +47,32 @@ assert.equal(sent[1],'42["authorization",{"session":"test","isDemo":1,"tournamen
 feed.onMessage('42["s_authorization",{"isSuccessful":true}]');
 assert.equal(feed.authenticated,true);
 assert(sent.some(packet=>packet.includes('"history/load"')));
+const historyRequests = sent.filter(packet=>packet.includes('"history/load"'))
+  .map(packet=>JSON.parse(packet.slice(2))[1]);
+assert.equal(historyRequests.length,2);
+assert.equal(String(historyRequests[0].index).length,12);
+assert.notEqual(historyRequests[0].index,historyRequests[1].index);
+
+const historyRow={from:1800000000,open:1,high:2,low:.5,close:1.5};
+feed.onMessage(JSON.stringify({asset:"EURUSD_otc",index:historyRequests[1].index,data:[historyRow]}));
+assert.equal(histories.length,1);
+assert.equal(histories[0].timeframe,300,"raw history keeps the requested M5 period");
+feed.onMessage(JSON.stringify({asset:"EURUSD_otc",data:[historyRow]}));
+assert.equal(histories.length,1,"unidentified history cannot be assigned to M1 by default");
+feed.onMessage(JSON.stringify({asset:"GBPUSD_otc",index:historyRequests[0].index,data:[historyRow]}));
+assert.equal(histories.length,1,"history for another asset is ignored");
 
 feed.onMessage('42["realtime_price",[["EURUSD_otc",1800000000,1.2],["EURUSD_otc",1800000010,1.4]]]');
 assert.equal(emitted.filter(c=>c.timeframe==='M1'&&!c.confirmed).at(-1).high,1.4);
+feed.onMessage('[["EURUSD_otc",1800000020,1.6,0]]');
+assert.equal(emitted.filter(c=>c.timeframe==='M1'&&!c.confirmed).at(-1).close,1.6);
 feed.onMessage('42["realtime_price",["EURUSD_otc",1800000060,1.3]]');
 assert.equal(emitted.filter(c=>c.timeframe==='M1'&&c.confirmed).length,1);
-assert.equal(emitted.find(c=>c.timeframe==='M1'&&c.confirmed).close,1.4);
+assert.equal(emitted.find(c=>c.timeframe==='M1'&&c.confirmed).close,1.6);
 const count=emitted.length;
 feed.onMessage('42["realtime_price",["EURUSD_otc",1800000005,999]]');
 feed.onMessage('42["realtime_price",["EURUSD",1800000070,999]]');
+feed.onMessage('[["GBPUSD_otc",1800000070,999,0]]');
 assert.equal(emitted.length,count,"old or regular-market ticks do not mutate Quotex OTC candles");
 feed.stop();
 
@@ -62,6 +80,9 @@ const denied = new QuotexFeed({enabled:true,ssid:"test",assets:["EURUSD_otc"]});
 denied.on("status", info=>{status=info.state});
 denied.onMessage('42["s_authorization",{"isSuccessful":false}]');
 assert.equal(denied.authenticated,false);
+assert.equal(status,"AUTH_FAILED");
+denied.onMessage('42["authorization/reject",{"reason":"expired"}]');
+assert.equal(denied.authRejected,true);
 assert.equal(status,"AUTH_FAILED");
 console.log("quotex-feed tests: ok");
 
