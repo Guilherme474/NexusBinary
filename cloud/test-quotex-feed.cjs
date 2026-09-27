@@ -6,6 +6,8 @@ assert.equal(normalizeAsset("EURUSD_otc"), "EUR/USD-OTC");
 assert.equal(normalizeAsset("GBPUSD"), "GBP/USD");
 assert.equal(tokenFromEnv('42["authorization",{"session":"abc123","isDemo":1}]'), "abc123");
 assert.equal(tokenFromEnv("plain-token"), "plain-token");
+const selectedAssets = new QuotexFeed({enabled:false,ssid:""}).assets;
+assert.deepEqual(selectedAssets,["EURUSD_otc","USDJPY_otc","GBPJPY_otc","EURGBP_otc"]);
 
 const m1 = normalizeCandle("EURUSD_otc", {timestamp:1000,open:1,high:2,low:.5,close:1.5}, 60);
 assert.equal(m1.asset, "EUR/USD-OTC");
@@ -27,6 +29,11 @@ let status;
 missingAssets.on("status", info => { status=info.state; });
 missingAssets.start();
 assert.equal(status,"WAITING_ASSETS");
+
+const missingCredentials = new QuotexFeed({enabled:true,ssid:"",identifier:"",password:""});
+missingCredentials.on("status",info=>{status=info.state});
+missingCredentials.start();
+assert.equal(status,"WAITING_CREDENTIALS");
 
 const feed = new QuotexFeed({enabled:true,ssid:"test",assets:["EURUSD_otc"]});
 const sent=[], emitted=[];
@@ -57,3 +64,15 @@ denied.onMessage('42["s_authorization",{"isSuccessful":false}]');
 assert.equal(denied.authenticated,false);
 assert.equal(status,"AUTH_FAILED");
 console.log("quotex-feed tests: ok");
+
+(async()=>{
+  const viaCredentials = new QuotexFeed({enabled:true,ssid:"",identifier:"user@example.com",
+    password:"hidden-password",login:async()=>({ssid:"fresh-session",cookieHeader:"laravel_session=abc"})});
+  let connected=false;
+  viaCredentials.connect=()=>{connected=true};
+  await viaCredentials.start();
+  assert.equal(viaCredentials.ssid,"fresh-session");
+  assert.equal(viaCredentials.cookieHeader,"laravel_session=abc");
+  assert.equal(connected,true);
+  viaCredentials.stop();
+})().catch(error=>{console.error(error);process.exitCode=1});
