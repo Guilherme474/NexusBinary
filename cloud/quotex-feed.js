@@ -32,6 +32,8 @@ function epochMs(value) {
 }
 
 function normalizeCandle(asset, row, timeframe) {
+  const normalized = normalizeAsset(asset);
+  if (!normalized.endsWith("-OTC")) return null;
   const from = epochMs(row?.from ?? row?.timestamp ?? row?.time ?? row?.at);
   const duration = Number(timeframe) === 300 ? 300000 : 60000;
   const open = Number(row?.open);
@@ -40,7 +42,7 @@ function normalizeCandle(asset, row, timeframe) {
   const close = Number(row?.close);
   if (![from,open,high,low,close].every(Number.isFinite)) return null;
   return {
-    asset: normalizeAsset(asset),
+    asset: normalized,
     from,
     to: epochMs(row?.to) || from + duration,
     open, high, low, close,
@@ -57,7 +59,9 @@ class QuotexFeed extends EventEmitter {
     this.enabled = options.enabled ?? String(process.env.QUOTEX_ENABLED || "0") === "1";
     this.url = options.url || DEFAULT_URL;
     this.ssid = tokenFromEnv(options.ssid ?? process.env.QUOTEX_SSID);
-    this.assets = options.assets || DEFAULT_ASSETS;
+    const configuredAssets = options.assets ?? DEFAULT_ASSETS;
+    this.assets = [...new Set((Array.isArray(configuredAssets) ? configuredAssets : String(configuredAssets).split(","))
+      .map(value => String(value).trim()).filter(value => normalizeAsset(value).endsWith("-OTC")))];
     this.ws = null;
     this.connected = false;
     this.authenticated = false;
@@ -65,12 +69,14 @@ class QuotexFeed extends EventEmitter {
     this.backoffMs = 2000;
     this.closedByUser = false;
     this.liveBuckets = new Map();
+    this.lastTickAt = new Map();
     this.heartbeatTimer = null;
   }
 
   start() {
     if (!this.enabled) return this.emit("status", {state:"DISABLED"});
     if (!this.ssid) return this.emit("status", {state:"WAITING_SSID"});
+    if (!this.assets.length) return this.emit("status", {state:"WAITING_ASSETS"});
     this.closedByUser = false;
     this.connect();
   }
@@ -159,16 +165,19 @@ class QuotexFeed extends EventEmitter {
     const normalized = normalizeAsset(asset);
     const at = epochMs(timestamp);
     const px = Number(price);
-    if (!normalized || !at || !Number.isFinite(px)) return;
+    if (!normalized.endsWith("-OTC") || !at || !Number.isFinite(px)) return;
     for (const timeframe of [60,300]) {
       const duration = timeframe*1000;
       const from = Math.floor(at/duration)*duration;
       const key = normalized+"|"+timeframe;
+      if (at < (this.lastTickAt.get(key) || 0)) continue;
+      this.lastTickAt.set(key, at);
       const previous = this.liveBuckets.get(key);
       if (previous && previous.from < from) {
         const closed = {...previous,to:previous.from+duration,confirmed:true};
         this.emit("candle", closed);
       }
+      if (previous && previous.from > from) continue;
       let row = previous && previous.from === from ? {...previous} : {
         asset:normalized,from,to:from+duration,open:px,high:px,low:px,close:px,
         volume:0,confirmed:false,source:"QUOTEX",timeframe:timeframe===300?"M5":"M1"
@@ -185,19 +194,34 @@ class QuotexFeed extends EventEmitter {
     if (raw === "2") return this.sendRaw("3");
     if (raw.startsWith("0")) {
       this.sendRaw("40");
-      return this.authorize();
+      return;
     }
+    if (raw === "40" || raw.startsWith("40{")) return this.authorize();
     if (!raw.startsWith("42")) return;
     let frame;
     try { frame = JSON.parse(raw.slice(2)); } catch { return; }
     const [event,payload] = Array.isArray(frame) ? frame : [];
-    if (Array.isArray(event)) {
-      for (const tick of frame) {
-        if (Array.isArray(tick) && tick.length >= 3) this.ingestTick(tick[0],tick[1],tick[2]);
+    const ingestPrice = tick => {
+      if (Array.isArray(tick)) {
+        if (typeof tick[0] === "string" && tick.length >= 3) this.ingestTick(tick[0],tick[1],tick[2]);
+        else for (const child of tick) ingestPrice(child);
+      } else if (tick && typeof tick === "object") {
+        this.ingestTick(tick.asset, tick.timestamp ?? tick.time, tick.price ?? tick.value);
       }
+    };
+    if (Array.isArray(event)) {
+      ingestPrice(frame);
+      return;
+    }
+    if (event === "realtime_price") {
+      ingestPrice(payload);
       return;
     }
     if (event === "s_authorization") {
+      if (payload?.isSuccessful === false || payload?.success === false) {
+        this.authenticated = false;
+        return this.emit("status", {state:"AUTH_FAILED"});
+      }
       this.authenticated = true;
       this.emit("status", {state:"READY"});
       this.startHeartbeat();
