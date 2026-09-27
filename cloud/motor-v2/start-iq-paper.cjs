@@ -3,7 +3,9 @@ const {PythonIQBridge}=require('./python-bridge-client');const {IQOptionBridgeTr
 (async()=>{const bridge=new PythonIQBridge();
 bridge.on('stderr',m=>console.error(JSON.stringify({type:'iq_bridge_stderr',message:String(m).trim()})));
 bridge.on('bridge-error',m=>console.error(JSON.stringify({type:'iq_bridge_error',message:m.message||'unknown'})));
-bridge.on('exit',code=>console.error(JSON.stringify({type:'iq_bridge_exit',code})));
+bridge.on('exit',code=>console.error('[MOTOR_V2] BRIDGE_EXIT code='+code));
+bridge.on('stream-started',m=>console.log(`[MOTOR_V2] STREAM_STARTED symbol=${m.symbol} tf=${m.timeframe}`));
+let emptySeen=new Set();bridge.on('stream-empty',m=>{const k=m.symbol+':'+m.timeframe;if(!emptySeen.has(k)){emptySeen.add(k);console.log(`[MOTOR_V2] STREAM_EMPTY symbol=${m.symbol} tf=${m.timeframe}`)}});
 console.log('[MOTOR_V2] IQ_CONNECTING');
 const transport=new IQOptionBridgeTransport({bridge});const universe=new IQOptionUniverse();const feed=new IQOptionFeedAdapter({transport,universe});const runtime=new MotorV2Runtime({feed});
 runtime.on('decision',x=>console.log(JSON.stringify({type:'decision',...x})));runtime.on('rejected',x=>console.error(JSON.stringify({type:'rejected',...x})));
