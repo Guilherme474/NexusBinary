@@ -20,3 +20,18 @@ Motor independente para pesquisa e validação. Não está ligado ao fluxo de si
 engine.analyze({ symbol, timeframe, candles, higherTimeframes }) retorna CALL, PUT ou ABSTAIN, score, regime, votos e features.
 
 backtest.backtest(...) mede accuracy e cobertura. backtest.walkForward(...) mede estabilidade entre janelas temporais.
+
+
+## Pipeline de dados (fase atual)
+O V2 agora possui CandleFeedAdapter, MotorV2Collector e DatasetStore. O adaptador exige OHLC com timestamp e identifica source/market/symbol/timeframe. O dataset é separado por mercado, timeframe e ativo e deduplica timestamps na leitura.
+
+Nenhum feed OTC foi inventado: o repositório de produção não contém uma fonte histórica OHLC/OTC reutilizável. A implementação concreta do feed deve ser conectada ao adapter somente quando houver uma fonte autorizada e verificável.
+
+## Critério experimental de qualificação
+validateDataset exige, por padrão:
+- >= 500 decisões WIN/LOSS;
+- accuracy observada >= 80%;
+- limite inferior do intervalo de Wilson de 95% >= 80%;
+- todos os folds walk-forward >= 80%.
+
+Falhar em qualquer item => qualified=false. DRAW permanece separado e ABSTAIN é contabilizado na cobertura.
