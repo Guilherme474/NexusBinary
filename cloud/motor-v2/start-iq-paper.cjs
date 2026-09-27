@@ -15,7 +15,14 @@ console.log(`[MOTOR_V2] UNIVERSE_READY assets=${discovered.length}`);
 const selected=discovered.filter(a=>a.available&&(!requested.length||requested.includes(a.symbol)));
 let firstCandle=false;
 feed.on('candle',x=>{if(!firstCandle){firstCandle=true;console.log(`[MOTOR_V2] FIRST_CANDLE symbol=${x.symbol} tf=${x.timeframe} market=${x.market} t=${x.candle&&x.candle.t}`)}});
-for(const a of selected)for(const timeframe of a.timeframes){feed.subscribe({symbol:a.symbol,timeframe});console.log(`[MOTOR_V2] SUBSCRIBED symbol=${a.symbol} tf=${timeframe}`);}
+for(const a of selected)for(const timeframe of a.timeframes){
+ try{
+  const history=await transport.history({symbol:a.symbol,timeframe,count:120});
+  for(const candle of history)runtime.handle({source:'IQ_OPTION',market:a.market,symbol:a.symbol,timeframe,assetClass:a.assetClass,candle});
+  console.log(`[MOTOR_V2] HISTORY_LOADED symbol=${a.symbol} tf=${timeframe} candles=${history.length}`);
+ }catch(e){console.error(`[MOTOR_V2] HISTORY_ERROR symbol=${a.symbol} tf=${timeframe} error=${e.message}`)}
+ feed.subscribe({symbol:a.symbol,timeframe});console.log(`[MOTOR_V2] SUBSCRIBED symbol=${a.symbol} tf=${timeframe}`);
+}
 console.log(`[MOTOR_V2] STARTED assets=${selected.length} subscriptions=${selected.reduce((n,a)=>n+a.timeframes.length,0)} paperOnly=true`);
 const stop=async()=>{await runtime.stop();process.exit(0)};process.on('SIGINT',stop);process.on('SIGTERM',stop);
 })().catch(e=>{console.error(e);process.exit(1)});
