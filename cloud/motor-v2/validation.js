@@ -1,0 +1,5 @@
+'use strict';
+const {backtest,walkForward}=require('./backtest');
+function wilson(w,n,z=1.96){if(!n)return{low:null,high:null};const p=w/n,d=1+z*z/n,c=(p+z*z/(2*n))/d,m=z*Math.sqrt((p*(1-p)+z*z/(4*n))/n)/d;return{low:Math.max(0,c-m),high:Math.min(1,c+m)}}
+function validateDataset({candles,symbol,timeframe='M1',config={},minDecisions=500}){const bt=backtest({candles,symbol,timeframe,config}),wf=walkForward({candles,symbol,timeframe,folds:5,config}),n=bt.wins+bt.losses,ci=wilson(bt.wins,n),checks={sample:n>=minDecisions,accuracy:bt.accuracy!==null&&bt.accuracy>=0.80,confidenceFloor:ci.low!==null&&ci.low>=0.80,walkForward:wf.targetMet===true};return {symbol,timeframe,backtest:{signals:bt.signals,wins:bt.wins,losses:bt.losses,draws:bt.draws,abstains:bt.abstains,accuracy:bt.accuracy,coverage:bt.coverage},confidence95:ci,walkForward:wf,checks,qualified:Object.values(checks).every(Boolean),note:'80% remains an empirical qualification target, not a guaranteed future win rate.'}}
+module.exports={validateDataset,wilson};
