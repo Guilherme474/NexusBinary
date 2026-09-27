@@ -310,7 +310,7 @@ index_html.write_text(h, encoding="utf-8")
 # O backend não expõe mais MHI; o APK também não deve oferecer/selecionar esse modo.
 h = index_html.read_text(encoding="utf-8")
 h = re.sub(
-    r'<(?P<tag>button|div|label|a)\\b(?=[^>]*\\bdata-market-mode=[\\'"]MHI[\\'"])[^>]*>.*?</(?P=tag)>',
+    r"""<(?P<tag>button|div|label|a)\b(?=[^>]*\bdata-market-mode=['"]MHI['"])[^>]*>.*?</(?P=tag)>""",
     '',
     h,
     flags=re.IGNORECASE | re.DOTALL,
@@ -318,15 +318,15 @@ h = re.sub(
 # Fallback visual para marcações legadas que tenham sobrevivido a variações do HTML.
 mhi_css = '<style>[data-market-mode="MHI"],[data-market-mode="mhi"]{display:none!important}</style>'
 if mhi_css not in h:
-    h = h.replace('</head>', mhi_css + '\\n</head>', 1)
+    h = h.replace('</head>', mhi_css + '\n</head>', 1)
 index_html.write_text(h, encoding="utf-8")
 
 app_js = assets_dir / "app.js"
 if app_js.exists():
     js = app_js.read_text(encoding="utf-8")
     # Configurações antigas salvas como MHI passam para OTC, sem reativar um terceiro modo.
-    js = re.sub(r'(?i)(marketMode\\s*[:=]\\s*[\\'"])MHI([\\'"])', r'\\1OTC\\2', js)
-    js = re.sub(r'(?i)(nexusMarketMode\\s*[,)]\\s*[\\'"])MHI([\\'"])', r'\\1OTC\\2', js)
+    js = re.sub(r"""(?i)(marketMode\s*[:=]\s*['"])MHI(['"])""", r"\1OTC\2", js)
+    js = re.sub(r"""(?i)(nexusMarketMode['"]?\s*[,)]\s*['"])MHI(['"])""", r"\1OTC\2", js)
     app_js.write_text(js, encoding="utf-8")
 
 
