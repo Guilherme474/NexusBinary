@@ -25,7 +25,7 @@ test('only the latest history request paints, even when cancellation arrives too
   await flush();b.reply(1,{rows:[{id:'new'}],date:'2026-09-23'});await second;
   b.reply(0,{rows:[{id:'old'}],date:'2026-09-24'});await first;
   assert.equal(b.pages.length,1);assert.equal(b.pages[0].rows[0].id,'new');
-  assert.equal(b.pages[0].viewKey,'2026-09-23|M1|NONE|OTC|REGULAR');
+  assert.equal(b.pages[0].viewKey,'2026-09-23|M1|NONE|OTC|REGULAR|CURRENT');
 });
 test('backfill completes for both timeframes and all recoveries',async()=>{
   const b=bridge(),done=deferred();b.ctx.finished=done.resolve;
@@ -55,13 +55,28 @@ test('history from a previous login is never delivered to the new account',async
   await flush();b.ctx.firebase.auth().currentUser={uid:'another-user'};
   b.reply(0,{rows:[{id:'private'}]});await pending;assert.equal(b.pages.length,0);
 });
+test('switching engines discards in-flight history from the other source',async()=>{
+  const b=bridge(),n=b.ctx.NexusAndroid;
+  const old=n.requestCloudHistoryPage(0,250,'M1','NONE','ALL','2026-09-24');
+  await flush();
+  const config=n.setCloudEngineSource('QUOTEX');
+  const current=n.requestCloudHistoryPage(0,250,'M1','NONE','ALL','2026-09-24');
+  await flush();
+  assert.match(b.requests[0].url,/engineSource=CURRENT/);
+  assert.match(b.requests[2].url,/engineSource=QUOTEX/);
+  b.reply(2,{rows:[{id:'quotex'}],engineSource:'QUOTEX'});await current;
+  b.reply(0,{rows:[{id:'current'}],engineSource:'CURRENT'});await old;
+  assert.equal(b.pages.length,1);
+  assert.equal(b.pages[0].rows[0].id,'quotex');
+  b.reply(1,{ok:true});await config;
+});
 
 function historyApp(){
   const source=read('app.js'),requests=[],elements=new Map();
   const ctx={localStorage:storage(),console,Date,Intl,Map,Set,Promise,setTimeout,
     selectedTimeframe:'M1',selectedRecovery:'NONE',demoMode:false,lastCloudRawSnapshot:null,
     $:id=>{if(!elements.has(id))elements.set(id,{});return elements.get(id)},qsa:()=>[],
-    marketMode:()=>ctx.localStorage.getItem('nexusMarketMode'),saoPauloDateKey:()=> '2026-09-24',
+    marketMode:()=>ctx.localStorage.getItem('nexusMarketMode'),engineSource:()=>ctx.localStorage.getItem('nexusEngineSource')||'CURRENT',saoPauloDateKey:()=> '2026-09-24',
     renderHistory(){},refreshStrategyLabels(){},syncHistoryDateUi(){},toast(){},resetLiveVisualForTimeframe(){},paintIdleCard(){},
     syncCloudStrategy:()=>new Promise(()=>{}),cloudHistoryRow:x=>x,isRemovedHistoryRow:()=>false,
     NexusAndroid:{requestCloudHistoryPage:(...args)=>requests.push(args)}};
@@ -70,6 +85,7 @@ function historyApp(){
   vm.runInContext([
     section('let historyMarketFilter=', 'let nexusOperation='),
     section('function currentCloudStats()', 'function mergedRealHistory()'),
+    section('function historyMatchesEngineProfile(', 'function refreshStrategyLabels('),
     section('function historyRowFreshness(', 'function updateHistoryLoadUi('),
     section('function setStrategyTf(', 'function syncCloudStrategy('),
     section('function selectHistoryDate(', 'function historyMatchesStrategy('),
@@ -101,13 +117,27 @@ test('recovery, date and engine market caches cannot overwrite each other',()=>{
   a.run("saveHistoryViewCache();localStorage.setItem('nexusMarketMode','OTC');switchHistoryViewInstant();");
   assert.equal(a.run('cloudPagedHistory.length'),0);assert.equal(a.run('currentCloudStats()'),null);
 });
+test('Quotex history and score never appear in the current OTC view',()=>{
+  const a=historyApp();a.run("localStorage.setItem('nexusMarketMode','OTC');cloudStatsScope={timeframe:'M1',market:'OTC',source:'CURRENT',date:cloudTodayKey};cloudStatsMatrix={M1:{NONE:{ALL:{wins:3}}}};");
+  const current={timeframe:'M1',profileKey:'M1:OTC',engineSource:'CURRENT',market:'OTC'};
+  const quotex={timeframe:'M1',profileKey:'QUOTEX:M1:OTC',engineSource:'QUOTEX',market:'OTC'};
+  a.ctx.row=current;a.ctx.quotexRow=quotex;
+  assert.equal(a.run('historyMatchesEngineProfile(row)'),true);
+  assert.equal(a.run('historyMatchesEngineProfile(quotexRow)'),false);
+  assert.equal(a.run('currentCloudStats().wins'),3);
+  a.run("saveHistoryViewCache();localStorage.setItem('nexusEngineSource','QUOTEX');switchHistoryViewInstant(false)");
+  assert.equal(a.run('historyMatchesEngineProfile(row)'),false);
+  assert.equal(a.run('historyMatchesEngineProfile(quotexRow)'),true);
+  assert.equal(a.run('currentCloudStats()'),null);
+  assert.equal(a.run('cloudPagedHistory.length'),0);
+});
 test('old snapshots cannot supply a zero score for another timeframe',()=>{
-  const a=historyApp();a.run("cloudStatsScope={timeframe:'M1',market:'REGULAR',date:cloudTodayKey};cloudStatsMatrix={M1:{NONE:{ALL:{wins:4}}},M5:{NONE:{ALL:{wins:0}}}};");
+  const a=historyApp();a.run("cloudStatsScope={timeframe:'M1',market:'REGULAR',source:'CURRENT',date:cloudTodayKey};cloudStatsMatrix={M1:{NONE:{ALL:{wins:4}}},M5:{NONE:{ALL:{wins:0}}}};");
   assert.equal(a.run('currentCloudStats().wins'),4);a.ctx.setStrategyTf('M5');assert.equal(a.run('currentCloudStats()'),null);
 });
 test('stale pages and failed refreshes preserve the selected score and paging',()=>{
   const a=historyApp();a.run("cloudHistoryStats={wins:7};cloudHistoryPageOffset=250;cloudHistoryPageLoadedOnce=true;cloudHistoryPageLoading=true;");
-  a.ctx.NexusCloud.onHistoryPage({viewKey:'2026-09-24|M5|NONE|ALL|REGULAR',rows:[],stats:{wins:0}});
+  a.ctx.NexusCloud.onHistoryPage({viewKey:'2026-09-24|M5|NONE|ALL|REGULAR|CURRENT',rows:[],stats:{wins:0}});
   assert.equal(a.run('cloudHistoryPageLoading'),true);assert.equal(a.run('currentCloudStats().wins'),7);
   a.ctx.NexusCloud.onHistoryPage({viewKey:a.run('historyViewKey()'),error:'network',rows:[]});
   assert.equal(a.run('cloudHistoryPageLoading'),false);assert.equal(a.run('cloudHistoryPageOffset'),250);
