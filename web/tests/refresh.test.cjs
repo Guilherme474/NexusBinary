@@ -149,9 +149,13 @@ test('Quotex login challenge is shown without claiming the IQ feed is connected'
   ctx.paintQuotexAuthState({connected:false,quotex:{state:'LOGIN_CHALLENGE'}});
   assert.equal(elements.get('iqStatus').textContent,'QUOTEX EXIGE VERIFICAÇÃO NO SITE');
   assert.equal(elements.get('feedHealth').textContent,'QUOTEX OFFLINE');
+  ctx.paintQuotexAuthState({connected:false,quotex:{state:'WAITING_DATA'}});
+  assert.equal(elements.get('iqStatus').textContent,'AGUARDANDO COTAÇÕES DA QUOTEX');
+  ctx.paintQuotexAuthState({connected:false,quotex:{state:'FEED_STALE'}});
+  assert.equal(elements.get('iqStatus').textContent,'COTAÇÕES DA QUOTEX INTERROMPIDAS');
   ctx.engineSource=()=> 'CURRENT';
   ctx.paintQuotexAuthState({connected:false,quotex:{state:'AUTH_FAILED'}});
-  assert.equal(elements.get('iqStatus').textContent,'QUOTEX EXIGE VERIFICAÇÃO NO SITE');
+  assert.equal(elements.get('iqStatus').textContent,'COTAÇÕES DA QUOTEX INTERROMPIDAS');
 });
 test('old snapshots cannot supply a zero score for another timeframe',()=>{
   const a=historyApp();a.run("cloudStatsScope={timeframe:'M1',market:'REGULAR',source:'CURRENT',date:cloudTodayKey};cloudStatsMatrix={M1:{NONE:{ALL:{wins:4}}},M5:{NONE:{ALL:{wins:0}}}};");
