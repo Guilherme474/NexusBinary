@@ -8,7 +8,6 @@ if not EMAIL or not PASSWORD: raise SystemExit("IQ_IDENTIFIER/IQ_PASSWORD requir
 iq=IQ_Option(EMAIL,PASSWORD)
 ok,reason=iq.connect()
 if not ok: raise SystemExit("IQ Option connect failed: "+str(reason))
-iq.set_max_reconnect(-1)
 
 def market_of(symbol):
     return "OTC" if symbol.upper().endswith("-OTC") else "REGULAR"
