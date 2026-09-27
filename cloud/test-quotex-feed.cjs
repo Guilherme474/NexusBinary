@@ -36,16 +36,18 @@ missingCredentials.start();
 assert.equal(status,"WAITING_CREDENTIALS");
 
 const feed = new QuotexFeed({enabled:true,ssid:"test",assets:["EURUSD_otc"]});
-const sent=[], emitted=[], histories=[];
+const sent=[], emitted=[], histories=[], states=[];
 feed.sendRaw = packet => sent.push(packet);
 feed.on("candle", candle => emitted.push(candle));
 feed.on("history", history => histories.push(history));
+feed.on("status", info => states.push(info.state));
 feed.onMessage('0{"sid":"socket-test"}');
 assert.deepEqual(sent,["40"],"wait for namespace CONNECT before authorizing");
 feed.onMessage('40{"sid":"namespace-test"}');
 assert.equal(sent[1],'42["authorization",{"session":"test","isDemo":1,"tournamentId":0}]');
 feed.onMessage('42["s_authorization",{"isSuccessful":true}]');
 assert.equal(feed.authenticated,true);
+assert.equal(states.at(-1),"WAITING_DATA","auth alone does not claim a live feed");
 assert(sent.some(packet=>packet.includes('"history/load"')));
 const historyRequests = sent.filter(packet=>packet.includes('"history/load"'))
   .map(packet=>JSON.parse(packet.slice(2))[1]);
@@ -74,6 +76,16 @@ feed.onMessage('42["realtime_price",["EURUSD_otc",1800000005,999]]');
 feed.onMessage('42["realtime_price",["EURUSD",1800000070,999]]');
 feed.onMessage('[["GBPUSD_otc",1800000070,999,0]]');
 assert.equal(emitted.length,count,"old or regular-market ticks do not mutate Quotex OTC candles");
+feed.lastTickAt.clear();
+feed.liveBuckets.clear();
+feed.onMessage(JSON.stringify([["EURUSD_otc",Math.floor(Date.now()/1000),1.3,0]]));
+assert.equal(states.at(-1),"READY","the selected broker supplies a recent live quote");
+let staleSocketCloses=0;
+feed.ws={close:()=>{staleSocketCloses++}};
+feed.lastQuoteAt=Date.now()-120001;
+feed.heartbeatTick();
+assert.equal(states.at(-1),"FEED_STALE");
+assert.equal(staleSocketCloses,1);
 feed.stop();
 
 const denied = new QuotexFeed({enabled:true,ssid:"test",assets:["EURUSD_otc"]});

@@ -76,6 +76,9 @@ class QuotexFeed extends EventEmitter {
     this.ws = null;
     this.connected = false;
     this.authenticated = false;
+    this.liveReady = false;
+    this.lastQuoteAt = 0;
+    this.feedStale = false;
     this.reconnectTimer = null;
     this.backoffMs = 2000;
     this.closedByUser = false;
@@ -123,6 +126,9 @@ class QuotexFeed extends EventEmitter {
     this.ws = null;
     this.connected = false;
     this.authenticated = false;
+    this.liveReady = false;
+    this.lastQuoteAt = 0;
+    this.feedStale = false;
     this.ssid = this.initialSsid;
     this.cookieHeader = "";
     this.authRejected = false;
@@ -145,16 +151,18 @@ class QuotexFeed extends EventEmitter {
     }
     this.ws.on("open", () => {
       this.connected = true;
+      this.feedStale = false;
       this.backoffMs = 2000;
       this.emit("status", {state:"CONNECTED"});
     });
     this.ws.on("message", data => this.onMessage(String(data)));
     this.ws.on("close", () => {
       this.connected = false; this.authenticated = false;
+      this.liveReady = false;
       this.historyRequests.clear();
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
-      if (this.ssid) this.emit("status", {state:"OFFLINE"});
+      if (!this.authRejected && !this.feedStale) this.emit("status", {state:"OFFLINE"});
       this.scheduleReconnect();
     });
     this.ws.on("error", err => this.emit("error", err));
@@ -203,9 +211,27 @@ class QuotexFeed extends EventEmitter {
 
   startHeartbeat() {
     clearInterval(this.heartbeatTimer);
-    this.heartbeatTimer = setInterval(() => {
-      if (this.authenticated) this.sendEvent("tick");
-    }, 5000);
+    this.heartbeatTimer = setInterval(() => this.heartbeatTick(), 5000);
+  }
+
+  heartbeatTick() {
+    if (!this.authenticated) return;
+    if (Date.now() - this.lastQuoteAt > 120000) {
+      this.feedStale = true;
+      this.emit("status", {state:"FEED_STALE"});
+      this.ws?.close();
+      return;
+    }
+    this.sendEvent("tick");
+  }
+
+  markLiveQuote(at) {
+    if (!this.authenticated || Math.abs(at - Date.now()) > 180000) return;
+    this.lastQuoteAt = Date.now();
+    if (!this.liveReady) {
+      this.liveReady = true;
+      this.emit("status", {state:"READY"});
+    }
   }
 
   ingestTick(asset, timestamp, price) {
@@ -213,6 +239,8 @@ class QuotexFeed extends EventEmitter {
     const at = epochMs(timestamp);
     const px = Number(price);
     if (!this.allowedAssets.has(normalized) || !at || !Number.isFinite(px)) return;
+    if ([60,300].every(timeframe => at < (this.lastTickAt.get(normalized+"|"+timeframe) || 0))) return;
+    this.markLiveQuote(at);
     for (const timeframe of [60,300]) {
       const duration = timeframe*1000;
       const from = Math.floor(at/duration)*duration;
@@ -297,7 +325,10 @@ class QuotexFeed extends EventEmitter {
       }
       this.authenticated = true;
       this.authRejected = false;
-      this.emit("status", {state:"READY"});
+      this.liveReady = false;
+      this.feedStale = false;
+      this.lastQuoteAt = Date.now();
+      this.emit("status", {state:"WAITING_DATA"});
       this.startHeartbeat();
       this.sendEvent("instruments/get");
       return this.subscribe();
@@ -312,7 +343,10 @@ class QuotexFeed extends EventEmitter {
       }
       this.authenticated = true;
       this.authRejected = false;
-      this.emit("status", {state:"READY"});
+      this.liveReady = false;
+      this.feedStale = false;
+      this.lastQuoteAt = Date.now();
+      this.emit("status", {state:"WAITING_DATA"});
       this.startHeartbeat();
       this.sendEvent("instruments/get");
       return this.subscribe();
@@ -321,7 +355,10 @@ class QuotexFeed extends EventEmitter {
       if (!this.allowedAssets.has(normalizeAsset(payload?.asset))) return;
       const tf = Number(payload?.timeframe || payload?.period || payload?.size) === 300 ? 300 : 60;
       const candle = normalizeCandle(payload?.asset, payload, tf);
-      if (candle) this.emit("candle", candle);
+      if (candle) {
+        this.markLiveQuote(candle.to);
+        this.emit("candle", candle);
+      }
       return;
     }
     if (event === "history/load" || event === "candles") ingestHistory(payload);
