@@ -3,7 +3,7 @@ const EventEmitter=require('events');
 class IQOptionBridgeTransport extends EventEmitter{
  constructor({bridge,staleMs=15000}={}){super();if(!bridge)throw new Error('BRIDGE_REQUIRED');this.bridge=bridge;this.staleMs=staleMs;this.connected=false;this.assets=[];this.unsubs=[]}
  async connect(){const health=await this.bridge.health();if(!health||health.source!=='IQ_OPTION')throw new Error('INVALID_IQ_OPTION_BRIDGE');
-const configured=(process.env.MOTOR_V2_ASSETS||'EURUSD,GBPUSD,USDJPY,EURJPY,EURGBP,AUDUSD,EURUSD-OTC,GBPUSD-OTC,USDJPY-OTC,EURJPY-OTC,EURGBP-OTC,BTCUSD,ETHUSD').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
+const configured=(process.env.MOTOR_V2_ASSETS||'EURUSD,GBPUSD,USDJPY,EURJPY,EURGBP,AUDUSD,BTCUSD,ETHUSD,EURUSD-OTC,GBPUSD-OTC,USDJPY-OTC,EURJPY-OTC,EURGBP-OTC,BTCUSD-OTC,ETHUSD-OTC').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
 this.assets=configured.map(symbol=>({symbol,available:true,market:symbol.endsWith('-OTC')?'OTC':'REGULAR',assetClass:/^(BTC|ETH|LTC|XRP)/.test(symbol)?'CRYPTO':'FOREX',timeframes:['M1','M5']}));
 this.connected=true;return true}
  async listAssets(){if(!this.connected)throw new Error('BRIDGE_NOT_CONNECTED');return this.assets}
