@@ -2,7 +2,10 @@
 const EventEmitter=require('events');
 class IQOptionBridgeTransport extends EventEmitter{
  constructor({bridge,staleMs=15000}={}){super();if(!bridge)throw new Error('BRIDGE_REQUIRED');this.bridge=bridge;this.staleMs=staleMs;this.connected=false;this.assets=[];this.unsubs=[]}
- async connect(){const health=await this.bridge.health();if(!health||health.source!=='IQ_OPTION')throw new Error('INVALID_IQ_OPTION_BRIDGE');this.assets=await this.bridge.listAssets();this.connected=true;return true}
+ async connect(){const health=await this.bridge.health();if(!health||health.source!=='IQ_OPTION')throw new Error('INVALID_IQ_OPTION_BRIDGE');
+const configured=(process.env.MOTOR_V2_ASSETS||'EURUSD,GBPUSD,USDJPY,EURJPY,EURGBP,AUDUSD,EURUSD-OTC,GBPUSD-OTC,USDJPY-OTC,EURJPY-OTC,EURGBP-OTC,BTCUSD,ETHUSD').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
+this.assets=configured.map(symbol=>({symbol,available:true,market:symbol.endsWith('-OTC')?'OTC':'REGULAR',assetClass:/^(BTC|ETH|LTC|XRP)/.test(symbol)?'CRYPTO':'FOREX',timeframes:['M1','M5']}));
+this.connected=true;return true}
  async listAssets(){if(!this.connected)throw new Error('BRIDGE_NOT_CONNECTED');return this.assets}
  subscribeCandles({symbol,timeframe,onCandle}){if(!this.connected)throw new Error('BRIDGE_NOT_CONNECTED');const tf=String(timeframe).toUpperCase(),seconds=tf==='M5'?300:60;const unsub=this.bridge.subscribe({symbol,timeframe:tf},raw=>{const c=normalize(raw);const now=Date.now();if(!c.closed)return;if(now-c.t>seconds*1000+this.staleMs)return;onCandle(c)});if(typeof unsub==='function')this.unsubs.push(unsub);return unsub}
  async disconnect(){for(const f of this.unsubs.splice(0))try{f()}catch(_){}if(this.bridge.disconnect)await this.bridge.disconnect();this.connected=false}
