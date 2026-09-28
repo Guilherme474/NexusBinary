@@ -48,6 +48,24 @@ assert.deepEqual([...new Set(study.candidates.map(x=>x.expiryMinutes))],[1,2,3])
 assert(study.candidates.some(x=>x.strategy==='range_support_reversal'));
 assert(study.candidates.some(x=>x.strategy==='swing_rejection'));
 assert(study.candidates.some(x=>x.strategy==='swing_turn_confirm'));
+assert(study.candidates.some(x=>x.strategy==='green_red_micro_down_30'));
+assert(study.candidates.every(x=>x.holdout==='SEALED'||x.status==='INSUFFICIENT_TRAIN'));
+const micro=Array.from({length:100},(_,i)=>({t:1700000000000+i*60000,o:1,h:1.0005,l:.9995,
+  c:i===59||i%4===0&&i!==60?1.0001:.9999,v:1}));
+const microRows=buildRows(micro, {symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'});
+const microSignal=microRows.find(x=>x.i===60);
+assert(microSignal.candlePattern30.red>microSignal.candlePattern30.green);
+const microArgs={cs:micro,rows:[microSignal],start:60,end:80,horizon:1,strategy:'green_red_micro_down_30',config:{lookback:30},step:60000};
+micro[61].c=1.001;micro[62].c=.999;
+assert.equal(evaluateWindow(microArgs).g1Wins,1);
+assert.equal(Object.values(evaluateWindow({...microArgs,profile:true}).trainProfile.byRedMargin).reduce((n,b)=>n+b.signals,0),1);
+assert.equal(evaluateWindow({...microArgs,strategy:'green_red_baseline'}).g1Wins,1);
+const futureMicro=micro.map((c,i)=>i>=61?{...c,o:1,h:1.002,l:.998,c:1.0015}:c);
+assert.deepEqual(buildRows(futureMicro,{symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'}).find(x=>x.i===60),microSignal);
+const tied=micro.map((c,i)=>i>=31&&i<=60?{...c,c:i===59||i%2===1?1.0001:.9999}:c);
+assert.equal(evaluateWindow({...microArgs,rows:[buildRows(tied,{symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'}).find(x=>x.i===60)]}).signals,0);
+const gapMicro=micro.map((c,i)=>i===45?{...c,t:c.t+1000}:c);
+assert.equal(buildRows(gapMicro,{symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'}).find(x=>x.i===60).candlePattern30,null);
 const meta={symbol:'EURAUD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'};
 const known=buildRows(series.slice(0,120),meta).at(-1);
 const futureChanged=series.slice(0,160).map((c,i)=>i>=120?{...c,o:2,h:3,l:1,c:2.5}:c);
@@ -62,5 +80,9 @@ assert(study.candidates.every(x=>x.status==='INSUFFICIENT_TRAIN'||x.holdout==='S
     async history({count,end}){calls++;return complete.filter(x=>x.t/1000+60<=end).slice(-count)}};
   const fetched=await collectHistory({transport,symbol:'EURUSD-OTC',timeframe:'M1',count:1200,pageSize:600});
   assert.equal(fetched.length,1200);assert(calls>=2);
+  const cutoff=Math.floor(complete[1599].t/1000);
+  const older=await collectHistory({transport,symbol:'EURUSD-OTC',timeframe:'M1',count:1200,pageSize:600,endTime:cutoff});
+  assert.equal(older.length,1200);
+  assert(older.at(-1).t+60000<=cutoff*1000);
   console.log('research and pagination ok');
 })().catch(error=>{console.error(error);process.exitCode=1});

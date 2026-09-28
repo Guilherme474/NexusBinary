@@ -3,10 +3,11 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const stepOf=tf=>tf==='M5'?300000:60000;
 
 // Requests are sequential: the unofficial IQ websocket bridge cannot safely multiplex get_candles.
-async function collectHistory({transport,symbol,timeframe,count=6000,onProgress=()=>{},pageSize=800,maxRetries=2}){
+async function collectHistory({transport,symbol,timeframe,count=6000,endTime,onProgress=()=>{},pageSize=800,maxRetries=2}){
   if(!['M1','M5'].includes(timeframe))throw new Error('UNSUPPORTED_TIMEFRAME');
+  if(endTime!==undefined&&(!Number.isSafeInteger(endTime)||endTime<=0))throw new Error('INVALID_HISTORY_END_TIME');
   const target=Math.max(120,Math.min(12000,Math.floor(count)));
-  const unique=new Map();let end=Math.floor(Date.now()/1000),pages=0;
+  const unique=new Map();let end=Math.min(endTime??Infinity,Math.floor(Date.now()/1000)),pages=0;
   const maxPages=Math.ceil(target/pageSize)+2;
   while(unique.size<target&&pages<maxPages){
     const before=unique.size;

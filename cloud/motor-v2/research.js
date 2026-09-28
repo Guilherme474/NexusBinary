@@ -6,8 +6,10 @@ const {wilson}=require('./validation');
 const saoPauloHour=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',hour12:false});
 
 const TARGET=.85;
-const STRATEGIES=['range_rejection','range_wick','range_wick_stable','range_support_reversal','swing_rejection','swing_turn_confirm','structure_pa','momentum_confirm'];
+const STRATEGIES=['range_rejection','range_wick','range_wick_stable','range_support_reversal','swing_rejection','swing_turn_confirm','structure_pa','momentum_confirm','green_red_micro_down_30'];
 const CONFIGS={
+  // User-defined rule is frozen at 30 closed candles; no threshold search.
+  green_red_micro_down_30:[{lookback:30}],
   range_rejection:[{momentum:.35,pa:.70},{momentum:.45,pa:.75},{momentum:.55,pa:.80}],
   range_wick:[{momentum:.35,wick:.40},{momentum:.45,wick:.45},{momentum:.55,wick:.50}],
   range_wick_stable:[{momentum:.35,wick:.40,maxExpansion:1.15},{momentum:.45,wick:.45,maxExpansion:1.05},{momentum:.55,wick:.50,maxExpansion:.95}],
@@ -48,7 +50,14 @@ function buildRows(cs,meta){
     const atr=Math.max(1e-12,ranges.reduce((a,b)=>a+b,0)/ranges.length);
     const last=cs[i];
     const pivot=cs[i-1],older=cs.slice(i-10,i-1);
+    const last30=cs.slice(i-29,i+1);
+    const consecutive30=last30.every((c,k)=>k===0||c.t-last30[k-1].t===step);
+    const candlePattern30=consecutive30?{
+      previousGreen:pivot.c>pivot.o,currentRed:last.c<last.o,
+      green:last30.filter(c=>c.c>c.o).length,red:last30.filter(c=>c.c<c.o).length
+    }:null;
     rows.push({i,t:last.t,regime:out.regime?.name,quant:out.features.quantitative,pa:out.features.priceAction,structure:out.features.structure,seq,
+      candlePattern30,
       swingTurn:{topNear:(pivot.h-Math.max(...older.map(c=>c.h)))/atr,
         bottomNear:(Math.min(...older.map(c=>c.l))-pivot.l)/atr,
         topConfirm:(pivot.c-last.c)/atr,bottomConfirm:(last.c-pivot.c)/atr,
@@ -59,6 +68,11 @@ function buildRows(cs,meta){
   return rows;
 }
 function direction(row,strategy,cfg){
+  if(strategy==='green_red_micro_down_30'||strategy==='green_red_baseline'){
+    const p=row.candlePattern30;
+    return p?.previousGreen&&p.currentRed&&
+      (strategy==='green_red_baseline'||p.red>p.green)?'PUT':null;
+  }
   const {quant:q,pa:p,structure:s,seq:f}=row,dir=q.direction,samePA=p.direction===dir;
   if(!['CALL','PUT'].includes(dir))return null;
   if(strategy==='baseline')return row.regime==='RANGE'&&samePA?dir:null;
@@ -119,7 +133,10 @@ function leg(direction,entry,exit){
 }
 function evaluateWindow({cs,rows,start,end,horizon,strategy,config,step,profile=false}){
   const summary={signals:0,directWins:0,g1Wins:0,finalLosses:0,draws:0,skippedGap:0,skippedOverlap:0,skippedBoundary:0};
-  if(profile)summary.trainProfile={byHour:{},byExpansion:{},byStreak:{}};
+  if(profile){
+    summary.trainProfile={byHour:{},byExpansion:{},byStreak:{}};
+    if(strategy==='green_red_micro_down_30')summary.trainProfile.byRedMargin={};
+  }
   const record=(outcome,row)=>{
     summary[outcome]++;
     if(!profile)return;
@@ -129,6 +146,10 @@ function evaluateWindow({cs,rows,start,end,horizon,strategy,config,step,profile=
       byExpansion:row.seq.rangeExpansion<.9?'below_0.9':row.seq.rangeExpansion<=1.2?'0.9_to_1.2':'above_1.2',
       byStreak:streak<=1?'0_to_1':streak<=3?'2_to_3':'4_plus'
     };
+    if(strategy==='green_red_micro_down_30'){
+      const margin=row.candlePattern30.red-row.candlePattern30.green;
+      labels.byRedMargin=margin<=3?'1_to_3':margin<=7?'4_to_7':'8_plus';
+    }
     for(const [key,label] of Object.entries(labels)){
       const bucket=groups[key][label]??={signals:0,directWins:0,g1Wins:0,finalLosses:0,draws:0};
       bucket.signals++;bucket[outcome]++;
@@ -191,6 +212,8 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
   for(const horizon of horizons){
     const baselineWindows=windows.map(range=>test(range,horizon,'baseline',{}));
     const baseline=aggregate(baselineWindows);
+    const patternBaselineWindows=windows.map(range=>test(range,horizon,'green_red_baseline',{}));
+    const patternBaseline=aggregate(patternBaselineWindows);
     for(const strategy of STRATEGIES){
       const configs=CONFIGS[strategy];
       const ranked=configs.map(config=>({config,train:test([60,split.trainEnd],horizon,strategy,config)}))
@@ -206,14 +229,16 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
         tested:configs.length,train:chosen.train,validation,validationWindows,baseline,baselineWindows,
         trainProfile,status:validationPass?'VALIDATION_PASSED':'RESEARCH_ONLY',holdout:'SEALED'};
       if(validationPass){
-        // The final window is inspected only after the configuration passes predeclared validation gates.
-        const final=test([split.validationEnd,cs.length],horizon,strategy,chosen.config);
-        result.final=final;result.holdout='OPENED_ONCE';
-        result.status=final.signals>=150&&final.assertividade>=TARGET&&final.confidence95.low>=TARGET?'QUALIFIED_FOR_INDEPENDENT_REPLICATION':'FAILED_FINAL';
+        // A passing historical validation must wait for genuinely new, future candles.
+        result.status='AWAITING_INDEPENDENT_FUTURE_REPLICATION';
+      }
+      if(strategy==='green_red_micro_down_30'){
+        result.patternBaseline=patternBaseline;
+        result.patternBaselineWindows=patternBaselineWindows;
       }
       candidates.push(result);
     }
   }
-  return{...metadata,status:'OK',protocol:{train:'first 50%',validation:'next 30% in three chronological windows',holdout:'last 20% opened only after validation passes',minTrain:100,minValidation:500,minValidationWindow:75,minFinal:150,target:TARGET,overlap:'at most one cycle until G1 exit',draw:'direct draw counted as signal, never as WIN; G1 draw after first LOSS is final LOSS'},candidates};
+  return{...metadata,status:'OK',protocol:{train:'first 50%',validation:'next 30% in three chronological windows',holdout:'last 20% sealed; require separately collected future candles for independent final replication',minTrain:100,minValidation:500,minValidationWindow:75,minFinal:150,target:TARGET,overlap:'at most one cycle until G1 exit',draw:'direct draw counted as signal, never as WIN; G1 draw after first LOSS is final LOSS'},candidates};
 }
 module.exports={research,clean,leg,evaluateWindow,aggregate,buildRows};
