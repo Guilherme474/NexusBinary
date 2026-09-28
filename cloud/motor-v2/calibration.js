@@ -1,5 +1,5 @@
 'use strict';
-const {backtest,normalizeCandles}=require('./backtest');
+const {backtest}=require('./backtest');const {normalizeCandles}=require('./engine');
 function calibrate({candles,symbol,timeframe,market,assetClass,source='IQ_OPTION',trainRatio=.7,minSignals=12}){
  const cs=normalizeCandles(candles),cut=Math.max(120,Math.floor(cs.length*trainRatio)),train=cs.slice(0,cut),test=cs.slice(cut-60);
  const candidates=[];
