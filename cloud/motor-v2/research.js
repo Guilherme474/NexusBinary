@@ -3,15 +3,25 @@ const crypto=require('crypto');
 const {analyze,normalizeCandles}=require('./engine');
 const {sequenceFeatures}=require('./sequence-features');
 const {wilson}=require('./validation');
+const {m15Contexts,nearSwing}=require('./m15-swing');
 const saoPauloHour=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',hour12:false});
 
 const TARGET=.85;
-const STRATEGIES=['range_rejection','range_wick','range_wick_stable','range_support_reversal','structure_pa','momentum_confirm'];
+const STRATEGIES=['range_rejection','range_wick','range_wick_stable','range_support_reversal','m15_swing_reversal','range_support_m15','structure_pa','momentum_confirm'];
 const CONFIGS={
   range_rejection:[{momentum:.35,pa:.70},{momentum:.45,pa:.75},{momentum:.55,pa:.80}],
   range_wick:[{momentum:.35,wick:.40},{momentum:.45,wick:.45},{momentum:.55,wick:.50}],
   range_wick_stable:[{momentum:.35,wick:.40,maxExpansion:1.15},{momentum:.45,wick:.45,maxExpansion:1.05},{momentum:.55,wick:.50,maxExpansion:.95}],
   range_support_reversal:[{wick:.40,rsi:45,touch:.15,maxBreak:.40,edge:.60},{wick:.45,rsi:40,touch:.10,maxBreak:.25,edge:.65},{wick:.50,rsi:35,touch:.05,maxBreak:.15,edge:.70}],
+  m15_swing_reversal:[
+    {wick:.35,rsi:50,touch:.40,maxBreak:.40,edge:.55,clusterWidth:.30,minTouches:1},
+    {wick:.40,rsi:45,touch:.25,maxBreak:.25,edge:.60,clusterWidth:.25,minTouches:1},
+    {wick:.35,rsi:50,touch:.40,maxBreak:.40,edge:.55,clusterWidth:.30,minTouches:2}
+  ],
+  range_support_m15:[
+    {wick:.40,rsi:45,touch:.15,maxBreak:.40,edge:.60,m15Touch:.40,m15Break:.40,clusterWidth:.30,minTouches:1},
+    {wick:.45,rsi:40,touch:.10,maxBreak:.25,edge:.65,m15Touch:.25,m15Break:.25,clusterWidth:.25,minTouches:1}
+  ],
   structure_pa:[{structure:.60,pa:.60},{structure:.70,pa:.70}],
   momentum_confirm:[{ret:0,slope:0,body:.35,expansion:.9},{ret:.05,slope:.05,body:.40,expansion:1},{ret:.1,slope:.1,body:.50,expansion:1.1}]
 };
@@ -26,6 +36,7 @@ function clean(candles){
 }
 function buildRows(cs,meta){
   const step=meta.timeframe==='M5'?300000:60000,rows=[];
+  const m15=m15Contexts(cs,step);
   for(let i=60;i<cs.length;i++){
     // No calculation uses a future candle. Stale/gapped feature windows are discarded.
     if(cs[i].t-cs[i-60].t!==60*step)continue;
@@ -39,10 +50,22 @@ function buildRows(cs,meta){
     const atr=Math.max(1e-12,ranges.reduce((a,b)=>a+b,0)/ranges.length);
     const last=cs[i];
     rows.push({i,t:last.t,regime:out.regime?.name,quant:out.features.quantitative,pa:out.features.priceAction,structure:out.features.structure,seq,
+      low:last.l,high:last.h,close:last.c,availableAt:last.t+step,m15:m15[i],
       supportDistance:(last.l-support)/atr,resistanceDistance:(resistance-last.h)/atr,
       priorMove:(cs[i-1].c-cs[i-4].c)/atr});
   }
   return rows;
+}
+function m15ReversalDirection(row,cfg){
+  const {m15,pa:p,quant:q,seq:f}=row;
+  if(!m15||m15.closedAt>row.availableAt)return null;
+  const touch=cfg.m15Touch??cfg.touch,maxBreak=cfg.m15Break??cfg.maxBreak;
+  const zone={touch,maxBreak,clusterWidth:cfg.clusterWidth,minTouches:cfg.minTouches};
+  if(p.direction==='CALL'&&f.lowerWick>=cfg.wick&&f.closePos>=cfg.edge&&q.rsi<=cfg.rsi&&
+    row.priorMove<0&&nearSwing(m15.supports,row.low,row.close,m15.atr,zone,true))return'CALL';
+  if(p.direction==='PUT'&&f.upperWick>=cfg.wick&&f.closePos<=1-cfg.edge&&q.rsi>=100-cfg.rsi&&
+    row.priorMove>0&&nearSwing(m15.resistances,row.high,row.close,m15.atr,zone,false))return'PUT';
+  return null;
 }
 function direction(row,strategy,cfg){
   const {quant:q,pa:p,structure:s,seq:f}=row,dir=q.direction,samePA=p.direction===dir;
@@ -69,6 +92,11 @@ function direction(row,strategy,cfg){
       q.rsi>=100-cfg.rsi&&row.priorMove>0&&row.resistanceDistance<=cfg.touch&&
       row.resistanceDistance>=-cfg.maxBreak)return'PUT';
     return null;
+  }
+  if(strategy==='m15_swing_reversal')return m15ReversalDirection(row,cfg);
+  if(strategy==='range_support_m15'){
+    const local=direction(row,'range_support_reversal',cfg);
+    return local&&m15ReversalDirection(row,cfg)===local?local:null;
   }
   if(strategy==='structure_pa')return s.direction===dir&&samePA&&s.strength>=cfg.structure&&p.strength>=cfg.pa?dir:null;
   if(strategy==='momentum_confirm'){
