@@ -27,7 +27,19 @@ class PythonIQBridge extends EventEmitter {
         while((index=buffer.indexOf('\n'))>=0){
           const line=buffer.slice(0,index);buffer=buffer.slice(index+1);
           if(!line.trim())continue;
-          try{const message=JSON.parse(line);if(message.type==='ready')ready();else this.route(message)}
+          try{
+            const message=JSON.parse(line);
+            if(message.type==='ready')ready();
+            else if(message.type==='auth_error'){
+              const kind=String(message.errorClass||'Error').replace(/[^A-Za-z0-9_]/g,'').slice(0,60);
+              let detail=String(message.message||'').replace(/[\r\n]+/g,' ').slice(0,120);
+              for(const secret of [this.env.IQ_PASSWORD,this.env.IQ_OPTION_PASSWORD,this.env.IQ_IDENTIFIER,this.env.IQ_OPTION_EMAIL]){
+                if(secret)detail=detail.split(String(secret)).join('[REDACTED]');
+              }
+              detail=detail.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,'[EMAIL]');
+              fail(new Error('IQ_BRIDGE_AUTH_'+kind+(detail?': '+detail:'')));
+            }else this.route(message);
+          }
           catch(e){this.emit('bridge-error',{message:'IQ_BRIDGE_BAD_JSON: '+e.message})}
         }
       });
