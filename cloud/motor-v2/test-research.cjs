@@ -20,10 +20,20 @@ const overlapping=evaluateWindow({...args,rows:[row(60),row(61)]});
 assert.equal(overlapping.signals,1);
 candles[62].t+=60000;
 assert.equal(evaluateWindow(args).skippedGap,1);
+candles[62].t=candles[61].t+60000;
+candles[61].c=11;
+const reversal={...row(60),quant:{direction:'PUT',momentum:.5,rsi:30},pa:{direction:'CALL',strength:.8},
+  seq:{...row(60).seq,lowerWick:.6,closePos:.8},supportDistance:.05,priorMove:-1};
+const reversalConfig={wick:.4,rsi:45,touch:.15,maxBreak:.4,edge:.6};
+assert.equal(evaluateWindow({...args,rows:[reversal],strategy:'range_support_reversal',config:reversalConfig}).directWins,1);
+assert.equal(evaluateWindow({...args,rows:[{...reversal,supportDistance:-.8}],strategy:'range_support_reversal',config:reversalConfig}).signals,0);
+assert.equal(evaluateWindow({...args,rows:[{...row(60),seq:{...row(60).seq,rangeExpansion:1.3}}],strategy:'range_wick_stable',
+  config:{momentum:.35,wick:.4,maxExpansion:1.05}}).signals,0);
 const series=Array.from({length:1600},(_,i)=>({t:1700000000000+i*60000,o:1+i*.00001,h:1.001+i*.00001,l:.999+i*.00001,c:1.00001+i*.00001}));
 const study=research({candles:series,symbol:'EURUSD-OTC',timeframe:'M1'});
 assert.equal(study.status,'OK');
 assert.deepEqual([...new Set(study.candidates.map(x=>x.expiryMinutes))],[1,2,3]);
+assert(study.candidates.some(x=>x.strategy==='range_support_reversal'));
 const m5=research({candles:series.map((c,i)=>({...c,t:1700000000000+i*300000})),symbol:'EURUSD-OTC',timeframe:'M5'});
 assert.deepEqual([...new Set(m5.candidates.map(x=>x.expiryMinutes))],[5,10,15]);
 assert(study.candidates.every(x=>x.status==='INSUFFICIENT_TRAIN'||x.holdout==='SEALED'||x.holdout==='OPENED_ONCE'));

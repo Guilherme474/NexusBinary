@@ -5,10 +5,12 @@ const {sequenceFeatures}=require('./sequence-features');
 const {wilson}=require('./validation');
 
 const TARGET=.85;
-const STRATEGIES=['range_rejection','range_wick','structure_pa','momentum_confirm'];
+const STRATEGIES=['range_rejection','range_wick','range_wick_stable','range_support_reversal','structure_pa','momentum_confirm'];
 const CONFIGS={
   range_rejection:[{momentum:.35,pa:.70},{momentum:.45,pa:.75},{momentum:.55,pa:.80}],
   range_wick:[{momentum:.35,wick:.40},{momentum:.45,wick:.45},{momentum:.55,wick:.50}],
+  range_wick_stable:[{momentum:.35,wick:.40,maxExpansion:1.15},{momentum:.45,wick:.45,maxExpansion:1.05},{momentum:.55,wick:.50,maxExpansion:.95}],
+  range_support_reversal:[{wick:.40,rsi:45,touch:.15,maxBreak:.40,edge:.60},{wick:.45,rsi:40,touch:.10,maxBreak:.25,edge:.65},{wick:.50,rsi:35,touch:.05,maxBreak:.15,edge:.70}],
   structure_pa:[{structure:.60,pa:.60},{structure:.70,pa:.70}],
   momentum_confirm:[{ret:0,slope:0,body:.35,expansion:.9},{ret:.05,slope:.05,body:.40,expansion:1},{ret:.1,slope:.1,body:.50,expansion:1.1}]
 };
@@ -30,7 +32,14 @@ function buildRows(cs,meta){
     const out=analyze({...meta,source:'IQ_OPTION',available:true,candles:prefix},{minScore:0,minAgreement:0});
     if(!out.features)continue;
     const seq=sequenceFeatures(prefix);
-    if(seq)rows.push({i,t:cs[i].t,regime:out.regime?.name,quant:out.features.quantitative,pa:out.features.priceAction,structure:out.features.structure,seq});
+    if(!seq)continue;
+    const prior=prefix.slice(-21,-1),support=Math.min(...prior.map(c=>c.l)),resistance=Math.max(...prior.map(c=>c.h));
+    const ranges=prefix.slice(-15).map(c=>c.h-c.l);
+    const atr=Math.max(1e-12,ranges.reduce((a,b)=>a+b,0)/ranges.length);
+    const last=cs[i];
+    rows.push({i,t:last.t,regime:out.regime?.name,quant:out.features.quantitative,pa:out.features.priceAction,structure:out.features.structure,seq,
+      supportDistance:(last.l-support)/atr,resistanceDistance:(resistance-last.h)/atr,
+      priorMove:(cs[i-1].c-cs[i-4].c)/atr});
   }
   return rows;
 }
@@ -43,6 +52,22 @@ function direction(row,strategy,cfg){
     const wick=dir==='CALL'?f.lowerWick:f.upperWick;
     const edge=dir==='CALL'?f.closePos>=.55:f.closePos<=.45;
     return row.regime==='RANGE'&&samePA&&p.strength>=.70&&q.momentum>=cfg.momentum&&wick>=cfg.wick&&edge?dir:null;
+  }
+  if(strategy==='range_wick_stable'){
+    const wick=dir==='CALL'?f.lowerWick:f.upperWick;
+    const edge=dir==='CALL'?f.closePos>=.55:f.closePos<=.45;
+    return row.regime==='RANGE'&&samePA&&p.strength>=.70&&q.momentum>=cfg.momentum&&
+      wick>=cfg.wick&&edge&&f.rangeExpansion<=cfg.maxExpansion?dir:null;
+  }
+  if(strategy==='range_support_reversal'){
+    if(!['RANGE','LOW_VOLATILITY'].includes(row.regime))return null;
+    if(p.direction==='CALL'&&f.lowerWick>=cfg.wick&&f.closePos>=cfg.edge&&
+      q.rsi<=cfg.rsi&&row.priorMove<0&&row.supportDistance<=cfg.touch&&
+      row.supportDistance>=-cfg.maxBreak)return'CALL';
+    if(p.direction==='PUT'&&f.upperWick>=cfg.wick&&f.closePos<=1-cfg.edge&&
+      q.rsi>=100-cfg.rsi&&row.priorMove>0&&row.resistanceDistance<=cfg.touch&&
+      row.resistanceDistance>=-cfg.maxBreak)return'PUT';
+    return null;
   }
   if(strategy==='structure_pa')return s.direction===dir&&samePA&&s.strength>=cfg.structure&&p.strength>=cfg.pa?dir:null;
   if(strategy==='momentum_confirm'){

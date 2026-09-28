@@ -18,6 +18,8 @@ A meta atual é 85% de ciclos vencedores, contando DRAW no denominador e nunca c
 
 O serviço coleta páginas históricas em série e encerra a sessão histórica antes de abrir a sessão LIVE/PAPER. A API `/api/research` mostra os candidatos, o hash dos candles, perdas, empates, baseline, três janelas OOS cronológicas e o status do holdout. A tela `/research` resume esses dados. Erros e lacunas da coleta são registrados; candles ausentes nunca criam DRAW.
 
+As regras experimentais também testam rejeição em suporte/resistência com pavio, RSI e movimento prévio contrário, além de rejeição com expansão limitada. Esses filtros usam apenas candles já fechados; suas combinações são escolhidas no treino. Reaproveitar os candles dos testes anteriores serve para comparar regras e não constitui uma nova validação independente.
+
 Cada combinação de ativo, timeframe, expiração e estratégia seleciona parâmetros somente nos primeiros 50% dos candles. Os 30% seguintes são divididos em três janelas de validação. São necessários pelo menos 500 sinais OOS, 75 em cada janela, assertividade e limite inferior Wilson 95% de pelo menos 85% no agregado e pelo menos 80% observado em cada janela. O bloco final de 20% só é aberto quando esses critérios são cumpridos, exigindo pelo menos 150 sinais, 85% observado e limite inferior 85%. A validação evita ciclos simultâneos no mesmo ativo. Mesmo quando essa etapa passa, a configuração precisa de uma replicação futura independente antes de qualquer alegação de robustez ou integração.
 
 85% é objetivo experimental, não garantia. Resultados anteriores obtidos ao examinar várias estratégias e janelas não constituem uma confirmação independente.
