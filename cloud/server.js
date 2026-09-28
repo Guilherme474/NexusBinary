@@ -3892,9 +3892,31 @@ function scan(boundary, { allowEntry = true } = {}) {
   // M1 permanece 100% inalterado. O M5 continua usando exatamente
   // os mesmos filtros, score, par, timing, mercado e recuperação;
   // somente a direção final do sinal M5 é invertida (CALL <-> PUT).
+  // M1 OTC: não força mais entrada apenas porque existe algum par executável.
+  // Exige um candidato minimamente limpo para reduzir operações que dependem de G1.
+  // M1 REGULAR e todo o M5 permanecem inalterados.
+  const isM1OtcProfile = strategyTimeframe() === "M1" && currentEnginePrefs().marketMode === "OTC";
+  const m1OtcQualityEligible = o => {
+    if (!o || o.isOtc !== true) return false;
+    const confidence = Number(o.confidence) || 0;
+    const edge = Number(o.edge) || 0;
+    const rank = Number(o.precisionRank) || 0;
+    const regime = Number(o.regimeStrength) || 0;
+    const risk = Number(o.reversalRisk) || 0;
+    if (o.dataFresh === false || o.regimeOk === false || o.reversalBlocked === true) return false;
+    if (o.trendAligned !== true) return false;
+    if (confidence < 82 || edge < 16 || rank < 62 || regime < 0.12) return false;
+    if (risk > 4) return false;
+    return true;
+  };
+
+  const m1OtcSelectable = isM1OtcProfile
+    ? selectable.filter(m1OtcQualityEligible)
+    : selectable;
+
   const best = strategyTimeframe() === "M5"
     ? directInverseCandidate(selectable[0])
-    : (selectable[0] || null);
+    : (m1OtcSelectable[0] || null);
   if (!best) {
     latestScan = {
       ...scanState,
