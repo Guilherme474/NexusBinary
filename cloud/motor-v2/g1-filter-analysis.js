@@ -1,0 +1,12 @@
+'use strict';
+const {analyze,normalizeCandles}=require('./engine');const {sequenceFeatures}=require('./sequence-features');
+function result(cs,i,dir){const e=cs[i].c,x1=cs[i+1]?.c,x2=cs[i+2]?.c;if(x1==null||x2==null)return null;const win=x1!==e&&((x1>e&&dir==='CALL')||(x1<e&&dir==='PUT'));if(win)return'WIN_DIRECT';if(x1===e)return'DRAW';const g1=x2!==x1&&((x2>x1&&dir==='CALL')||(x2<x1&&dir==='PUT'));return g1?'WIN_G1':x2===x1?'DRAW':'LOSS'}
+function base(out){const f=out.features||{},q=f.quantitative||{},p=f.priceAction||{};if(out.regime?.name!=='RANGE'||!['CALL','PUT'].includes(q.direction)||p.direction!==q.direction||Number(p.strength||0)<.7||Number(q.momentum||0)<.35)return null;return q.direction}
+function evaluateG1Filters({candles,symbol,timeframe,market,assetClass,source='IQ_OPTION',trainRatio=.7,minTrainCycles=30}){
+ const cs=normalizeCandles(candles),cut=Math.max(120,Math.floor(cs.length*trainRatio)),rows=[];const configs=[];
+ for(const momentum of [.35,.45,.55,.65])for(const pa of [.7,.75,.8])for(const body of [.15,.3,.45])for(const expansion of [.7,.9,1.1])for(const closeEdge of [.5,.6,.7])configs.push({momentum,pa,body,expansion,closeEdge});
+ const cache=[];for(let i=60;i<cs.length-2;i++){const out=analyze({symbol,timeframe,market,assetClass,source,available:true,candles:cs.slice(0,i+1)},{minScore:0,minAgreement:0}),dir=base(out),seq=sequenceFeatures(cs.slice(0,i+1));if(!dir||!seq)continue;cache.push({i,out,dir,seq,res:result(cs,i,dir)})}
+ function score(cfg,train){let w=0,l=0,d=0,n=0;for(const x of cache){if((x.i<cut)!==train)continue;const q=x.out.features.quantitative,p=x.out.features.priceAction,s=x.seq;if(q.momentum<cfg.momentum||p.strength<cfg.pa||Math.abs(s.bodyNorm)<cfg.body||s.rangeExpansion<cfg.expansion)continue;const edge=x.dir==='CALL'?s.closePos>=cfg.closeEdge:s.closePos<=1-cfg.closeEdge;if(!edge)continue;n++;if(x.res==='WIN_DIRECT'||x.res==='WIN_G1')w++;else if(x.res==='LOSS')l++;else d++}return{signals:n,wins:w,losses:l,draws:d,accuracy:w+l?w/(w+l):null}}
+ for(const cfg of configs){const tr=score(cfg,true);if(tr.wins+tr.losses<minTrainCycles||tr.accuracy==null)continue;rows.push({cfg,train:tr})}
+ rows.sort((a,b)=>(b.train.accuracy-a.train.accuracy)||((b.train.wins+b.train.losses)-(a.train.wins+a.train.losses)));const chosen=rows[0];if(!chosen)return{status:'NO_CONFIG'};return{status:'OK',chosen:{config:chosen.cfg,...chosen.train},oos:score(chosen.cfg,false),tested:configs.length}}
+module.exports={evaluateG1Filters};
