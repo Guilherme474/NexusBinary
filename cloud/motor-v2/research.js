@@ -3,24 +3,23 @@ const crypto=require('crypto');
 const {analyze,normalizeCandles}=require('./engine');
 const {sequenceFeatures}=require('./sequence-features');
 const {wilson}=require('./validation');
-const {m15Contexts,nearSwing}=require('./m15-swing');
 const saoPauloHour=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',hour12:false});
 
 const TARGET=.85;
-const STRATEGIES=['range_rejection','range_wick','range_wick_stable','range_support_reversal','m15_swing_reversal','range_support_m15','structure_pa','momentum_confirm'];
+const STRATEGIES=['range_rejection','range_wick','range_wick_stable','range_support_reversal','swing_rejection','swing_turn_confirm','structure_pa','momentum_confirm'];
 const CONFIGS={
   range_rejection:[{momentum:.35,pa:.70},{momentum:.45,pa:.75},{momentum:.55,pa:.80}],
   range_wick:[{momentum:.35,wick:.40},{momentum:.45,wick:.45},{momentum:.55,wick:.50}],
   range_wick_stable:[{momentum:.35,wick:.40,maxExpansion:1.15},{momentum:.45,wick:.45,maxExpansion:1.05},{momentum:.55,wick:.50,maxExpansion:.95}],
   range_support_reversal:[{wick:.40,rsi:45,touch:.15,maxBreak:.40,edge:.60},{wick:.45,rsi:40,touch:.10,maxBreak:.25,edge:.65},{wick:.50,rsi:35,touch:.05,maxBreak:.15,edge:.70}],
-  m15_swing_reversal:[
-    {wick:.35,rsi:50,touch:.40,maxBreak:.40,edge:.55,clusterWidth:.30,minTouches:1},
-    {wick:.40,rsi:45,touch:.25,maxBreak:.25,edge:.60,clusterWidth:.25,minTouches:1},
-    {wick:.35,rsi:50,touch:.40,maxBreak:.40,edge:.55,clusterWidth:.30,minTouches:2}
+  swing_rejection:[
+    {wick:.30,rsi:50,near:.25,maxBreak:.55,edge:.55,move:.20},
+    {wick:.40,rsi:55,near:.15,maxBreak:.40,edge:.65,move:.40},
+    {wick:.50,rsi:60,near:.05,maxBreak:.30,edge:.70,move:.60}
   ],
-  range_support_m15:[
-    {wick:.40,rsi:45,touch:.15,maxBreak:.40,edge:.60,m15Touch:.40,m15Break:.40,clusterWidth:.30,minTouches:1},
-    {wick:.45,rsi:40,touch:.10,maxBreak:.25,edge:.65,m15Touch:.25,m15Break:.25,clusterWidth:.25,minTouches:1}
+  swing_turn_confirm:[
+    {near:.25,maxBreak:.30,edge:.55,move:.25,confirm:.15},
+    {near:.15,maxBreak:.20,edge:.60,move:.45,confirm:.25}
   ],
   structure_pa:[{structure:.60,pa:.60},{structure:.70,pa:.70}],
   momentum_confirm:[{ret:0,slope:0,body:.35,expansion:.9},{ret:.05,slope:.05,body:.40,expansion:1},{ret:.1,slope:.1,body:.50,expansion:1.1}]
@@ -36,7 +35,6 @@ function clean(candles){
 }
 function buildRows(cs,meta){
   const step=meta.timeframe==='M5'?300000:60000,rows=[];
-  const m15=m15Contexts(cs,step);
   for(let i=60;i<cs.length;i++){
     // No calculation uses a future candle. Stale/gapped feature windows are discarded.
     if(cs[i].t-cs[i-60].t!==60*step)continue;
@@ -49,23 +47,16 @@ function buildRows(cs,meta){
     const ranges=prefix.slice(-15).map(c=>c.h-c.l);
     const atr=Math.max(1e-12,ranges.reduce((a,b)=>a+b,0)/ranges.length);
     const last=cs[i];
+    const pivot=cs[i-1],older=cs.slice(i-10,i-1);
     rows.push({i,t:last.t,regime:out.regime?.name,quant:out.features.quantitative,pa:out.features.priceAction,structure:out.features.structure,seq,
-      low:last.l,high:last.h,close:last.c,availableAt:last.t+step,m15:m15[i],
+      swingTurn:{topNear:(pivot.h-Math.max(...older.map(c=>c.h)))/atr,
+        bottomNear:(Math.min(...older.map(c=>c.l))-pivot.l)/atr,
+        topConfirm:(pivot.c-last.c)/atr,bottomConfirm:(last.c-pivot.c)/atr,
+        topBreak:(last.h-pivot.h)/atr,bottomBreak:(pivot.l-last.l)/atr},
       supportDistance:(last.l-support)/atr,resistanceDistance:(resistance-last.h)/atr,
       priorMove:(cs[i-1].c-cs[i-4].c)/atr});
   }
   return rows;
-}
-function m15ReversalDirection(row,cfg){
-  const {m15,pa:p,quant:q,seq:f}=row;
-  if(!m15||m15.closedAt>row.availableAt)return null;
-  const touch=cfg.m15Touch??cfg.touch,maxBreak=cfg.m15Break??cfg.maxBreak;
-  const zone={touch,maxBreak,clusterWidth:cfg.clusterWidth,minTouches:cfg.minTouches};
-  if(p.direction==='CALL'&&f.lowerWick>=cfg.wick&&f.closePos>=cfg.edge&&q.rsi<=cfg.rsi&&
-    row.priorMove<0&&nearSwing(m15.supports,row.low,row.close,m15.atr,zone,true))return'CALL';
-  if(p.direction==='PUT'&&f.upperWick>=cfg.wick&&f.closePos<=1-cfg.edge&&q.rsi>=100-cfg.rsi&&
-    row.priorMove>0&&nearSwing(m15.resistances,row.high,row.close,m15.atr,zone,false))return'PUT';
-  return null;
 }
 function direction(row,strategy,cfg){
   const {quant:q,pa:p,structure:s,seq:f}=row,dir=q.direction,samePA=p.direction===dir;
@@ -93,10 +84,25 @@ function direction(row,strategy,cfg){
       row.resistanceDistance>=-cfg.maxBreak)return'PUT';
     return null;
   }
-  if(strategy==='m15_swing_reversal')return m15ReversalDirection(row,cfg);
-  if(strategy==='range_support_m15'){
-    const local=direction(row,'range_support_reversal',cfg);
-    return local&&m15ReversalDirection(row,cfg)===local?local:null;
+  if(strategy==='swing_rejection'){
+    if(p.direction==='CALL'&&f.lowerWick>=cfg.wick&&f.closePos>=cfg.edge&&
+      q.rsi<=100-cfg.rsi&&row.priorMove<=-cfg.move&&
+      row.supportDistance<=cfg.near&&row.supportDistance>=-cfg.maxBreak)return'CALL';
+    if(p.direction==='PUT'&&f.upperWick>=cfg.wick&&f.closePos<=1-cfg.edge&&
+      q.rsi>=cfg.rsi&&row.priorMove>=cfg.move&&
+      row.resistanceDistance<=cfg.near&&row.resistanceDistance>=-cfg.maxBreak)return'PUT';
+    return null;
+  }
+  if(strategy==='swing_turn_confirm'){
+    const turn=row.swingTurn;
+    if(!turn)return null;
+    if(p.direction==='CALL'&&f.closePos>=cfg.edge&&row.priorMove<=-cfg.move&&
+      turn.bottomNear>=-cfg.near&&turn.bottomConfirm>=cfg.confirm&&
+      turn.bottomBreak<=cfg.maxBreak)return'CALL';
+    if(p.direction==='PUT'&&f.closePos<=1-cfg.edge&&row.priorMove>=cfg.move&&
+      turn.topNear>=-cfg.near&&turn.topConfirm>=cfg.confirm&&
+      turn.topBreak<=cfg.maxBreak)return'PUT';
+    return null;
   }
   if(strategy==='structure_pa')return s.direction===dir&&samePA&&s.strength>=cfg.structure&&p.strength>=cfg.pa?dir:null;
   if(strategy==='momentum_confirm'){
@@ -210,4 +216,4 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
   }
   return{...metadata,status:'OK',protocol:{train:'first 50%',validation:'next 30% in three chronological windows',holdout:'last 20% opened only after validation passes',minTrain:100,minValidation:500,minValidationWindow:75,minFinal:150,target:TARGET,overlap:'at most one cycle until G1 exit',draw:'direct draw counted as signal, never as WIN; G1 draw after first LOSS is final LOSS'},candidates};
 }
-module.exports={research,clean,leg,evaluateWindow,aggregate};
+module.exports={research,clean,leg,evaluateWindow,aggregate,buildRows};

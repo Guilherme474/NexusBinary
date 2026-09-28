@@ -1,9 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {evaluateWindow,research}=require('./research');
+const {evaluateWindow,research,buildRows}=require('./research');
 const {collectHistory}=require('./history-collector');
 const {simulateG1}=require('./gale-analysis');
-const {aggregateM15,m15Contexts,nearSwing,M15}=require('./m15-swing');
 const candles=Array.from({length:120},(_,i)=>({t:1700000000000+i*60000,o:10,h:11,l:9,c:10,v:1}));
 const row=i=>({i,t:candles[i].t,regime:'RANGE',quant:{direction:'CALL',momentum:.6},pa:{direction:'CALL',strength:.8},structure:{direction:'CALL',strength:.8},seq:{lowerWick:.5,upperWick:0,closePos:.8,ret3:1,emaSlope:1,rangeExpansion:1.2,bodyNorm:.5}});
 const args={cs:candles,rows:[row(60)],start:60,end:75,horizon:1,strategy:'range_rejection',config:{pa:.7,momentum:.35},step:60000};
@@ -33,41 +32,26 @@ assert.equal(evaluateWindow({...args,rows:[reversal],strategy:'range_support_rev
 assert.equal(evaluateWindow({...args,rows:[{...reversal,supportDistance:-.8}],strategy:'range_support_reversal',config:reversalConfig}).signals,0);
 assert.equal(evaluateWindow({...args,rows:[{...row(60),seq:{...row(60).seq,rangeExpansion:1.3}}],strategy:'range_wick_stable',
   config:{momentum:.35,wick:.4,maxExpansion:1.05}}).signals,0);
-const m15Config={wick:.35,rsi:50,touch:.4,maxBreak:.4,edge:.55,clusterWidth:.3,minTouches:1};
-const m15Row={...reversal,low:9.9,high:10.3,close:10.1,availableAt:candles[60].t+60000,
-  m15:{closedAt:candles[60].t,atr:1,supports:[{price:9.8}],resistances:[]}};
-assert.equal(evaluateWindow({...args,rows:[m15Row],strategy:'m15_swing_reversal',config:m15Config}).directWins,1);
-assert.equal(evaluateWindow({...args,rows:[{...m15Row,m15:{...m15Row.m15,closedAt:m15Row.availableAt+1}}],
-  strategy:'m15_swing_reversal',config:m15Config}).signals,0);
-assert.equal(evaluateWindow({...args,rows:[{...m15Row,supportDistance:.05}],strategy:'range_support_m15',
-  config:{...reversalConfig,m15Touch:.4,m15Break:.4,clusterWidth:.3,minTouches:1}}).directWins,1);
-assert.equal(nearSwing([{price:9.8}],9.9,10.1,1,{...m15Config,minTouches:2},true),false);
-const m15Base=Math.floor(1700000000000/M15)*M15;
-const lowBars=step=>Array.from({length:30},(_,j)=>Array.from({length:M15/step},(_,k)=>({
-  t:m15Base+j*M15+k*step,o:11,h:12,l:j===18?9:10,c:11
-}))).flat();
-const lowM5=lowBars(300000),highM15=aggregateM15(lowM5,300000);
-assert.equal(highM15.length,30);
-const contextM5=m15Contexts(lowM5,300000);
-assert.equal(contextM5[19*3+2].supports.some(x=>x.price===9),false); // Right bar 2 has not closed.
-assert.equal(contextM5[20*3+1].supports.some(x=>x.price===9),false);
-assert.equal(contextM5[20*3+2].supports.some(x=>x.price===9),true);
-assert(contextM5[20*3+2].supports.every(x=>x.confirmedAt<=lowM5[20*3+2].t+300000));
-const modifiedFuture=lowM5.map((c,k)=>k>=21*3?{...c,l:8,h:14}:c);
-assert.deepEqual(m15Contexts(modifiedFuture,300000)[20*3+2],contextM5[20*3+2]);
-const missingBar=lowM5.filter((_,k)=>k!==20*3+1);
-assert.equal(aggregateM15(missingBar,300000).length,29);
-assert.equal(m15Contexts(missingBar,300000)[20*3+1].supports.some(x=>x.price===9),false);
-const contextM1=m15Contexts(lowBars(60000),60000);
-assert.equal(contextM1[20*15+13].supports.some(x=>x.price===9),false);
-assert.equal(contextM1[20*15+14].supports.some(x=>x.price===9),true);
+const swingConfig={wick:.3,rsi:50,near:.25,maxBreak:.55,edge:.55,move:.2};
+assert.equal(evaluateWindow({...args,rows:[reversal],strategy:'swing_rejection',config:swingConfig}).directWins,1);
+assert.equal(evaluateWindow({...args,rows:[{...reversal,supportDistance:-1}],strategy:'swing_rejection',
+  config:swingConfig}).signals,0);
+const turned={...reversal,swingTurn:{bottomNear:0,bottomConfirm:.3,bottomBreak:-.1}};
+const turnConfig={near:.25,maxBreak:.3,edge:.55,move:.25,confirm:.15};
+assert.equal(evaluateWindow({...args,rows:[turned],strategy:'swing_turn_confirm',config:turnConfig}).directWins,1);
+assert.equal(evaluateWindow({...args,rows:[{...turned,swingTurn:{...turned.swingTurn,bottomConfirm:-.1}}],
+  strategy:'swing_turn_confirm',config:turnConfig}).signals,0);
 const series=Array.from({length:1600},(_,i)=>({t:1700000000000+i*60000,o:1+i*.00001,h:1.001+i*.00001,l:.999+i*.00001,c:1.00001+i*.00001}));
 const study=research({candles:series,symbol:'EURUSD-OTC',timeframe:'M1'});
 assert.equal(study.status,'OK');
 assert.deepEqual([...new Set(study.candidates.map(x=>x.expiryMinutes))],[1,2,3]);
 assert(study.candidates.some(x=>x.strategy==='range_support_reversal'));
-assert(study.candidates.some(x=>x.strategy==='m15_swing_reversal'));
-assert(study.candidates.some(x=>x.strategy==='range_support_m15'));
+assert(study.candidates.some(x=>x.strategy==='swing_rejection'));
+assert(study.candidates.some(x=>x.strategy==='swing_turn_confirm'));
+const meta={symbol:'EURAUD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'};
+const known=buildRows(series.slice(0,120),meta).at(-1);
+const futureChanged=series.slice(0,160).map((c,i)=>i>=120?{...c,o:2,h:3,l:1,c:2.5}:c);
+assert.deepEqual(buildRows(futureChanged,meta).find(x=>x.i===119),known);
 const m5=research({candles:series.map((c,i)=>({...c,t:1700000000000+i*300000})),symbol:'EURUSD-OTC',timeframe:'M5'});
 assert.deepEqual([...new Set(m5.candidates.map(x=>x.expiryMinutes))],[5,10,15]);
 assert(study.candidates.every(x=>x.status==='INSUFFICIENT_TRAIN'||x.holdout==='SEALED'||x.holdout==='OPENED_ONCE'));
