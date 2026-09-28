@@ -1,14 +1,87 @@
 'use strict';
-const {spawn}=require('child_process');const EventEmitter=require('events');
-class PythonIQBridge extends EventEmitter{
- constructor({python=process.env.PYTHON_BIN||'python3',script=require('path').join(__dirname,'iq-option-python','bridge.py'),env=process.env}={}){super();this.python=python;this.script=script;this.env=env;this.proc=null;this.pendingAssets=[];this.pendingHistory=new Map();this.setMaxListeners(100)}
- async health(){if(!this.proc)await this.connect();return{source:'IQ_OPTION',connected:Boolean(this.proc&&!this.proc.killed)}}
- async connect(){if(this.proc)return;this.proc=spawn(this.python,[this.script],{env:this.env,stdio:['pipe','pipe','pipe']});let buf='';this.proc.stdout.on('data',d=>{buf+=d.toString();let i;while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(!line.trim())continue;try{this.route(JSON.parse(line))}catch(e){this.emit('error',e)}}});this.proc.stderr.on('data',d=>this.emit('stderr',d.toString()));this.proc.on('exit',code=>{this.proc=null;this.emit('exit',code)})}
- route(m){if(m.type==='assets'){const p=this.pendingAssets.shift();if(p)p.resolve(m.items||[]);return}if(m.type==='history'){const k=m.symbol+':'+m.timeframe,p=this.pendingHistory.get(k);if(p){this.pendingHistory.delete(k);p.resolve(m.items||[])}return}if(m.type==='candle'){this.emit('candle',m);return}if(m.type==='stream_started'){this.emit('stream-started',m);return}if(m.type==='stream_empty'){this.emit('stream-empty',m);return}if(m.type==='error'){const p=this.pendingAssets.shift();if(p)p.reject(new Error(m.message||'IQ_BRIDGE_ERROR'));this.emit('bridge-error',m)}}
- send(m){if(!this.proc)throw new Error('IQ_BRIDGE_NOT_RUNNING');this.proc.stdin.write(JSON.stringify(m)+'\n')}
- async listAssets(){await this.connect();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('IQ_ASSETS_TIMEOUT')),20000);this.pendingAssets.push({resolve:x=>{clearTimeout(timer);resolve(x)},reject});this.send({cmd:'assets'})})}
- async history({symbol,timeframe,count=120}){await this.connect();const k=symbol+':'+timeframe;return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.pendingHistory.delete(k);reject(new Error('IQ_HISTORY_TIMEOUT'))},20000);this.pendingHistory.set(k,{resolve:x=>{clearTimeout(timer);resolve(x)},reject});this.send({cmd:'history',symbol,timeframe,count})})}
- subscribe({symbol,timeframe},cb){const fn=m=>{if(m.symbol===symbol&&m.timeframe===timeframe)cb({...m,candle:m.candle})};this.on('candle',fn);this.send({cmd:'subscribe',symbol,timeframe});return()=>this.off('candle',fn)}
- async disconnect(){if(this.proc){this.proc.kill('SIGTERM');this.proc=null}}
+const {spawn}=require('child_process');
+const EventEmitter=require('events');
+const path=require('path');
+
+class PythonIQBridge extends EventEmitter {
+  constructor({python=process.env.PYTHON_BIN||'python3',script=path.join(__dirname,'iq-option-python','bridge.py'),env=process.env,timeoutMs=30000}={}) {
+    super();
+    this.python=python;this.script=script;this.env=env;this.timeoutMs=timeoutMs;
+    this.proc=null;this.starting=null;this.pending=new Map();this.sequence=0;
+    this.setMaxListeners(100);
+  }
+  async health(){await this.connect();return {source:'IQ_OPTION',connected:Boolean(this.proc&&!this.proc.killed)}}
+  async connect(){
+    if(this.starting)return this.starting;
+    if(this.proc&&!this.proc.killed)return;
+    const proc=spawn(this.python,[this.script],{env:this.env,stdio:['pipe','pipe','pipe']});
+    this.proc=proc;
+    this.starting=new Promise((resolve,reject)=>{
+      let settled=false,buffer='';
+      const timer=setTimeout(()=>{fail(new Error('IQ_BRIDGE_READY_TIMEOUT'));proc.kill('SIGKILL')},this.timeoutMs);
+      const ready=()=>{if(!settled){settled=true;clearTimeout(timer);resolve()}};
+      const fail=e=>{if(!settled){settled=true;clearTimeout(timer);reject(e)}};
+      proc.stdout.on('data',chunk=>{
+        buffer+=chunk.toString();
+        let index;
+        while((index=buffer.indexOf('\n'))>=0){
+          const line=buffer.slice(0,index);buffer=buffer.slice(index+1);
+          if(!line.trim())continue;
+          try{const message=JSON.parse(line);if(message.type==='ready')ready();else this.route(message)}
+          catch(e){this.emit('bridge-error',{message:'IQ_BRIDGE_BAD_JSON: '+e.message})}
+        }
+      });
+      proc.stderr.on('data',chunk=>this.emit('stderr',chunk.toString()));
+      proc.on('error',fail);
+      proc.on('exit',(code,signal)=>{
+        if(this.proc===proc)this.proc=null;
+        const error=new Error('IQ_BRIDGE_EXIT_'+(code??signal));
+        fail(error);
+        for(const pending of this.pending.values()){clearTimeout(pending.timer);pending.reject(error)}
+        this.pending.clear();
+        this.emit('exit',code);
+      });
+    }).finally(()=>{this.starting=null});
+    return this.starting;
+  }
+  route(m){
+    if(m.type==='candle'){this.emit('candle',m);return}
+    if(m.type==='stream_started'){this.emit('stream-started',m);return}
+    if(m.type==='stream_empty'){this.emit('stream-empty',m);return}
+    const pending=this.pending.get(String(m.requestId));
+    if(pending&&(m.type===pending.type||m.type==='error')){
+      this.pending.delete(String(m.requestId));clearTimeout(pending.timer);
+      if(m.type==='error')pending.reject(new Error(m.message||'IQ_BRIDGE_ERROR'));
+      else pending.resolve(m.type==='assets'?m.items||[]:m.items||[]);
+    }
+    if(m.type==='error')this.emit('bridge-error',m);
+  }
+  async request(cmd,fields={},timeoutMs=this.timeoutMs){
+    await this.connect();
+    const id=String(++this.sequence),type=cmd==='assets'?'assets':'history';
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>{
+        this.pending.delete(id);
+        reject(new Error(cmd==='history'?'IQ_HISTORY_TIMEOUT':'IQ_ASSETS_TIMEOUT'));
+        this.disconnect();
+      },timeoutMs);
+      this.pending.set(id,{type,resolve,reject,timer});
+      try{this.proc.stdin.write(JSON.stringify({cmd,...fields,requestId:id})+'\n')}
+      catch(e){clearTimeout(timer);this.pending.delete(id);reject(e)}
+    });
+  }
+  listAssets(){return this.request('assets')}
+  history({symbol,timeframe,count=120,end}){return this.request('history',{symbol,timeframe,count,end})}
+  subscribe({symbol,timeframe},cb){
+    const fn=m=>{if(m.symbol===symbol&&m.timeframe===timeframe)cb(m)};
+    this.on('candle',fn);
+    if(!this.proc)throw new Error('IQ_BRIDGE_NOT_RUNNING');
+    this.proc.stdin.write(JSON.stringify({cmd:'subscribe',symbol,timeframe})+'\n');
+    return()=>this.off('candle',fn);
+  }
+  async disconnect(){
+    const proc=this.proc;
+    if(proc){this.proc=null;proc.kill('SIGTERM')}
+  }
 }
 module.exports={PythonIQBridge};

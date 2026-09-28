@@ -7,7 +7,7 @@ const configured=(process.env.MOTOR_V2_ASSETS||'EURUSD,GBPUSD,USDJPY,EURJPY,EURG
 this.assets=configured.map(symbol=>({symbol,available:true,market:symbol.endsWith('-OTC')?'OTC':'REGULAR',assetClass:/^(BTC|ETH|LTC|XRP)/.test(symbol)?'CRYPTO':'FOREX',timeframes:['M1','M5']}));
 this.connected=true;return true}
  async listAssets(){if(!this.connected)throw new Error('BRIDGE_NOT_CONNECTED');return this.assets}
- async history({symbol,timeframe,count=120}){if(!this.connected)throw new Error('BRIDGE_NOT_CONNECTED');return this.bridge.history({symbol,timeframe,count})}
+ async history({symbol,timeframe,count=120,end}){if(!this.connected)throw new Error('BRIDGE_NOT_CONNECTED');return this.bridge.history({symbol,timeframe,count,end})}
  subscribeCandles({symbol,timeframe,onCandle}){if(!this.connected)throw new Error('BRIDGE_NOT_CONNECTED');const tf=String(timeframe).toUpperCase(),seconds=tf==='M5'?300:60;const unsub=this.bridge.subscribe({symbol,timeframe:tf},raw=>{const c=normalize(raw);const now=Date.now();if(!c.closed)return;if(now-c.t>seconds*1000+this.staleMs)return;onCandle(c)});if(typeof unsub==='function')this.unsubs.push(unsub);return unsub}
  async disconnect(){for(const f of this.unsubs.splice(0))try{f()}catch(_){}if(this.bridge.disconnect)await this.bridge.disconnect();this.connected=false}
 }

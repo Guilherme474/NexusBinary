@@ -13,8 +13,14 @@ Motor independente para pesquisa e validação. Não está ligado ao fluxo de si
 8. Ensemble: Trend, Reversal, Breakout, Range e Crypto; mínimo de 3 votos concordantes.
 9. Validação: backtest e walk-forward, mantendo DRAW separado de WIN/LOSS.
 
-## Regra de validação
-80% é meta experimental, não garantia. O V2 só deve ser considerado para integração após volume amostral suficiente, desempenho out-of-sample/walk-forward e paper trading. Não ajustar o teste para fabricar 80%.
+## Pesquisa OTC com G1 (2026-09)
+A meta atual é 85% de ciclos vencedores, contando DRAW no denominador e nunca como WIN. No máximo um G1. M1 compara expirações de 1, 2 e 3 minutos; M5 usa expiração de 5 minutos. O branch e o serviço motor-v2-iq-paper são experimentais, separados da produção.
+
+O serviço coleta páginas históricas em série e encerra a sessão histórica antes de abrir a sessão LIVE/PAPER. A API `/api/research` mostra os candidatos, o hash dos candles, perdas, empates, baseline, três janelas OOS cronológicas e o status do holdout. A tela `/research` resume esses dados. Erros e lacunas da coleta são registrados; candles ausentes nunca criam DRAW.
+
+Cada combinação de ativo, timeframe, expiração e estratégia seleciona parâmetros somente nos primeiros 50% dos candles. Os 30% seguintes são divididos em três janelas de validação. São necessários pelo menos 500 sinais OOS, 75 em cada janela, assertividade e limite inferior Wilson 95% de pelo menos 85% no agregado e pelo menos 80% observado em cada janela. O bloco final de 20% só é aberto quando esses critérios são cumpridos, exigindo pelo menos 150 sinais, 85% observado e limite inferior 85%. A validação evita ciclos simultâneos no mesmo ativo. Mesmo quando essa etapa passa, a configuração precisa de uma replicação futura independente antes de qualquer alegação de robustez ou integração.
+
+85% é objetivo experimental, não garantia. Resultados anteriores obtidos ao examinar várias estratégias e janelas não constituem uma confirmação independente.
 
 ## Uso
 engine.analyze({ symbol, timeframe, candles, higherTimeframes }) retorna CALL, PUT ou ABSTAIN, score, regime, votos e features.
@@ -27,11 +33,11 @@ O V2 agora possui CandleFeedAdapter, MotorV2Collector e DatasetStore. O adaptado
 
 Nenhum feed OTC foi inventado: o repositório de produção não contém uma fonte histórica OHLC/OTC reutilizável. A implementação concreta do feed deve ser conectada ao adapter somente quando houver uma fonte autorizada e verificável.
 
-## Critério experimental de qualificação
-validateDataset exige, por padrão:
+## Validador legado (sem G1)
+O antigo validateDataset exige, por padrão:
 - >= 500 decisões WIN/LOSS;
 - accuracy observada >= 80%;
 - limite inferior do intervalo de Wilson de 95% >= 80%;
 - todos os folds walk-forward >= 80%.
 
-Falhar em qualquer item => qualified=false. DRAW permanece separado e ABSTAIN é contabilizado na cobertura.
+Esse validador legado não qualifica candidatos OTC com G1. Para a pesquisa atual, valem os critérios de 85% descritos acima.

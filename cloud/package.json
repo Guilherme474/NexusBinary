@@ -6,8 +6,8 @@
   "scripts": {
     "start": "node -r ./admin-accounts.js -r ./trial-guard.js -r ./web-gateway.js -r ./ws-error-guard.js server.js",
     "test": "node test-server.cjs",
-    "test:motor-v2": "node motor-v2/test.cjs && node motor-v2/test-feed.cjs && node motor-v2/test-bridge.cjs",
-    "motor-v2:iq-paper": "node motor-v2/start-iq-paper.cjs"
+    "test:motor-v2": "node motor-v2/test.cjs && node motor-v2/test-feed.cjs && node motor-v2/test-bridge.cjs && node motor-v2/test-research.cjs",
+    "motor-v2:iq-paper": "node motor-v2/start-research-paper.cjs"
   },
   "engines": {
     "node": ">=20"

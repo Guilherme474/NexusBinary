@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import json,os,sys,time,threading
+import json,os,sys,time,threading,re
 from iqoptionapi.stable_api import IQ_Option
 
 EMAIL=os.getenv("IQ_IDENTIFIER") or os.getenv("IQ_OPTION_EMAIL","")
@@ -60,21 +60,24 @@ def stream(symbol,tf):
                     start=int(c.get("from",0)); end=start+size
                     if end>now or start==last: continue
                     last=start
-                    emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":"CRYPTO" if symbol in {x["symbol"] for x in list_assets() if x["assetClass"]=="CRYPTO"} else "FOREX","candle":{"t":start*1000,"o":c.get("open"),"h":c.get("max"),"l":c.get("min"),"c":c.get("close"),"v":c.get("volume",0),"closed":True}})
+                    emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":"CRYPTO" if re.match(r"^(BTC|ETH|LTC|XRP)",symbol.upper()) else "FOREX","candle":{"t":start*1000,"o":c.get("open"),"h":c.get("max"),"l":c.get("min"),"c":c.get("close"),"v":c.get("volume",0),"closed":True}})
             except Exception as e: emit({"type":"error","message":str(e)})
             time.sleep(0.5)
     threading.Thread(target=loop,daemon=True).start()
 
 emit({"type":"ready","source":"IQ_OPTION"})
 for line in sys.stdin:
+    m=None
     try:
         m=json.loads(line)
-        if m.get("cmd")=="assets": emit({"type":"assets","items":list_assets()})
+        if m.get("cmd")=="assets": emit({"type":"assets","requestId":m.get("requestId"),"items":list_assets()})
         elif m.get("cmd")=="subscribe": stream(m["symbol"],m["timeframe"])
         elif m.get("cmd")=="history":
-            symbol=m["symbol"]; tf=m["timeframe"]; size=60 if tf=="M1" else 300; count=min(int(m.get("count",120)),1000)
-            raw=iq.get_candles(symbol,size,count,time.time()) or []
-            items=[{"t":int(c.get("from",0))*1000,"o":c.get("open"),"h":c.get("max"),"l":c.get("min"),"c":c.get("close"),"v":c.get("volume",0),"closed":True} for c in raw]
-            emit({"type":"history","symbol":symbol,"timeframe":tf,"items":items})
+            symbol=m["symbol"]; tf=m["timeframe"]; size=60 if tf=="M1" else 300; count=max(1,min(int(m.get("count",120)),1000))
+            end=min(float(m.get("end") or time.time()),time.time())
+            raw=iq.get_candles(symbol,size,count,end) or []
+            now=time.time()
+            items=[{"t":int(c.get("from",0))*1000,"o":c.get("open"),"h":c.get("max"),"l":c.get("min"),"c":c.get("close"),"v":c.get("volume",0),"closed":True} for c in raw if int(c.get("from",0))+size<=now and int(c.get("from",0))+size<=end]
+            emit({"type":"history","symbol":symbol,"timeframe":tf,"requestId":m.get("requestId"),"items":items})
         elif m.get("cmd")=="ping": emit({"type":"pong","source":"IQ_OPTION"})
-    except Exception as e: emit({"type":"error","message":str(e)})
+    except Exception as e: emit({"type":"error","requestId":m.get("requestId") if isinstance(m,dict) else None,"message":str(e)})
