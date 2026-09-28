@@ -3910,13 +3910,31 @@ function scan(boundary, { allowEntry = true } = {}) {
     return true;
   };
 
-  const m1OtcSelectable = isM1OtcProfile
+  const isM1RegularProfile = strategyTimeframe() === "M1" && currentEnginePrefs().marketMode === "REGULAR";
+  const m1RegularQualityEligible = o => {
+    if (!o || o.isOtc === true) return false;
+    const confidence = Number(o.confidence) || 0;
+    const edge = Number(o.edge) || 0;
+    const rank = Number(o.precisionRank) || 0;
+    const regime = Number(o.regimeStrength) || 0;
+    const risk = Number(o.reversalRisk) || 0;
+    if (o.dataFresh === false || o.regimeOk === false || o.reversalBlocked === true) return false;
+    if (o.trendAligned !== true) return false;
+    // Mercado aberto recebe piso próprio, ligeiramente menos rígido que OTC.
+    if (confidence < 80 || edge < 14 || rank < 58 || regime < 0.10) return false;
+    if (risk > 4) return false;
+    return true;
+  };
+
+  const m1QualitySelectable = isM1OtcProfile
     ? selectable.filter(m1OtcQualityEligible)
-    : selectable;
+    : isM1RegularProfile
+      ? selectable.filter(m1RegularQualityEligible)
+      : selectable;
 
   const best = strategyTimeframe() === "M5"
     ? directInverseCandidate(selectable[0])
-    : (m1OtcSelectable[0] || null);
+    : (m1QualitySelectable[0] || null);
   if (!best) {
     latestScan = {
       ...scanState,
