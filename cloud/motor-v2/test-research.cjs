@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {evaluateWindow,research,buildRows}=require('./research');
+const {evaluateWindow,research,buildRows,chooseColorDirection}=require('./research');
+const {wilson}=require('./validation');
 const {collectHistory}=require('./history-collector');
 const {simulateG1}=require('./gale-analysis');
 const candles=Array.from({length:120},(_,i)=>({t:1700000000000+i*60000,o:10,h:11,l:9,c:10,v:1}));
@@ -51,6 +52,11 @@ assert(study.candidates.some(x=>x.strategy==='swing_turn_confirm'));
 assert(study.candidates.some(x=>x.strategy==='green_red_micro_down_30'));
 assert.deepEqual(study.candidates.filter(x=>x.strategy.startsWith('red_green_')).map(x=>x.expiryMinutes),[1,1]);
 assert.deepEqual(study.candidates.filter(x=>x.strategy==='green_red_micro_down_30').map(x=>x.expiryMinutes),[1]);
+assert.deepEqual(study.candidates.filter(x=>x.strategy==='color_context_auto').map(x=>x.expiryMinutes),[1]);
+const score=(wins,signals)=>({wins,signals,assertividade:wins/signals,confidence95:wilson(wins,signals)});
+assert.equal(chooseColorDirection('PUT',score(200,250),score(170,250)),'CALL');
+assert.equal(chooseColorDirection('PUT',score(180,250),score(178,250)),'PUT');
+assert.equal(chooseColorDirection('PUT',score(110,120),score(90,120)),null);
 assert(study.candidates.some(x=>x.strategy==='repeat_streak'));
 const auto=study.candidates.find(x=>x.strategy==='repeat_auto');
 assert(auto&&auto.train.signals>=200&&auto.holdout==='SEALED');
@@ -60,6 +66,8 @@ const sameAuto=changedStudy.candidates.find(x=>x.strategy==='repeat_auto');
 assert.deepEqual({h:auto.horizon,config:auto.config,train:auto.train},
   {h:sameAuto.horizon,config:sameAuto.config,train:sameAuto.train});
 assert.equal(auto.repeatBaseline.signals>=auto.validation.signals,true);
+assert.deepEqual(study.candidates.find(x=>x.strategy==='color_context_auto').trainDecisions,
+  changedStudy.candidates.find(x=>x.strategy==='color_context_auto').trainDecisions);
 assert(study.candidates.every(x=>x.holdout==='SEALED'||x.status==='INSUFFICIENT_TRAIN'));
 const micro=Array.from({length:100},(_,i)=>({t:1700000000000+i*60000,o:1,h:1.0005,l:.9995,
   c:i===59||i%4===0&&i!==60?1.0001:.9999,v:1}));
@@ -71,6 +79,10 @@ micro[61].c=1.001;micro[62].c=.999;
 assert.equal(evaluateWindow(microArgs).g1Wins,1);
 assert.equal(Object.values(evaluateWindow({...microArgs,profile:true}).trainProfile.byRedMargin).reduce((n,b)=>n+b.signals,0),1);
 assert.equal(evaluateWindow({...microArgs,strategy:'green_red_baseline'}).g1Wins,1);
+const dynamicSellPattern={...microArgs,strategy:'color_context_auto',config:{directions:{green_red_red_majority:'CALL'}}};
+assert.equal(evaluateWindow(dynamicSellPattern).directWins,1); // A green-red pattern may become CALL.
+assert.equal(Object.values(evaluateWindow({...dynamicSellPattern,profile:true}).trainProfile.byContext)
+  .reduce((n,b)=>n+b.signals,0),1);
 const futureMicro=micro.map((c,i)=>i>=61?{...c,o:1,h:1.002,l:.998,c:1.0015}:c);
 assert.deepEqual(buildRows(futureMicro,{symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'}).find(x=>x.i===60),microSignal);
 const tied=micro.map((c,i)=>i>=31&&i<=60?{...c,c:i===59||i%2===1?1.0001:.9999}:c);
@@ -94,6 +106,10 @@ assert.equal(evaluateWindow(redGreenArgs).draws,1);
 redGreen[61].c=1.0002;redGreen[61].o=1.0003;
 assert.equal(evaluateWindow(redGreenArgs).directWins,0); // Next open is the fill, not signal close.
 redGreen[61].o=1;
+redGreen[61].c=.9998;
+assert.equal(evaluateWindow({...redGreenArgs,strategy:'color_context_auto',
+  config:{directions:{red_green_green_majority:'PUT'}}}).directWins,1);
+redGreen[61].c=1.0002;
 const equalThirty=redGreen.map((c,i)=>i>=31&&i<=60?{...c,c:i%2===0?1.0001:.9999}:c);
 const equalRow=buildRows(equalThirty,redGreenMeta).find(x=>x.i===60);
 assert.equal(evaluateWindow({...redGreenArgs,rows:[equalRow]}).signals,0);
@@ -125,6 +141,7 @@ assert.deepEqual(buildRows(futureChanged,meta).find(x=>x.i===119),known);
 const m5=research({candles:series.map((c,i)=>({...c,t:1700000000000+i*300000})),symbol:'EURUSD-OTC',timeframe:'M5'});
 assert.deepEqual([...new Set(m5.candidates.map(x=>x.expiryMinutes))],[5,10,15]);
 assert(m5.candidates.every(x=>!x.strategy.startsWith('red_green_')));
+assert(m5.candidates.every(x=>x.strategy!=='color_context_auto'));
 assert(study.candidates.every(x=>x.status==='INSUFFICIENT_TRAIN'||x.holdout==='SEALED'||x.holdout==='OPENED_ONCE'));
 (async()=>{
   const complete=Array.from({length:1700},(_,i)=>({...series[i%series.length],t:(1700000000000+i*60000),closed:true}));
