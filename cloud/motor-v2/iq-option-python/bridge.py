@@ -58,7 +58,7 @@ def stream(symbol,tf):
                 now=int(time.time())
                 for c in vals:
                     start=int(c.get("from",0)); end=start+size
-                    if end>now or start==last: continue
+                    if end>now or (last is not None and start<=last): continue
                     last=start
                     emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":"CRYPTO" if re.match(r"^(BTC|ETH|LTC|XRP)",symbol.upper()) else "FOREX","candle":{"t":start*1000,"o":c.get("open"),"h":c.get("max"),"l":c.get("min"),"c":c.get("close"),"v":c.get("volume",0),"closed":True}})
             except Exception as e: emit({"type":"error","message":str(e)})
