@@ -210,8 +210,8 @@ function evaluateWindow({cs,rows,start,end,horizon,strategy,config,step,profile=
     const dir=direction(row,strategy,config);
     if(!dir)continue;
     summary.rawCandidates++;
-    if(row.score<(config.minScore??0.80)){summary.discardedScore++;continue}
-    if(row.agreement<(config.minAgreement??3)){summary.discardedAgreement++;continue}
+    if(Number.isFinite(config.scoreFloor)&&row.score<config.scoreFloor){summary.discardedScore++;continue}
+    if(Number.isFinite(config.minAgreement)&&row.agreement<config.minAgreement){summary.discardedAgreement++;continue}
     // Two full legs must fit inside the same temporal window, even on a direct WIN.
     if(i+2*horizon>=end){summary.skippedBoundary++;continue}
     if(i<nextAllowed){summary.skippedOverlap++;continue}
@@ -288,7 +288,9 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
       if((timeframe==='M5'&&strategy.startsWith('red_green_'))||
         (timeframe==='M1'&&horizon!==1&&
           (strategy.startsWith('red_green_')||strategy==='green_red_micro_down_30')))continue;
-      const configs=CONFIGS[strategy].flatMap(base=>[0.80,0.82,0.85,0.88,0.90].map(minScore=>({...base,minScore,minAgreement:3})));
+      // Engine score is not calibrated as a probability. Test modest score floors on TRAIN only,
+      // including no floor, so candidate selection cannot collapse to zero signals.
+      const configs=CONFIGS[strategy].flatMap(base=>[null,0.55,0.60,0.65,0.70].map(scoreFloor=>({...base,scoreFloor,minAgreement:2})));
       const ranked=configs.map(config=>({config,train:test([60,split.trainEnd],horizon,strategy,config)}))
         .filter(x=>x.train.signals>=60)
         .sort((a,b)=>b.train.confidence95.low-a.train.confidence95.low||b.train.signals-a.train.signals);
@@ -359,6 +361,6 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
         status:passesValidation(validation,validationWindows)?'AWAITING_INDEPENDENT_FUTURE_REPLICATION':'RESEARCH_ONLY',holdout:'SEALED'});
     }else candidates.push({strategy:'color_context_auto',horizon:1,expiryMinutes:1,status:'INSUFFICIENT_TRAIN',holdout:'SEALED',trainDecisions});
   }
-  return{...metadata,status:'OK',protocol:{train:'first 50%',validation:'next 30% in three chronological windows',holdout:'last 20% sealed; require separately collected future candles for independent final replication',colorReversalM1:'red then green CALL (also optional majority green in last 30) and green then red PUT (majority red in last 30); expiry one minute and G1 at one minute; fill at next open',adaptiveColorDirectionM1:'M1 one-minute plus one G1; four two-candle/30-candle contexts; choose CALL instead of PUT (or vice versa) only from train with minimum 150 cycles and a three-point conservative margin; no validation-tuned filters',repeatTiming:'2/3/4 same-color closed candles, select streak and expiry using only training; first leg and G1 fill at next open; no entry on doji or gaps',minTrain:60,minAutoTrain:200,minValidation:500,minValidationWindow:75,minFinal:150,target:TARGET,candidateSelection:'strategy candidate must also pass engine score threshold selected only on training from 0.80/0.82/0.85/0.88/0.90 and >=3 specialist agreements; validation never selects thresholds',overlap:'at most one cycle until G1 exit; M1 candidates spaced at least 3 minutes',draw:'direct draw counted as signal, never as WIN; G1 draw after first LOSS is final LOSS'},candidates};
+  return{...metadata,status:'OK',protocol:{train:'first 50%',validation:'next 30% in three chronological windows',holdout:'last 20% sealed; require separately collected future candles for independent final replication',colorReversalM1:'red then green CALL (also optional majority green in last 30) and green then red PUT (majority red in last 30); expiry one minute and G1 at one minute; fill at next open',adaptiveColorDirectionM1:'M1 one-minute plus one G1; four two-candle/30-candle contexts; choose CALL instead of PUT (or vice versa) only from train with minimum 150 cycles and a three-point conservative margin; no validation-tuned filters',repeatTiming:'2/3/4 same-color closed candles, select streak and expiry using only training; first leg and G1 fill at next open; no entry on doji or gaps',minTrain:60,minAutoTrain:200,minValidation:500,minValidationWindow:75,minFinal:150,target:TARGET,candidateSelection:'strategy candidate score floor is selected on training only from none/0.55/0.60/0.65/0.70 with >=2 specialist agreements; engine score is treated as a ranking feature, not a probability; validation never selects thresholds',overlap:'at most one cycle until G1 exit; M1 candidates spaced at least 3 minutes',draw:'direct draw counted as signal, never as WIN; G1 draw after first LOSS is final LOSS'},candidates};
 }
 module.exports={research,clean,leg,evaluateWindow,aggregate,buildRows,chooseColorDirection};
