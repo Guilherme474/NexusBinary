@@ -1,3 +1,15 @@
-'use strict';const assert=require('assert');const {normalize}=require('./iq-option-bridge-transport');const {ClosedCandleGate}=require('./closed-candle-gate');
+'use strict';const assert=require('assert');const {IQOptionBridgeTransport,normalize}=require('./iq-option-bridge-transport');const {ClosedCandleGate}=require('./closed-candle-gate');
 const c=normalize({from:1700000000,open:1,max:2,min:.5,close:1.5,volume:10,complete:true});assert.equal(c.t,1700000000000);assert.equal(c.closed,true);
-const g=new ClosedCandleGate(),e={symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',candle:c};assert(g.accept(e).ok);assert.equal(g.accept(e).reason,'DUPLICATE_CANDLE');console.log('bridge contract ok');
+const g=new ClosedCandleGate(),e={symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',candle:c};assert(g.accept(e).ok);assert.equal(g.accept(e).reason,'DUPLICATE_CANDLE');const received=[];
+const fakeBridge={subscribe(_request,callback){this.push=callback;return()=>{this.push=null}}};
+const transport=new IQOptionBridgeTransport({bridge:fakeBridge});
+transport.connected=true;
+transport.subscribeCandles({symbol:'EURUSD-OTC',timeframe:'M1',onCandle:candle=>received.push(candle)});
+const live={t:Date.now()-61000,o:1,h:1.2,l:.9,c:1.1,v:5,closed:true};
+fakeBridge.push({type:'candle',symbol:'EURUSD-OTC',timeframe:'M1',candle:live});
+assert.equal(received.length,1,'nested Python candle reaches the live feed');
+assert.equal(received[0].t,live.t);
+fakeBridge.push({type:'candle',candle:{...live,closed:false}});
+fakeBridge.push({type:'candle',candle:{...live,t:Date.now()-180000}});
+assert.equal(received.length,1,'open and stale candles are ignored');
+console.log('bridge contract ok');
