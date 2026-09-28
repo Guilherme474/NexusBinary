@@ -1612,7 +1612,7 @@ function loadState() {
           mg1: true
         };
       }
-      if (Array.isArray(raw.history)) history = raw.history.slice(0, HISTORY_RETENTION).map(sanitizeLegacyDraw);
+      if (Array.isArray(raw.history)) history = retainHistoryRows(raw.history.map(sanitizeLegacyDraw));
       if (raw.engines && typeof raw.engines === "object") {
         // Migra perfis antigos separados por recovery para um único motor por
         // timeframe + mercado. Se houver mais de um ativo legado, preserva o
@@ -1674,7 +1674,7 @@ function saveState() {
   syncActiveEngine();
   const payload = {
     config,
-    history: history.slice(0, HISTORY_RETENTION),
+    history: retainHistoryRows(history),
     engines,
     historyResetOperationId,
     savedAt: now()
@@ -1785,7 +1785,7 @@ function upsertCandleStore(store, asset, c, limit = 420) {
   list.sort((a, b) => a.from - b.from);
   // Keep exact candles needed by an unresolved operation, even after a long outage.
   const needed = new Set();
-  const pending = [operation,...Object.values(engines).flatMap(e=>[e.operation,e.queuedDirect])];
+  const pending = [operation,...Object.values(engines).flatMap(e=>[e.operation,e.queuedDirect]),...history.filter(row=>row.result==="PENDING"&&row.releasedAt)];
   for (const op of pending) for (const stage of [op?.direct,op?.g1,op?.g2]) {
     if (stage?.asset !== asset) continue;
     const duration = stage.timeframe === "M5" ? M5 : M1;
@@ -2385,7 +2385,7 @@ function tradeResult(direction, entry, exit) {
 
 // Settlement requires two exact, closed candles received after their closing time.
 // Merely seeing a later candle or reaching a timeout does not confirm a stale close.
-function confirmedStagePrices(stage) {
+function confirmedStagePrices(stage, exactOnly = false) {
   if (!stage) return null;
   const tf = String(stage.timeframe || strategyTimeframe()).toUpperCase();
   const duration = tf === "M5" ? M5 : M1;
@@ -2406,8 +2406,8 @@ function confirmedStagePrices(stage) {
       .sort((a,b) => Number(b.to) - Number(a.to))[0];
     return row || null;
   };
-  const entryCandle = reference || (!isOtc ? lastConfirmedCloseAt(entryAt) : null);
-  const resultCandle = result || (!isOtc ? lastConfirmedCloseAt(expiryAt) : null);
+  const entryCandle = reference || (!exactOnly && !isOtc ? lastConfirmedCloseAt(entryAt) : null);
+  const resultCandle = result || (!exactOnly && !isOtc ? lastConfirmedCloseAt(expiryAt) : null);
   const entry = finite(entryCandle?.close), exit = finite(resultCandle?.close);
   if (entry === null || exit === null || !["CALL","PUT"].includes(String(stage.direction).toUpperCase())) return null;
   if (Number(resultCandle?.to || 0) <= Number(entryCandle?.to || 0)) return null;
@@ -2433,18 +2433,9 @@ function waitForResultData(stage) {
   if (expiryAt > 0 && now() >= expiryAt + staleAfter) {
     const releasedId = operation.id;
     operation.awaitingData = true;
-    operation.reason = "stale_operation_released_without_result";
-    // Sem resultado confirmado, o sinal não deve permanecer no histórico/placar.
-    // Captura a chave antes de liberar a operação e remove o registro órfão.
-    const orphanDate = historyRowDateKey(operation);
-    const orphanId = String(operation.id || "");
-    if (orphanId) {
-      history = history.filter(row => String(row?.id || "") !== orphanId);
-      const archivedRows = readDailyHistory(orphanDate).filter(row => String(row?.id || "") !== orphanId);
-      const orphanFile = dailyHistoryFile(orphanDate);
-      if (archivedRows.length) writeDailyHistory(orphanDate, archivedRows);
-      else if (orphanFile && fs.existsSync(orphanFile)) fs.unlinkSync(orphanFile);
-    }
+    operation.reason = "stale_operation_released_pending_reconciliation";
+    operation.releasedAt = now();
+    recordOperation();
 
     if (tf === "M5") {
       lastSequenceEndAt = Math.max(Number(lastSequenceEndAt) || 0, expiryAt);
@@ -2472,6 +2463,13 @@ function waitForResultData(stage) {
   return false;
 }
 
+function retainHistoryRows(rows) {
+  const pending = rows.filter(row => row.result === "PENDING" && row.releasedAt && row.reason !== 'recovery_not_executed');
+  const ids = new Set(pending.map(row => row.id));
+  return [...pending,...rows.filter(row => !ids.has(row.id)).slice(0,HISTORY_RETENTION)]
+    .sort((a,b) => historyRowEpoch(b)-historyRowEpoch(a));
+}
+
 function recordOperationObject(op, { honorHistoryReset = false } = {}) {
   if (!op) return;
 
@@ -2492,6 +2490,8 @@ function recordOperationObject(op, { honorHistoryReset = false } = {}) {
     profileKey:op.profileKey || null,
     reason:op.reason || null,
     awaitingData:op.awaitingData || false,
+    releasedAt:op.releasedAt || null,
+    updatedAt:now(),
     asset: op.asset,
     direction: op.direction,
     market: op.market,
@@ -2521,7 +2521,7 @@ function recordOperationObject(op, { honorHistoryReset = false } = {}) {
     historyResetOperationId = null;
   }
 
-  history = history.slice(0, HISTORY_RETENTION);
+  history = retainHistoryRows(history);
   archiveHistoryRecord(rec);
   saveState();
 }
@@ -2565,6 +2565,7 @@ function recentPendingRowsForActiveProfile() {
     .filter(row =>
       row &&
       String(row.profileKey || "") === String(activeEngineKey) &&
+      !row.releasedAt &&
       String(row.result || "PENDING").toUpperCase() === "PENDING" &&
       !["FINALIZED","CANCELLED"].includes(String(row.status || "").toUpperCase()) &&
       Number(row.createdAt || row.direct?.generatedAt || row.direct?.entryAt || 0) >= cutoff &&
@@ -4450,6 +4451,23 @@ function scanEngineTick() {
 // ativo do motor. Corrige registros PENDING expirados usando os candles já
 // recebidos pelo Cloud. Isso evita que uma linha antiga permaneça "EM ANDAMENTO"
 // quando o motor já seguiu para outras operações.
+// Rate-limited requests target the original candle interval, including after restart.
+const deferredHistoryRequests = new Map();
+let lastDeferredHistoryRequestAt = 0;
+function requestDeferredStageHistory(row, stage, tf, asset) {
+  const t = now(), expiryAt = Number(stage?.expiryAt || 0);
+  if (!expiryAt || t < expiryAt || !connected || !ws || ws.readyState !== WebSocket.OPEN) return false;
+  const key = `${row.id}:${stage.entryAt}`;
+  if (t-lastDeferredHistoryRequestAt < 1000 || t-Number(deferredHistoryRequests.get(key)||0) < 15000) return false;
+  const activeId = Number(ASSET_TO_ID.get(asset) ?? market[asset]?.activeId);
+  if (!Number.isFinite(activeId)) return false;
+  if (deferredHistoryRequests.size > 2000) deferredHistoryRequests.clear();
+  deferredHistoryRequests.set(key,t);lastDeferredHistoryRequestAt=t;
+  send({name:"sendMessage",msg:{name:"get-candles",version:"2.0",body:{
+    active_id:activeId,size:tf === "M5" ? 300 : 60,to:Math.floor(expiryAt/1000)+1,count:4
+  }},request_id:`${tf === "M5" ? "hist5" : "hist"}-${activeId}-deferred-result-${t}`});
+  return true;
+}
 let lastHistoryReconcileAt = 0;
 function reconcileExpiredHistoryRows() {
   const t = now();
@@ -4468,19 +4486,7 @@ function reconcileExpiredHistoryRows() {
     const store = tf === 'M5' ? candlesM5 : candles;
     const asset = row.asset || row.direct?.asset;
     const rows = store[asset] || [];
-    if (!asset || !rows.length) {
-      // Registro órfão antigo: se já passou do mesmo limite de segurança usado
-      // pelo motor e não há candles para confirmar o resultado, remove em vez
-      // de deixá-lo eternamente "EM ANDAMENTO".
-      const stage = row.g2 || row.g1 || row.direct;
-      const expiryAt = Number(stage?.expiryAt || (Number(stage?.entryAt || 0) + duration));
-      const staleAfter = tf === "M5" ? STALE_OPERATION_RELEASE_M5_MS : STALE_OPERATION_RELEASE_M1_MS;
-      if (expiryAt > 0 && t >= expiryAt + staleAfter) {
-        row.__removeOrphan = true;
-        changed = true;
-      }
-      continue;
-    }
+    if (!asset) continue;
 
     const settleStage = (stage) => {
       if (!stage || String(stage.result || 'PENDING').toUpperCase() !== 'PENDING') return false;
@@ -4489,9 +4495,11 @@ function reconcileExpiredHistoryRows() {
       if (!entryAt || t < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
       const ref = rows.find(c => Number(c.from) === entryAt - duration);
       const out = rows.find(c => Number(c.from) === entryAt);
-      if (!ref || !out) return false;
-      const confirmed = confirmedStagePrices({...stage,timeframe:tf,asset,expiryAt});
-      if (!confirmed) return false;
+      const confirmed = ref && out && confirmedStagePrices({...stage,timeframe:tf,asset,expiryAt}, true);
+      if (!confirmed) {
+        requestDeferredStageHistory(row, stage, tf, asset);
+        return false;
+      }
       const {entry,exit} = confirmed;
       stage.entryPrice = entry;
       stage.referencePrice = entry;
@@ -4531,6 +4539,8 @@ function reconcileExpiredHistoryRows() {
     if (final) {
       row.result = final;
       row.status = 'FINALIZED';
+      row.awaitingData = false;
+      row.reason = 'confirmed_history_reconciliation';
       row.finalizedAt = Math.max(
         Number(row.g2?.resultTimestamp || 0),
         Number(row.g1?.resultTimestamp || 0),
@@ -4540,24 +4550,22 @@ function reconcileExpiredHistoryRows() {
       rowChanged = true;
     }
 
+    // Never invent a recovery entry which was not emitted before the release.
+    if (!final && row.releasedAt && d === 'LOSS' &&
+        ((rec !== 'NONE' && !row.g1) || (rec === 'G2' && g1 === 'LOSS' && !row.g2)) &&
+        row.reason !== 'recovery_not_executed') {
+      row.reason = 'recovery_not_executed';
+      row.awaitingData = false;
+      rowChanged = true;
+    }
     if (rowChanged) {
+      row.updatedAt = t;
       archiveHistoryRecord(row);
       changed = true;
     }
   }
 
   if (changed) {
-    const orphanIds = new Set(history.filter(row => row?.__removeOrphan).map(row => String(row.id)));
-    if (orphanIds.size) {
-      const affectedDates = new Set(history.filter(row => orphanIds.has(String(row?.id))).map(historyRowDateKey));
-      history = history.filter(row => !orphanIds.has(String(row?.id)));
-      for (const dateKey of affectedDates) {
-        const remaining = readDailyHistory(dateKey).filter(row => !orphanIds.has(String(row?.id)));
-        const file = dailyHistoryFile(dateKey);
-        if (remaining.length) writeDailyHistory(dateKey, remaining);
-        else if (file && fs.existsSync(file)) fs.unlinkSync(file);
-      }
-    }
     saveState();
   }
   return changed;
@@ -6329,3 +6337,4 @@ app.listen(PORT, () => {
     scheduleReconnect();
   });
 });
+
