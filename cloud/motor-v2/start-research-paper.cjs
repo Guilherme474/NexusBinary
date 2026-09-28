@@ -30,6 +30,7 @@ function wireBridge(bridge,label){
   const historical=new HistoricalValidator({transport:historyTransport});
   const liveBridge=new PythonIQBridge();
   wireBridge(liveBridge,'live');
+  liveBridge.on('stream-started',m=>console.log('[MOTOR_V2] STREAM_STARTED '+JSON.stringify({symbol:m.symbol,timeframe:m.timeframe,size:m.size,depth:m.depth})));
   liveBridge.on('stream-gap',m=>console.error('[MOTOR_V2] STREAM_GAP '+JSON.stringify({symbol:m.symbol,timeframe:m.timeframe,after:m.after,before:m.before,missing:m.missing})));
   const transport=new IQOptionBridgeTransport({bridge:liveBridge});
   const universe=new IQOptionUniverse(),feed=new IQOptionFeedAdapter({transport,universe});
