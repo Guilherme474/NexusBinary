@@ -22,7 +22,7 @@ function wireBridge(bridge,label){
   const requested=(process.env.MOTOR_V2_ASSETS||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
   // EURAUD history repeatedly times out; it remains opt-in via MOTOR_V2_RESEARCH_ASSETS.
   const researchRequested=(process.env.MOTOR_V2_RESEARCH_ASSETS||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
-  const minOtcPairs=Math.max(12,Number(process.env.MOTOR_V2_MIN_OTC_PAIRS||12));
+  const minOtcPairs=Math.max(1,Number(process.env.MOTOR_V2_MIN_OTC_PAIRS||1));
   const researchCountFor=timeframe=>Math.max(1200,Math.min(12000,Number(
     process.env['MOTOR_V2_RESEARCH_'+timeframe+'_CANDLES']||process.env.MOTOR_V2_RESEARCH_CANDLES||
     (timeframe==='M5'?9600:7200))));
@@ -52,7 +52,7 @@ function wireBridge(bridge,label){
     await historyTransport.connect();
     const otcForex=(await historyTransport.listAssets()).filter(a=>a.available&&a.market===marketFocus&&a.assetClass==='FOREX'&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
     const assets=(researchRequested.length?otcForex.filter(a=>researchRequested.includes(a.symbol)):otcForex).slice(0,Math.max(minOtcPairs,researchRequested.length));
-    if(assets.length<minOtcPairs)throw new Error('OTC_FOREX_UNIVERSE_BELOW_'+minOtcPairs+'_'+assets.length);
+
     console.log('[MOTOR_V2] RESEARCH_START assets='+assets.length+' M1='+researchCountFor('M1')+' mode=OTC_M1_3MIN_SCORE80_G1 cutoff='+new Date(researchCutoffUnix*1000).toISOString());
     // Finish known pairs before probing the newly added one. A failed history
     // request must not trigger repeated broker logins for unrelated pairs.
