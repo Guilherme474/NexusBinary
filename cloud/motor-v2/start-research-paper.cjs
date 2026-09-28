@@ -21,7 +21,8 @@ function wireBridge(bridge,label){
   const marketFocus='OTC';
   const requested=(process.env.MOTOR_V2_ASSETS||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
   // EURAUD history repeatedly times out; it remains opt-in via MOTOR_V2_RESEARCH_ASSETS.
-  const researchRequested=(process.env.MOTOR_V2_RESEARCH_ASSETS||'EURJPY-OTC,EURUSD-OTC,EURGBP-OTC,GBPUSD-OTC,USDJPY-OTC').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
+  const researchRequested=(process.env.MOTOR_V2_RESEARCH_ASSETS||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
+  const minOtcPairs=Math.max(12,Number(process.env.MOTOR_V2_MIN_OTC_PAIRS||12));
   const researchCountFor=timeframe=>Math.max(1200,Math.min(12000,Number(
     process.env['MOTOR_V2_RESEARCH_'+timeframe+'_CANDLES']||process.env.MOTOR_V2_RESEARCH_CANDLES||
     (timeframe==='M5'?9600:7200))));
@@ -49,13 +50,14 @@ function wireBridge(bridge,label){
   let historySessionFailed=false;
   try{
     await historyTransport.connect();
-    const assets=(await historyTransport.listAssets()).filter(a=>a.available&&a.market===marketFocus&&
-      (!requested.length||requested.includes(a.symbol))&&researchRequested.includes(a.symbol));
-    console.log('[MOTOR_V2] RESEARCH_START assets='+assets.length+' M5='+researchCountFor('M5')+' M1='+researchCountFor('M1')+' cutoff='+new Date(researchCutoffUnix*1000).toISOString());
+    const otcForex=(await historyTransport.listAssets()).filter(a=>a.available&&a.market===marketFocus&&a.assetClass==='FOREX'&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
+    const assets=(researchRequested.length?otcForex.filter(a=>researchRequested.includes(a.symbol)):otcForex).slice(0,Math.max(minOtcPairs,researchRequested.length));
+    if(assets.length<minOtcPairs)throw new Error('OTC_FOREX_UNIVERSE_BELOW_'+minOtcPairs+'_'+assets.length);
+    console.log('[MOTOR_V2] RESEARCH_START assets='+assets.length+' M1='+researchCountFor('M1')+' mode=OTC_M1_3MIN_SCORE80_G1 cutoff='+new Date(researchCutoffUnix*1000).toISOString());
     // Finish known pairs before probing the newly added one. A failed history
     // request must not trigger repeated broker logins for unrelated pairs.
     const ordered=[...assets].sort((a,b)=>(a.symbol==='EURAUD-OTC')-(b.symbol==='EURAUD-OTC'));
-    researchLoop:for(const asset of ordered)for(const timeframe of ['M5','M1']){
+    researchLoop:for(const asset of ordered)for(const timeframe of ['M1']){
       try{
         if(asset.symbol==='EURAUD-OTC'){
           const probe=await historyTransport.history({symbol:asset.symbol,timeframe,count:120,end:researchCutoffUnix});
@@ -88,10 +90,9 @@ function wireBridge(bridge,label){
   while(true){
     try{
       const discovered=await feed.connect();
-      const selected=discovered.filter(a=>a.available&&a.market===marketFocus&&
-        (!requested.length?researchRequested.includes(a.symbol):requested.includes(a.symbol))&&
-        (a.symbol!=='EURAUD-OTC'||verifiedEurAud.size===2));
-      for(const a of selected)for(const timeframe of a.timeframes){
+      const livePool=discovered.filter(a=>a.available&&a.market===marketFocus&&a.assetClass==='FOREX'&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
+      const selected=(researchRequested.length?livePool.filter(a=>researchRequested.includes(a.symbol)):livePool).slice(0,Math.max(minOtcPairs,researchRequested.length));
+      for(const a of selected)for(const timeframe of ['M1']){
         try{
           const history=await transport.history({symbol:a.symbol,timeframe,count:120});
           for(const candle of history)runtime.store.append({source:'IQ_OPTION',market:a.market,symbol:a.symbol,timeframe,assetClass:a.assetClass},candle);
