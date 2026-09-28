@@ -18,7 +18,11 @@ def normalize(c):
 
 async def main():
     client=AsyncIQOption(EMAIL,PASSWORD)
-    try:\n        await client.connect()\n    except Exception as e:\n        emit({"type":"auth_error","errorClass":type(e).__name__,"message":str(e),"repr":repr(e)})\n        return
+    try:
+        await client.connect()
+    except Exception as e:
+        emit({"type":"auth_error","errorClass":type(e).__name__,"message":str(e),"repr":repr(e)})
+        return
     emit({"type":"ready","source":"IQ_OPTION_ASYNC"})
     streams={}
     async def run_stream(symbol,tf):
