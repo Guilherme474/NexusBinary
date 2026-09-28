@@ -7,8 +7,17 @@ RECOVERY_GRACE_SECONDS=max(5,int(os.getenv("IQ_RECOVERY_GRACE_SECONDS","15")))
 
 EMAIL=os.getenv("IQ_IDENTIFIER") or os.getenv("IQ_OPTION_EMAIL","")
 PASSWORD=os.getenv("IQ_PASSWORD") or os.getenv("IQ_OPTION_PASSWORD","")
-if not EMAIL or not PASSWORD: raise SystemExit("IQ_IDENTIFIER/IQ_PASSWORD required")
-iq=IQ_Option(EMAIL,PASSWORD)
+SSID=os.getenv("IQ_SSID") or os.getenv("IQ_OPTION_SSID","")
+if not SSID and (not EMAIL or not PASSWORD): raise SystemExit("IQ_IDENTIFIER/IQ_PASSWORD or IQ_SSID required")
+# The current wrapper supports reusing an authenticated SSID. Prefer it when
+# supplied so Railway restarts do not repeatedly hit the credential-login path.
+try:
+    iq=IQ_Option(EMAIL or "ssid-session",PASSWORD or "",set_ssid=SSID or None)
+except TypeError:
+    iq=IQ_Option(EMAIL,PASSWORD)
+    if SSID and hasattr(iq,"set_session"):
+        try: iq.set_session(SSID)
+        except Exception: pass
 def connect_with_retry(attempts=6):
     last=None
     for n in range(attempts):
@@ -18,7 +27,10 @@ def connect_with_retry(attempts=6):
             last=reason
         except Exception as e:last=e
         time.sleep(min(30,2**n))
-    raise RuntimeError("IQ Option connect failed after retries: "+str(last))
+    # Preserve the broker's complete reason in one JSON line for diagnostics.
+    try: reason_text=json.dumps(last,separators=(",",":")) if isinstance(last,(dict,list)) else str(last)
+    except Exception: reason_text=repr(last)
+    raise RuntimeError("IQ Option connect failed after retries: "+reason_text)
 connect_with_retry()
 
 def market_of(symbol):
