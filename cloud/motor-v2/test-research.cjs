@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {evaluateWindow,research}=require('./research');
 const {collectHistory}=require('./history-collector');
+const {simulateG1}=require('./gale-analysis');
 const candles=Array.from({length:120},(_,i)=>({t:1700000000000+i*60000,o:10,h:11,l:9,c:10,v:1}));
 const row=i=>({i,t:candles[i].t,regime:'RANGE',quant:{direction:'CALL',momentum:.6},pa:{direction:'CALL',strength:.8},structure:{direction:'CALL',strength:.8},seq:{lowerWick:.5,upperWick:0,closePos:.8,ret3:1,emaSlope:1,rangeExpansion:1.2,bodyNorm:.5}});
 const args={cs:candles,rows:[row(60)],start:60,end:75,horizon:1,strategy:'range_rejection',config:{pa:.7,momentum:.35},step:60000};
@@ -9,6 +10,8 @@ candles[61].c=9;
 candles[62].c=9; // First loss, G1 draw: the cycle still has a loss.
 const result=evaluateWindow(args);
 assert.equal(result.signals,1);assert.equal(result.finalLosses,1);assert.equal(result.draws,0);assert.equal(result.assertividade,0);
+const legacy=simulateG1({candles,trades:[{t:candles[60].t,direction:'CALL'}]});
+assert.equal(legacy.finalLosses,1);assert.equal(legacy.draws,0);
 candles[61].c=10;
 assert.equal(evaluateWindow(args).draws,1); // First-leg draw cannot be a win.
 candles[61].c=9;candles[62].c=11;
@@ -21,6 +24,8 @@ const series=Array.from({length:1600},(_,i)=>({t:1700000000000+i*60000,o:1+i*.00
 const study=research({candles:series,symbol:'EURUSD-OTC',timeframe:'M1'});
 assert.equal(study.status,'OK');
 assert.deepEqual([...new Set(study.candidates.map(x=>x.expiryMinutes))],[1,2,3]);
+const m5=research({candles:series.map((c,i)=>({...c,t:1700000000000+i*300000})),symbol:'EURUSD-OTC',timeframe:'M5'});
+assert.deepEqual([...new Set(m5.candidates.map(x=>x.expiryMinutes))],[5,10,15]);
 assert(study.candidates.every(x=>x.status==='INSUFFICIENT_TRAIN'||x.holdout==='SEALED'||x.holdout==='OPENED_ONCE'));
 (async()=>{
   const complete=Array.from({length:1700},(_,i)=>({...series[i%series.length],t:(1700000000000+i*60000),closed:true}));

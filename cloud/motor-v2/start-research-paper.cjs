@@ -61,7 +61,7 @@ function wireBridge(bridge,label){
   while(true){
     try{
       const discovered=await feed.connect();
-      const selected=discovered.filter(a=>a.available&&a.market===marketFocus&&(!requested.length||requested.includes(a.symbol)));
+      const selected=discovered.filter(a=>a.available&&a.market===marketFocus&&(!requested.length?researchRequested.includes(a.symbol):requested.includes(a.symbol)));
       for(const a of selected)for(const timeframe of a.timeframes){
         try{
           const history=await transport.history({symbol:a.symbol,timeframe,count:120});

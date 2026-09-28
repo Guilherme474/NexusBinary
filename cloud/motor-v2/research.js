@@ -109,7 +109,7 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
     [split.trainEnd,split.trainEnd+width],
     [split.trainEnd+width,split.trainEnd+2*width],
     [split.trainEnd+2*width,split.validationEnd]
-  ],horizons=timeframe==='M1'?[1,2,3]:[1],candidates=[];
+  ],horizons=[1,2,3],candidates=[];
   const test=(range,h,strategy,config)=>evaluateWindow({cs,rows,start:range[0],end:range[1],horizon:h,strategy,config,step});
   for(const horizon of horizons){
     const baselineWindows=windows.map(range=>test(range,horizon,'baseline',{}));
