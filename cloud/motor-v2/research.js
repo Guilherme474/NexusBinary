@@ -3,6 +3,7 @@ const crypto=require('crypto');
 const {analyze,normalizeCandles}=require('./engine');
 const {sequenceFeatures}=require('./sequence-features');
 const {wilson}=require('./validation');
+const saoPauloHour=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',hour12:false});
 
 const TARGET=.85;
 const STRATEGIES=['range_rejection','range_wick','range_wick_stable','range_support_reversal','structure_pa','momentum_confirm'];
@@ -82,8 +83,23 @@ function leg(direction,entry,exit){
   if(exit===entry)return'DRAW';
   return ((exit>entry&&direction==='CALL')||(exit<entry&&direction==='PUT'))?'WIN':'LOSS';
 }
-function evaluateWindow({cs,rows,start,end,horizon,strategy,config,step}){
+function evaluateWindow({cs,rows,start,end,horizon,strategy,config,step,profile=false}){
   const summary={signals:0,directWins:0,g1Wins:0,finalLosses:0,draws:0,skippedGap:0,skippedOverlap:0,skippedBoundary:0};
+  if(profile)summary.trainProfile={byHour:{},byExpansion:{},byStreak:{}};
+  const record=(outcome,row)=>{
+    summary[outcome]++;
+    if(!profile)return;
+    const groups=summary.trainProfile,streak=Math.abs(row.seq.streak||0);
+    const labels={
+      byHour:saoPauloHour.format(new Date(row.t)),
+      byExpansion:row.seq.rangeExpansion<.9?'below_0.9':row.seq.rangeExpansion<=1.2?'0.9_to_1.2':'above_1.2',
+      byStreak:streak<=1?'0_to_1':streak<=3?'2_to_3':'4_plus'
+    };
+    for(const [key,label] of Object.entries(labels)){
+      const bucket=groups[key][label]??={signals:0,directWins:0,g1Wins:0,finalLosses:0,draws:0};
+      bucket.signals++;bucket[outcome]++;
+    }
+  };
   let nextAllowed=start;
   for(const row of rows){
     const i=row.i;
@@ -99,16 +115,18 @@ function evaluateWindow({cs,rows,start,end,horizon,strategy,config,step}){
     nextAllowed=i+2*horizon;
     summary.signals++;
     const first=leg(dir,cs[i].c,cs[i+horizon].c);
-    if(first==='WIN'){summary.directWins++;continue}
-    if(first==='DRAW'){summary.draws++;continue}
+    if(first==='WIN'){record('directWins',row);continue}
+    if(first==='DRAW'){record('draws',row);continue}
     const second=leg(dir,cs[i+horizon].c,cs[i+2*horizon].c);
-    if(second==='WIN')summary.g1Wins++;
+    if(second==='WIN')record('g1Wins',row);
     // A DRAW on G1 refunds only the second entry; the first entry was lost.
-    else summary.finalLosses++;
+    else record('finalLosses',row);
   }
   summary.wins=summary.directWins+summary.g1Wins;
   summary.assertividade=summary.signals?summary.wins/summary.signals:null;
   summary.confidence95=wilson(summary.wins,summary.signals);
+  if(profile)for(const groups of Object.values(summary.trainProfile))for(const bucket of Object.values(groups))
+    bucket.assertividade=(bucket.directWins+bucket.g1Wins)/bucket.signals;
   summary.start=new Date(cs[start].t).toISOString();
   summary.end=new Date(cs[end-1].t).toISOString();
   return summary;
@@ -135,7 +153,7 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
     [split.trainEnd+width,split.trainEnd+2*width],
     [split.trainEnd+2*width,split.validationEnd]
   ],horizons=[1,2,3],candidates=[];
-  const test=(range,h,strategy,config)=>evaluateWindow({cs,rows,start:range[0],end:range[1],horizon:h,strategy,config,step});
+  const test=(range,h,strategy,config,profile=false)=>evaluateWindow({cs,rows,start:range[0],end:range[1],horizon:h,strategy,config,step,profile});
   for(const horizon of horizons){
     const baselineWindows=windows.map(range=>test(range,horizon,'baseline',{}));
     const baseline=aggregate(baselineWindows);
@@ -149,9 +167,10 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
       const validationWindows=windows.map(range=>test(range,horizon,strategy,chosen.config)),validation=aggregate(validationWindows);
       const validationPass=validation.signals>=500&&validation.assertividade>=TARGET&&validation.confidence95.low>=TARGET&&
         validationWindows.every(x=>x.signals>=75&&x.assertividade>=.80);
+      const trainProfile=test([60,split.trainEnd],horizon,strategy,chosen.config,true).trainProfile;
       const result={strategy,horizon,expiryMinutes:horizon*(timeframe==='M5'?5:1),config:chosen.config,
         tested:configs.length,train:chosen.train,validation,validationWindows,baseline,baselineWindows,
-        status:validationPass?'VALIDATION_PASSED':'RESEARCH_ONLY',holdout:'SEALED'};
+        trainProfile,status:validationPass?'VALIDATION_PASSED':'RESEARCH_ONLY',holdout:'SEALED'};
       if(validationPass){
         // The final window is inspected only after the configuration passes predeclared validation gates.
         const final=test([split.validationEnd,cs.length],horizon,strategy,chosen.config);

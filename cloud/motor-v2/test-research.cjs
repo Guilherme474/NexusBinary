@@ -10,6 +10,9 @@ candles[61].c=9;
 candles[62].c=9; // First loss, G1 draw: the cycle still has a loss.
 const result=evaluateWindow(args);
 assert.equal(result.signals,1);assert.equal(result.finalLosses,1);assert.equal(result.draws,0);assert.equal(result.assertividade,0);
+const profiled=evaluateWindow({...args,profile:true});
+assert.equal(Object.values(profiled.trainProfile.byExpansion).reduce((n,b)=>n+b.signals,0),profiled.signals);
+assert.equal(Object.values(profiled.trainProfile.byStreak).reduce((n,b)=>n+b.finalLosses,0),profiled.finalLosses);
 const legacy=simulateG1({candles,trades:[{t:candles[60].t,direction:'CALL'}]});
 assert.equal(legacy.finalLosses,1);assert.equal(legacy.draws,0);
 candles[61].c=10;

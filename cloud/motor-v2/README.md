@@ -20,6 +20,8 @@ O serviço coleta páginas históricas em série e encerra a sessão histórica 
 
 As regras experimentais também testam rejeição em suporte/resistência com pavio, RSI e movimento prévio contrário, além de rejeição com expansão limitada. Esses filtros usam apenas candles já fechados; suas combinações são escolhidas no treino. Reaproveitar os candles dos testes anteriores serve para comparar regras e não constitui uma nova validação independente.
 
+A pesquisa agrega os resultados WIN/LOSS do treino por horário de São Paulo, expansão do candle e sequência de fechamentos em `trainProfile`. Uma nova coleta histórica pode reunir mais candles M5/M1, mas os intervalos que se sobrepõem aos experimentos anteriores continuam exploratórios. A confirmação final deve usar candles posteriores aos já inspecionados.
+
 Cada combinação de ativo, timeframe, expiração e estratégia seleciona parâmetros somente nos primeiros 50% dos candles. Os 30% seguintes são divididos em três janelas de validação. São necessários pelo menos 500 sinais OOS, 75 em cada janela, assertividade e limite inferior Wilson 95% de pelo menos 85% no agregado e pelo menos 80% observado em cada janela. O bloco final de 20% só é aberto quando esses critérios são cumpridos, exigindo pelo menos 150 sinais, 85% observado e limite inferior 85%. A validação evita ciclos simultâneos no mesmo ativo. Mesmo quando essa etapa passa, a configuração precisa de uma replicação futura independente antes de qualquer alegação de robustez ou integração.
 
 85% é objetivo experimental, não garantia. Resultados anteriores obtidos ao examinar várias estratégias e janelas não constituem uma confirmação independente.

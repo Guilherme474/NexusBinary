@@ -21,7 +21,9 @@ function wireBridge(bridge,label){
   const marketFocus='OTC';
   const requested=(process.env.MOTOR_V2_ASSETS||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
   const researchRequested=(process.env.MOTOR_V2_RESEARCH_ASSETS||'EURJPY-OTC,EURUSD-OTC,EURGBP-OTC,GBPUSD-OTC,USDJPY-OTC').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
-  const researchCount=Math.max(1200,Math.min(12000,Number(process.env.MOTOR_V2_RESEARCH_CANDLES||4800)));
+  const researchCountFor=timeframe=>Math.max(1200,Math.min(12000,Number(
+    process.env['MOTOR_V2_RESEARCH_'+timeframe+'_CANDLES']||process.env.MOTOR_V2_RESEARCH_CANDLES||
+    (timeframe==='M5'?9600:7200))));
   const historyBridge=new PythonIQBridge();
   wireBridge(historyBridge,'historical');
   const historyTransport=new IQOptionBridgeTransport({bridge:historyBridge});
@@ -41,11 +43,11 @@ function wireBridge(bridge,label){
     await historyTransport.connect();
     const assets=(await historyTransport.listAssets()).filter(a=>a.available&&a.market===marketFocus&&
       (!requested.length||requested.includes(a.symbol))&&researchRequested.includes(a.symbol));
-    console.log('[MOTOR_V2] RESEARCH_START assets='+assets.length+' candlesPerTimeframe='+researchCount);
+    console.log('[MOTOR_V2] RESEARCH_START assets='+assets.length+' M5='+researchCountFor('M5')+' M1='+researchCountFor('M1'));
     // The M5 branch was most promising. Process it before M1, with no LIVE session active.
     for(const timeframe of ['M5','M1'])for(const asset of assets){
       try{
-        const candles=await collectHistory({transport:historyTransport,symbol:asset.symbol,timeframe,count:researchCount,
+        const candles=await collectHistory({transport:historyTransport,symbol:asset.symbol,timeframe,count:researchCountFor(timeframe),
           onProgress:event=>{if(event.type==='retry')console.error('[MOTOR_V2] HISTORY_RETRY '+JSON.stringify(event))}});
         const result=historical.runResearch(asset,timeframe,candles);
         console.log('[MOTOR_V2] RESEARCH_COMPLETE '+JSON.stringify({symbol:asset.symbol,timeframe,candles:result.totalCandles,
