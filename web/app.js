@@ -573,7 +573,13 @@ function operationHistoryRecord(op){
   return {id:op.id,asset:op.asset,direction:op.direction,timeframe:op.direct?.timeframe||selectedTimeframe,recoveryMode:op.recoveryMode||selectedRecovery,market:op.market,isOtc:op.isOtc,payout:op.payout,confidence:op.direct?.confidence,generatedAt:op.direct?.generatedAt,entryAt:op.direct?.entryAt,expiryAt:stage?.expiryAt,phase:op.status,result:op.finalResult||'PENDING',direct:op.direct,g1:op.g1||null,g2:op.g2||null,when:timeNow(op.direct?.entryAt||Date.now())};
 }
 function syncOperationHistory(){if(nexusOperation)upsertReal(operationHistoryRecord(nexusOperation));renderHistory();}
-function resultLabel(x){const r=String(x.result||'').toUpperCase();if(r==='WIN_DIRECT')return'WIN DIRETO';if(r==='WIN_G1')return'WIN G1';if(r==='WIN_G2')return'WIN G2';if(r==='WIN')return'WIN';if(r==='LOSS')return'LOSS';if(r==='DRAW')return'EMPATE';if(r==='PENDING'){if(x.phase==='WAIT_G1'||x.phase==='MG1')return'AGUARDANDO G1';if(x.phase==='WAIT_G2'||x.phase==='MG2')return'AGUARDANDO G2';const d=x.direct||x;const now=serverNow();if(now<Number(d.entryAt||0))return'PREPARAR';return'EM ANDAMENTO';}return r;}
+function pendingHistoryLabel(x){
+  if(x.cloudRecordMissing)return 'SEM DADOS NO CLOUD';
+  if(x.reason==='recovery_not_executed')return 'SEQUÊNCIA INTERROMPIDA';
+  if(x.awaitingData||x.releasedAt)return 'AGUARDANDO DADOS';
+  return null;
+}
+function resultLabel(x){const r=String(x.result||'').toUpperCase();if(r==='WIN_DIRECT')return'WIN DIRETO';if(r==='WIN_G1')return'WIN G1';if(r==='WIN_G2')return'WIN G2';if(r==='WIN')return'WIN';if(r==='LOSS')return'LOSS';if(r==='DRAW')return'EMPATE';if(r==='PENDING'){const pending=pendingHistoryLabel(x);if(pending)return pending;if(x.phase==='WAIT_G1'||x.phase==='MG1')return'AGUARDANDO G1';if(x.phase==='WAIT_G2'||x.phase==='MG2')return'AGUARDANDO G2';const d=x.direct||x;const now=serverNow();if(now<Number(d.entryAt||0))return'PREPARAR';return'EM ANDAMENTO';}return r;}
 function recoveryLabel(mode){
   const m=String(mode||'NONE').toUpperCase();
   return m==='G2'?'G2':m==='G1'?'G1':'SEM GALE';
@@ -689,7 +695,7 @@ function mergedRealHistory(){
     const id=String(rawRow?.id||'');
     if(!id)continue;
     const prev=byId.get(id);
-    if(!prev || historyRowFreshness(rawRow)>=historyRowFreshness(prev)) byId.set(id,rawRow);
+    if(!prev || preferHistoryRow(rawRow,prev)) byId.set(id,rawRow);
   }
 
   const slotPriority=row=>{
@@ -707,7 +713,7 @@ function mergedRealHistory(){
     const key=`${tf}|${market}|${entryAt}`;
     const prev=bySlot.get(key);
     if(!prev || slotPriority(row)>slotPriority(prev) ||
-       (slotPriority(row)===slotPriority(prev)&&historyRowFreshness(row)>=historyRowFreshness(prev))){
+       (slotPriority(row)===slotPriority(prev)&&preferHistoryRow(row,prev))){
       bySlot.set(key,row);
     }
   }
@@ -715,6 +721,40 @@ function mergedRealHistory(){
   const merged=[...bySlot.values()].map(x=>projectHistoryForRecovery(x,selectedRecovery));
   merged.sort((a,b)=>Number(b.entryAt||b.createdAt||0)-Number(a.entryAt||a.createdAt||0));
   return merged;
+}
+function preferHistoryRow(next,prev){
+  if(!prev)return true;
+  const settledStages=row=>[row?.direct,row?.g1,row?.g2].filter(s=>['WIN','LOSS','DRAW'].includes(String(s?.result||'').toUpperCase())).length;
+  const n=settledStages(next),p=settledStages(prev);
+  if(n!==p)return n>p;
+  return historyRowFreshness(next)>=historyRowFreshness(prev);
+}
+function reconcileHistoryPagePresence(payload,rows){
+  if(Number(payload?.offset||0)!==0||!payload?.date||!Array.isArray(payload.rows))return;
+  const ids=new Set(rows.map(row=>String(row.id)));
+  const activeIds=new Set([lastCloudRawSnapshot?.operation?.id,...Object.values(lastCloudRawSnapshot?.operations||{}).map(o=>o?.id)].filter(Boolean).map(String));
+  const lower=rows.length?Math.min(...rows.map(row=>Number(row.entryAt||row.direct?.entryAt||row.createdAt||0))):Infinity;
+  const mark=row=>{
+    if(row.result!=='PENDING'||ids.has(String(row.id))||activeIds.has(String(row.id)))return row;
+    if(!historyMatchesStrategy(row)||!historyMatchesEngineProfile(row)||historyRowDateKey(row)!==payload.date)return row;
+    const market=row.isOtc||row.market==='OTC'?'OTC':'REGULAR';
+    if(historyMarketFilter!=='ALL'&&historyMarketFilter!==market)return row;
+    const entry=Number(row.entryAt||row.direct?.entryAt||row.createdAt||0);
+    if(payload.hasMore&&(!rows.length||entry<=lower))return row;
+    const stage=row.g2||row.g1||row.direct||row;
+    if(serverNow()<=Number(stage.expiryAt||0)+15000)return row;
+    return {...row,cloudRecordMissing:true};
+  };
+  saveRealHistory(getRealHistory().map(mark));
+  cloudPagedHistory=cloudPagedHistory.map(mark);
+}
+let lastPendingHistoryRefreshAt=0;
+function refreshPendingHistory(){
+  if(document.hidden||cloudHistoryPageLoading||Date.now()-lastPendingHistoryRefreshAt<15000)return;
+  if(historySelectedDate!==cloudTodayKey)return;
+  if(![...cloudPagedHistory,...getRealHistory()].some(row=>row.result==='PENDING'&&historyMatchesStrategy(row)&&historyMatchesEngineProfile(row)))return;
+  lastPendingHistoryRefreshAt=Date.now();
+  requestMoreHistory(true);
 }
 function historyRowFreshness(row){
   return Math.max(
@@ -1421,6 +1461,7 @@ function cloudHistoryRow(x){
 
   return {
     ...x,
+    cloudRecordMissing:false,
     result,
     timeframe:String(x?.timeframe||d?.timeframe||'M1').toUpperCase(),
     confidence:Number.isFinite(Number(x?.confidence))?Number(x.confidence):Number(d?.confidence),
@@ -1525,7 +1566,7 @@ function cloudNotifyNewHistory(rows){
   const firstSync=localStorage.getItem('nexusCloudInitialized')!=='1';
   localStorage.setItem('nexusCloudLastFinalSeen',key);
   localStorage.setItem('nexusCloudInitialized','1');
-  if(firstSync)return;
+  if(firstSync||latest.releasedAt||latest.reason==='confirmed_history_reconciliation')return;
   const at=Number(latest.finalizedAt||latest.g1?.resultTimestamp||latest.direct?.resultTimestamp||0);
   if(at>historyNotificationCutoff&&Math.abs(serverNow()-at)<=90000){
     const label=latest.result==='WIN_DIRECT'?'WIN DIRETO':latest.result==='WIN_G1'?'WIN G1':latest.result==='WIN_G2'?'WIN G2':latest.result==='DRAW'?'EMPATE':'LOSS';
@@ -1817,6 +1858,7 @@ function applyCloudSnapshot(s){
 
   // Primeiro snapshot já foi pintado: agora a interface pode aparecer sem estado vazio intermediário.
   runHistoryBackfill();
+  refreshPendingHistory();
   if(nexusBootAwaitCloud){
     nexusBootAwaitCloud=false;clearTimeout(nexusBootFallbackTimer);
     accessSetAuthPending(false);
@@ -1909,8 +1951,10 @@ window.NexusCloud={
         return;
       }
       cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=true;
+      lastPendingHistoryRefreshAt=Date.now();
       const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
-      const map=new Map(cloudPagedHistory.map(x=>[String(x.id),x]));for(const r of rows){const old=map.get(String(r.id));if(!old||historyRowFreshness(r)>=historyRowFreshness(old))map.set(String(r.id),r);}cloudPagedHistory=[...map.values()];
+      const map=new Map(cloudPagedHistory.map(x=>[String(x.id),x]));for(const r of rows){const old=map.get(String(r.id));if(!old||preferHistoryRow(r,old))map.set(String(r.id),r);}cloudPagedHistory=[...map.values()];
+      reconcileHistoryPagePresence(payload,rows);
       cloudHistoryPageOffset=Number(payload?.offset||0)+(payload?.rows||[]).length;
       cloudHistoryPageTotal=Number(payload?.total||0);
       cloudHistoryHasMore=Boolean(payload?.hasMore);
@@ -2452,3 +2496,4 @@ function accessInit(){
   accessInitFirebase();
 }
 accessInit();
+
