@@ -49,6 +49,15 @@ assert(study.candidates.some(x=>x.strategy==='range_support_reversal'));
 assert(study.candidates.some(x=>x.strategy==='swing_rejection'));
 assert(study.candidates.some(x=>x.strategy==='swing_turn_confirm'));
 assert(study.candidates.some(x=>x.strategy==='green_red_micro_down_30'));
+assert(study.candidates.some(x=>x.strategy==='repeat_streak'));
+const auto=study.candidates.find(x=>x.strategy==='repeat_auto');
+assert(auto&&auto.train.signals>=200&&auto.holdout==='SEALED');
+const changedAfterTraining=series.map((c,i)=>i>=800?{...c,c:c.o-.00001}:c);
+const changedStudy=research({candles:changedAfterTraining,symbol:'EURUSD-OTC',timeframe:'M1'});
+const sameAuto=changedStudy.candidates.find(x=>x.strategy==='repeat_auto');
+assert.deepEqual({h:auto.horizon,config:auto.config,train:auto.train},
+  {h:sameAuto.horizon,config:sameAuto.config,train:sameAuto.train});
+assert.equal(auto.repeatBaseline.signals>=auto.validation.signals,true);
 assert(study.candidates.every(x=>x.holdout==='SEALED'||x.status==='INSUFFICIENT_TRAIN'));
 const micro=Array.from({length:100},(_,i)=>({t:1700000000000+i*60000,o:1,h:1.0005,l:.9995,
   c:i===59||i%4===0&&i!==60?1.0001:.9999,v:1}));
@@ -66,6 +75,24 @@ const tied=micro.map((c,i)=>i>=31&&i<=60?{...c,c:i===59||i%2===1?1.0001:.9999}:c
 assert.equal(evaluateWindow({...microArgs,rows:[buildRows(tied,{symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'}).find(x=>x.i===60)]}).signals,0);
 const gapMicro=micro.map((c,i)=>i===45?{...c,t:c.t+1000}:c);
 assert.equal(buildRows(gapMicro,{symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'}).find(x=>x.i===60).candlePattern30,null);
+const repeated=Array.from({length:100},(_,i)=>({t:1700000000000+i*60000,o:1,h:1.001,l:.999,
+  c:i>=58&&i<=60?.9998:1.0002,v:1}));
+const repeatedMeta={symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'};
+const repeatRow=buildRows(repeated,repeatedMeta).find(x=>x.i===60);
+assert.deepEqual(repeatRow.repeat,{direction:'PUT',length:3});
+const repeatArgs={cs:repeated,rows:[repeatRow],start:60,end:80,horizon:1,strategy:'repeat_streak',config:{minStreak:3},step:60000};
+repeated[61].c=.9997;
+assert.equal(evaluateWindow(repeatArgs).directWins,1);
+assert.equal(evaluateWindow({...repeatArgs,config:{minStreak:4}}).signals,0);
+repeated[61].o=.9995;
+assert.equal(evaluateWindow(repeatArgs).directWins,0); // Next open, not the signal close, is the entry.
+repeated[61].o=1;
+repeated[61].c=1.0003;repeated[62].c=1.0003;
+assert.equal(evaluateWindow(repeatArgs).finalLosses,1);
+const gapRepeat=repeated.map((c,i)=>i===59?{...c,t:c.t+1000}:c);
+assert.equal(buildRows(gapRepeat,repeatedMeta).find(x=>x.i===60).repeat.length,1);
+const dojiRepeat=repeated.map((c,i)=>i===60?{...c,c:c.o}:c);
+assert.equal(buildRows(dojiRepeat,repeatedMeta).find(x=>x.i===60).repeat.length,0);
 const meta={symbol:'EURAUD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'};
 const known=buildRows(series.slice(0,120),meta).at(-1);
 const futureChanged=series.slice(0,160).map((c,i)=>i>=120?{...c,o:2,h:3,l:1,c:2.5}:c);

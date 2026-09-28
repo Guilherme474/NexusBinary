@@ -20,7 +20,8 @@ function wireBridge(bridge,label){
 (async()=>{
   const marketFocus='OTC';
   const requested=(process.env.MOTOR_V2_ASSETS||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
-  const researchRequested=(process.env.MOTOR_V2_RESEARCH_ASSETS||'EURAUD-OTC,EURJPY-OTC,EURUSD-OTC,EURGBP-OTC,GBPUSD-OTC,USDJPY-OTC').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
+  // EURAUD history repeatedly times out; it remains opt-in via MOTOR_V2_RESEARCH_ASSETS.
+  const researchRequested=(process.env.MOTOR_V2_RESEARCH_ASSETS||'EURJPY-OTC,EURUSD-OTC,EURGBP-OTC,GBPUSD-OTC,USDJPY-OTC').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
   const researchCountFor=timeframe=>Math.max(1200,Math.min(12000,Number(
     process.env['MOTOR_V2_RESEARCH_'+timeframe+'_CANDLES']||process.env.MOTOR_V2_RESEARCH_CANDLES||
     (timeframe==='M5'?9600:7200))));
