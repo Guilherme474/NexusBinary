@@ -6,8 +6,10 @@ const {wilson}=require('./validation');
 const saoPauloHour=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',hour12:false});
 
 const TARGET=.85;
-const STRATEGIES=['range_rejection','range_wick','range_wick_stable','range_support_reversal','swing_rejection','swing_turn_confirm','structure_pa','momentum_confirm','green_red_micro_down_30','repeat_streak'];
+const STRATEGIES=['range_rejection','range_wick','range_wick_stable','range_support_reversal','swing_rejection','swing_turn_confirm','structure_pa','momentum_confirm','green_red_micro_down_30','red_green_buy','red_green_uptrend_30','repeat_streak'];
 const CONFIGS={
+  red_green_buy:[{}],
+  red_green_uptrend_30:[{lookback:30}],
   // Enter after a closed streak of the same color; the automatic choice uses training only.
   repeat_streak:[{minStreak:2},{minStreak:3},{minStreak:4}],
   // User-defined rule is frozen at 30 closed candles; no threshold search.
@@ -56,6 +58,7 @@ function buildRows(cs,meta){
     const consecutive30=last30.every((c,k)=>k===0||c.t-last30[k-1].t===step);
     const candlePattern30=consecutive30?{
       previousGreen:pivot.c>pivot.o,currentRed:last.c<last.o,
+      previousRed:pivot.c<pivot.o,currentGreen:last.c>last.o,
       green:last30.filter(c=>c.c>c.o).length,red:last30.filter(c=>c.c<c.o).length
     }:null;
     const color=Math.sign(last.c-last.o);
@@ -76,6 +79,11 @@ function buildRows(cs,meta){
   return rows;
 }
 function direction(row,strategy,cfg){
+  if(strategy==='red_green_buy'||strategy==='red_green_uptrend_30'){
+    const p=row.candlePattern30;
+    return p?.previousRed&&p.currentGreen&&
+      (strategy==='red_green_buy'||p.green>p.red)?'CALL':null;
+  }
   if(strategy==='repeat_streak'||strategy==='repeat_baseline'){
     return row.repeat?.length>=(strategy==='repeat_baseline'?2:cfg.minStreak)?row.repeat.direction:null;
   }
@@ -147,6 +155,7 @@ function evaluateWindow({cs,rows,start,end,horizon,strategy,config,step,profile=
   if(profile){
     summary.trainProfile={byHour:{},byExpansion:{},byStreak:{}};
     if(strategy==='green_red_micro_down_30')summary.trainProfile.byRedMargin={};
+    if(strategy==='red_green_uptrend_30')summary.trainProfile.byGreenMargin={};
     if(strategy==='repeat_streak'){
       summary.trainProfile.byCandleColor={};
       summary.trainProfile.byRepeatLength={};
@@ -164,6 +173,10 @@ function evaluateWindow({cs,rows,start,end,horizon,strategy,config,step,profile=
     if(strategy==='green_red_micro_down_30'){
       const margin=row.candlePattern30.red-row.candlePattern30.green;
       labels.byRedMargin=margin<=3?'1_to_3':margin<=7?'4_to_7':'8_plus';
+    }
+    if(strategy==='red_green_uptrend_30'){
+      const margin=row.candlePattern30.green-row.candlePattern30.red;
+      labels.byGreenMargin=margin<=3?'1_to_3':margin<=7?'4_to_7':'8_plus';
     }
     if(strategy==='repeat_streak'){
       labels.byCandleColor=row.repeat.direction;
@@ -188,12 +201,12 @@ function evaluateWindow({cs,rows,start,end,horizon,strategy,config,step,profile=
     if(gap){summary.skippedGap++;continue}
     nextAllowed=i+2*horizon;
     summary.signals++;
-    // Repetition is known only at candle close; its earliest modelled fill is the next open.
-    const repeatExecution=strategy==='repeat_streak'||strategy==='repeat_baseline';
-    const first=leg(dir,repeatExecution?cs[i+1].o:cs[i].c,cs[i+horizon].c);
+    // Color patterns are known only at candle close; earliest modelled fill is the next open.
+    const nextOpenExecution=['repeat_streak','repeat_baseline','red_green_buy','red_green_uptrend_30','green_red_micro_down_30','green_red_baseline'].includes(strategy);
+    const first=leg(dir,nextOpenExecution?cs[i+1].o:cs[i].c,cs[i+horizon].c);
     if(first==='WIN'){record('directWins',row);continue}
     if(first==='DRAW'){record('draws',row);continue}
-    const second=leg(dir,repeatExecution?cs[i+horizon+1].o:cs[i+horizon].c,cs[i+2*horizon].c);
+    const second=leg(dir,nextOpenExecution?cs[i+horizon+1].o:cs[i+horizon].c,cs[i+2*horizon].c);
     if(second==='WIN')record('g1Wins',row);
     // A DRAW on G1 refunds only the second entry; the first entry was lost.
     else record('finalLosses',row);
@@ -239,7 +252,12 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
     const baseline=aggregate(baselineWindows);
     const patternBaselineWindows=windows.map(range=>test(range,horizon,'green_red_baseline',{}));
     const patternBaseline=aggregate(patternBaselineWindows);
+    const redGreenBaselineWindows=timeframe==='M1'&&horizon===1?windows.map(range=>test(range,horizon,'red_green_buy',{})):null;
     for(const strategy of STRATEGIES){
+      // Color reversal on M1 is always a one-minute entry with at most one one-minute G1.
+      if((timeframe==='M5'&&strategy.startsWith('red_green_'))||
+        (timeframe==='M1'&&horizon!==1&&
+          (strategy.startsWith('red_green_')||strategy==='green_red_micro_down_30')))continue;
       const configs=CONFIGS[strategy];
       const ranked=configs.map(config=>({config,train:test([60,split.trainEnd],horizon,strategy,config)}))
         .filter(x=>x.train.signals>=100)
@@ -262,6 +280,10 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
         result.patternBaseline=patternBaseline;
         result.patternBaselineWindows=patternBaselineWindows;
       }
+      if(strategy==='red_green_uptrend_30'){
+        result.redGreenBaseline=aggregate(redGreenBaselineWindows);
+        result.redGreenBaselineWindows=redGreenBaselineWindows;
+      }
       candidates.push(result);
     }
   }
@@ -280,6 +302,6 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
       trainProfile:test([60,split.trainEnd],h,'repeat_streak',chosen.config,true).trainProfile,
       status:validationPass?'AWAITING_INDEPENDENT_FUTURE_REPLICATION':'RESEARCH_ONLY',holdout:'SEALED'});
   }else candidates.push({strategy:'repeat_auto',status:'INSUFFICIENT_TRAIN',tested:CONFIGS.repeat_streak.length*horizons.length});
-  return{...metadata,status:'OK',protocol:{train:'first 50%',validation:'next 30% in three chronological windows',holdout:'last 20% sealed; require separately collected future candles for independent final replication',repeatTiming:'2/3/4 same-color closed candles, select streak and expiry using only training; first leg and G1 fill at next open; no entry on doji or gaps',minTrain:100,minAutoTrain:200,minValidation:500,minValidationWindow:75,minFinal:150,target:TARGET,overlap:'at most one cycle until G1 exit',draw:'direct draw counted as signal, never as WIN; G1 draw after first LOSS is final LOSS'},candidates};
+  return{...metadata,status:'OK',protocol:{train:'first 50%',validation:'next 30% in three chronological windows',holdout:'last 20% sealed; require separately collected future candles for independent final replication',colorReversalM1:'red then green CALL (also optional majority green in last 30) and green then red PUT (majority red in last 30); expiry one minute and G1 at one minute; fill at next open',repeatTiming:'2/3/4 same-color closed candles, select streak and expiry using only training; first leg and G1 fill at next open; no entry on doji or gaps',minTrain:100,minAutoTrain:200,minValidation:500,minValidationWindow:75,minFinal:150,target:TARGET,overlap:'at most one cycle until G1 exit',draw:'direct draw counted as signal, never as WIN; G1 draw after first LOSS is final LOSS'},candidates};
 }
 module.exports={research,clean,leg,evaluateWindow,aggregate,buildRows};

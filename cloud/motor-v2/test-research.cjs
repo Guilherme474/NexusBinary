@@ -49,6 +49,8 @@ assert(study.candidates.some(x=>x.strategy==='range_support_reversal'));
 assert(study.candidates.some(x=>x.strategy==='swing_rejection'));
 assert(study.candidates.some(x=>x.strategy==='swing_turn_confirm'));
 assert(study.candidates.some(x=>x.strategy==='green_red_micro_down_30'));
+assert.deepEqual(study.candidates.filter(x=>x.strategy.startsWith('red_green_')).map(x=>x.expiryMinutes),[1,1]);
+assert.deepEqual(study.candidates.filter(x=>x.strategy==='green_red_micro_down_30').map(x=>x.expiryMinutes),[1]);
 assert(study.candidates.some(x=>x.strategy==='repeat_streak'));
 const auto=study.candidates.find(x=>x.strategy==='repeat_auto');
 assert(auto&&auto.train.signals>=200&&auto.holdout==='SEALED');
@@ -75,6 +77,29 @@ const tied=micro.map((c,i)=>i>=31&&i<=60?{...c,c:i===59||i%2===1?1.0001:.9999}:c
 assert.equal(evaluateWindow({...microArgs,rows:[buildRows(tied,{symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'}).find(x=>x.i===60)]}).signals,0);
 const gapMicro=micro.map((c,i)=>i===45?{...c,t:c.t+1000}:c);
 assert.equal(buildRows(gapMicro,{symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'}).find(x=>x.i===60).candlePattern30,null);
+const redGreen=Array.from({length:100},(_,i)=>({t:1700000000000+i*60000,o:1,h:1.001,l:.999,
+  c:i===59||i%4===0&&i!==60?.9999:1.0001,v:1}));
+const redGreenMeta={symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'};
+const redGreenRow=buildRows(redGreen,redGreenMeta).find(x=>x.i===60);
+assert(redGreenRow.candlePattern30.previousRed&&redGreenRow.candlePattern30.currentGreen);
+assert(redGreenRow.candlePattern30.green>redGreenRow.candlePattern30.red);
+const redGreenArgs={cs:redGreen,rows:[redGreenRow],start:60,end:80,horizon:1,
+  strategy:'red_green_uptrend_30',config:{lookback:30},step:60000};
+redGreen[61].c=.9998;redGreen[62].c=1.0002;
+assert.equal(evaluateWindow(redGreenArgs).g1Wins,1);
+redGreen[62].c=1;
+assert.equal(evaluateWindow(redGreenArgs).finalLosses,1); // G1 draw after a direct loss.
+redGreen[61].c=1;
+assert.equal(evaluateWindow(redGreenArgs).draws,1);
+redGreen[61].c=1.0002;redGreen[61].o=1.0003;
+assert.equal(evaluateWindow(redGreenArgs).directWins,0); // Next open is the fill, not signal close.
+redGreen[61].o=1;
+const equalThirty=redGreen.map((c,i)=>i>=31&&i<=60?{...c,c:i%2===0?1.0001:.9999}:c);
+const equalRow=buildRows(equalThirty,redGreenMeta).find(x=>x.i===60);
+assert.equal(evaluateWindow({...redGreenArgs,rows:[equalRow]}).signals,0);
+assert.equal(evaluateWindow({...redGreenArgs,rows:[equalRow],strategy:'red_green_buy'}).signals,1);
+const redGreenFuture=redGreen.map((c,i)=>i>=61?{...c,c:1.0004}:c);
+assert.deepEqual(buildRows(redGreenFuture,redGreenMeta).find(x=>x.i===60),redGreenRow);
 const repeated=Array.from({length:100},(_,i)=>({t:1700000000000+i*60000,o:1,h:1.001,l:.999,
   c:i>=58&&i<=60?.9998:1.0002,v:1}));
 const repeatedMeta={symbol:'EURUSD-OTC',timeframe:'M1',market:'OTC',assetClass:'FOREX'};
@@ -99,6 +124,7 @@ const futureChanged=series.slice(0,160).map((c,i)=>i>=120?{...c,o:2,h:3,l:1,c:2.
 assert.deepEqual(buildRows(futureChanged,meta).find(x=>x.i===119),known);
 const m5=research({candles:series.map((c,i)=>({...c,t:1700000000000+i*300000})),symbol:'EURUSD-OTC',timeframe:'M5'});
 assert.deepEqual([...new Set(m5.candidates.map(x=>x.expiryMinutes))],[5,10,15]);
+assert(m5.candidates.every(x=>!x.strategy.startsWith('red_green_')));
 assert(study.candidates.every(x=>x.status==='INSUFFICIENT_TRAIN'||x.holdout==='SEALED'||x.holdout==='OPENED_ONCE'));
 (async()=>{
   const complete=Array.from({length:1700},(_,i)=>({...series[i%series.length],t:(1700000000000+i*60000),closed:true}));
