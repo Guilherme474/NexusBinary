@@ -19,7 +19,11 @@ async function collectHistory({transport,symbol,timeframe,count=6000,endTime,onP
         break;
       }catch(error){
         onProgress({type:'retry',symbol,timeframe,page:pages+1,attempt:attempt+1,error:error.message});
-        await transport.disconnect();
+        // Keep a valid authenticated session for recoverable candle request errors.
+        // The bridge closes itself on a Node history timeout; reconnect only then.
+        if(/IQ_BRIDGE_EXIT|IQ_HISTORY_TIMEOUT|IQ_BRIDGE_READY_TIMEOUT|IQ_BRIDGE_AUTH_/.test(error.message)){
+          await transport.disconnect();
+        }
         if(attempt===maxRetries)throw error;
         await sleep(Math.min(5000,1000*(attempt+1)));
       }
