@@ -4,7 +4,7 @@ const EventEmitter=require('events');
 const path=require('path');
 
 class PythonIQBridge extends EventEmitter {
-  constructor({python=process.env.PYTHON_BIN||'python3',script=path.join(__dirname,'iq-option-python','bridge.py'),env=process.env,timeoutMs=120000}={}) {
+  constructor({python=process.env.PYTHON_BIN||'python3',script=path.join(__dirname,'iq-option-python','bridge.py'),env=process.env,timeoutMs=30000}={}) {
     super();
     this.python=python;this.script=script;this.env=env;this.timeoutMs=timeoutMs;
     this.proc=null;this.starting=null;this.pending=new Map();this.sequence=0;
