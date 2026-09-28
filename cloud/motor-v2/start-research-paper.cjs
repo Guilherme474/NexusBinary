@@ -28,12 +28,12 @@ function wireBridge(bridge,label){
     (timeframe==='M5'?9600:7200))));
   // First live paper candles started after this timestamp. Keep their final replication untouched.
   const researchCutoffUnix=Math.floor(Date.parse('2026-09-28T06:40:00Z')/1000);
-  const historyBridge=new PythonIQBridge();
-  wireBridge(historyBridge,'historical');
-  const historyTransport=new IQOptionBridgeTransport({bridge:historyBridge});
-  const historical=new HistoricalValidator({transport:historyTransport});
+  // Reuse the authenticated connection for history and live paper data.
+  // A second login on every restart can trip the broker's request limit.
   const liveBridge=new PythonIQBridge();
-  wireBridge(liveBridge,'live');
+  wireBridge(liveBridge,'shared');
+  const historyTransport=new IQOptionBridgeTransport({bridge:liveBridge});
+  const historical=new HistoricalValidator({transport:historyTransport});
   liveBridge.on('stream-started',m=>console.log('[MOTOR_V2] STREAM_STARTED '+JSON.stringify({symbol:m.symbol,timeframe:m.timeframe,size:m.size,depth:m.depth})));
   liveBridge.on('stream-gap',m=>console.error('[MOTOR_V2] STREAM_GAP '+JSON.stringify({symbol:m.symbol,timeframe:m.timeframe,after:m.after,before:m.before,missing:m.missing})));
   const transport=new IQOptionBridgeTransport({bridge:liveBridge});
@@ -47,7 +47,7 @@ function wireBridge(bridge,label){
   runtime.on('recovered',x=>console.log(JSON.stringify({type:'recovered_candle',...x})));
   runtime.on('rejected',x=>console.error(JSON.stringify({type:'rejected',...x})));
 
-  let historySessionFailed=false;
+  let historySessionFailed=false,historyRateLimited=false;
   try{
     await historyTransport.connect();
     const otcForex=(await historyTransport.listAssets()).filter(a=>a.available&&a.market===marketFocus&&a.assetClass==='FOREX'&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
@@ -78,15 +78,24 @@ function wireBridge(bridge,label){
         console.error('[MOTOR_V2] RESEARCH_ERROR symbol='+asset.symbol+' tf='+timeframe+' error='+error.message);
         if(/IQ_HISTORY_TIMEOUT|IQ_BRIDGE_EXIT|EURAUD_HISTORY_PROBE/.test(error.message)){
           historySessionFailed=true;
+          historyRateLimited=/HTTP 429|requests_limit_exceeded/.test(error.message);
           break researchLoop;
         }
       }
     }
-  }catch(error){historySessionFailed=true;console.error('[MOTOR_V2] HISTORY_SESSION_ERROR '+error.message)}
-  finally{await historyTransport.disconnect();console.log('[MOTOR_V2] HISTORICAL_SESSION_CLOSED')}
-  await sleep(historySessionFailed?60000:1000);
+  }catch(error){
+    historySessionFailed=true;
+    historyRateLimited=/HTTP 429|requests_limit_exceeded/.test(error.message);
+    console.error('[MOTOR_V2] HISTORY_SESSION_ERROR '+error.message);
+  }
+  finally{
+    if(historySessionFailed)await historyTransport.disconnect();
+    console.log('[MOTOR_V2] '+(historySessionFailed?'HISTORICAL_SESSION_CLOSED':'HISTORICAL_SESSION_REUSED'));
+  }
+  if(historyRateLimited)console.error('[MOTOR_V2] AUTH_RATE_LIMIT_COOLDOWN minutes=30');
+  await sleep(historyRateLimited?1800000:historySessionFailed?60000:1000);
 
-  let liveRetry=0;
+  let liveRetry=0,rateLimitRetry=0;
   while(true){
     try{
       const discovered=await feed.connect();
@@ -103,7 +112,10 @@ function wireBridge(bridge,label){
       console.log('[MOTOR_V2] LIVE_PAPER_READY assets='+selected.length);
       break;
     }catch(error){
-      const delay=Math.min(300000,30000*2**Math.min(liveRetry++,4));
+      const rateLimited=/HTTP 429|requests_limit_exceeded/.test(error.message);
+      const delay=rateLimited
+        ?Math.min(7200000,1800000*2**Math.min(rateLimitRetry++,2))
+        :Math.min(300000,30000*2**Math.min(liveRetry++,4));
       console.error('[MOTOR_V2] LIVE_CONNECT_RETRY '+error.message+' afterMs='+delay);
       await feed.disconnect();await sleep(delay);
     }
