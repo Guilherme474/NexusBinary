@@ -1,7 +1,13 @@
 'use strict';
-const assert=require('assert');const {analyze}=require('./engine');const {backtest,walkForward}=require('./backtest');const {segmentedValidation}=require('./segmented-validation');const {qualificationReport}=require('./qualification');const {IQOptionUniverse}=require('./iq-option-universe');const {enforceIQOptionEvent}=require('./iq-option-policy');
+const assert=require('assert');const EventEmitter=require('events');const {analyze}=require('./engine');const {backtest,walkForward}=require('./backtest');const {segmentedValidation}=require('./segmented-validation');const {qualificationReport}=require('./qualification');const {IQOptionUniverse}=require('./iq-option-universe');const {enforceIQOptionEvent}=require('./iq-option-policy');const {MotorV2Runtime}=require('./runtime');
 function series(n,step){const a=[];let p=1;for(let i=0;i<n;i++){const o=p;p+=step+(Math.sin(i/7)*Math.abs(step)*0.1);a.push({t:1700000000000+i*60000,o,h:Math.max(o,p)+.0002,l:Math.min(o,p)-.0002,c:p})}return a}
 const candles=series(800,.001),meta={source:'IQ_OPTION',available:true,market:'OTC',assetClass:'FOREX',symbol:'EURUSD-OTC',timeframe:'M1'};
 const d=analyze({...meta,candles});assert(['CALL','PUT','ABSTAIN'].includes(d.decision));assert(d.score>=0&&d.score<=1);assert.equal(analyze({...meta,source:'OTHER',candles}).reason,'SOURCE_NOT_IQ_OPTION');
 const bt=backtest({...meta,candles});assert(bt.signals>=0);const wf=walkForward({...meta,candles,folds:4});assert(wf.folds.length===3);const seg=segmentedValidation({...meta,candles});assert(seg.byHour);const qr=qualificationReport({...meta,candles});assert(['PAPER_TRADE','KEEP_EXPERIMENTAL'].includes(qr.recommendation));
 const u=new IQOptionUniverse();u.update([{symbol:'EURUSD-OTC',available:true,market:'OTC',assetClass:'FOREX',timeframes:['M1','M5']}]);assert(u.allows('EURUSD-OTC','M1'));assert.throws(()=>enforceIQOptionEvent({...meta,market:'UNKNOWN',candle:candles[0]}),/MARKET_NOT_CLASSIFIED/);console.log('motor-v2 ok');
+const fakeFeed=new EventEmitter();fakeFeed.disconnect=async()=>{};let appended=0,decisionEvents=0,recoveredEvent=null,paperOptions=null;
+const fakeStore={append(){appended++},read(){return candles.slice(-60)}};
+const fakePaper={onClosedCandle(_e,_history,options){paperOptions=options;return{decision:'ABSTAIN',reason:'RECOVERED_CANDLE_NO_ENTRY'}},summary(){return{signals:0,wins:0,losses:0,draws:0,accuracy:null,pending:0}}};
+const runtime=new MotorV2Runtime({feed:fakeFeed,store:fakeStore,paper:fakePaper});runtime.on('decision',()=>decisionEvents++);runtime.on('recovered',x=>{recoveredEvent=x});
+runtime.handle({...meta,candle:{...candles.at(-1),closed:true,recovered:true}});
+assert.equal(appended,1,'recovered candle is persisted');assert.equal(decisionEvents,0,'recovered candle cannot emit a retroactive decision');assert.equal(paperOptions.allowEntry,false,'recovered candle cannot open a paper entry');assert(recoveredEvent,'recovered candle is observable');

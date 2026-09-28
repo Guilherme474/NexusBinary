@@ -12,4 +12,7 @@ assert.equal(received[0].t,live.t);
 fakeBridge.push({type:'candle',candle:{...live,closed:false}});
 fakeBridge.push({type:'candle',candle:{...live,t:Date.now()-180000}});
 assert.equal(received.length,1,'open and stale candles are ignored');
+fakeBridge.push({type:'candle',candle:{...live,t:Date.now()-180000,recovered:true}});
+assert.equal(received.length,2,'recovered stale candles reach storage/runtime');
+assert.equal(received[1].recovered,true);
 console.log('bridge contract ok');

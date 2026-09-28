@@ -48,6 +48,7 @@ class PythonIQBridge extends EventEmitter {
     if(m.type==='candle'){this.emit('candle',m);return}
     if(m.type==='stream_started'){this.emit('stream-started',m);return}
     if(m.type==='stream_empty'){this.emit('stream-empty',m);return}
+    if(m.type==='stream_gap'){this.emit('stream-gap',m);return}
     const pending=this.pending.get(String(m.requestId));
     if(pending&&(m.type===pending.type||m.type==='error')){
       this.pending.delete(String(m.requestId));clearTimeout(pending.timer);

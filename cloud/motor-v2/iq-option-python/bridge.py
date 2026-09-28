@@ -2,6 +2,9 @@
 import json,os,sys,time,threading,re
 from iqoptionapi.stable_api import IQ_Option
 
+STREAM_DEPTH=max(10,min(int(os.getenv("IQ_STREAM_DEPTH","120")),1000))
+RECOVERY_GRACE_SECONDS=max(5,int(os.getenv("IQ_RECOVERY_GRACE_SECONDS","15")))
+
 EMAIL=os.getenv("IQ_IDENTIFIER") or os.getenv("IQ_OPTION_EMAIL","")
 PASSWORD=os.getenv("IQ_PASSWORD") or os.getenv("IQ_OPTION_PASSWORD","")
 if not EMAIL or not PASSWORD: raise SystemExit("IQ_IDENTIFIER/IQ_PASSWORD required")
@@ -39,9 +42,12 @@ def stream(symbol,tf):
     key=(symbol,size)
     if key in streams:return
     try:
-        iq.start_candles_stream(symbol,size,5)
+        # Keep enough closed candles in memory to bridge short broker/feed stalls.
+        # Older candles are tagged as recovered downstream and never open a
+        # retroactive paper-trade signal.
+        iq.start_candles_stream(symbol,size,STREAM_DEPTH)
         streams[key]=True
-        emit({"type":"stream_started","symbol":symbol,"timeframe":tf,"size":size})
+        emit({"type":"stream_started","symbol":symbol,"timeframe":tf,"size":size,"depth":STREAM_DEPTH})
     except Exception as e:
         emit({"type":"error","message":"start_stream "+symbol+" "+tf+": "+str(e)})
         return
@@ -56,11 +62,27 @@ def stream(symbol,tf):
                     continue
                 vals=sorted(data.values(),key=lambda c:c.get("from",0))
                 now=int(time.time())
-                for c in vals:
+                closed=[c for c in vals if int(c.get("from",0))+size<=now]
+                if not closed:
+                    time.sleep(0.5)
+                    continue
+                # History is loaded immediately before each subscription. On the
+                # first snapshot emit only the newest closed candle, otherwise
+                # the stream buffer would replay the bootstrap history.
+                if last is None:
+                    c=closed[-1]
+                    start=int(c.get("from",0));last=start
+                    emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":"CRYPTO" if re.match(r"^(BTC|ETH|LTC|XRP)",symbol.upper()) else "FOREX","candle":{"t":start*1000,"o":c.get("open"),"h":c.get("max"),"l":c.get("min"),"c":c.get("close"),"v":c.get("volume",0),"closed":True,"recovered":False}})
+                    time.sleep(0.5)
+                    continue
+                for c in closed:
                     start=int(c.get("from",0)); end=start+size
-                    if end>now or (last is not None and start<=last): continue
+                    if start<=last: continue
+                    if start>last+size:
+                        emit({"type":"stream_gap","symbol":symbol,"timeframe":tf,"after":last*1000,"before":start*1000,"missing":max(0,(start-last)//size-1)})
+                    recovered=end+RECOVERY_GRACE_SECONDS<now
                     last=start
-                    emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":"CRYPTO" if re.match(r"^(BTC|ETH|LTC|XRP)",symbol.upper()) else "FOREX","candle":{"t":start*1000,"o":c.get("open"),"h":c.get("max"),"l":c.get("min"),"c":c.get("close"),"v":c.get("volume",0),"closed":True}})
+                    emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":"CRYPTO" if re.match(r"^(BTC|ETH|LTC|XRP)",symbol.upper()) else "FOREX","candle":{"t":start*1000,"o":c.get("open"),"h":c.get("max"),"l":c.get("min"),"c":c.get("close"),"v":c.get("volume",0),"closed":True,"recovered":recovered}})
             except Exception as e: emit({"type":"error","message":str(e)})
             time.sleep(0.5)
     threading.Thread(target=loop,daemon=True).start()

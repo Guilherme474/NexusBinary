@@ -30,6 +30,7 @@ function wireBridge(bridge,label){
   const historical=new HistoricalValidator({transport:historyTransport});
   const liveBridge=new PythonIQBridge();
   wireBridge(liveBridge,'live');
+  liveBridge.on('stream-gap',m=>console.error('[MOTOR_V2] STREAM_GAP '+JSON.stringify({symbol:m.symbol,timeframe:m.timeframe,after:m.after,before:m.before,missing:m.missing})));
   const transport=new IQOptionBridgeTransport({bridge:liveBridge});
   const universe=new IQOptionUniverse(),feed=new IQOptionFeedAdapter({transport,universe});
   const runtime=new MotorV2Runtime({feed});
@@ -38,6 +39,7 @@ function wireBridge(bridge,label){
   const port=Number(process.env.PORT||3000);
   const http=createDashboard({runtime,historical}).listen(port,'0.0.0.0',()=>console.log('[MOTOR_V2] DASHBOARD_READY port='+port));
   runtime.on('decision',x=>console.log(JSON.stringify({type:'decision',...x})));
+  runtime.on('recovered',x=>console.log(JSON.stringify({type:'recovered_candle',...x})));
   runtime.on('rejected',x=>console.error(JSON.stringify({type:'rejected',...x})));
 
   let historySessionFailed=false;
