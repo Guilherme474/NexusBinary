@@ -9,8 +9,17 @@ EMAIL=os.getenv("IQ_IDENTIFIER") or os.getenv("IQ_OPTION_EMAIL","")
 PASSWORD=os.getenv("IQ_PASSWORD") or os.getenv("IQ_OPTION_PASSWORD","")
 if not EMAIL or not PASSWORD: raise SystemExit("IQ_IDENTIFIER/IQ_PASSWORD required")
 iq=IQ_Option(EMAIL,PASSWORD)
-ok,reason=iq.connect()
-if not ok: raise SystemExit("IQ Option connect failed: "+str(reason))
+def connect_with_retry(attempts=6):
+    last=None
+    for n in range(attempts):
+        try:
+            ok,reason=iq.connect()
+            if ok:return
+            last=reason
+        except Exception as e:last=e
+        time.sleep(min(30,2**n))
+    raise RuntimeError("IQ Option connect failed after retries: "+str(last))
+connect_with_retry()
 
 def market_of(symbol):
     return "OTC" if symbol.upper().endswith("-OTC") else "REGULAR"
@@ -91,6 +100,10 @@ emit({"type":"ready","source":"IQ_OPTION"})
 for line in sys.stdin:
     m=None
     try:
+        try:
+            if hasattr(iq,'check_connect') and not iq.check_connect(): connect_with_retry(4)
+        except Exception:
+            connect_with_retry(4)
         m=json.loads(line)
         if m.get("cmd")=="assets": emit({"type":"assets","requestId":m.get("requestId"),"items":list_assets()})
         elif m.get("cmd")=="subscribe": stream(m["symbol"],m["timeframe"])
