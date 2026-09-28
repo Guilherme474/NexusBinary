@@ -1,5 +1,5 @@
 'use strict';
-const {analyze,normalizeCandles}=require('./engine');
+const {analyze,normalizeCandles}=require('./engine');const {simulateG1}=require('./gale-analysis');
 function candidate(out,rule){
  const f=out.features||{},q=f.quantitative||{},s=f.structure||{},p=f.priceAction||{},r=out.regime||{};
  const dir=q.direction;if(!['CALL','PUT'].includes(dir))return null;
@@ -13,9 +13,9 @@ function candidate(out,rule){
 }
 function evaluate({candles,symbol,timeframe,market,assetClass,source='IQ_OPTION',trainRatio=.7,minTrainSignals=12}){
  const cs=normalizeCandles(candles),cut=Math.max(120,Math.floor(cs.length*trainRatio)),rules=['trend_pa','structure_pa','lowvol_reversal','range_rejection'],rows=[];
- for(const rule of rules){let tw=0,tl=0,td=0,ow=0,ol=0,od=0,ts=0,os=0;
-  for(let i=60;i<cs.length-1;i++){const out=analyze({symbol,timeframe,market,assetClass,source,available:true,candles:cs.slice(0,i+1)},{minScore:0,minAgreement:0});const dir=candidate(out,rule);if(!dir)continue;const entry=cs[i].c,exit=cs[i+1].c,isTrain=i<cut;if(isTrain)ts++;else os++;if(exit===entry){isTrain?td++:od++;continue}const win=(exit>entry&&dir==='CALL')||(exit<entry&&dir==='PUT');if(isTrain){win?tw++:tl++}else{win?ow++:ol++}}
-  rows.push({rule,trainSignals:ts,trainWins:tw,trainLosses:tl,trainDraws:td,trainAccuracy:tw+tl?tw/(tw+tl):null,oosSignals:os,oosWins:ow,oosLosses:ol,oosDraws:od,oosAccuracy:ow+ol?ow/(ow+ol):null,eligible:ts>=minTrainSignals});
+ for(const rule of rules){let tw=0,tl=0,td=0,ow=0,ol=0,od=0,ts=0,os=0;const oosTrades=[];
+  for(let i=60;i<cs.length-1;i++){const out=analyze({symbol,timeframe,market,assetClass,source,available:true,candles:cs.slice(0,i+1)},{minScore:0,minAgreement:0});const dir=candidate(out,rule);if(!dir)continue;const entry=cs[i].c,exit=cs[i+1].c,isTrain=i<cut;if(isTrain)ts++;else{oosTrades.push({t:cs[i].t,direction:dir});os++;}if(exit===entry){isTrain?td++:od++;continue}const win=(exit>entry&&dir==='CALL')||(exit<entry&&dir==='PUT');if(isTrain){win?tw++:tl++}else{win?ow++:ol++}}
+  const g1=simulateG1({candles:cs,trades:oosTrades,horizon:1});rows.push({rule,trainSignals:ts,trainWins:tw,trainLosses:tl,trainDraws:td,trainAccuracy:tw+tl?tw/(tw+tl):null,oosSignals:os,oosWins:ow,oosLosses:ol,oosDraws:od,oosAccuracy:ow+ol?ow/(ow+ol):null,g1,eligible:ts>=minTrainSignals});
  }
  return rows;
 }
