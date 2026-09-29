@@ -22,7 +22,7 @@ function wireBridge(bridge,label){
   const requested=(process.env.MOTOR_V2_ASSETS||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
   // EURAUD history repeatedly times out; it remains opt-in via MOTOR_V2_RESEARCH_ASSETS.
   const researchRequested=(process.env.MOTOR_V2_RESEARCH_ASSETS||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
-  const probeRequested=(process.env.MOTOR_V2_PROBE_ASSETS||'USDMXN-OTC,USDBRL-OTC,CADCHF-OTC,NZDJPY-OTC,GBPCAD-OTC,USDCAD-OTC,GBPCHF-OTC,AUDNZD-OTC,USDNGN-OTC,USDCLP-OTC').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
+  const probeRequested=(process.env.MOTOR_V2_PROBE_ASSETS||'USDMXN-OTC,USDBRL-OTC,CADCHF-OTC,NZDJPY-OTC,GBPCAD-OTC,USDCAD-OTC,GBPCHF-OTC,AUDNZD-OTC,USDNGN-OTC,USDCLP-OTC,PEPE-OTC,RIPPLE-OTC,XAUUSDGOTC,SHIBUSD-OTC').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
   const minOtcPairs=Math.max(1,Number(process.env.MOTOR_V2_MIN_OTC_PAIRS||1));
   const researchCountFor=timeframe=>Math.max(1200,Math.min(12000,Number(
     process.env['MOTOR_V2_RESEARCH_'+timeframe+'_CANDLES']||process.env.MOTOR_V2_RESEARCH_CANDLES||
