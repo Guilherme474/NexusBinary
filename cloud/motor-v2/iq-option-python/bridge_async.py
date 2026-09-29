@@ -28,32 +28,30 @@ async def main():
     async def run_stream(symbol,tf):
         size=300 if tf=="M5" else 60
         last=0
-        pending=None
         try:
-            async for c in client.stream_candles(symbol,size):
-                row=normalize(c)
-                start=row["t"]
-                if not start or start<=last: continue
-                if pending is None:
-                    pending=row
-                    continue
-                if start<pending["t"]: continue
-                if start==pending["t"]:
-                    pending=row
-                    continue
-                # The first update of a new candle confirms the previous one
-                # has closed. Current-candle updates must never become signals.
-                previous=pending
-                pending=row
-                now=int(time.time()*1000)
-                closed_at=previous["t"]+size*1000
-                if closed_at>now: continue
-                if start>closed_at:
-                    emit({"type":"stream_gap","symbol":symbol,"timeframe":tf,"after":previous["t"],"before":start,"missing":max(0,(start-previous["t"])//(size*1000)-1)})
-                previous["recovered"]=now>closed_at+15000
-                last=previous["t"]
-                emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":asset_class(symbol),"candle":previous})
-        except Exception as e: emit({"type":"error","message":"async_stream "+symbol+" "+tf+": "+repr(e)})
+            while True:
+                now=int(time.time())
+                raw=await client.get_candles(symbol,size,4,now,timeout=30.0)
+                closed=[]
+                for c in raw:
+                    row=normalize(c)
+                    start=row["t"]
+                    if start and start//1000+size<=now:
+                        closed.append(row)
+                closed.sort(key=lambda x:x["t"])
+                for row in closed:
+                    if row["t"]<=last: continue
+                    if last and row["t"]>last+size*1000:
+                        emit({"type":"stream_gap","symbol":symbol,"timeframe":tf,"after":last,"before":row["t"],"missing":max(0,(row["t"]-last)//(size*1000)-1)})
+                    row["recovered"]=bool(last and row["t"]>last+size*1000)
+                    last=row["t"]
+                    emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":asset_class(symbol),"candle":row})
+                await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            emit({"type":"error","message":"async_stream "+symbol+" "+tf+": "+repr(e)})
+
     loop=asyncio.get_running_loop()
     while True:
         line=await loop.run_in_executor(None,sys.stdin.readline)
