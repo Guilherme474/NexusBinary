@@ -48,6 +48,36 @@ function wireBridge(bridge,label){
   runtime.on('recovered',x=>console.log(JSON.stringify({type:'recovered_candle',...x})));
   runtime.on('rejected',x=>console.error(JSON.stringify({type:'rejected',...x})));
 
+  // LIVE must start before historical research so prospective collection is never blocked.
+    let liveRetry=0,rateLimitRetry=0;
+    while(true){
+      try{
+        const discovered=await feed.connect();
+        const livePool=discovered.filter(a=>a.available&&a.market===marketFocus&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
+        const selected=researchRequested.length?livePool.filter(a=>researchRequested.includes(a.symbol)):livePool;
+        for(const a of selected)for(const timeframe of ['M1']){
+          try{
+            const history=await transport.history({symbol:a.symbol,timeframe,count:120});
+            for(const candle of history)runtime.store.append({source:'IQ_OPTION',market:a.market,symbol:a.symbol,timeframe,assetClass:a.assetClass},candle);
+            feed.subscribe({symbol:a.symbol,timeframe});
+            console.log('[MOTOR_V2] SUBSCRIBED symbol='+a.symbol+' tf='+timeframe+' candles='+history.length);
+          }catch(error){console.error('[MOTOR_V2] SUBSCRIPTION_ERROR symbol='+a.symbol+' tf='+timeframe+' error='+error.message)}
+        }
+        console.log('[MOTOR_V2] LIVE_PAPER_READY assets='+selected.length);
+        break;
+      }catch(error){
+        const rateLimited=/HTTP 429|requests_limit_exceeded/.test(error.message);
+        const delay=rateLimited
+          ?Math.min(7200000,1800000*2**Math.min(rateLimitRetry++,2))
+          :Math.min(300000,30000*2**Math.min(liveRetry++,4));
+        console.error('[MOTOR_V2] LIVE_CONNECT_RETRY '+error.message+' afterMs='+delay);
+        await feed.disconnect();await sleep(delay);
+      }
+    }
+  
+  console.log('[MOTOR_V2] LIVE_COLLECTION_ACTIVE research=background');
+
+  // Historical research runs only after LIVE subscriptions are active.
   let historySessionFailed=false,historyRateLimited=false;
   try{
     await historyTransport.connect();
@@ -100,31 +130,6 @@ function wireBridge(bridge,label){
   if(historyRateLimited)console.error('[MOTOR_V2] AUTH_RATE_LIMIT_COOLDOWN minutes=30');
   await sleep(historyRateLimited?1800000:historySessionFailed?60000:1000);
 
-  let liveRetry=0,rateLimitRetry=0;
-  while(true){
-    try{
-      const discovered=await feed.connect();
-      const livePool=discovered.filter(a=>a.available&&a.market===marketFocus&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
-      const selected=researchRequested.length?livePool.filter(a=>researchRequested.includes(a.symbol)):livePool;
-      for(const a of selected)for(const timeframe of ['M1']){
-        try{
-          const history=await transport.history({symbol:a.symbol,timeframe,count:120});
-          for(const candle of history)runtime.store.append({source:'IQ_OPTION',market:a.market,symbol:a.symbol,timeframe,assetClass:a.assetClass},candle);
-          feed.subscribe({symbol:a.symbol,timeframe});
-          console.log('[MOTOR_V2] SUBSCRIBED symbol='+a.symbol+' tf='+timeframe+' candles='+history.length);
-        }catch(error){console.error('[MOTOR_V2] SUBSCRIPTION_ERROR symbol='+a.symbol+' tf='+timeframe+' error='+error.message)}
-      }
-      console.log('[MOTOR_V2] LIVE_PAPER_READY assets='+selected.length);
-      break;
-    }catch(error){
-      const rateLimited=/HTTP 429|requests_limit_exceeded/.test(error.message);
-      const delay=rateLimited
-        ?Math.min(7200000,1800000*2**Math.min(rateLimitRetry++,2))
-        :Math.min(300000,30000*2**Math.min(liveRetry++,4));
-      console.error('[MOTOR_V2] LIVE_CONNECT_RETRY '+error.message+' afterMs='+delay);
-      await feed.disconnect();await sleep(delay);
-    }
-  }
   const stop=async()=>{http.close();feed.off('candle',runtime.handle);await runtime.stop();process.exit(0)};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
 })().catch(error=>{console.error('[MOTOR_V2] START_ERROR '+error.stack);process.exit(1)});
