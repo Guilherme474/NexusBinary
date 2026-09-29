@@ -88,11 +88,32 @@ async def main():
                     if start and start//1000+size<=now:
                         closed.append(row)
                 closed.sort(key=lambda x:x["t"])
-                for row in closed:
+                new_rows=[row for row in closed if row["t"]>last]
+                if new_rows and last and new_rows[0]["t"]>last+size*1000:
+                    gap_before=new_rows[0]["t"]
+                    missing=max(0,(gap_before-last)//(size*1000)-1)
+                    emit({"type":"stream_gap","symbol":symbol,"timeframe":tf,"after":last,"before":gap_before,"missing":missing})
+                    # Backfill every missing closed candle. Recovered candles rebuild
+                    # context/settle pending paper trades but MUST NOT open retroactive entries.
+                    try:
+                        need=min(1000,missing+2)
+                        back=await client.get_candles(symbol,size,need,int(gap_before//1000),timeout=30.0)
+                        recovered=[]
+                        for bc in back:
+                            br=normalize(bc)
+                            if last < br["t"] < gap_before and br["t"]//1000+size<=now:
+                                recovered.append(br)
+                        recovered.sort(key=lambda x:x["t"])
+                        for br in recovered:
+                            br["recovered"]=True
+                            last=br["t"]
+                            emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":asset_class(symbol),"candle":br})
+                        emit({"type":"stream_gap_recovered","symbol":symbol,"timeframe":tf,"count":len(recovered)})
+                    except Exception as ge:
+                        emit({"type":"stream_gap_recovery_error","symbol":symbol,"timeframe":tf,"message":repr(ge)})
+                for row in new_rows:
                     if row["t"]<=last: continue
-                    if last and row["t"]>last+size*1000:
-                        emit({"type":"stream_gap","symbol":symbol,"timeframe":tf,"after":last,"before":row["t"],"missing":max(0,(row["t"]-last)//(size*1000)-1)})
-                    row["recovered"]=bool(last and row["t"]>last+size*1000)
+                    row["recovered"]=False
                     last=row["t"]
                     emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":asset_class(symbol),"candle":row})
                 await asyncio.sleep(5)
