@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import asyncio,json,os,re,sys,time
 from iqoptionapi.aio import AsyncIQOption
+from iqoptionapi.stable_api import IQ_Option
 import iqoptionapi.constants as op_codes
 
 EMAIL=os.getenv("IQ_IDENTIFIER") or os.getenv("IQ_OPTION_EMAIL","")
@@ -10,13 +11,59 @@ if not EMAIL or not PASSWORD: raise SystemExit("IQ_IDENTIFIER/IQ_PASSWORD requir
 def emit(obj):
     sys.stdout.write(json.dumps(obj,separators=(",",":"))+"\n");sys.stdout.flush()
 def market_of(s): return "OTC" if s.upper().endswith("-OTC") else "REGULAR"
-def asset_class(s): return "CRYPTO" if re.match(r"^(BTC|ETH|LTC|XRP)",s.upper()) else "FOREX"
+def asset_class(s):
+    x=s.upper().replace("-OTC","")
+    fiat={"USD","EUR","GBP","JPY","AUD","CAD","CHF","NZD","SGD","HKD","INR","BRL","MXN","NOK","SEK","TRY","ZAR","THB","PLN","COP","PEN"}
+    if len(x)==6 and x[:3] in fiat and x[3:] in fiat:return "FOREX"
+    if x.endswith("USD"):return "CRYPTO"
+    return "OTHER"
 def normalize(c):
     start=int(c.get("from",c.get("at",0)))
     if start>10**12:start//=1000
     return {"t":start*1000,"o":c.get("open"),"h":c.get("max",c.get("high")),"l":c.get("min",c.get("low")),"c":c.get("close"),"v":c.get("volume",0),"closed":True}
 
+def discover_otc_sync():
+    discovered={}
+    api=IQ_Option(EMAIL,PASSWORD)
+    try:
+        status=api.connect()
+        if isinstance(status,tuple) and not status[0]: raise RuntimeError(str(status[1]))
+        init=api.get_all_init_v2(0.1)
+        for kind in ("turbo","binary"):
+            for active_id,raw in (init.get(kind,{}).get("actives",{}) or {}).items():
+                name=str(raw.get("name","")).split(".")[-1].upper()
+                if name.endswith("-OTC") and raw.get("enabled",True) and not raw.get("is_suspended",False):
+                    try: op_codes.ACTIVES[name]=int(active_id)
+                    except Exception: pass
+                    discovered[name]=True
+        try:
+            digital=api.get_digital_underlying_list_data(0.1) or {}
+            now=time.time()
+            for raw in digital.get("underlying",[]) or []:
+                name=str(raw.get("underlying","")).upper()
+                if not name.endswith("-OTC"): continue
+                opened=any(float(w.get("open",0))<now<float(w.get("close",0)) for w in raw.get("schedule",[]) or [])
+                if not opened: continue
+                active_id=raw.get("active_id")
+                if active_id is not None:
+                    try: op_codes.ACTIVES[name]=int(active_id)
+                    except Exception: pass
+                discovered[name]=True
+        except Exception:
+            pass
+    finally:
+        try: api.close()
+        except Exception: pass
+    return sorted(discovered)
+
 async def main():
+    loop=asyncio.get_running_loop()
+    dynamic_otc=[]
+    try:
+        dynamic_otc=await loop.run_in_executor(None,discover_otc_sync)
+        emit({"type":"discovery","count":len(dynamic_otc),"symbols":dynamic_otc})
+    except Exception as e:
+        emit({"type":"discovery_error","message":repr(e)})
     client=AsyncIQOption(EMAIL,PASSWORD)
     try:
         await client.connect()
@@ -52,7 +99,6 @@ async def main():
         except Exception as e:
             emit({"type":"error","message":"async_stream "+symbol+" "+tf+": "+repr(e)})
 
-    loop=asyncio.get_running_loop()
     while True:
         line=await loop.run_in_executor(None,sys.stdin.readline)
         if not line: break
@@ -61,9 +107,9 @@ async def main():
             m=json.loads(line); cmd=m.get("cmd")
             if cmd=="assets":
                 items=[]
-                for symbol in op_codes.ACTIVES:
-                    if str(symbol).upper().endswith("-OTC"):
-                        items.append({"symbol":symbol,"available":True,"market":"OTC","assetClass":asset_class(symbol),"timeframes":["M1","M5"]})
+                symbols=dynamic_otc or sorted(str(x).upper() for x in op_codes.ACTIVES if str(x).upper().endswith("-OTC"))
+                for symbol in symbols:
+                    items.append({"symbol":symbol,"available":True,"market":"OTC","assetClass":asset_class(symbol),"timeframes":["M1","M5"]})
                 emit({"type":"assets","requestId":m.get("requestId"),"items":items})
             elif cmd=="history":
                 symbol=m["symbol"];tf=m["timeframe"];size=300 if tf=="M5" else 60
