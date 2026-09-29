@@ -6,8 +6,9 @@ const {wilson}=require('./validation');
 const saoPauloHour=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',hour12:false});
 
 const TARGET=.85;
-const STRATEGIES=['ma_cross_ema5_sma20','range_rejection','range_wick','range_wick_stable','range_support_reversal','swing_rejection','swing_turn_confirm','structure_pa','momentum_confirm','green_red_micro_down_30','red_green_buy','red_green_uptrend_30','repeat_streak'];
+const STRATEGIES=['ma_cross_ema5_sma20_trend','ma_cross_ema5_sma20','range_rejection','range_wick','range_wick_stable','range_support_reversal','swing_rejection','swing_turn_confirm','structure_pa','momentum_confirm','green_red_micro_down_30','red_green_buy','red_green_uptrend_30','repeat_streak'];
 const CONFIGS={
+  ma_cross_ema5_sma20_trend:[{lookback:30,minMajority:.53}],
   ma_cross_ema5_sma20:[{}],
   red_green_buy:[{}],
   red_green_uptrend_30:[{lookback:30}],
@@ -91,13 +92,23 @@ function colorContext(row){
   return turn?turn+'_'+(p.red>p.green?'red_majority':'green_majority'):null;
 }
 function direction(row,strategy,cfg){
-  if(strategy==='ma_cross_ema5_sma20'){
+  if(strategy==='ma_cross_ema5_sma20'||strategy==='ma_cross_ema5_sma20_trend'){
     const m=row.maCross;
     if(!m)return null;
+    let signal=null;
     // EMA5 crossing SMA20 from above to below = PUT; below to above = CALL.
-    if(m.prevEma5>=m.prevSma20&&m.ema5<m.sma20)return'PUT';
-    if(m.prevEma5<=m.prevSma20&&m.ema5>m.sma20)return'CALL';
-    return null;
+    if(m.prevEma5>=m.prevSma20&&m.ema5<m.sma20)signal='PUT';
+    else if(m.prevEma5<=m.prevSma20&&m.ema5>m.sma20)signal='CALL';
+    if(!signal||strategy==='ma_cross_ema5_sma20')return signal;
+    // Trend filter uses only the already-closed 30-candle window.
+    // Majority direction + EMA/SMA slope must agree with the crossover.
+    const p=row.candlePattern30,q=row.quant;
+    if(!p||!q)return null;
+    const total=p.green+p.red,majority=total?Math.max(p.green,p.red)/total:0;
+    if(majority<cfg.minMajority)return null;
+    const up=p.green>p.red&&q.emaSlope>0;
+    const down=p.red>p.green&&q.emaSlope<0;
+    return signal==='CALL'&&up?'CALL':signal==='PUT'&&down?'PUT':null;
   }
   if(strategy==='color_context_auto'||strategy==='color_context_baseline'||strategy==='color_context_probe'){
     const bucket=colorContext(row);
@@ -236,7 +247,7 @@ function evaluateWindow({cs,rows,start,end,horizon,strategy,config,step,profile=
     summary.signals++;
     // Color patterns are known only at candle close; earliest modelled fill is the next open.
     const nextOpenExecution=['repeat_streak','repeat_baseline','red_green_buy','red_green_uptrend_30','green_red_micro_down_30','green_red_baseline',
-      'color_context_auto','color_context_baseline','color_context_probe','ma_cross_ema5_sma20'].includes(strategy);
+      'color_context_auto','color_context_baseline','color_context_probe','ma_cross_ema5_sma20','ma_cross_ema5_sma20_trend'].includes(strategy);
     const first=leg(dir,nextOpenExecution?cs[i+1].o:cs[i].c,cs[i+horizon].c);
     if(first==='WIN'){record('directWins',row);continue}
     if(first==='DRAW'){record('draws',row);continue}
