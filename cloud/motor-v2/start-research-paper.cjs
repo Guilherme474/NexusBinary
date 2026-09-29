@@ -50,7 +50,7 @@ function wireBridge(bridge,label){
   let historySessionFailed=false,historyRateLimited=false;
   try{
     await historyTransport.connect();
-    const otcForex=(await historyTransport.listAssets()).filter(a=>a.available&&a.market===marketFocus&&a.assetClass==='FOREX'&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
+    const otcForex=(await historyTransport.listAssets()).filter(a=>a.available&&a.market===marketFocus&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
     const assets=researchRequested.length?otcForex.filter(a=>researchRequested.includes(a.symbol)):otcForex;
 
     console.log('[MOTOR_V2] RESEARCH_START assets='+assets.length+' M1='+researchCountFor('M1')+' mode=OTC_M1_3MIN_SCORE80_G1 cutoff='+new Date(researchCutoffUnix*1000).toISOString());
@@ -99,7 +99,7 @@ function wireBridge(bridge,label){
   while(true){
     try{
       const discovered=await feed.connect();
-      const livePool=discovered.filter(a=>a.available&&a.market===marketFocus&&a.assetClass==='FOREX'&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
+      const livePool=discovered.filter(a=>a.available&&a.market===marketFocus&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
       const selected=researchRequested.length?livePool.filter(a=>researchRequested.includes(a.symbol)):livePool;
       for(const a of selected)for(const timeframe of ['M1']){
         try{
