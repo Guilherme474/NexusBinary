@@ -32,7 +32,7 @@ def discover_otc_sync():
         for kind in ("turbo","binary"):
             for active_id,raw in (init.get(kind,{}).get("actives",{}) or {}).items():
                 name=str(raw.get("name","")).split(".")[-1].upper()
-                if name.endswith("-OTC") and raw.get("enabled",True) and not raw.get("is_suspended",False):
+                if name.endswith("-OTC"):
                     try: op_codes.ACTIVES[name]=int(active_id)
                     except Exception: pass
                     discovered[name]=True
@@ -42,13 +42,15 @@ def discover_otc_sync():
             for raw in digital.get("underlying",[]) or []:
                 name=str(raw.get("underlying","")).upper()
                 if not name.endswith("-OTC"): continue
-                opened=any(float(w.get("open",0))<now<float(w.get("close",0)) for w in raw.get("schedule",[]) or [])
-                if not opened: continue
                 active_id=raw.get("active_id")
                 if active_id is not None:
-                    try: op_codes.ACTIVES[name]=int(active_id)
-                    except Exception: pass
-                discovered[name]=True
+                    try:
+                        op_codes.ACTIVES[name]=int(active_id)
+                        discovered[name]=True
+                    except Exception:
+                        pass
+                elif name in op_codes.ACTIVES:
+                    discovered[name]=True
         except Exception:
             pass
     finally:
