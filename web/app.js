@@ -56,16 +56,46 @@ let demoMgPending=null;
 let iqMarketMeta={};
 let historyMarketFilter='ALL';
 let cloudStatsMatrix=null;
+let cloudStatsScope=null;
 let cloudPagedHistory=[];
 let cloudHistoryPageOffset=0;
 let cloudHistoryPageTotal=0;
 let cloudHistoryHasMore=false;
 let cloudHistoryPageLoading=false;
 let cloudHistoryPageLoadedOnce=false;
+let cloudHistoryRetryAt=0;
 let cloudTodayKey='';
 let historySelectedDate='';
 let cloudHistoryStats=null;
 let cloudHistoryDays=[];
+const cloudHistoryViewCache=new Map();
+function historyViewKey(tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey(),engineMode=marketMode()){
+  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase()].join('|');
+}
+function saveHistoryViewCache(){
+  const stats=currentCloudStats(),key=historyViewKey();
+  if(!cloudHistoryPageLoadedOnce&&!cloudPagedHistory.length&&!stats)return;
+  cloudHistoryViewCache.delete(key);
+  cloudHistoryViewCache.set(key,{
+    rows:cloudPagedHistory.slice(),offset:cloudHistoryPageOffset,total:cloudHistoryPageTotal,
+    hasMore:cloudHistoryHasMore,stats:stats?{...stats}:null
+  });
+  if(cloudHistoryViewCache.size>24)cloudHistoryViewCache.delete(cloudHistoryViewCache.keys().next().value);
+}
+function restoreHistoryViewCache(){
+  const cached=cloudHistoryViewCache.get(historyViewKey());
+  if(!cached)return false;
+  cloudPagedHistory=cached.rows.slice();cloudHistoryPageOffset=cached.offset;cloudHistoryPageTotal=cached.total;
+  cloudHistoryHasMore=cached.hasMore;cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=true;
+  cloudHistoryStats=cached.stats?{...cached.stats}:null;
+  return true;
+}
+function switchHistoryViewInstant(load=true){
+  cloudHistoryStats=null;resetHistoryPaging();
+  restoreHistoryViewCache();
+  renderHistory();
+  if(load)requestMoreHistory(true);
+}
 let nexusOperation=null;
 const CLOUD_SOURCE_OF_TRUTH=true;
 const OPERATION_KEY='nexusActiveOperationV60';
@@ -266,12 +296,17 @@ function scoreClass(o){if(o.direction==='CALL')return'call';if(o.direction==='PU
 function opportunityEligible(o,scoreMin=82,edgeMin=14){return Boolean(o&&['CALL','PUT'].includes(String(o.direction||'').toUpperCase())&&Number(o.confidence)>=scoreMin&&Number(o.edge)>=edgeMin&&o.volatilityOk!==false&&o.spreadOk!==false&&o.sessionOk!==false&&o.newsClear!==false&&o.regimeOk!==false&&o.dataFresh!==false);}
 function marketMode(){
   const raw=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();
-  if(['REGULAR','OTC','BOTH'].includes(raw))return raw;
-  return localStorage.getItem('nexusOTC')==='1'?'BOTH':'REGULAR';
+  if(['REGULAR','OTC'].includes(raw))return raw;
+  if(raw==='BOTH'){
+    localStorage.setItem('nexusMarketMode','REGULAR');
+    localStorage.setItem('nexusOTC','0');
+    return 'REGULAR';
+  }
+  return localStorage.getItem('nexusOTC')==='1'?'OTC':'REGULAR';
 }
 
-function otcEnabled(){return ['OTC','BOTH'].includes(marketMode());}
-function regularEnabled(){return ['REGULAR','BOTH'].includes(marketMode());}
+function otcEnabled(){return marketMode()==='OTC';}
+function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
   const mode=marketMode();
   qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.marketMode===mode));
@@ -284,7 +319,7 @@ function marketOpportunityEligible(o,scoreMin=MIN_SCORE_REAL,edgeMin=MIN_EDGE_RE
   const rsiOk=!Number.isFinite(r)||(dir==='CALL'?r>=50&&r<=72:dir==='PUT'?r>=28&&r<=50:true);
   const isOtc=Boolean(o.isOtc)||String(o.asset||'').toUpperCase().endsWith('-OTC');
   const mode=marketMode();
-  const modeOk=mode==='BOTH'||(mode==='OTC'?isOtc:!isOtc);
+  const modeOk=mode==='OTC'?isOtc:!isOtc;
   return modeOk&&o.open===true&&Number(o.payout)>=MIN_PAYOUT&&rsiOk&&opportunityEligible(o,t.score,t.edge);
 }
 function scanOpportunityEligible(o,scoreMin=82,edgeMin=14){return ('open' in (o||{})||'payout' in (o||{})||o?.isOtc!==undefined)?marketOpportunityEligible(o,scoreMin,edgeMin):opportunityEligible(o,scoreMin,edgeMin);}
@@ -334,14 +369,18 @@ function renderScanner(scan){
   const currentMode=marketMode();
   const marketRows=[...scan.opportunities].filter(o=>{
     const isOtc=Boolean(o?.isOtc)||String(o?.asset||'').toUpperCase().endsWith('-OTC');
-    return currentMode==='BOTH'||(currentMode==='OTC'?isOtc:!isOtc);
+    return currentMode==='OTC'?isOtc:!isOtc;
   });
   const opp=marketRows.sort((a,b)=>{const ae=scanOpportunityEligible(a,scoreMin,edgeMin)?1:0,be=scanOpportunityEligible(b,scoreMin,edgeMin)?1:0;return be-ae||(Number(b.confidence)||0)-(Number(a.confidence)||0)||(Number(b.edge)||0)-(Number(a.edge)||0);});
   opp.forEach(x=>ensureAsset(String(x.asset).toUpperCase(),x.price));
   renderAssets();
     let visibleMonitored;
   if(currentMode==='REGULAR'){
-    visibleMonitored=Number(scan.regularMonitored ?? opp.filter(o=>!(Boolean(o?.isOtc)||String(o?.asset||'').toUpperCase().endsWith('-OTC'))).length);
+    // O Cloud pode manter regularMonitored=0 por metadado antigo mesmo com
+    // oportunidades REGULAR visíveis. Nesse caso, exibe a contagem real da lista.
+    const regularRows=opp.filter(o=>!(Boolean(o?.isOtc)||String(o?.asset||'').toUpperCase().endsWith('-OTC'))).length;
+    const reported=Number(scan.regularMonitored);
+    visibleMonitored=Number.isFinite(reported)&&reported>0?reported:regularRows;
   }else if(currentMode==='OTC'){
     visibleMonitored=Number(scan.otcMonitored ?? opp.filter(o=>Boolean(o?.isOtc)||String(o?.asset||'').toUpperCase().endsWith('-OTC')).length);
   }else{
@@ -487,7 +526,36 @@ function applySignal(s,{record=true,real=false}={}){
 }
 
 function getDemoHistory(){try{return JSON.parse(localStorage.getItem('nexusHistoryDemoV3')||'[]')}catch(e){return[]}}
-function getRealHistory(){try{return JSON.parse(localStorage.getItem('nexusHistoryRealV3')||'[]')}catch(e){return[]}}
+const REMOVED_HISTORY_M5_OTC_1450=Date.parse('2026-09-16T14:50:00-03:00');
+const REMOVED_HISTORY_M1_REGULAR_CUTOFF=Date.parse('2026-09-16T12:06:59.999-03:00');
+const REMOVED_HISTORY_REGULAR_1800_START=Date.parse('2026-09-18T18:00:00-03:00');
+const REMOVED_HISTORY_REGULAR_1800_END=Date.parse('2026-09-18T23:59:59.999-03:00');
+function isRemovedHistoryRow(x){
+  const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
+  const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
+  const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
+
+  // Limpeza pontual: M5 OTC das 14:50.
+  if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
+
+  // Limpeza já aplicada no Cloud: M1 Mercado de 16/09/2026, 12:06 inclusive para trás.
+  // O filtro também remove cópias antigas que ainda existam no localStorage do aparelho.
+  if(tf==='M1'&&!isOtc&&at>0&&at<=REMOVED_HISTORY_M1_REGULAR_CUTOFF&&saoPauloDateKey(at)==='2026-09-16')return true;
+
+  // 18/09/2026: remover também do cache local do navegador todos os sinais
+  // REGULAR M1/M5 entre 18:00 e 23:38:59. Sinais novos de 23:39 em diante permanecem visíveis.
+  if(!isOtc&&at>=REMOVED_HISTORY_REGULAR_1800_START&&at<=REMOVED_HISTORY_REGULAR_1800_END)return true;
+
+  return false;
+}
+function getRealHistory(){
+  try{
+    const rows=JSON.parse(localStorage.getItem('nexusHistoryRealV3')||'[]');
+    const clean=Array.isArray(rows)?rows.filter(x=>!isRemovedHistoryRow(x)):[];
+    if(Array.isArray(rows)&&clean.length!==rows.length)localStorage.setItem('nexusHistoryRealV3',JSON.stringify(clean.slice(0,1000)));
+    return clean;
+  }catch(e){return[]}
+}
 function saveDemoHistory(h){localStorage.setItem('nexusHistoryDemoV3',JSON.stringify(h.slice(0,120)))}
 function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify(h.slice(0,1000)))}
 function upsert(list,item){const i=list.findIndex(x=>String(x.id)===String(item.id));if(i>=0){const prev=list[i],pf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(prev?.result||'').toUpperCase()),nf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(item?.result||'').toUpperCase());if(pf&&!nf)return list;if(nf&&!pf||historyRowFreshness(item)>=historyRowFreshness(prev))list[i]={...prev,...item};}else list.unshift(item);return list;}
@@ -505,7 +573,13 @@ function operationHistoryRecord(op){
   return {id:op.id,asset:op.asset,direction:op.direction,timeframe:op.direct?.timeframe||selectedTimeframe,recoveryMode:op.recoveryMode||selectedRecovery,market:op.market,isOtc:op.isOtc,payout:op.payout,confidence:op.direct?.confidence,generatedAt:op.direct?.generatedAt,entryAt:op.direct?.entryAt,expiryAt:stage?.expiryAt,phase:op.status,result:op.finalResult||'PENDING',direct:op.direct,g1:op.g1||null,g2:op.g2||null,when:timeNow(op.direct?.entryAt||Date.now())};
 }
 function syncOperationHistory(){if(nexusOperation)upsertReal(operationHistoryRecord(nexusOperation));renderHistory();}
-function resultLabel(x){const r=String(x.result||'').toUpperCase();if(r==='WIN_DIRECT')return'WIN DIRETO';if(r==='WIN_G1')return'WIN G1';if(r==='WIN_G2')return'WIN G2';if(r==='WIN')return'WIN';if(r==='LOSS')return'LOSS';if(r==='DRAW')return'EMPATE';if(r==='PENDING'){if(x.phase==='WAIT_G1'||x.phase==='MG1')return'AGUARDANDO G1';if(x.phase==='WAIT_G2'||x.phase==='MG2')return'AGUARDANDO G2';const d=x.direct||x;const now=serverNow();if(now<Number(d.entryAt||0))return'PREPARAR';return'EM ANDAMENTO';}return r;}
+function pendingHistoryLabel(x){
+  if(x.cloudRecordMissing)return 'SEM DADOS NO CLOUD';
+  if(x.reason==='recovery_not_executed')return 'SEQUÊNCIA INTERROMPIDA';
+  if(x.awaitingData||x.releasedAt)return 'AGUARDANDO DADOS';
+  return null;
+}
+function resultLabel(x){const r=String(x.result||'').toUpperCase();if(r==='WIN_DIRECT')return'WIN DIRETO';if(r==='WIN_G1')return'WIN G1';if(r==='WIN_G2')return'WIN G2';if(r==='WIN')return'WIN';if(r==='LOSS')return'LOSS';if(r==='DRAW')return'EMPATE';if(r==='PENDING'){const pending=pendingHistoryLabel(x);if(pending)return pending;if(x.phase==='WAIT_G1'||x.phase==='MG1')return'AGUARDANDO G1';if(x.phase==='WAIT_G2'||x.phase==='MG2')return'AGUARDANDO G2';const d=x.direct||x;const now=serverNow();if(now<Number(d.entryAt||0))return'PREPARAR';return'EM ANDAMENTO';}return r;}
 function recoveryLabel(mode){
   const m=String(mode||'NONE').toUpperCase();
   return m==='G2'?'G2':m==='G1'?'G1':'SEM GALE';
@@ -513,19 +587,53 @@ function recoveryLabel(mode){
 function projectHistoryForRecovery(row,recovery=selectedRecovery){
   if(!row)return row;
   const rec=String(recovery||'NONE').toUpperCase();
-  const canonical=String(row?.result||row?.finalResult||'PENDING').toUpperCase();
-  const finals=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'];
-  // Resultado FINAL é autoridade do Cloud e deve ser idêntico em todos os aparelhos.
-  // A preferência local de recuperação muda apenas os controles/estratégia, nunca reescreve o histórico recebido.
-  if(finals.includes(canonical)){
-    return {...row,result:canonical,finalResult:canonical,phase:'FINALIZED',status:'FINALIZED'};
+  const d=String(row?.direct?.result||'').toUpperCase();
+  const g1=String(row?.g1?.result||'').toUpperCase();
+  const g2=String(row?.g2?.result||'').toUpperCase();
+  const original=String(row?.result||row?.finalResult||'PENDING').toUpperCase();
+  let result='PENDING';
+
+  // O motor sempre executa até G2. Este seletor muda somente a forma como a
+  // mesma sequência é enxergada no histórico.
+  if(d==='WIN') result='WIN_DIRECT';
+  else if(d==='DRAW') result='DRAW';
+  else if(d==='LOSS'){
+    if(rec==='NONE') result='LOSS';
+    else if(g1==='WIN') result='WIN_G1';
+    else if(g1==='DRAW') result='DRAW';
+    else if(g1==='LOSS'){
+      if(rec==='G1') result='LOSS';
+      else if(g2==='WIN') result='WIN_G2';
+      else if(g2==='DRAW') result='DRAW';
+      else if(g2==='LOSS') result='LOSS';
+    }
   }
-  return {...row,result:'PENDING',finalResult:'PENDING',recoveryMode:row?.recoveryMode||rec};
+
+  // Compatibilidade com linhas antigas já finalizadas mesmo se algum estágio
+  // não tiver sido persistido completo.
+  if(result==='PENDING'&&['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(original)){
+    if(rec==='NONE') result=original==='WIN'||original==='WIN_DIRECT'?'WIN_DIRECT':original==='DRAW'?'DRAW':'LOSS';
+    else if(rec==='G1') result=original==='WIN_G2'?'LOSS':original;
+    else result=original;
+  }
+
+  const finalized=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(result);
+  return {
+    ...row,
+    result,
+    finalResult:finalized?result:'PENDING',
+    recoveryMode:rec,
+    strategyRecovery:rec,
+    phase:finalized?'FINALIZED':String(row?.phase||row?.status||''),
+    status:finalized?'FINALIZED':row?.status
+  };
 }
 
+let historyDateFormatter=null;
 function saoPauloDateKey(ts=Date.now()){
   try{
-    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(Number(ts)||Date.now()));
+    historyDateFormatter=historyDateFormatter||new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
+    const parts=historyDateFormatter.formatToParts(new Date(Number(ts)||Date.now()));
     const m={};parts.forEach(x=>m[x.type]=x.value);return `${m.year}-${m.month}-${m.day}`;
   }catch(e){return new Date(Number(ts)||Date.now()).toISOString().slice(0,10);}
 }
@@ -540,11 +648,30 @@ function syncHistoryDateUi(){
 }
 function selectHistoryDate(date,load=true){
   const next=/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))?String(date):cloudTodayKey||saoPauloDateKey();
-  historySelectedDate=next;cloudHistoryStats=null;resetHistoryPaging();syncHistoryDateUi();renderHistory();if(load)requestMoreHistory();
+  saveHistoryViewCache();
+  historySelectedDate=next;syncHistoryDateUi();switchHistoryViewInstant(load);
 }
 function historyMatchesStrategy(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   return tf===selectedTimeframe;
+}
+function historyMatchesEngineProfile(x){
+  const mode=marketMode();
+  const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
+  const rawKey=String(x?.profileKey||'').toUpperCase();
+  const m=rawKey.match(/^(M1|M5):(REGULAR|OTC|BOTH)(?::(?:NONE|G1|G2))?$/);
+  if(m){
+    if(m[1]!==tf||m[1]!==selectedTimeframe)return false;
+    if(m[2]!=='BOTH')return m[2]===mode;
+    const legacyOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
+    return mode==='OTC'?legacyOtc:!legacyOtc;
+  }
+
+  // Compatibilidade apenas para registros antigos sem profileKey.
+  const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
+  if(mode==='REGULAR')return !isOtc;
+  if(mode==='OTC')return isOtc;
+  return true;
 }
 function refreshStrategyLabels(){
   if($('historyStrategyTf'))$('historyStrategyTf').textContent=selectedTimeframe;
@@ -555,24 +682,79 @@ function refreshStrategyLabels(){
 function currentCloudStats(){
   if(cloudHistoryStats)return cloudHistoryStats;
   if(historySelectedDate&&cloudTodayKey&&historySelectedDate!==cloudTodayKey)return null;
+  if(cloudStatsScope?.timeframe!==selectedTimeframe||cloudStatsScope?.market!==marketMode()||cloudStatsScope?.date!==cloudTodayKey)return null;
   try{return cloudStatsMatrix?.[selectedTimeframe]?.[selectedRecovery]?.[historyMarketFilter]||null}catch(e){return null}
 }
 function mergedRealHistory(){
-  // v6.7.42: o snapshot do Cloud atualiza uma operação já carregada na
-  // paginação. Antes, cloudPagedHistory vinha primeiro e podia vencer o
-  // merge com uma cópia antiga PENDING. Resultado: a tela permanecia em
-  // "AGUARDANDO G1" até fechar/reabrir o APK (que zerava a paginação).
-  // Agora consolidamos por ID e sempre preferimos a versão mais recente.
+  // Consolida primeiro por ID e depois por slot real de execução.
+  // Isso remove duplicatas históricas deixadas pelo antigo perfil BOTH
+  // (ex.: M1:OTC e M1:BOTH no mesmo horário) sem misturar Mercado com OTC.
   const byId=new Map();
   for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
+    if(isRemovedHistoryRow(rawRow))continue;
     const id=String(rawRow?.id||'');
     if(!id)continue;
     const prev=byId.get(id);
-    if(!prev || historyRowFreshness(rawRow)>=historyRowFreshness(prev)) byId.set(id,rawRow);
+    if(!prev || preferHistoryRow(rawRow,prev)) byId.set(id,rawRow);
   }
-  const merged=[...byId.values()].map(x=>projectHistoryForRecovery(x,selectedRecovery));
+
+  const slotPriority=row=>{
+    const raw=String(row?.profileKey||'').toUpperCase();
+    if(/^(M1|M5):(REGULAR|OTC)$/.test(raw))return 3;
+    if(/^(M1|M5):BOTH$/.test(raw))return 1;
+    return 2;
+  };
+  const bySlot=new Map();
+  for(const row of byId.values()){
+    const tf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
+    const isOtc=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'||String(row?.asset||'').toUpperCase().endsWith('-OTC');
+    const market=isOtc?'OTC':'REGULAR';
+    const entryAt=Number(row?.entryAt||row?.direct?.entryAt||row?.createdAt||0);
+    const key=`${tf}|${market}|${entryAt}`;
+    const prev=bySlot.get(key);
+    if(!prev || slotPriority(row)>slotPriority(prev) ||
+       (slotPriority(row)===slotPriority(prev)&&preferHistoryRow(row,prev))){
+      bySlot.set(key,row);
+    }
+  }
+
+  const merged=[...bySlot.values()].map(x=>projectHistoryForRecovery(x,selectedRecovery));
   merged.sort((a,b)=>Number(b.entryAt||b.createdAt||0)-Number(a.entryAt||a.createdAt||0));
   return merged;
+}
+function preferHistoryRow(next,prev){
+  if(!prev)return true;
+  const settledStages=row=>[row?.direct,row?.g1,row?.g2].filter(s=>['WIN','LOSS','DRAW'].includes(String(s?.result||'').toUpperCase())).length;
+  const n=settledStages(next),p=settledStages(prev);
+  if(n!==p)return n>p;
+  return historyRowFreshness(next)>=historyRowFreshness(prev);
+}
+function reconcileHistoryPagePresence(payload,rows){
+  if(Number(payload?.offset||0)!==0||!payload?.date||!Array.isArray(payload.rows))return;
+  const ids=new Set(rows.map(row=>String(row.id)));
+  const activeIds=new Set([lastCloudRawSnapshot?.operation?.id,...Object.values(lastCloudRawSnapshot?.operations||{}).map(o=>o?.id)].filter(Boolean).map(String));
+  const lower=rows.length?Math.min(...rows.map(row=>Number(row.entryAt||row.direct?.entryAt||row.createdAt||0))):Infinity;
+  const mark=row=>{
+    if(row.result!=='PENDING'||ids.has(String(row.id))||activeIds.has(String(row.id)))return row;
+    if(!historyMatchesStrategy(row)||!historyMatchesEngineProfile(row)||historyRowDateKey(row)!==payload.date)return row;
+    const market=row.isOtc||row.market==='OTC'?'OTC':'REGULAR';
+    if(historyMarketFilter!=='ALL'&&historyMarketFilter!==market)return row;
+    const entry=Number(row.entryAt||row.direct?.entryAt||row.createdAt||0);
+    if(payload.hasMore&&(!rows.length||entry<=lower))return row;
+    const stage=row.g2||row.g1||row.direct||row;
+    if(serverNow()<=Number(stage.expiryAt||0)+15000)return row;
+    return {...row,cloudRecordMissing:true};
+  };
+  saveRealHistory(getRealHistory().map(mark));
+  cloudPagedHistory=cloudPagedHistory.map(mark);
+}
+let lastPendingHistoryRefreshAt=0;
+function refreshPendingHistory(){
+  if(document.hidden||cloudHistoryPageLoading||Date.now()-lastPendingHistoryRefreshAt<15000)return;
+  if(historySelectedDate!==cloudTodayKey)return;
+  if(![...cloudPagedHistory,...getRealHistory()].some(row=>row.result==='PENDING'&&historyMatchesStrategy(row)&&historyMatchesEngineProfile(row)))return;
+  lastPendingHistoryRefreshAt=Date.now();
+  requestMoreHistory(true);
 }
 function historyRowFreshness(row){
   return Math.max(
@@ -586,14 +768,14 @@ function historyRowFreshness(row){
   ) || 0;
 }
 function resetHistoryPaging(){
-  cloudPagedHistory=[];cloudHistoryPageOffset=0;cloudHistoryPageTotal=0;cloudHistoryHasMore=false;cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=false;
+  cloudPagedHistory=[];cloudHistoryPageOffset=0;cloudHistoryPageTotal=0;cloudHistoryHasMore=false;cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=false;cloudHistoryRetryAt=0;
   const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
 }
-function requestMoreHistory(){
+function requestMoreHistory(refresh=false){
   if(demoMode||cloudHistoryPageLoading)return;
-  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize o APK para carregar mais');return;}
+  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
-  try{NexusAndroid.requestCloudHistoryPage(cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
+  try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
 }
 function updateHistoryLoadUi(loadedCount){
   const b=$('loadMoreHistory'),m=$('historyLoadMeta');if(!b||!m)return;
@@ -614,7 +796,10 @@ function updateHistoryScoreCards(){
 }
 function renderHistory(){
   updateHistoryScoreCards();
-  const all=(demoMode?getDemoHistory():mergedRealHistory()).filter(historyMatchesStrategy).filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
+  const all=(demoMode?getDemoHistory():mergedRealHistory())
+    .filter(historyMatchesStrategy)
+    .filter(historyMatchesEngineProfile)
+    .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
   const scoped=historyMarketFilter==='ALL'?all:all.filter(x=>(x.isOtc||x.market==='OTC'?'OTC':'REGULAR')===historyMarketFilter);
   const finals=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'];
   // PENDING já exibido pertence ao histórico persistente do Cloud e não pode sumir só porque outro PREPARAR virou a operação ativa.
@@ -635,12 +820,17 @@ function renderHistory(){
   const histLossVisible=$('histLossVisible');if(histLossVisible)histLossVisible.textContent=losses;
   const histScore=$('histScore');if(histScore)histScore.textContent=`${wins} x ${losses}`;$('todaySignals').textContent=resolved;$('todayWins').textContent=`${wins} WIN • ${losses} LOSS`;$('accuracy').textContent=resolved?`${(wins/resolved*100).toFixed(1)}%`:'--';
   const scored=settled.filter(x=>Number.isFinite(Number(x.confidence)));$('avgScore').textContent=scored.length?Math.round(scored.reduce((a,x)=>a+Number(x.confidence),0)/scored.length):'--';
-  $('historyList').innerHTML=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',market=x.isOtc||x.market==='OTC'?' • OTC':'',rec=` • ${recoveryLabel(x.recoveryMode||'NONE')}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${x.timeframe||'M1'}${rec}${market} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
+  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',market=x.isOtc||x.market==='OTC'?' • OTC':'',rec=` • ${recoveryLabel(x.recoveryMode||'NONE')}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${x.timeframe||'M1'}${rec}${market} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
+  if($('historyList').innerHTML!==historyHtml)$('historyList').innerHTML=historyHtml;
   updateHistoryLoadUi(visible.length);
   refreshStrategyLabels();
 }
 if($('loadMoreHistory'))$('loadMoreHistory').onclick=requestMoreHistory;
 $('clearHistory').onclick=()=>{
+  if(!nexusHasAdminAccess()){
+    toast('Apenas o administrador pode limpar o histórico');
+    return;
+  }
   if(demoMode){
     if(!confirm('Limpar todo o histórico demo?'))return;
     localStorage.removeItem('nexusHistoryDemoV3');
@@ -882,16 +1072,14 @@ function mg1Enabled(){return recoveryEnabled();}
 function setStrategyTf(tf,showToast=false){
   const next=String(tf||'M1').toUpperCase();
   if(!['M1','M5'].includes(next))return;
+  if(next===selectedTimeframe)return;
+  saveHistoryViewCache();
   selectedTimeframe=next;
   localStorage.setItem('nexusStrategyTf',next);
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===next));
   refreshStrategyLabels();
-  cloudHistoryStats=null;resetHistoryPaging();
-  renderHistory();
-  // M1 e M5 usam exatamente o mesmo fluxo de histórico.
-  // Ao trocar o timeframe, busca imediatamente a data + recuperação atual
-  // no Cloud, em vez de depender apenas do snapshot/localStorage.
-  requestMoreHistory();
+  syncCloudStrategy();
+  switchHistoryViewInstant();
   if(lastCloudRawSnapshot){
     try{
       cacheCloudTimeframes(lastCloudRawSnapshot);
@@ -901,53 +1089,64 @@ function setStrategyTf(tf,showToast=false){
     resetLiveVisualForTimeframe(next);
     paintIdleCard();
   }
-  syncCloudStrategy();
   if(showToast)toast(`Timeframe ${next} selecionado`);
 }
 function setRecoveryMode(mode,showToast=false){
   const next=String(mode||'NONE').toUpperCase();
   if(!['NONE','G1','G2'].includes(next))return;
+  saveHistoryViewCache();
   selectedRecovery=next;
   localStorage.setItem('nexusRecoveryMode',next);
   localStorage.setItem('nexusMG1',next==='NONE'?'0':'1');
   qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===next));
   refreshStrategyLabels();
-  cloudHistoryStats=null;resetHistoryPaging();
-  renderHistory();
-  requestMoreHistory();
+  syncCloudStrategy();
+  switchHistoryViewInstant();
   if(lastCloudRawSnapshot){
     try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}
   }
-  syncCloudStrategy();
   if(showToast)toast(next==='NONE'?'Sem Gale ativado':`${next} ativado`);
 }
 function syncCloudStrategy(){
   try{
     if(window.NexusAndroid&&typeof NexusAndroid.setCloudStrategyMode==='function'){
-      NexusAndroid.setCloudStrategyMode(marketMode(),selectedTimeframe,selectedRecovery);
+      return NexusAndroid.setCloudStrategyMode(marketMode(),selectedTimeframe,selectedRecovery);
     }else if(window.NexusAndroid&&typeof NexusAndroid.setCloudStrategy==='function'){
-      NexusAndroid.setCloudStrategy(otcEnabled(),selectedTimeframe,selectedRecovery);
+      return NexusAndroid.setCloudStrategy(otcEnabled(),selectedTimeframe,selectedRecovery);
     }else if(window.NexusAndroid&&typeof NexusAndroid.setCloudConfig==='function'){
-      NexusAndroid.setCloudConfig(otcEnabled(),selectedRecovery!=='NONE');
+      return NexusAndroid.setCloudConfig(otcEnabled(),selectedRecovery!=='NONE');
     }
   }catch(e){}
+  return null;
 }
 qsa('[data-strategy-tf]').forEach(b=>b.onclick=()=>setStrategyTf(b.dataset.strategyTf,true));
 qsa('[data-recovery]').forEach(b=>b.onclick=()=>setRecoveryMode(b.dataset.recovery,true));
+if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='BOTH'){
+  localStorage.setItem('nexusMarketMode','REGULAR');
+  localStorage.setItem('nexusOTC','0');
+}
 paintMarketMode();
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
-  const mode=String(b.dataset.marketMode||'BOTH').toUpperCase();
-  if(!['REGULAR','OTC','BOTH'].includes(mode))return;
+  const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
+  if(!['REGULAR','OTC'].includes(mode))return;
+  saveHistoryViewCache();
   localStorage.setItem('nexusMarketMode',mode);
   localStorage.setItem('nexusOTC',mode==='REGULAR'?'0':'1');
   paintMarketMode();
+
+  historyMarketFilter='ALL';
+  qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',String(x.dataset.historyMarket||'ALL').toUpperCase()==='ALL'));
+  cloudHistoryStats=null;
+  cloudStatsMatrix=null;
+  cloudStatsScope=null;
+  syncCloudStrategy();
+  switchHistoryViewInstant();
+
   if(latestScan)renderScanner(latestScan);
-  // Reprocessa o último snapshot localmente para remover na hora qualquer
-  // sinal ativo que pertença ao mercado oposto.
   if(lastCloudRawSnapshot){
     try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}
   }
-  syncCloudStrategy();
+
   toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'Mercado + OTC');
 });
 $('notifToggle').checked=localStorage.getItem('nexusNotif')!=='0';
@@ -955,19 +1154,19 @@ function syncPushPreference(showToast=false){
   const enabled=$('notifToggle').checked;
   localStorage.setItem('nexusNotif',enabled?'1':'0');
   try{
-    if(window.NexusAndroid&&typeof NexusAndroid.setPushEnabled==='function')NexusAndroid.setPushEnabled(enabled);
+    if(window.NexusAndroid&&typeof NexusAndroid.setPushEnabled==='function')NexusAndroid.setPushEnabled(enabled,showToast);
   }catch(e){}
   if(showToast)toast(enabled?'Notificações ativadas':'Notificações desativadas');
 }
 $('notifToggle').onchange=()=>syncPushPreference(true);
-// Sincroniza a preferência salva também após atualização/reabertura do APK.
+// Sincroniza a preferência salva também após atualização/reabertura da Web/PWA.
 syncPushPreference(false);
 setStrategyTf(selectedTimeframe,false);
 setRecoveryMode(selectedRecovery,false);
 pendingMg1=null;localStorage.removeItem('nexusPendingMG1');
 $('connectRelayBtn').onclick=()=>connectRelay(false);
 $('demoBtn').onclick=()=>{intentionalDemo=true;stopRelayPolling();setMode(false);toast('Modo demonstração ativado');};
-$('bellBtn').onclick=()=>toast('NEXUS alerta CALL/PUT, horário e resultado');
+$('bellBtn').onclick=()=>{if(!$('notifToggle').checked)$('notifToggle').checked=true;syncPushPreference(true);};
 
 function randomOpportunity(a){const r=Math.random(),dir=r<.44?'CALL':r<.88?'PUT':'WAIT',conf=dir==='WAIT'?Math.floor(48+Math.random()*22):Math.floor(66+Math.random()*31),edge=Math.floor(5+Math.random()*28);return{asset:a.name,timeframe:selectedTimeframe,direction:dir,confidence:conf,edge,price:a.price,rsi:40+Math.random()*25,trend:dir==='CALL'?'Alta':dir==='PUT'?'Baixa':'Lateral',momentum:conf>=90?'Muito forte':conf>=82?'Forte':'Moderado',confirm:conf>=90?'6/7':conf>=82?'5/7':'4/7',volatilityOk:Math.random()>.08};}
 function runDemoScan(manual=false){
@@ -981,8 +1180,36 @@ function resolveDemo(id){const h=getDemoHistory(),i=h.findIndex(x=>x.id===id);if
 function startDemoScanner(){clearInterval(demoScanTimer);runDemoScan(false);demoScanTimer=setInterval(()=>runDemoScan(false),15000);}
 $('scanBtn').onclick=()=>demoMode?runDemoScan(true):toast('Scanner automático: não é necessário analisar manualmente.');
 
-qsa('.nav-item').forEach(b=>b.onclick=()=>{qsa('.nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');qsa('.view').forEach(v=>v.classList.remove('active'));$(b.dataset.view).classList.add('active');window.scrollTo({top:0,behavior:'smooth'});if(b.dataset.view==='home')setTimeout(drawChart,50);});
-qsa('[data-history-market]').forEach(b=>b.onclick=()=>{historyMarketFilter=b.dataset.historyMarket||'ALL';qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',x===b));cloudHistoryStats=null;resetHistoryPaging();renderHistory();requestMoreHistory();});
+function nexusBotFrameWindow(){return $('nexusBotFrame')?.contentWindow||null}
+function setBinaryNavMode(botMode){
+  const binary=$('binaryNavSet'),bot=$('botNavSet');
+  if(binary)binary.hidden=!!botMode;
+  if(bot)bot.hidden=!botMode;
+}
+function sendBotNavigation(target){
+  const w=nexusBotFrameWindow();if(!w)return;
+  w.postMessage({type:'NEXUS_BOT_NAV',target:target},'*');
+}
+qsa('#binaryNavSet .nav-item').forEach(b=>b.onclick=()=>{
+  qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');
+  qsa('.view').forEach(v=>v.classList.remove('active'));$(b.dataset.view)?.classList.add('active');
+  const inBot=b.dataset.view==='nexusBot';setBinaryNavMode(inBot);
+  if(inBot)sendBotNavigation('refresh');
+  if(b.dataset.view==='history')requestMoreHistory(true);
+  window.scrollTo({top:0,behavior:'smooth'});if(b.dataset.view==='home')setTimeout(drawChart,50);
+});
+qsa('#botNavSet .nav-item').forEach(b=>b.onclick=()=>{
+  const target=b.dataset.botNav;
+  if(target==='back'){
+    setBinaryNavMode(false);
+    qsa('.view').forEach(v=>v.classList.remove('active'));$('home')?.classList.add('active');
+    qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view==='home'));
+    setTimeout(drawChart,50);return;
+  }
+  qsa('#botNavSet .nav-item').forEach(x=>x.classList.toggle('active',x===b));
+  sendBotNavigation(target);
+});
+qsa('[data-history-market]').forEach(b=>b.onclick=()=>{saveHistoryViewCache();historyMarketFilter=b.dataset.historyMarket||'ALL';qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',x===b));switchHistoryViewInstant();});
 if($('historyDate'))$('historyDate').onchange=()=>selectHistoryDate($('historyDate').value,true);
 syncHistoryDateUi();
 
@@ -1234,6 +1461,7 @@ function cloudHistoryRow(x){
 
   return {
     ...x,
+    cloudRecordMissing:false,
     result,
     timeframe:String(x?.timeframe||d?.timeframe||'M1').toUpperCase(),
     confidence:Number.isFinite(Number(x?.confidence))?Number(x.confidence):Number(d?.confidence),
@@ -1338,7 +1566,7 @@ function cloudNotifyNewHistory(rows){
   const firstSync=localStorage.getItem('nexusCloudInitialized')!=='1';
   localStorage.setItem('nexusCloudLastFinalSeen',key);
   localStorage.setItem('nexusCloudInitialized','1');
-  if(firstSync)return;
+  if(firstSync||latest.releasedAt||latest.reason==='confirmed_history_reconciliation')return;
   const at=Number(latest.finalizedAt||latest.g1?.resultTimestamp||latest.direct?.resultTimestamp||0);
   if(at>historyNotificationCutoff&&Math.abs(serverNow()-at)<=90000){
     const label=latest.result==='WIN_DIRECT'?'WIN DIRETO':latest.result==='WIN_G1'?'WIN G1':latest.result==='WIN_G2'?'WIN G2':latest.result==='DRAW'?'EMPATE':'LOSS';
@@ -1490,13 +1718,11 @@ function applyCloudLiveView(s,strictTf=false){
   const rawOp=cloudOperation(selectedOperationRaw,radar);
   const opIsOtc=Boolean(rawOp?.isOtc)||String(rawOp?.asset||rawOp?.direct?.asset||'').toUpperCase().endsWith('-OTC');
   const currentMarketMode=marketMode();
-  const opMarketAllowed=!rawOp||currentMarketMode==='BOTH'||(currentMarketMode==='OTC'?opIsOtc:!opIsOtc);
+  const opMarketAllowed=!rawOp||(currentMarketMode==='OTC'?opIsOtc:!opIsOtc);
   const opStatus=String(rawOp?.status||'').toUpperCase();
-  const opRecoveryAllowed=!rawOp
-    || selectedRecovery==='G2'
-    || (selectedRecovery==='G1'&&!['WAIT_G2','MG2'].includes(opStatus))
-    || (selectedRecovery==='NONE'&&!['WAIT_G1','MG1','WAIT_G2','MG2'].includes(opStatus));
-  const op=(opMarketAllowed&&opRecoveryAllowed)?rawOp:null;
+  // O recovery do sinal ativo é imutável desde o nascimento da operação.
+  // Trocar Sem Gale/G1/G2 altera somente a próxima sequência.
+  const op=opMarketAllowed?rawOp:null;
   nexusOperation=op;
   if(op){
     localStorage.setItem(OPERATION_KEY,JSON.stringify(op));
@@ -1553,6 +1779,17 @@ function applyCloudLiveView(s,strictTf=false){
   }
 }
 
+function paintEngineStatuses(status){
+  for(const tf of ['M1','M5']){
+    const el=$('engineStatus'+tf);if(!el)continue;
+    const s=status?.[tf]||{};
+    const state=String(s.state||'OFFLINE').toUpperCase();
+    el.textContent=`${tf} ${state==='SCANNING'||state==='DIRECT'||state==='MG1'||state==='MG2'||state==='WAIT_G1'||state==='WAIT_G2'?'ATIVO':state==='RECOVERING'?'RECUPERANDO':'OFF'}`;
+    el.classList.remove('active','recovering','offline');
+    el.classList.add(state==='RECOVERING'?'recovering':s.active?'active':'offline');
+  }
+}
+
 function applyCloudSnapshot(s){
   if(!s||s.nexus!=='online')return;
   const reconnected=!cloudLastSnapshotAt||Date.now()-cloudLastSnapshotAt>=7000;
@@ -1563,14 +1800,16 @@ function applyCloudSnapshot(s){
   syncServerClock(Number(s.time)||Date.now());
   cloudSetOnline(true,Boolean(s.connected));
   cacheCloudTimeframes(s);
+  paintEngineStatuses(s.engineStatus);
 
   if(s.config){
     // v6.7.26: preferências explícitas do aparelho/usuário são a autoridade.
     // Snapshot do Cloud pode chegar atrasado e NÃO pode mais trocar G1/G2,
-    // timeframe ou Mercado/OTC/Ambos no meio do uso.
+    // timeframe ou Mercado/OTC no meio do uso.
     if(!localStorage.getItem('nexusMarketMode')){
-      const cloudMarketMode=String(s.config.marketMode||(s.config.otc?'BOTH':'REGULAR')).toUpperCase();
-      if(['REGULAR','OTC','BOTH'].includes(cloudMarketMode)){
+      const rawCloudMarketMode=String(s.config.marketMode||'REGULAR').toUpperCase();
+      const cloudMarketMode=rawCloudMarketMode==='OTC'?'OTC':'REGULAR';
+      if(['REGULAR','OTC'].includes(cloudMarketMode)){
         localStorage.setItem('nexusMarketMode',cloudMarketMode);
         localStorage.setItem('nexusOTC',cloudMarketMode==='REGULAR'?'0':'1');
       }
@@ -1603,11 +1842,15 @@ function applyCloudSnapshot(s){
     historySelectedDate=cloudTodayKey;cloudHistoryStats=null;resetHistoryPaging();
   }
   syncHistoryDateUi();
-  const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow);
+  const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
   const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
   saveRealHistory(merged);
-  if(s.statsByStrategy){cloudStatsMatrix=s.statsByStrategy;if(historySelectedDate===cloudTodayKey)cloudHistoryStats=null;}
-  if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading)setTimeout(requestMoreHistory,80);
+  if(s.statsByStrategy){
+    cloudStatsMatrix=s.statsByStrategy;
+    cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey};
+    if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
+  }
+  if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
   cloudNotifyNewHistory(Array.isArray(s.history)?s.history:[]);
 
   applyCloudLiveView(s);
@@ -1615,6 +1858,7 @@ function applyCloudSnapshot(s){
 
   // Primeiro snapshot já foi pintado: agora a interface pode aparecer sem estado vazio intermediário.
   runHistoryBackfill();
+  refreshPendingHistory();
   if(nexusBootAwaitCloud){
     nexusBootAwaitCloud=false;clearTimeout(nexusBootFallbackTimer);
     accessSetAuthPending(false);
@@ -1670,11 +1914,24 @@ window.NexusCloud={
       const btn=$('clearHistory');
       if(payload?.ok){
         historyBackfillGeneration++;
-        saveRealHistory([]);
+        cloudHistoryViewCache.clear();
+        const clearedDate=String(payload?.date||historySelectedDate||cloudTodayKey||saoPauloDateKey());
+        const clearedTf=String(payload?.timeframe||selectedTimeframe||'M1').toUpperCase();
+        const preserved=new Set((Array.isArray(payload?.preservedIds)?payload.preservedIds:[]).map(String));
+        saveRealHistory(getRealHistory().filter(row=>{
+          const rowTf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
+          const sameScope=historyRowDateKey(row)===clearedDate&&rowTf===clearedTf;
+          return !sameScope||preserved.has(String(row?.id||''));
+        }));
+        cloudPagedHistory=cloudPagedHistory.filter(row=>{
+          const rowTf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
+          const sameScope=historyRowDateKey(row)===clearedDate&&rowTf===clearedTf;
+          return !sameScope||preserved.has(String(row?.id||''));
+        });
         cloudStatsMatrix=null;cloudHistoryStats=null;resetHistoryPaging();
         localStorage.removeItem('nexusCloudLastFinalSeen');
         renderHistory();requestMoreHistory();
-        toast('Histórico do dia limpo');
+        toast(`Histórico ${clearedTf} do dia limpo`);
       }else{
         toast('Não foi possível limpar');
       }
@@ -1686,16 +1943,26 @@ window.NexusCloud={
   },
   onHistoryPage(payload){
     try{
+      if(payload?.viewKey&&payload.viewKey!==historyViewKey())return;
+      if(payload?.date&&String(payload.date)!==String(historySelectedDate||cloudTodayKey||saoPauloDateKey()))return;
+      if(payload?.error){
+        cloudHistoryPageLoading=false;cloudHistoryRetryAt=Date.now()+3000;
+        const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Tentar novamente';}
+        return;
+      }
       cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=true;
-      const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow);
-      const map=new Map(cloudPagedHistory.map(x=>[String(x.id),x]));for(const r of rows)map.set(String(r.id),r);cloudPagedHistory=[...map.values()];
-      cloudHistoryPageOffset=Number(payload?.offset||0)+rows.length;
+      lastPendingHistoryRefreshAt=Date.now();
+      const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
+      const map=new Map(cloudPagedHistory.map(x=>[String(x.id),x]));for(const r of rows){const old=map.get(String(r.id));if(!old||preferHistoryRow(r,old))map.set(String(r.id),r);}cloudPagedHistory=[...map.values()];
+      reconcileHistoryPagePresence(payload,rows);
+      cloudHistoryPageOffset=Number(payload?.offset||0)+(payload?.rows||[]).length;
       cloudHistoryPageTotal=Number(payload?.total||0);
       cloudHistoryHasMore=Boolean(payload?.hasMore);
       if(payload?.todayKey)cloudTodayKey=String(payload.todayKey);
       if(Array.isArray(payload?.availableDays))cloudHistoryDays=payload.availableDays.map(String);
       if(payload?.date&&String(payload.date)===String(historySelectedDate))cloudHistoryStats={...(payload.stats||{}),total:Number(payload?.stats?.total??cloudHistoryPageTotal)};
       syncHistoryDateUi();
+      saveHistoryViewCache();
       const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
       renderHistory();
     }catch(e){cloudHistoryPageLoading=false;}
@@ -1773,6 +2040,7 @@ function nexusForegroundRefresh(){
   },550);
 }
 window.NexusAppResume=nexusForegroundRefresh;
+
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)nexusForegroundRefresh();});
 window.addEventListener('focus',nexusForegroundRefresh);
 window.addEventListener('pageshow',nexusForegroundRefresh);
@@ -1821,6 +2089,9 @@ let nexusFirebaseAuth=null;
 let nexusFirebaseDb=null;
 let nexusAuthReady=false;
 let nexusIsAdmin=false;
+let nexusAdminOverview=null;
+let nexusAdminOverviewAt=0;
+let nexusAdminOverviewLoading=false;
 let nexusBootAwaitCloud=false;
 let nexusBootFallbackTimer=null;
 function accessSetAuthPending(on){const g=$('accessGate');if(g)g.classList.toggle('auth-pending',!!on)}
@@ -1878,11 +2149,64 @@ function accessUnlock({silent=false}={}){
 function accessLock(){
   localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);accessPauseCloud();accessSetGate(true);accessShowView('accessHome');accessSwitchPane('login');accessPaintAccount();
 }
+async function nexusLoadAdminOverview(force=false){
+  const row=$('nexusAdminAccountsRow'),total=$('nexusAdminAccountsTotal');
+  if(!nexusHasAdminAccess()){
+    nexusAdminOverview=null;nexusAdminOverviewAt=0;
+    if(row)row.hidden=true;
+    if(total)total.textContent='—';
+    return null;
+  }
+  if(row)row.hidden=false;
+  if(nexusAdminOverview&&!force&&Date.now()-nexusAdminOverviewAt<30000){
+    if(total)total.textContent=Number.isFinite(Number(nexusAdminOverview.accountsTotal))?String(Number(nexusAdminOverview.accountsTotal)):'—';
+    return nexusAdminOverview;
+  }
+  if(nexusAdminOverviewLoading)return nexusAdminOverview;
+  nexusAdminOverviewLoading=true;
+  if(total)total.textContent='…';
+  try{
+    if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
+      const raw=await NexusAndroid.getAdminOverview();
+      const r=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;
+      if(r?.ok&&r?.admin===true){
+        nexusAdminOverview=r;nexusAdminOverviewAt=Date.now();
+        if(total)total.textContent=Number.isFinite(Number(r.accountsTotal))?String(Number(r.accountsTotal)):'—';
+        return r;
+      }
+    }
+    if(total)total.textContent='—';
+    return null;
+  }catch(err){
+    console.warn('[NEXUS Admin overview]',err);
+    if(total)total.textContent='—';
+    return null;
+  }finally{
+    nexusAdminOverviewLoading=false;
+  }
+}
 async function nexusRefreshAdmin(user){
   nexusIsAdmin=false;
   window.NEXUS_IS_ADMIN=false;
   localStorage.removeItem('nexusAdminV1');
-  if(!user||!nexusFirebaseDb){accessPaintAccount();return false}
+  nexusAdminOverview=null;nexusAdminOverviewAt=0;
+  if(!user){accessPaintAccount();return false}
+  try{
+    if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
+      const rawOverview=await NexusAndroid.getAdminOverview();
+      const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;
+      if(overview?.ok&&overview?.admin===true){
+        nexusIsAdmin=true;
+        window.NEXUS_IS_ADMIN=true;
+        localStorage.setItem('nexusAdminV1','1');
+        nexusAdminOverview=overview;nexusAdminOverviewAt=Date.now();
+        accessPaintAccount();
+        void nexusLoadAdminOverview(false);
+        return true;
+      }
+    }
+  }catch(err){}
+  if(!nexusFirebaseDb){accessPaintAccount();return false}
   try{
     const snap=await nexusFirebaseDb.collection('admins').doc(user.uid).get();
     const data=snap.exists?snap.data():null;
@@ -1890,6 +2214,7 @@ async function nexusRefreshAdmin(user){
     window.NEXUS_IS_ADMIN=nexusIsAdmin;
     if(nexusIsAdmin)localStorage.setItem('nexusAdminV1','1');
     accessPaintAccount();
+    if(nexusIsAdmin)void nexusLoadAdminOverview(true);
     return nexusIsAdmin;
   }catch(err){
     console.warn('[NEXUS Admin]',err);
@@ -1897,14 +2222,22 @@ async function nexusRefreshAdmin(user){
     return false;
   }
 }
-function nexusHasAdminAccess(){return nexusIsAdmin===true||localStorage.getItem('nexusAdminV1')==='1'}
+function nexusHasAdminAccess(){return nexusIsAdmin===true}
 function accessPaintAccount(){
   const a=accessAccount(),t=accessTrial(),isAdmin=nexusHasAdminAccess();
+  const accessType=String(t?.accessType||'').toUpperCase();
+  const premium=accessType==='SUBSCRIPTION';
   if($('nexusAccountEmail'))$('nexusAccountEmail').textContent=a?.email||'Conta NEXUS';
-  if($('nexusAccountStatus'))$('nexusAccountStatus').textContent=isAdmin?'Administrador • acesso permanente':(t?.startedAt?'Teste ativado':'Conta autenticada');
+  if($('nexusAccountStatus'))$('nexusAccountStatus').textContent=isAdmin?'Administrador • acesso permanente':premium?'Assinatura ativa':(t?.startedAt?'Teste ativado':'Conta autenticada');
   if($('nexusAccountBadge')){
-    $('nexusAccountBadge').textContent=isAdmin?'ADMIN':(t?.startedAt?'TESTE':'CONTA');
+    $('nexusAccountBadge').textContent=isAdmin?'ADMIN':premium?'PREMIUM':(t?.startedAt?'TESTE':'CONTA');
     $('nexusAccountBadge').classList.toggle('is-admin',isAdmin);
+  }
+  const clearBtn=$('clearHistory');if(clearBtn){clearBtn.hidden=!isAdmin;if(!isAdmin)clearBtn.disabled=true;}
+  const adminAccountsRow=$('nexusAdminAccountsRow');if(adminAccountsRow)adminAccountsRow.hidden=!isAdmin;
+  if(!isAdmin&&$('nexusAdminAccountsTotal'))$('nexusAdminAccountsTotal').textContent='—';
+  if(isAdmin&&nexusAdminOverview&&$('nexusAdminAccountsTotal')){
+    $('nexusAdminAccountsTotal').textContent=Number.isFinite(Number(nexusAdminOverview.accountsTotal))?String(Number(nexusAdminOverview.accountsTotal)):'—';
   }
   if(a?.email&&$('accessLoginEmail')&&!$('accessLoginEmail').value)$('accessLoginEmail').value=a.email;
 }
@@ -1955,6 +2288,10 @@ async function accessCreateAccount(){
         try{await cred.user.delete()}catch(e){try{await nexusFirebaseAuth.signOut()}catch(_){} }
         toast('Este aparelho já está vinculado a outra conta NEXUS. Entre na conta original ou recupere a senha.');accessSwitchPane('login');return;
       }
+      if(binding.error==='account_device_limit_reached'){
+        try{await cred.user.delete()}catch(e){try{await nexusFirebaseAuth.signOut()}catch(_){} }
+        toast('Esta conta atingiu o limite de dispositivos permitidos.');accessSwitchPane('login');return;
+      }
       toast('Não foi possível validar o aparelho agora. Verifique a internet e tente entrar novamente.');return;
     }
     accessSaveAccount({uid:cred.user.uid,name,email:cred.user.email||email,createdAt:Date.now()});
@@ -1977,10 +2314,10 @@ window.NexusAccountBindResult=function(raw){
   let result={ok:false,error:'invalid_response'};
   try{result=typeof raw==='string'?JSON.parse(raw):raw||result}catch(e){}
   const done=nexusAccountBindResolver;nexusAccountBindResolver=null;if(done){done(result);return}
-  if(result.error==='secondary_account_not_allowed'){
+  if(result.error==='secondary_account_not_allowed'||result.error==='account_device_limit_reached'){
     localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);accessPauseCloud();accessSetGate(true);accessSwitchPane('login');
     try{if(nexusFirebaseAuth)nexusFirebaseAuth.signOut()}catch(e){}
-    toast('Este aparelho pertence a outra conta NEXUS. Entre na conta original ou recupere a senha.');
+    toast(result.error==='account_device_limit_reached'?'Esta conta atingiu o limite de dispositivos permitidos.':'Este aparelho pertence a outra conta NEXUS. Entre na conta original ou recupere a senha.');
   }
 };
 async function accessLogin(){
@@ -1988,7 +2325,7 @@ async function accessLogin(){
   if(!email||!pass){toast('Digite seu e-mail e sua senha.');return}
   if(!accessRequireFirebase())return;
   try{
-    const persistence=$('accessRemember')?.checked?firebase.auth.Auth.Persistence.LOCAL:firebase.auth.Auth.Persistence.SESSION;
+    const persistence=firebase.auth.Auth.Persistence.LOCAL;
     await nexusFirebaseAuth.setPersistence(persistence);
     const cred=await nexusFirebaseAuth.signInWithEmailAndPassword(email,pass);
     accessSaveAccount({uid:cred.user.uid,name:cred.user.displayName||'',email:cred.user.email||email});
@@ -2026,15 +2363,31 @@ function nexusSecureTrialStatus(raw){
     const r=typeof raw==='string'?JSON.parse(raw):raw||{};
     const u=nexusFirebaseAuth?.currentUser;
     if(!u)return;
-    if(r.ok&&r.active&&r.startedAt){
-      localStorage.setItem(accessTrialKey(u.uid),JSON.stringify({uid:u.uid,startedAt:Number(r.startedAt),endsAt:Number(r.endsAt||0),server:true}));
-      if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&!nexusHasAdminAccess())accessUnlock({silent:true});
+    if(nexusHasAdminAccess()){accessUnlock({silent:true});return}
+
+    if(r.ok&&(r.active===true||r.accessAllowed===true)){
+      const accessType=String(r.accessType||'TRIAL').toUpperCase();
+      const startedAt=Number(r.startedAt||Date.now());
+      const endsAt=Number(r.endsAt||0);
+      localStorage.setItem(accessTrialKey(u.uid),JSON.stringify({uid:u.uid,startedAt,endsAt,server:true,accessType}));
+      localStorage.setItem(NEXUS_ACCESS_SESSION_KEY,'1');
+      accessPaintAccount();
+      accessUnlock({silent:true});
       return;
     }
+
+    const expired=Boolean(r.consumed)||(Number(r.endsAt||0)>0&&Date.now()>=Number(r.endsAt));
     const t=accessTrial();
     if(t?.server===true)localStorage.removeItem(accessTrialKey(u.uid));
     localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);
-    if(!nexusHasAdminAccess()){accessPauseCloud();accessSetGate(true);accessShowView('accessHome');accessSwitchPane('login');}
+    accessPauseCloud();accessSetGate(true);accessSetAuthPending(false);
+
+    if(expired||String(r.accessType||'').toUpperCase()==='EXPIRED'){
+      openSubscriptionScreen();
+      toast('Seu acesso terminou • escolha um plano para continuar');
+    }else{
+      accessOpenTrial();
+    }
   }catch(e){
     localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);
     accessPauseCloud();accessSetGate(true);
@@ -2054,7 +2407,9 @@ function accessActivateTrial(){
 }
 
 async function accessLogout(){
+  try{if(window.NexusAndroid&&typeof NexusAndroid.endCloudSession==='function')await NexusAndroid.endCloudSession()}catch(e){}
   nexusIsAdmin=false;window.NEXUS_IS_ADMIN=false;localStorage.removeItem('nexusAdminV1');
+  nexusAdminOverview=null;nexusAdminOverviewAt=0;
   try{if(nexusFirebaseAuth)await nexusFirebaseAuth.signOut()}catch(e){}
   accessLock();toast('Sessão encerrada');
 }
@@ -2076,14 +2431,14 @@ function accessInitFirebase(){
             if(window.NexusAndroid&&typeof NexusAndroid.setCloudAuthToken==='function')NexusAndroid.setCloudAuthToken(idToken);
             if(window.NexusAndroid&&typeof NexusAndroid.bindAccountSecure==='function')NexusAndroid.bindAccountSecure();
             // O token chegou: agora espelha no perfil do UID aquilo que o usuário
-            // realmente selecionou no aparelho, evitando defaults antigos (NONE/BOTH).
+            // realmente selecionou no aparelho, evitando defaults antigos.
             setTimeout(()=>syncCloudStrategy(),120);
-            try{setTimeout(()=>{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();},180);}catch(e){}
             nexusStartCloudTokenRefresh(user);
           }catch(e){}
           const isAdmin=await nexusRefreshAdmin(user);
           const t=accessTrial();
           if(isAdmin){accessUnlock({silent:true});return}
+          try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}
           if(localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&t?.startedAt&&t?.server===true&&(!t.endsAt||Date.now()<t.endsAt))accessUnlock({silent:true});
           else{
             accessPauseCloud();accessSetGate(true);accessSetAuthPending(false);
@@ -2141,3 +2496,4 @@ function accessInit(){
   accessInitFirebase();
 }
 accessInit();
+

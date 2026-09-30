@@ -6,13 +6,16 @@
 <meta content="#05070d" name="theme-color"/>
 <title>NEXUS Binary</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<meta name="apple-mobile-web-app-title" content="NEXUS">
 
-<link href="styles.css?v=6736" rel="stylesheet"/></head>
+<link href="styles.css?v=20260924.nav-icons-original" rel="stylesheet"/></head>
 <body class="nexus-booting access-locked">
 <div class="ambient ambient-a"></div>
 <div class="ambient ambient-b"></div>
 <div class="noise"></div>
-<!-- NEXUS ACCESS & TRIAL • prévia local preparada para Firebase -->
+<!-- NEXUS ACCESS & TRIAL • validação segura pelo NEXUS Cloud -->
 <div aria-label="Acesso NEXUS" class="access-gate auth-pending" id="accessGate">
   <div class="access-auth-loading" id="accessAuthLoading">
     <div class="access-auth-brand" aria-label="Binary Intelligence NEXUS">
@@ -136,7 +139,7 @@
 <div><i>✓</i><span><b>Histórico e performance</b><small>WIN, LOSS, G1 e estatísticas da operação.</small></span></div>
 <div><i>✓</i><span><b>Experiência completa</b><small>Use o fluxo principal antes de escolher um plano.</small></span></div>
 </div>
-<div class="access-rule"><i>◇</i><span>Esta versão já deixa o fluxo pronto para o controle por servidor. A validação real de conta, dispositivo e prazo será ligada ao Firebase na próxima etapa.</span></div>
+<div class="access-rule"><i>◇</i><span>Conta, dispositivo e período de acesso são validados pelo NEXUS Cloud. O teste gratuito só pode ser ativado uma vez por conta/dispositivo.</span></div>
 <button class="access-primary" id="accessActivateTrial" type="button">ATIVAR MEUS 2 DIAS GRÁTIS <b>→</b></button>
 <button class="access-secondary access-view-plans" id="accessViewPlans" type="button">VER PLANOS E PREÇOS</button>
 <button class="access-text-action" id="accessTrialLogin" type="button">VOLTAR AO LOGIN</button>
@@ -147,7 +150,7 @@
 <div class="access-success-icon">✓</div>
 <span class="access-kicker">ACESSO LIBERADO</span>
 <h2>Seu teste está pronto.</h2>
-<p>Você já pode entrar no NEXUS. Nesta prévia, a ativação é local; o prazo real será validado pelo servidor quando conectarmos o Firebase.</p>
+<p>Você já pode entrar no NEXUS. O período gratuito foi registrado e será validado pelo NEXUS Cloud a cada acesso.</p>
 <div class="access-success-days"><b>2 DIAS</b><span>teste gratuito</span></div>
 <button class="access-primary" id="accessEnterApp" type="button">ENTRAR NO NEXUS <b>→</b></button>
 </div>
@@ -212,7 +215,7 @@
         <div class="subscription-feature-grid">
           <div><i>✓</i><span><b>Radar M1 e M5</b><small>Análise contínua na nuvem</small></span></div>
           <div><i>✓</i><span><b>Sem Gale, G1 e G2</b><small>Escolha sua recuperação</small></span></div>
-          <div><i>✓</i><span><b>Mercado, OTC ou Ambos</b><small>Filtro individual por conta</small></span></div>
+          <div><i>✓</i><span><b>Mercado ou OTC</b><small>Filtro individual por conta</small></span></div>
           <div><i>✓</i><span><b>Histórico e performance</b><small>Acompanhe os resultados do NEXUS</small></span></div>
           <div><i>✓</i><span><b>Notificações em tempo real</b><small>Entradas e recuperações</small></span></div>
           <div><i>✓</i><span><b>Acesso individual</b><small>Preferências separadas por conta</small></span></div>
@@ -309,7 +312,7 @@
 <section class="auto-scanner glass auto-scanner-v36">
 <div class="auto-head">
 <div><span class="kicker">RADAR AUTOMÁTICO</span><b hidden="" id="bestNow"></b></div>
-<div class="auto-tags"><span id="scannerCount">-- PARES</span><span id="scannerTf">M1</span><span class="timing-pill" id="timingGuard">NO TEMPO</span></div>
+<div class="auto-tags"><span id="scannerCount">-- PARES</span><span id="scannerTf">M1</span><span class="engine-state" id="engineStatusM1">M1 --</span><span class="engine-state" id="engineStatusM5">M5 --</span><span class="timing-pill" id="timingGuard">NO TEMPO</span></div>
 </div>
 <div class="scanner-grid" id="scannerGrid"></div>
 </section>
@@ -317,7 +320,7 @@
 <button hidden="" id="scanBtn"></button>
 </section>
 <section class="view" id="history">
-<div class="section-heading"><div><p class="mini-title">OPERAÇÕES</p><h2>Histórico</h2></div><button class="ghost-btn" id="clearHistory">Limpar dia</button></div>
+<div class="section-heading"><div><p class="mini-title">OPERAÇÕES</p><h2>Histórico</h2></div><button class="ghost-btn" id="clearHistory" hidden>Limpar dia</button></div>
 <div class="history-date-bar glass">
 <div class="history-date-title"><span>DATA DO HISTÓRICO</span></div>
 <input id="historyDate" type="date" aria-label="Escolher data do histórico">
@@ -362,20 +365,24 @@
 <div class="glass timeframe-card">
 <h3>Estratégia ativa</h3>
 <div class="strategy-readout"><div><span>TIMEFRAME</span><b id="activeStrategyTf">M1</b></div><div><span>RECUPERAÇÃO</span><b id="activeStrategyRecovery">SEM GALE</b></div></div>
-<p id="timeframeNote">O Radar, o histórico e as notificações seguem esta configuração.</p>
+<p id="timeframeNote">M1 e M5 continuam ativos no Cloud; esta seleção define o que você está visualizando.</p>
+</div>
+</section>
+<section class="view nexus-bot-view" id="nexusBot">
+<div class="nexus-bot-shell">
+<iframe id="nexusBotFrame" class="nexus-bot-frame" src="https://nexus-bot-production-6b40.up.railway.app/" title="NEXUS BOT" loading="eager" allow="clipboard-read; clipboard-write"></iframe>
 </div>
 </section>
 <section class="view" id="settings">
 <div class="section-heading"><div><p class="mini-title">NEXUS</p><h2>Ajustes</h2></div></div>
 <div class="glass settings-card toggles">
 <h3>Operação</h3>
-<div class="toggle-row"><div><b>Notificações</b><span>Entrada, Gale e resultado</span></div><label class="switch"><input checked="" id="notifToggle" type="checkbox"/><span></span></label></div>
+<div class="toggle-row"><div><b>Notificações</b><span>Entrada, G1, G2 e resultado mesmo fora da tela</span></div><label class="switch"><input checked="" id="notifToggle" type="checkbox"/><span></span></label></div>
 <div class="strategy-picker market-picker">
 <div class="strategy-picker-head"><b>Tipo de mercado</b><span>Escolha onde o NEXUS pode operar</span></div>
 <div class="segmented market-mode" id="marketModePicker">
-<button data-market-mode="REGULAR" type="button">Mercado</button>
+<button class="selected" data-market-mode="REGULAR" type="button">Mercado</button>
 <button data-market-mode="OTC" type="button">OTC</button>
-<button class="selected" data-market-mode="BOTH" type="button">Ambos</button>
 </div>
 </div>
 <div class="strategy-picker">
@@ -386,7 +393,7 @@
 </div>
 </div>
 <div class="strategy-picker">
-<div class="strategy-picker-head"><b>Recuperação</b><span>Defina até onde o NEXUS pode recuperar</span></div>
+<div class="strategy-picker-head"><b>Recuperação</b><span>Escolha como o histórico deve considerar a sequência</span></div>
 <div class="segmented recovery" id="recoveryPicker">
 <button class="selected" data-recovery="NONE" type="button">Sem Gale</button>
 <button data-recovery="G1" type="button">G1</button>
@@ -406,29 +413,42 @@
 </details>
 <div hidden="" id="relayStatus"></div><input hidden="" id="relayEndpoint"/><input hidden="" id="relayClientKey"/><button hidden="" id="connectRelayBtn"></button><button hidden="" id="demoBtn"></button>
 <div class="glass settings-card nexus-account-card">
-<div class="account-card-head"><div><span class="kicker">ACESSO</span><h3>Conta NEXUS</h3></div><span class="account-preview-badge" id="nexusAccountBadge">PRÉVIA</span></div>
-<div class="account-row"><span>Conta</span><b id="nexusAccountEmail">Acesso local</b></div>
-<div class="account-row"><span>Status</span><b id="nexusAccountStatus">Teste de interface</b></div>
+<div class="account-card-head"><div><span class="kicker">ACESSO</span><h3>Conta NEXUS</h3></div><span class="account-preview-badge" id="nexusAccountBadge">PROTEGIDO</span></div>
+<div class="account-row"><span>Conta</span><b id="nexusAccountEmail">Conta NEXUS</b></div>
+<div class="account-row"><span>Status</span><b id="nexusAccountStatus">Verificando acesso</b></div>
+<div class="account-row" id="nexusAdminAccountsRow" hidden><span>Contas cadastradas</span><b id="nexusAdminAccountsTotal">—</b></div>
 <button class="subscription-manage-btn" id="manageSubscriptionBtn" type="button"><span><b>Gerenciar assinatura</b><small>Ver planos, preços e período de acesso</small></span><strong>→</strong></button>
 <button class="ghost-btn account-logout" id="nexusLogoutBtn" type="button">Sair da conta</button>
 </div>
 <div class="risk-note"><b>Aviso</b><span>Scores e resultados anteriores não garantem resultado futuro.</span></div>
 </section>
 </main>
-<nav class="bottom-nav">
+<nav class="bottom-nav" id="binaryBottomNav">
+<div class="binary-nav-set" id="binaryNavSet">
 <button class="nav-item active" data-view="home"><svg viewbox="0 0 24 24"><path d="M3 11 12 4l9 7v9H4z"></path><path d="M9 20v-6h6v6"></path></svg><span>Radar</span></button>
 <button class="nav-item" data-view="history"><svg viewbox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"></path></svg><span>Histórico</span></button>
-<button class="nav-item" data-view="analytics"><svg viewbox="0 0 24 24"><path d="M4 18 9 12l4 3 7-9"></path><path d="M17 6h3v3"></path></svg><span>Performance</span></button>
 <button class="nav-item" data-view="settings"><svg viewbox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z"></path><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1a1.7 1.7 0 0 0 1.1 1.6 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.16.36.46.7.8.9.34.2.72.3 1.1.3h.1v4h-.1a1.7 1.7 0 0 0-1.9.8Z"></path></svg><span>Ajustes</span></button>
+<button class="nav-item" data-view="nexusBot"><svg viewbox="0 0 24 24"><path d="M8 7V5a4 4 0 0 1 8 0v2"></path><rect x="4" y="7" width="16" height="13" rx="3"></rect><path d="M8 12h.01M16 12h.01M8 16h8"></path></svg><span>NEXUS BOT</span></button>
+</div>
+<div class="bot-nav-set" id="botNavSet" hidden>
+<button class="nav-item active" data-bot-nav="bot"><svg viewbox="0 0 24 24"><path d="M3 11 12 4l9 7v9H4z"></path><path d="M9 20v-6h6v6"></path></svg><span>Bot</span></button>
+<button class="nav-item" data-bot-nav="sessao"><svg viewbox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"></path></svg><span>Sessão</span></button>
+<button class="nav-item" data-bot-nav="config"><svg viewbox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z"></path><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1a1.7 1.7 0 0 0 1.1 1.6 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.16.36.46.7.8.9.34.2.72.3 1.1.3h.1v4h-.1a1.7 1.7 0 0 0-1.9.8Z"></path></svg><span>Ajustes</span></button>
+<button class="nav-item" data-bot-nav="back"><svg viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6"></path><path d="M9 12h11"></path></svg><span>Voltar</span></button>
+</div>
 </nav>
 </div>
 <div class="toast" id="toast"></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="web-shim.js?v=6747"></script>
-<script src="history-backfill.js?v=6746"></script>
-<script src="app.js?v=6746"></script>
+<script src="web-shim.js?v=20260925.refresh"></script>
+<script src="history-backfill.js?v=20260925.refresh"></script>
+<script src="app.js?v=20260925.refresh"></script>
+<script src="admin-accounts.js?v=6763"></script>
 </body>
 </html>
+
+

@@ -2,7 +2,7 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD=location.origin;
-  const WEB_VERSION='6.9.12';
+  const WEB_VERSION='6.9.9';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historySequence=0,historyController=null,configPromise=null,pendingConfig=null;
   let lastRescanAt=0,rescanBusy=false;
@@ -70,13 +70,8 @@
   async function poll(){
     if(!running||polling)return;polling=true;
     try{
-      const requestStartedAt=Date.now();
-      const raw=await request('/web-api/snapshot?t='+requestStartedAt);
-      if(raw&&typeof raw==='object')raw.__requestStartedAt=requestStartedAt;
-      // Abrir/navegar no site deve ser somente leitura. O Cloud já mantém os
-      // engines M1/M5 vivos em background; um navegador não pode disparar scan
-      // nem alterar a sequência operacional apenas por estar aberto.
-      const p=releaseStaleLiveOperation(raw);failures=0;lastGoodSnapshot=p;try{localStorage.setItem('nexusLastCloudSnapshotV1',JSON.stringify({savedAt:Date.now(),snapshot:p}))}catch(e){};
+      const raw=await request('/web-api/snapshot?t='+Date.now());
+      const p=releaseStaleLiveOperation(raw);void maybeRescan(p);failures=0;lastGoodSnapshot=p;try{localStorage.setItem('nexusLastCloudSnapshotV1',JSON.stringify({savedAt:Date.now(),snapshot:p}))}catch(e){};
       window.NexusCloud?.onStatus?.({online:true,iq:!!p.connected,snapshotReady:true,http:200,message:'NEXUS Cloud sincronizado'});
       window.NexusCloud?.onSnapshot?.(p);
     }catch(e){
@@ -90,13 +85,6 @@
     }finally{polling=false}
   }
   function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.snapshot&&Date.now()-Number(cached.savedAt||0)<6*60*60*1000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,500)}
-  // Timers are throttled/suspended by Android while the PWA is in background.
-  // Force an immediate fresh snapshot when the user returns instead of waiting
-  // for the old 500 ms interval to wake up on the browser's schedule.
-  function refreshOnResume(){if(!running)return;void poll();}
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshOnResume();});
-  window.addEventListener('pageshow',refreshOnResume);
-  window.addEventListener('focus',refreshOnResume);
   function pause(){running=false;if(timer){clearInterval(timer);timer=null}}
   function syncConfig(){
     pendingConfig={marketMode,timeframe,recovery,notifications};
