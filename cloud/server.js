@@ -5823,8 +5823,11 @@ function operationForUser(op, prefs) {
   return op;
 }
 
-function radarForUser(scanState, prefs) {
-  if (!scanState) return null;
+function radarForUser(scanState, prefs, preparedOperation = null) {
+  // Once the engine has created a real operation, it is authoritative for the
+  // Radar. A later empty scan must not hide an already scheduled entry.
+  if (!scanState && !preparedOperation) return null;
+  scanState = scanState || {};
   const mode = String(prefs?.marketMode || "REGULAR").toUpperCase();
 
   const isOtcAsset = asset =>
@@ -5844,16 +5847,40 @@ function radarForUser(scanState, prefs) {
     if (!isOtcAsset(a)) return true;
     return prefs.timeframe === "M5" ? m5MarketIsFresh(a) : marketIsFresh(a);
   });
-  const opportunities = Array.isArray(scanState.opportunities)
+  let opportunities = Array.isArray(scanState.opportunities)
     ? scanState.opportunities.filter(o => wants(o?.asset))
     : [];
 
-  // Nunca reaproveita o best de outro mercado. O card principal e o Radar
-  // recebem o melhor candidato do modo que ESTE usuário escolheu.
-  const best = opportunities[0] || null;
+  const prepared = operationForUser(preparedOperation,prefs);
+  const preparedStage = prepared ? (prepared.g2 || prepared.g1 || prepared.direct) : null;
+  if (preparedStage?.asset && wants(preparedStage.asset)) {
+    const opCandidate={
+      ...preparedStage,
+      asset:preparedStage.asset || prepared.asset,
+      direction:preparedStage.direction || prepared.direction,
+      isOtc:Boolean(prepared.isOtc),
+      entryAt:Number(preparedStage.entryAt || 0),
+      expiryAt:Number(preparedStage.expiryAt || 0),
+      confidence:Number(preparedStage.confidence || prepared.confidence || 0),
+      qualityScore:Number(preparedStage.qualityScore || prepared.qualityScore || 0),
+      operationId:prepared.id,
+      prepared:true
+    };
+    opportunities=[opCandidate,...opportunities.filter(o=>o?.asset!==opCandidate.asset)];
+  }
+
+  // A operação já criada tem prioridade sobre um scan vazio/novo.
+  const best = preparedStage?.asset ? opportunities[0] : (opportunities[0] || null);
 
   return {
     ...scanState,
+    ...(preparedStage ? {
+      entryAt:Number(preparedStage.entryAt || scanState.entryAt || 0),
+      signalAccepted:true,
+      signalRejectedReason:null,
+      selectionMode:scanState.selectionMode || "PREPARED_OPERATION",
+      preparedOperation:true
+    } : {}),
     monitored: monitoredAssets.length,
     regularMonitored: monitoredAssets.filter(a => !isOtcAsset(a)).length,
     otcMonitored: monitoredAssets.filter(a => isOtcAsset(a)).length,
@@ -5911,7 +5938,7 @@ function userSnapshot(prefs,uid=null) {
         return [key,{
           timeframe,marketMode,
           operation:operationForUser(engineData(timeframe,scopedPrefs).queuedDirect || engineData(timeframe,scopedPrefs).operation,scopedPrefs),
-          radar:radarForUser(engineData(timeframe,scopedPrefs).latestScan,scopedPrefs),
+          radar:radarForUser(engineData(timeframe,scopedPrefs).latestScan,scopedPrefs,engineData(timeframe,scopedPrefs).queuedDirect || engineData(timeframe,scopedPrefs).operation),
           history:scopedRows.slice(0,SNAPSHOT_HISTORY_LIMIT),
           stats:buildStats(scopedRows),
           engineStatus:engineStatusForUser(timeframe,scopedPrefs)
@@ -5931,10 +5958,10 @@ function userSnapshot(prefs,uid=null) {
       listedOtc:[...new Set(ACTIVES.values())].filter(a=>market[a]?.listedNow===true&&market[a]?.isOtc).length,
       preferredOtcAvailable:[...PREFERRED_OTC_FX].filter(a=>market[a]?.listedNow===true&&platformTradeableNow(a))
     },
-    radar:radarForUser(engineData(tf,prefs).latestScan,prefs),
+    radar:radarForUser(engineData(tf,prefs).latestScan,prefs,engineData(tf,prefs).queuedDirect || engineData(tf,prefs).operation),
     radars:{
-      M1:radarForUser(engineData("M1",prefs).latestScan,prefs),
-      M5:radarForUser(engineData("M5",prefs).latestScan,prefs)
+      M1:radarForUser(engineData("M1",prefs).latestScan,prefs,engineData("M1",prefs).queuedDirect || engineData("M1",prefs).operation),
+      M5:radarForUser(engineData("M5",prefs).latestScan,prefs,engineData("M5",prefs).queuedDirect || engineData("M5",prefs).operation)
     },
     chart:snapshotChart(tf,prefs),
     charts:{M1:snapshotChart("M1",prefs),M5:snapshotChart("M5",prefs)},
