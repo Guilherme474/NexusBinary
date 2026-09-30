@@ -5820,7 +5820,21 @@ function operationForUser(op, prefs) {
 
   // Recovery belongs to the operation from the instant it was created.
   // Changing the selector must never hide, downgrade or reroute an active G1/G2.
-  return op;
+  // Expose a server-authoritative display phase without changing the engine
+  // status used by DIRECT/G1/G2 settlement.
+  const t=now();
+  const status=String(op.status||"").toUpperCase();
+  const directEntryAt=Number(op?.direct?.entryAt||0);
+  let displayStatus=null;
+  if(status==="DIRECT" && directEntryAt>t) displayStatus="AWAITING_ENTRY";
+  else if(status==="DIRECT") displayStatus="AWAITING_RESULT";
+  else if(status==="WAIT_G1") displayStatus="AWAITING_G1";
+  else if(status==="MG1") displayStatus="AWAITING_RESULT";
+  else if(status==="WAIT_G2") displayStatus="AWAITING_G2";
+  else if(status==="MG2") displayStatus="AWAITING_RESULT";
+  else if(status==="FINALIZED") displayStatus="RESULT";
+
+  return {...op,displayStatus,displayServerTime:t};
 }
 
 function radarForUser(scanState, prefs, preparedOperation = null) {
