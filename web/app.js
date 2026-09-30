@@ -2035,7 +2035,9 @@ function nexusForegroundRefresh(){
   try{
     const allowed=localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&!!nexusFirebaseAuth?.currentUser;
     if(!allowed){accessPauseCloud();return;}
-    if(window.NexusAndroid&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
+    // A sessão Cloud continua viva em background. Ao voltar, apenas peça o estado
+    // atual; startCloud aqui reiniciava o transporte e podia deixar o Radar em
+    // RECONECTANDO/0 pares, interrompendo a entrega visual das novas entradas.
     if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
   }catch(e){}
   // Snapshot e histórico são atualizados já no primeiro frame de retorno.
