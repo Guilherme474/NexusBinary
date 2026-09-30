@@ -2084,9 +2084,22 @@ function nexusForegroundRefresh(){
 }
 window.NexusAppResume=nexusForegroundRefresh;
 
-// Radar recebe os snapshots normais da ponte Cloud. Não força requestCloudSync
-// em loop: essa chamada também percorre a ponte/autorização e pode reabrir
-// "Verificando acesso..." durante uma sessão válida.
+// v6.7.41: enquanto o Radar estiver visível, mantém o snapshot da sessão viva
+// sincronizado em baixa latência. requestCloudSync NÃO reinicia o Cloud aqui;
+// apenas pede o estado canônico atual, para o DIRECT aparecer assim que o motor
+// o aceitar no minuto de preparação (ex.: 17:24 para entrada 17:25).
+let nexusRadarLiveSyncBusy=false;
+setInterval(()=>{
+  try{
+    if(document.hidden||!nexusCloudSessionAuthorized())return;
+    const radar=document.querySelector('[data-tab="radar"]');
+    const radarVisible=!radar||radar.classList.contains('active')||radar.getAttribute('aria-selected')==='true';
+    if(!radarVisible||nexusRadarLiveSyncBusy)return;
+    if(!window.NexusAndroid||typeof NexusAndroid.requestCloudSync!=='function')return;
+    nexusRadarLiveSyncBusy=true;
+    Promise.resolve(NexusAndroid.requestCloudSync()).finally(()=>{nexusRadarLiveSyncBusy=false;});
+  }catch(e){nexusRadarLiveSyncBusy=false;}
+},250);
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)nexusForegroundRefresh();});
 window.addEventListener('focus',nexusForegroundRefresh);
