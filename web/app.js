@@ -1871,16 +1871,6 @@ function applyCloudSnapshot(s){
 
   applyCloudLiveView(s);
 
-  // Radar e Histórico são duas projeções da MESMA operação canônica.
-  // Assim que o snapshot muda DIRECT/MG1/MG2/WAIT/final, atualiza também a
-  // linha PENDING local antes de renderizar o Histórico. Não espera paginação.
-  if(nexusOperation){
-    const liveHistoryRow=operationHistoryRecord(nexusOperation);
-    upsertReal(liveHistoryRow);
-    const pi=cloudPagedHistory.findIndex(x=>String(x?.id||'')===String(liveHistoryRow.id||''));
-    if(pi>=0) cloudPagedHistory[pi]={...cloudPagedHistory[pi],...liveHistoryRow};
-    else cloudPagedHistory.unshift(liveHistoryRow);
-  }
   renderHistory();
 
   // Primeiro snapshot já foi pintado: agora a interface pode aparecer sem estado vazio intermediário.
