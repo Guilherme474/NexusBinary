@@ -2049,23 +2049,9 @@ function nexusForegroundRefresh(){
 }
 window.NexusAppResume=nexusForegroundRefresh;
 
-// Mantém o Radar sincronizado enquanto ele permanece aberto.
-// Antes, trocar de aba disparava nexusForegroundRefresh/requestCloudSync,
-// por isso Histórico -> Radar parecia "destravar" o resultado. Agora o mesmo
-// refresh acontece automaticamente sem depender de navegação do usuário.
-let nexusLiveSyncTimer=null;
-function nexusStartLiveSync(){
-  if(nexusLiveSyncTimer)clearInterval(nexusLiveSyncTimer);
-  nexusLiveSyncTimer=setInterval(()=>{
-    try{
-      if(document.hidden||!nexusCloudSessionAuthorized())return;
-      const home=$('home');
-      if(!home?.classList.contains('active'))return;
-      if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
-    }catch(e){}
-  },250);
-}
-nexusStartLiveSync();
+// Radar recebe os snapshots normais da ponte Cloud. Não força requestCloudSync
+// em loop: essa chamada também percorre a ponte/autorização e pode reabrir
+// "Verificando acesso..." durante uma sessão válida.
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)nexusForegroundRefresh();});
 window.addEventListener('focus',nexusForegroundRefresh);
