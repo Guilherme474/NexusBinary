@@ -1558,16 +1558,36 @@ function recordOperation() {
   recordOperationObject(operation, { honorHistoryReset: true });
 }
 
-// Remove uma operação sem resultado confirmado sem fabricar WIN/LOSS/DRAW.
-// Também apaga a cópia diária, para que ela não reapareça após atualizar a página.
+// Falta temporária de candle NUNCA apaga uma operação real. O motor pode ser
+// liberado para continuar os próximos slots, mas o registro fica PENDING para o
+// reconciliador buscar os candles da IQ e concluir depois.
 function dropOperationWithoutResult(op, reason = "result_data_unavailable") {
   if (!op?.id) return false;
-  const id = String(op.id);
-  const dateKey = historyRowDateKey({ ...op, direct: op.direct });
-  history = history.filter(row => String(row?.id || "") !== id);
-  const daily = readDailyHistory(dateKey).filter(row => String(row?.id || "") !== id);
-  writeDailyHistory(dateKey, daily);
-  console.warn(`NEXUS • operação removida sem resultado confirmado: ${id} • ${reason}`);
+  const rec = {
+    id: op.id,
+    asset: op.asset,
+    direction: op.direction,
+    market: op.market,
+    isOtc: op.isOtc,
+    payout: op.payout,
+    timeframe: op.direct?.timeframe || strategyTimeframe(),
+    recoveryMode: op.recoveryMode || recoveryMode(),
+    status: op.status,
+    result: "PENDING",
+    direct: op.direct,
+    g1: op.g1 || null,
+    g2: op.g2 || null,
+    createdAt: op.createdAt,
+    awaitingData: true,
+    releasedAt: now(),
+    reason
+  };
+  const i = history.findIndex(x => String(x?.id || "") === String(rec.id));
+  if (i >= 0) history[i] = { ...history[i], ...rec };
+  else history.unshift(rec);
+  history = history.slice(0, HISTORY_RETENTION);
+  archiveHistoryRecord(rec);
+  console.warn(`NEXUS • operação preservada aguardando dados: ${rec.id} • ${reason}`);
   return true;
 }
 
