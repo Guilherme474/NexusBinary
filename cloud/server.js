@@ -1558,36 +1558,16 @@ function recordOperation() {
   recordOperationObject(operation, { honorHistoryReset: true });
 }
 
-// Falta temporária de candle NUNCA apaga uma operação real. O motor pode ser
-// liberado para continuar os próximos slots, mas o registro fica PENDING para o
-// reconciliador buscar os candles da IQ e concluir depois.
+// Remove uma operação sem resultado confirmado sem fabricar WIN/LOSS/DRAW.
+// Também apaga a cópia diária, para que ela não reapareça após atualizar a página.
 function dropOperationWithoutResult(op, reason = "result_data_unavailable") {
   if (!op?.id) return false;
-  const rec = {
-    id: op.id,
-    asset: op.asset,
-    direction: op.direction,
-    market: op.market,
-    isOtc: op.isOtc,
-    payout: op.payout,
-    timeframe: op.direct?.timeframe || strategyTimeframe(),
-    recoveryMode: op.recoveryMode || recoveryMode(),
-    status: op.status,
-    result: "PENDING",
-    direct: op.direct,
-    g1: op.g1 || null,
-    g2: op.g2 || null,
-    createdAt: op.createdAt,
-    awaitingData: true,
-    releasedAt: now(),
-    reason
-  };
-  const i = history.findIndex(x => String(x?.id || "") === String(rec.id));
-  if (i >= 0) history[i] = { ...history[i], ...rec };
-  else history.unshift(rec);
-  history = history.slice(0, HISTORY_RETENTION);
-  archiveHistoryRecord(rec);
-  console.warn(`NEXUS • operação preservada aguardando dados: ${rec.id} • ${reason}`);
+  const id = String(op.id);
+  const dateKey = historyRowDateKey({ ...op, direct: op.direct });
+  history = history.filter(row => String(row?.id || "") !== id);
+  const daily = readDailyHistory(dateKey).filter(row => String(row?.id || "") !== id);
+  writeDailyHistory(dateKey, daily);
+  console.warn(`NEXUS • operação removida sem resultado confirmado: ${id} • ${reason}`);
   return true;
 }
 
@@ -3117,37 +3097,7 @@ function reconcileExpiredHistoryRows() {
     const store = tf === 'M5' ? candlesM5 : candles;
     const asset = row.asset || row.direct?.asset;
     const rows = store[asset] || [];
-    if (!asset) continue;
-
-    // PENDING órfão não pode depender de o ativo continuar quente no cache.
-    // Se os candles do resultado sumiram/não chegaram, solicita o histórico
-    // desse ativo e deixa o reconciliador finalizar no próximo tick.
-    const stages = [row.direct, row.g1, row.g2].filter(Boolean);
-    const missingRequiredCandle = stages.some(stage => {
-      if (String(stage?.result || 'PENDING').toUpperCase() !== 'PENDING') return false;
-      const entryAt = Number(stage?.entryAt || 0);
-      const expiryAt = Number(stage?.expiryAt || (entryAt + duration));
-      if (!entryAt || t < expiryAt) return false;
-      return !rows.some(c => Number(c.from) === entryAt - duration) ||
-             !rows.some(c => Number(c.from) === entryAt);
-    });
-    if (missingRequiredCandle) {
-      const activeId = [...ACTIVES.entries()].find(([,a]) => a === asset)?.[0];
-      if (activeId && t - Number(row.lastReconcileHistoryRequestAt || 0) >= OPERATION_HISTORY_RETRY_INTERVAL_MS) {
-        row.lastReconcileHistoryRequestAt = t;
-        const nowSec = Math.floor(t / 1000);
-        send({
-          name: "sendMessage",
-          msg: {
-            name: "get-candles",
-            version: "2.0",
-            body: { active_id: activeId, size: tf === "M5" ? 300 : 60, to: nowSec, count: tf === "M5" ? 80 : 180 }
-          },
-          request_id: `${tf === "M5" ? "hist5" : "hist"}-${activeId}-orphan-reconcile-${t}`
-        });
-      }
-      if (!rows.length) continue;
-    }
+    if (!asset || !rows.length) continue;
 
     const settleStage = (stage) => {
       if (!stage || String(stage.result || 'PENDING').toUpperCase() !== 'PENDING') return false;
