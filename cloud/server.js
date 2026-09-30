@@ -1810,13 +1810,15 @@ function resolveOperation() {
   if (!referenceCandle || !resultCandle) return false;
 
   const nextCandleStarted = rows.some(c => Number(c.from) >= expiryAt);
-  const fastDirectSettlement =
-    operation.status === "DIRECT" &&
-    recoveryAllows(1) &&
+  // DIRECT, G1 e G2 usam a mesma regra temporal: assim que a vela seguinte
+  // começa, a vela do estágio anterior está fechada e o resultado já pode ser
+  // decidido. Não existe motivo para G1/G2 aguardarem o settle delay.
+  const fastStageSettlement =
+    ["DIRECT","MG1","MG2"].includes(operation.status) &&
     now() >= expiryAt &&
     nextCandleStarted;
 
-  if (!fastDirectSettlement && now() < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
+  if (!fastStageSettlement && now() < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
 
   // Para decidir WIN/LOSS, lê novamente os closes dos candles corretos.
   // Não reutiliza referência antiga/salva se o histórico foi atualizado.
