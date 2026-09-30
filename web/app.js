@@ -211,9 +211,6 @@ function updateClock(){
     }else{
       $('countdown').textContent='00:00';$('countdownLabel').textContent='RESULTADO';
       $('entryText').textContent='AGUARDANDO RESULTADO';$('scannerTitle').textContent='SCANNER ATIVO';
-      // O relógio chegou ao fechamento: não espera navegação de aba nem o próximo
-      // snapshot periódico. Pede imediatamente ao Cloud o estado canônico atualizado.
-      requestCloudResultSync();
       $('scannerSubtitle').textContent=originalSignalSummary();
       $('radarEntryLabel').textContent=gale?`ENTRADA DO SINAL (${gale})`:'ENTRADA DO SINAL';$('radarEntryTime').textContent=timeShort(gale?Number(activeSignal.originalEntryAt||nexusOperation?.direct?.entryAt||activeSignal.entryAt):activeSignal.entryAt);
       $('radarEntryMeta').textContent='';
@@ -1870,7 +1867,6 @@ function applyCloudSnapshot(s){
   cloudNotifyNewHistory(Array.isArray(s.history)?s.history:[]);
 
   applyCloudLiveView(s);
-
   renderHistory();
 
   // Primeiro snapshot já foi pintado: agora a interface pode aparecer sem estado vazio intermediário.
@@ -1982,11 +1978,6 @@ window.NexusCloud={
       saveHistoryViewCache();
       const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
       renderHistory();
-      // Se o histórico já recebeu a finalização da operação que ainda está no card,
-      // força o snapshot canônico para retirar "AGUARDANDO RESULTADO" imediatamente.
-      if(activeSignal&&rows.some(row=>String(row.id||'')===String(nexusOperation?.id||'')&&String(row.result||'PENDING').toUpperCase()!=='PENDING')){
-        requestCloudResultSync(true);
-      }
     }catch(e){cloudHistoryPageLoading=false;}
   },
   onStatus(payload){
@@ -2037,33 +2028,6 @@ setTimeout(()=>{
 
 // ── NEXUS v6.7.40 • Retomada automática do Cloud/Histórico ─────────────
 let nexusResumeRefreshAt=0;
-let nexusResultSyncAt=0;
-function requestCloudResultSync(force=false){
-  try{
-    if(document.hidden||!nexusCloudSessionAuthorized())return;
-    const t=Date.now();
-    // Durante RESULTADO/WAIT_G1/WAIT_G2, o estágio pode mudar no Cloud a qualquer
-    // instante. Não deixe a UI conservar DIRECT/MG1/MG2 antigo por dezenas de segundos.
-    const critical=Boolean(nexusOperation&&(
-      ['WAIT_G1','WAIT_G2'].includes(String(nexusOperation.status||'').toUpperCase()) ||
-      (activeSignal&&Number(activeSignal.expiryAt||0)>0&&serverNow()>=Number(activeSignal.expiryAt||0))
-    ));
-    const minGap=critical?120:500;
-    if(!force&&t-nexusResultSyncAt<minGap)return;
-    nexusResultSyncAt=t;
-    if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
-  }catch(e){}
-}
-// Janela crítica: se o contador zerou mas o snapshot ainda mostra o estágio antigo,
-// força sincronização em alta frequência até o Cloud devolver MG1/MG2/final.
-setInterval(()=>{
-  try{
-    if(document.hidden||!nexusCloudSessionAuthorized()||!nexusOperation)return;
-    const status=String(nexusOperation.status||'').toUpperCase();
-    const expired=activeSignal&&Number(activeSignal.expiryAt||0)>0&&serverNow()>=Number(activeSignal.expiryAt||0);
-    if(expired||status==='WAIT_G1'||status==='WAIT_G2')requestCloudResultSync(true);
-  }catch(e){}
-},150);
 function nexusForegroundRefresh(){
   const t=Date.now();
   if(t-nexusResumeRefreshAt<700)return;
@@ -2071,25 +2035,8 @@ function nexusForegroundRefresh(){
   try{
     const allowed=localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&!!nexusFirebaseAuth?.currentUser;
     if(!allowed){accessPauseCloud();return;}
-    // Ao voltar do segundo plano, peça primeiro o snapshot da sessão já viva.
-    // Reiniciar o Cloud antes do pedido podia zerar/reabrir a conexão e fazer o
-    // primeiro request se perder, deixando o Radar velho até o próximo ciclo.
-    const snapshotBeforeResume=cloudLastSnapshotAt;
+    if(window.NexusAndroid&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
     if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
-    setTimeout(()=>{
-      try{
-        if(document.hidden||!nexusCloudSessionAuthorized())return;
-        // Se o snapshot chegou, a conexão sobreviveu ao background: não reinicia nada.
-        if(cloudLastSnapshotAt>snapshotBeforeResume)return;
-        // Só reconecta quando realmente não houve resposta da sessão existente.
-        if(window.NexusAndroid&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
-        setTimeout(()=>{
-          try{
-            if(!document.hidden&&nexusCloudSessionAuthorized()&&window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
-          }catch(e){}
-        },250);
-      }catch(e){}
-    },400);
   }catch(e){}
   // Snapshot e histórico são atualizados já no primeiro frame de retorno.
   // Nada de aguardar 180/550 ms para repintar estado, resultado ou placar.
@@ -2102,22 +2049,9 @@ function nexusForegroundRefresh(){
 }
 window.NexusAppResume=nexusForegroundRefresh;
 
-// v6.7.41: enquanto o Radar estiver visível, mantém o snapshot da sessão viva
-// sincronizado em baixa latência. requestCloudSync NÃO reinicia o Cloud aqui;
-// apenas pede o estado canônico atual, para o DIRECT aparecer assim que o motor
-// o aceitar no minuto de preparação (ex.: 17:24 para entrada 17:25).
-let nexusRadarLiveSyncBusy=false;
-setInterval(()=>{
-  try{
-    if(document.hidden||!nexusCloudSessionAuthorized())return;
-    const radar=document.querySelector('[data-tab="radar"]');
-    const radarVisible=!radar||radar.classList.contains('active')||radar.getAttribute('aria-selected')==='true';
-    if(!radarVisible||nexusRadarLiveSyncBusy)return;
-    if(!window.NexusAndroid||typeof NexusAndroid.requestCloudSync!=='function')return;
-    nexusRadarLiveSyncBusy=true;
-    Promise.resolve(NexusAndroid.requestCloudSync()).finally(()=>{nexusRadarLiveSyncBusy=false;});
-  }catch(e){nexusRadarLiveSyncBusy=false;}
-},250);
+// Radar recebe os snapshots normais da ponte Cloud. Não força requestCloudSync
+// em loop: essa chamada também percorre a ponte/autorização e pode reabrir
+// "Verificando acesso..." durante uma sessão válida.
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)nexusForegroundRefresh();});
 window.addEventListener('focus',nexusForegroundRefresh);
