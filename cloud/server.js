@@ -5916,6 +5916,17 @@ function userSnapshot(prefs,uid=null) {
     engineStatus:{
       M1:engineStatusForUser("M1",prefs),
       M5:engineStatusForUser("M5",prefs)
+    },
+    // Lightweight monotonic markers let the UI detect a stale rendered snapshot
+    // immediately after an operation/history transition, without changing any
+    // trading or settlement rule.
+    sync:{
+      serverTime:now(),
+      historyRevision:history.reduce((max,row)=>Math.max(max,Number(row?.finalizedAt||row?.createdAt||0)),0),
+      operationRevision:Math.max(
+        Number(engineData("M1",prefs)?.operation?.finalizedAt||engineData("M1",prefs)?.operation?.createdAt||0),
+        Number(engineData("M5",prefs)?.operation?.finalizedAt||engineData("M5",prefs)?.operation?.createdAt||0)
+      )
     }
   };
 }
