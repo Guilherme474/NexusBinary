@@ -3097,7 +3097,37 @@ function reconcileExpiredHistoryRows() {
     const store = tf === 'M5' ? candlesM5 : candles;
     const asset = row.asset || row.direct?.asset;
     const rows = store[asset] || [];
-    if (!asset || !rows.length) continue;
+    if (!asset) continue;
+
+    // PENDING órfão não pode depender de o ativo continuar quente no cache.
+    // Se os candles do resultado sumiram/não chegaram, solicita o histórico
+    // desse ativo e deixa o reconciliador finalizar no próximo tick.
+    const stages = [row.direct, row.g1, row.g2].filter(Boolean);
+    const missingRequiredCandle = stages.some(stage => {
+      if (String(stage?.result || 'PENDING').toUpperCase() !== 'PENDING') return false;
+      const entryAt = Number(stage?.entryAt || 0);
+      const expiryAt = Number(stage?.expiryAt || (entryAt + duration));
+      if (!entryAt || t < expiryAt) return false;
+      return !rows.some(c => Number(c.from) === entryAt - duration) ||
+             !rows.some(c => Number(c.from) === entryAt);
+    });
+    if (missingRequiredCandle) {
+      const activeId = [...ACTIVES.entries()].find(([,a]) => a === asset)?.[0];
+      if (activeId && t - Number(row.lastReconcileHistoryRequestAt || 0) >= OPERATION_HISTORY_RETRY_INTERVAL_MS) {
+        row.lastReconcileHistoryRequestAt = t;
+        const nowSec = Math.floor(t / 1000);
+        send({
+          name: "sendMessage",
+          msg: {
+            name: "get-candles",
+            version: "2.0",
+            body: { active_id: activeId, size: tf === "M5" ? 300 : 60, to: nowSec, count: tf === "M5" ? 80 : 180 }
+          },
+          request_id: `${tf === "M5" ? "hist5" : "hist"}-${activeId}-orphan-reconcile-${t}`
+        });
+      }
+      if (!rows.length) continue;
+    }
 
     const settleStage = (stage) => {
       if (!stage || String(stage.result || 'PENDING').toUpperCase() !== 'PENDING') return false;
