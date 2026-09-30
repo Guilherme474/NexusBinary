@@ -2,7 +2,7 @@ name: NEXUS Cloud CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, quotex-engine-test]
     paths:
       - 'cloud/**'
       - '.github/workflows/nexus-cloud-ci.yml'
@@ -28,6 +28,8 @@ jobs:
       - name: Syntax check
         run: |
           node --check server.js
+          node --check quotex-feed.js
+          node --check test-quotex-feed.cjs
           node --check test-server.cjs
           node --check web-gateway.js
           node --check ws-error-guard.js

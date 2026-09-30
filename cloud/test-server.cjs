@@ -164,7 +164,8 @@ run(`{
   assert.equal(operation,null);
   assert.equal(history.find(x=>x.id===id).result,'DRAW');
 
-  // Missing candle never becomes DRAW; stale lock is released as PENDING.
+  // Missing candle never becomes DRAW; stale lock is released and the
+  // unresolved orphan is removed so it cannot pollute history/score.
   testTime+=M1;
   candles['TEST-OTC'].push({from:stage.expiryAt,to:stage.expiryAt+M1,close:7,confirmed:true});
   const at2=Math.floor(testTime/M1)*M1+M1;
@@ -174,10 +175,7 @@ run(`{
   testTime=operation.direct.expiryAt+STALE_OPERATION_RELEASE_M1_MS+OPERATION_DATA_TIMEOUT_MS+1;
   recoverStuckOperation();
   assert.equal(operation,null,'stale operation lock released');
-  const staleRow=history.find(x=>x.id===staleId);
-  assert(staleRow);
-  assert.equal(staleRow.result,'PENDING');
-  assert.equal(staleRow.reason,'stale_operation_released_pending_reconciliation');
+  assert.equal(history.some(x=>x.id===staleId),false,'unresolved stale operation removed from history');
   leaveEngine();
 }`);
 
@@ -546,4 +544,28 @@ run(`{
 }`);
 assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecord(row)'), 'startup must not archive history one record at a time');
 
-console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
+const sourceHistoryRows=['CURRENT','QUOTEX'].map(source=>({
+  id:'history-'+source,profileKey:source==='QUOTEX'?'QUOTEX:M1:OTC':'M1:OTC',engineSource:source,
+  timeframe:'M1',market:'OTC',isOtc:true,asset:'EUR/USD-OTC',entryAt:1800000000000,
+  direction:'CALL',result:'WIN_DIRECT',direct:{entryAt:1800000000000,result:'WIN'}
+}));
+context.sourceHistoryRows=sourceHistoryRows;
+run("rowsForDate=()=>sourceHistoryRows;requireFirebaseUser=async()=>({uid:'quotex-history-test'});setUserPrefs('quotex-history-test',{timeframe:'M1',marketMode:'OTC',engineSource:'CURRENT'});");
+run(`{
+  const previousConnected=connected,previousState=quotexFeedState;
+  connected=false;quotexFeedState='READY';
+  assert.equal(engineStatusForUser('M1',{timeframe:'M1',marketMode:'OTC',engineSource:'CURRENT'}).state,'OFFLINE');
+  assert.equal(engineStatusForUser('M1',{timeframe:'M1',marketMode:'OTC',engineSource:'QUOTEX'}).active,true,'Quotex status uses its own feed');
+  connected=previousConnected;quotexFeedState=previousState;
+}`);
+const historyRoute=routes.get('GET /web-api/history');
+assert.equal(typeof historyRoute,'function');
+function historyResponse(){return {body:null,set(){return this},json(value){this.body=value;return this}}}
+Promise.all(['CURRENT','QUOTEX'].map(async source=>{
+  const response=historyResponse();
+  await historyRoute({query:{timeframe:'M1',engineMode:'OTC',engineSource:source,recovery:'NONE',market:'OTC'}},response);
+  assert.equal(response.body.engineSource,source);
+  assert.equal(response.body.rows.map(row=>row.id).join(','),'history-'+source,source+' history isolation');
+})).then(()=>{
+  console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration; Quotex source history isolation');
+}).catch(err=>{console.error(err);process.exitCode=1});

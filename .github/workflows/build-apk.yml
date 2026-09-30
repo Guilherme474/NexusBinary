@@ -50,6 +50,9 @@ jobs:
           CERT_SHA=$(keytool -list -v -keystore "$GITHUB_WORKSPACE/nexus-release.jks" -storepass "$NEXUS_KEYSTORE_PASSWORD" -alias nexus | sed -n 's/.*SHA256: //p' | head -1 | tr -d ':[:space:]')
           test -n "$CERT_SHA" || { echo "Não foi possível obter SHA-256 do certificado"; exit 1; }
           echo "NEXUS_CERT_SHA256=$CERT_SHA" >> "$GITHUB_ENV"
+          CERT_B64=$(keytool -exportcert -keystore "$GITHUB_WORKSPACE/nexus-release.jks" -storepass "$NEXUS_KEYSTORE_PASSWORD" -alias nexus | base64 -w0)
+          test -n "$CERT_B64" || { echo "Certificado público da atualização ausente"; exit 1; }
+          echo "NEXUS_UPDATE_CERT_B64=$CERT_B64" >> "$GITHUB_ENV"
 
       - name: Extrair projeto NEXUS
         shell: bash
@@ -61,8 +64,8 @@ jobs:
       - name: Aplicar hardening dos itens 1 a 7 e device proof
         shell: bash
         env:
-          NEXUS_SECURE_VERSION_NAME: "6.7.68"
-          NEXUS_SECURE_VERSION_CODE: "6768"
+          NEXUS_SECURE_VERSION_NAME: "6.7.69"
+          NEXUS_SECURE_VERSION_CODE: "6769"
         run: |
           python3 scripts/harden-apk.py NexusBinary_v6_7_46
           grep -q 'isTrustedWebUrl' NexusBinary_v6_7_46/app/src/main/java/com/nexus/binarysignals/MainActivity.java
@@ -121,49 +124,50 @@ jobs:
         run: |
           APK_PATH=$(find NexusBinary_v6_7_46/app/build/outputs/apk -type f -name "*.apk" | head -1)
           test -n "$APK_PATH" || { echo "Nenhum APK encontrado"; exit 1; }
-          cp "$APK_PATH" NEXUS-Binary-v6.7.68.apk
-          test -s NEXUS-Binary-v6.7.68.apk
+          cp "$APK_PATH" NEXUS-Binary-v6.7.69.apk
+          test -s NEXUS-Binary-v6.7.69.apk
 
-          APK_SHA=$(sha256sum NEXUS-Binary-v6.7.68.apk | awk '{print $1}')
+          APK_SHA=$(sha256sum NEXUS-Binary-v6.7.69.apk | awk '{print $1}')
           test -n "$APK_SHA" || exit 1
-          printf '%s' "$APK_SHA" > NEXUS-Binary-v6.7.68.apk.sha256
+          printf '%s' "$APK_SHA" > NEXUS-Binary-v6.7.69.apk.sha256
 
           javac scripts/SignUpdate.java
-          java -cp scripts SignUpdate             "$GITHUB_WORKSPACE/nexus-release.jks"             "$NEXUS_KEYSTORE_PASSWORD"             nexus             NEXUS-Binary-v6.7.68.apk.sha256             NEXUS-Binary-v6.7.68.apk.sha256.sig
+          java -cp scripts SignUpdate             "$GITHUB_WORKSPACE/nexus-release.jks"             "$NEXUS_KEYSTORE_PASSWORD"             nexus             NEXUS-Binary-v6.7.69.apk.sha256             NEXUS-Binary-v6.7.69.apk.sha256.sig
 
-          test -s NEXUS-Binary-v6.7.68.apk.sha256
-          test -s NEXUS-Binary-v6.7.68.apk.sha256.sig
+          test -s NEXUS-Binary-v6.7.69.apk.sha256
+          test -s NEXUS-Binary-v6.7.69.apk.sha256.sig
 
       - name: Verificar assinatura do APK
         shell: bash
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -n "$APKSIGNER" || { echo "apksigner não encontrado"; exit 1; }
-          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.68.apk
+          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.69.apk
 
       - name: Publicar APK
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-Binary-v6.7.68-SIGNED
+          name: NEXUS-Binary-v6.7.69-SIGNED
           path: |
-            NEXUS-Binary-v6.7.68.apk
-            NEXUS-Binary-v6.7.68.apk.sha256
-            NEXUS-Binary-v6.7.68.apk.sha256.sig
+            NEXUS-Binary-v6.7.69.apk
+            NEXUS-Binary-v6.7.69.apk.sha256
+            NEXUS-Binary-v6.7.69.apk.sha256.sig
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publicar Release v6.7.68
+      - name: Publicar Release v6.7.69
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release view v6.7.68 --repo "${{ github.repository }}" >/dev/null 2>&1 || \
-            gh release create v6.7.68 --repo "${{ github.repository }}" --title "NEXUS Binary v6.7.68" --notes "Correção da separação do histórico Mercado/OTC e remoção da opção Ambos."
-          gh release upload v6.7.68 \
-            NEXUS-Binary-v6.7.68.apk \
-            NEXUS-Binary-v6.7.68.apk.sha256 \
-            NEXUS-Binary-v6.7.68.apk.sha256.sig \
+          gh release view v6.7.69 --repo "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create v6.7.69 --repo "${{ github.repository }}" --title "NEXUS Binary v6.7.69" --notes "Interface Web/PWA oficial no APK, recuperação local e suporte ao motor Quotex OTC."
+          gh release upload v6.7.69 \
+            NEXUS-Binary-v6.7.69.apk \
+            NEXUS-Binary-v6.7.69.apk.sha256 \
+            NEXUS-Binary-v6.7.69.apk.sha256.sig \
             --repo "${{ github.repository }}" --clobber
 
       - name: Reportar validação de segurança

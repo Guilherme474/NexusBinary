@@ -201,20 +201,22 @@ async function sendFcmTokenMessage(token, notification, data = {}) {
   return true;
 }
 
-function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "REGULAR") {
+function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "REGULAR", signalEngineSource = "CURRENT") {
   const tf = String(timeframe || "M1").toUpperCase();
   const mode = normalizeMarketMode(signalMarketMode, true);
+  const source = normalizeEngineSource(signalEngineSource);
   const targets = [];
   for (const [uid, record] of Object.entries(webPushTokens)) {
     const prefs = getUserPrefs(uid);
     if (prefs.notifications === false || String(prefs.timeframe).toUpperCase() !== tf) continue;
     if (String(prefs.marketMode).toUpperCase() !== mode) continue;
+    if (normalizeEngineSource(prefs.engineSource) !== source) continue;
     for (const token of Array.isArray(record?.tokens) ? record.tokens : []) if (token) targets.push({uid,token});
   }
   return targets;
 }
 
-async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "REGULAR", signalProfileKey = "") {
+async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "REGULAR", signalProfileKey = "", signalEngineSource = "CURRENT") {
   const tf = String(timeframe || "M1").toUpperCase();
   const gale = kind === "G1" ? "G1" : kind === "G2" ? "G2" : "";
   const title = kind === "RESULT"
@@ -224,9 +226,9 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
     ? `${asset} • ${tf} • ${direction} • ${result}`
     : `${asset} • ${tf} • ${gale ? gale + " • " : ""}${direction} • ${nexusEntryTime(entryAt)}`;
 
-  for (const target of webPushTargetsForSignal(asset, tf, signalMarketMode)) {
+  for (const target of webPushTargetsForSignal(asset, tf, signalMarketMode, signalEngineSource)) {
     try {
-      await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,marketMode:signalMarketMode,profileKey:signalProfileKey,entryAt,result,title,body});
+      await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,marketMode:signalMarketMode,engineSource:normalizeEngineSource(signalEngineSource),profileKey:signalProfileKey,entryAt,result,title,body});
     } catch (err) {
       const code = String(err?.message || "");
       if (/UNREGISTERED|registration-token-not-registered|404/.test(code)) {
@@ -242,6 +244,7 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
 async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1") {
   const signalProfileKey = String(activeEngineKey || profileKey({timeframe,marketMode:"REGULAR",recovery:"G2"}));
   const signalMarketMode = String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase();
+  const signalEngineSource = normalizeEngineSource(currentEnginePrefs().engineSource);
   try {
     // Os dois motores geram histórico em paralelo, mas o push acompanha o
     // timeframe selecionado no app para não misturar M1 e M5 na notificação.
@@ -254,7 +257,7 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
     for (const [key, at] of sentPushEvents) if (Date.now() - at >= PUSH_DEDUP_TTL_MS) sentPushEvents.delete(key);
     const kind=String(stage||"ENTRY").toUpperCase();
     // Web/PWA recebe o evento independentemente do tópico legado do APK.
-    void sendNexusWebPush(kind, asset, direction, entryAt, timeframe, "", signalMarketMode, signalProfileKey);
+    void sendNexusWebPush(kind, asset, direction, entryAt, timeframe, "", signalMarketMode, signalProfileKey, signalEngineSource);
     const sa = readFirebaseServiceAccount();
     if (!sa?.project_id) return false;
     if (!FCM_TOPIC || signalMarketMode !== "BOTH") return true;
@@ -852,6 +855,24 @@ const candles = Object.fromEntries(ASSETS.map(a => [a, []]));
 // v3.20.33: feed M5 nativo, separado do M1. O NEXUS antigo que funcionava
 // assinava candles de 300s diretamente da IQ Option; M1 permanece em 60s.
 const candlesM5 = Object.fromEntries(ASSETS.map(a => [a, []]));
+// QUOTEX uses completely separate candle stores. Never share these with CURRENT/IQ.
+const quotexCandles = Object.create(null);
+const quotexCandlesM5 = Object.create(null);
+
+function normalizeEngineSource(value) {
+  return String(value || "").toUpperCase() === "QUOTEX" ? "QUOTEX" : "CURRENT";
+}
+function candleStoreFor(source, timeframe) {
+  const q = normalizeEngineSource(source) === "QUOTEX";
+  const m5 = String(timeframe || "M1").toUpperCase() === "M5";
+  return q ? (m5 ? quotexCandlesM5 : quotexCandles) : (m5 ? candlesM5 : candles);
+}
+function activeCandleStore(timeframe = strategyTimeframe()) {
+  return candleStoreFor(currentEnginePrefs().engineSource, timeframe);
+}
+function candleRowsForEngine(asset, timeframe = strategyTimeframe()) {
+  return activeCandleStore(timeframe)[asset] || [];
+}
 const market = Object.fromEntries(
   ASSETS.map(a => [a, {
     asset: a,
@@ -1072,16 +1093,23 @@ function persistUserHistoryClears(){
     fs.renameSync(tmp,USER_HISTORY_CLEARS_FILE);
   }catch(err){console.error("NEXUS USER HISTORY CLEARS save:",err.message)}
 }
-function userHistoryClearKey(date,tf,marketMode=""){
+function userHistoryClearKey(date,tf,marketMode="",engineSource="CURRENT"){
   const mode=String(marketMode||"").toUpperCase();
-  return mode ? `${String(date)}|${String(tf).toUpperCase()}|${mode}` : `${String(date)}|${String(tf).toUpperCase()}`;
+  const source=normalizeEngineSource(engineSource);
+  return `${String(date)}|${String(tf).toUpperCase()}|${mode||"ALL"}|${source}`;
 }
-function userHistoryClearRecord(uid,date,tf,marketMode=""){
-  return userHistoryClears?.[uid]?.[userHistoryClearKey(date,tf,marketMode)]||null;
+function userHistoryClearRecord(uid,date,tf,marketMode="",engineSource="CURRENT"){
+  const modern=userHistoryClears?.[uid]?.[userHistoryClearKey(date,tf,marketMode,engineSource)]||null;
+  if(modern)return modern;
+  // Legacy clear records belong only to CURRENT; never let them hide QUOTEX history.
+  if(normalizeEngineSource(engineSource)!=="CURRENT")return null;
+  const mode=String(marketMode||"").toUpperCase();
+  const legacyKey=mode ? `${String(date)}|${String(tf).toUpperCase()}|${mode}` : `${String(date)}|${String(tf).toUpperCase()}`;
+  return userHistoryClears?.[uid]?.[legacyKey]||null;
 }
-function applyUserHistoryClear(rows,uid,date,tf,marketMode=""){
+function applyUserHistoryClear(rows,uid,date,tf,marketMode="",engineSource="CURRENT"){
   if(!uid)return rows;
-  const rec=userHistoryClearRecord(uid,date,tf,marketMode);
+  const rec=userHistoryClearRecord(uid,date,tf,marketMode,engineSource);
   if(!rec)return rows;
   const cutoff=Number(rec.clearedAt||0);
   const preserved=new Set((Array.isArray(rec.preservedIds)?rec.preservedIds:[]).map(String));
@@ -1093,12 +1121,14 @@ function applyUserHistoryClear(rows,uid,date,tf,marketMode=""){
     return historyRowEpoch(row)>cutoff;
   });
 }
-function setUserHistoryClear(uid,date,tf,preservedIds=[],marketMode=""){
+function setUserHistoryClear(uid,date,tf,preservedIds=[],marketMode="",engineSource="CURRENT"){
   if(!userHistoryClears[uid]||typeof userHistoryClears[uid]!=="object")userHistoryClears[uid]={};
-  const key=userHistoryClearKey(date,tf,marketMode);
+  const source=normalizeEngineSource(engineSource);
+  const key=userHistoryClearKey(date,tf,marketMode,source);
   userHistoryClears[uid][key]={
     clearedAt:now(),
     marketMode:String(marketMode||"").toUpperCase()||null,
+    engineSource:source,
     preservedIds:[...new Set(preservedIds.filter(Boolean).map(String))]
   };
   persistUserHistoryClears();
@@ -1106,7 +1136,7 @@ function setUserHistoryClear(uid,date,tf,preservedIds=[],marketMode=""){
 }
 
 function defaultUserPrefs() {
-  return { timeframe: "M1", recovery: "NONE", marketMode: "REGULAR", notifications: true };
+  return { timeframe: "M1", recovery: "NONE", marketMode: "REGULAR", engineSource: "CURRENT", notifications: true };
 }
 
 function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
@@ -1114,10 +1144,14 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   const tf = String(input.timeframe || "").toUpperCase();
   const rec = String(input.recovery || "").toUpperCase();
   const mode = String(input.marketMode || "").toUpperCase();
+  const source = normalizeEngineSource(input.engineSource || out.engineSource);
   if (["M1","M5"].includes(tf)) out.timeframe = tf;
   if (["NONE","G1","G2"].includes(rec)) out.recovery = rec;
   if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;
   else if (mode === "BOTH") out.marketMode = "REGULAR";
+  out.engineSource = source;
+  // Quotex motor is OTC-only; CURRENT preserves existing REGULAR/OTC behavior.
+  if (source === "QUOTEX") out.marketMode = "OTC";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
   return out;
 }
@@ -1478,26 +1512,28 @@ function profileKey(prefs) {
   const p = normalizeUserPrefs(prefs);
   // Recovery NÃO faz parte da identidade do motor. Sem Gale/G1/G2 são apenas
   // projeções de histórico; a execução real sempre percorre até G2.
-  return `${p.timeframe}:${p.marketMode}`;
+  return p.engineSource === "QUOTEX"
+    ? `QUOTEX:${p.timeframe}:OTC`
+    : `${p.timeframe}:${p.marketMode}`;
 }
 function ensureProfileEngine(prefs) {
   const p = normalizeUserPrefs(prefs), key = profileKey(p);
   if (!engines[key]) engines[key] = {
-    prefs:{timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G2"},
+    prefs:{timeframe:p.timeframe,marketMode:p.marketMode,engineSource:p.engineSource,recovery:"G2"},
     operation:null,queuedDirect:null,latestScan:null,pairRecovery:{},
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
     lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null
   };
   // Mesmo após carregar estado antigo, a execução desse perfil é sempre G2.
-  engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G2"};
+  engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,engineSource:p.engineSource,recovery:"G2"};
   if (engines[key].operation) engines[key].operation.recoveryMode = "G2";
   if (engines[key].queuedDirect) engines[key].queuedDirect.recoveryMode = "G2";
   return engines[key];
 }
 function currentEnginePrefs() {
   return engines[activeEngineKey]?.prefs || {
-    timeframe:strategyTimeframe(),marketMode:"REGULAR",recovery:operation?.recoveryMode || "NONE"
+    timeframe:strategyTimeframe(),marketMode:"REGULAR",engineSource:"CURRENT",recovery:operation?.recoveryMode || "NONE"
   };
 }
 const PERMANENT_ENGINE_MODES = ["REGULAR","OTC"];
@@ -1507,7 +1543,14 @@ function ensurePermanentEngineProfiles() {
   const keys = new Set();
   for (const marketMode of PERMANENT_ENGINE_MODES) {
     for (const timeframe of PERMANENT_ENGINE_TIMEFRAMES) {
-      const prefs = { timeframe, marketMode, recovery:"G2" };
+      const prefs = { timeframe, marketMode, engineSource:"CURRENT", recovery:"G2" };
+      ensureProfileEngine(prefs);
+      keys.add(profileKey(prefs));
+    }
+  }
+  if (String(process.env.QUOTEX_ENABLED || "0") === "1") {
+    for (const timeframe of PERMANENT_ENGINE_TIMEFRAMES) {
+      const prefs = { timeframe, marketMode:"OTC", engineSource:"QUOTEX", recovery:"G2" };
       ensureProfileEngine(prefs);
       keys.add(profileKey(prefs));
     }
@@ -1529,16 +1572,18 @@ function engineAcceptsNewSignals() {
 function operationId(entryAt) {
   return `OP-${activeEngineKey || strategyTimeframe()}-${entryAt}`;
 }
-function forEachEngineContext(callback) {
-  // Eventos assíncronos da IQ (vela/histórico) não pertencem a um timeframe.
-  // Eles alimentam os dois motores de forma independente e sincronizam cada
-  // contexto antes de passar ao próximo.
-  for (const tf of runnableEngineKeys()) {
+function forEachEngineContext(callback, source = "CURRENT") {
+  // Eventos de uma corretora só podem acordar motores da mesma fonte.
+  // Isso impede candles/histórico da IQ de resolverem ou dispararem o motor QUOTEX.
+  const wantedSource = normalizeEngineSource(source);
+  for (const key of runnableEngineKeys()) {
+    const prefs = engines[key]?.prefs || {};
+    if (normalizeEngineSource(prefs.engineSource) !== wantedSource) continue;
     try {
-      enterEngine(tf);
+      enterEngine(key);
       callback(strategyTimeframe());
     } catch (e) {
-      console.error(`NEXUS ${tf} event context:`, e.message);
+      console.error(`NEXUS ${key} event context:`, e.message);
     } finally {
       syncActiveEngine();
     }
@@ -1621,7 +1666,7 @@ function loadState() {
         for (const [key,src] of Object.entries(raw.engines)) {
           const m = String(key).match(/^(M1|M5):(REGULAR|OTC)(?::(NONE|G1|G2))?$/);
           if (!m || !src || typeof src !== "object") continue;
-          const p = normalizeUserPrefs(src.prefs || {timeframe:m[1],marketMode:m[2],recovery:"G2"});
+          const p = normalizeUserPrefs(src.prefs || {timeframe:m[1],marketMode:m[2],engineSource:"CURRENT",recovery:"G2"});
           const destKey = `${p.timeframe}:${p.marketMode}`;
           const prev = migratedProfiles.get(destKey);
           const srcEntry = Number(src.operation?.direct?.entryAt || src.operation?.createdAt || 0);
@@ -1631,7 +1676,7 @@ function loadState() {
         for (const [destKey,src] of migratedProfiles) {
           const [tf,mode] = destKey.split(":");
           const base = ensureProfileEngine({timeframe:tf,marketMode:mode,recovery:"G2"});
-          engines[destKey] = {...base,...src,prefs:{timeframe:tf,marketMode:mode,recovery:"G2"}};
+          engines[destKey] = {...base,...src,prefs:{timeframe:tf,marketMode:mode,engineSource:"CURRENT",recovery:"G2"}};
           if (engines[destKey].operation) {
             engines[destKey].operation.recoveryMode = "G2";
             engines[destKey].operation.profileKey = destKey;
@@ -1805,6 +1850,16 @@ function upsertM5Candle(asset, c) {
   // na sessão depois do bootstrap do servidor.
   if (!candlesM5[asset]) candlesM5[asset] = [];
   upsertCandleStore(candlesM5, asset, c, 320);
+}
+
+function upsertQuotexCandle(asset, c, timeframe = "M1") {
+  const store = String(timeframe).toUpperCase() === "M5" ? quotexCandlesM5 : quotexCandles;
+  if (!store[asset]) store[asset] = [];
+  upsertCandleStore(store, asset, c, String(timeframe).toUpperCase() === "M5" ? 320 : 420);
+}
+
+function quotexKnownAssets(timeframe = strategyTimeframe()) {
+  return Object.keys(candleStoreFor("QUOTEX", timeframe));
 }
 
 function normalizeCandle(asset, row, duration = M1) {
@@ -2092,7 +2147,7 @@ function scoreAsset(asset, boundary, { includeLive = false, timeframe = null } =
   const duration = tf === "M5" ? M5 : M1;
   // M5 usa candles nativos de 300s, como no motor v6.3.4 que gerava entradas.
   // M1 continua usando exclusivamente o feed de 60s.
-  const rawBase = (tf === "M5" ? (candlesM5[asset] || []) : (candles[asset] || [])).slice(-420);
+  const rawBase = candleRowsForEngine(asset, tf).slice(-420);
   const source = rawBase;
   const rows = source.filter(c => includeLive ? Number(c.from) < boundary : Number(c.to) <= boundary).slice(tf === "M5" ? -90 : -260);
   if (rows.length < (tf === "M5" ? 35 : 80)) return null;
@@ -2391,7 +2446,8 @@ function confirmedStagePrices(stage, exactOnly = false) {
   const duration = tf === "M5" ? M5 : M1;
   const entryAt = finite(stage.entryAt), expiryAt = finite(stage.expiryAt);
   if (!entryAt || expiryAt !== entryAt + duration || now() < expiryAt) return null;
-  const rows = (tf === "M5" ? candlesM5 : candles)[stage.asset] || [];
+  const source = normalizeEngineSource(operation?.engineSource || currentEnginePrefs().engineSource);
+  const rows = candleStoreFor(source, tf)[stage.asset] || [];
   const reference = rows.find(c=>Number(c.from)===entryAt-duration && Number(c.to)===entryAt && c.confirmed===true);
   const result = rows.find(c=>Number(c.from)===entryAt && Number(c.to)===expiryAt && c.confirmed===true);
 
@@ -2488,6 +2544,7 @@ function recordOperationObject(op, { honorHistoryReset = false } = {}) {
   const rec = {
     id: op.id,
     profileKey:op.profileKey || null,
+    engineSource: normalizeEngineSource(op.engineSource || (String(op.profileKey || "").startsWith("QUOTEX:") ? "QUOTEX" : "CURRENT")),
     reason:op.reason || null,
     awaitingData:op.awaitingData || false,
     releasedAt:op.releasedAt || null,
@@ -2619,6 +2676,7 @@ function restorePendingOperationForActiveProfile() {
   operation = {
     id: row.id,
     profileKey: row.profileKey || activeEngineKey,
+    engineSource: normalizeEngineSource(row.engineSource || (String(row.profileKey || "").startsWith("QUOTEX:") ? "QUOTEX" : "CURRENT")),
     status: String(row.status || "DIRECT").toUpperCase(),
     asset: row.asset,
     direction: row.direction,
@@ -2646,6 +2704,7 @@ function buildDirectOperation(scan, o) {
   return {
     id,
     profileKey:activeEngineKey,
+    engineSource: currentEnginePrefs().engineSource,
     status: "DIRECT",
     asset: o.asset,
     direction: o.direction,
@@ -2701,7 +2760,9 @@ function startDirect(scan, o) {
   operation = buildDirectOperation(scan, o);
   recordOperation();
   void sendNexusPush("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe);
-  void sendNexusBotSignal("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe, operation.direct.id);
+  if (currentEnginePrefs().engineSource !== "QUOTEX") {
+    void sendNexusBotSignal("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe, operation.direct.id);
+  }
   console.log("NEXUS SIGNAL", operation.asset, operation.direction, operation.payout + "%");
   return true;
 }
@@ -2720,7 +2781,9 @@ function queueNextDirect(scan, o) {
   recordOperationObject(queuedDirect);
   lastTimedEntryAt = scan.entryAt;
   void sendNexusPush("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe);
-  void sendNexusBotSignal("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe, queuedDirect.direct.id);
+  if (currentEnginePrefs().engineSource !== "QUOTEX") {
+    void sendNexusBotSignal("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe, queuedDirect.direct.id);
+  }
   console.log("NEXUS M5 QUEUED DIRECT", queuedDirect.asset, queuedDirect.direction, new Date(scan.entryAt).toISOString());
   saveState();
   return true;
@@ -2836,7 +2899,9 @@ function finalize(result, reason = null) {
     result: String(result || "")
   };
   console.log("NEXUS RESULT", finishedAsset, result);
-  void sendNexusBotResult(operation.id, result, finishedAsset, finishedTf);
+  if (currentEnginePrefs().engineSource !== "QUOTEX") {
+    void sendNexusBotResult(operation.id, result, finishedAsset, finishedTf);
+  }
   void sendNexusWebPush(
     "RESULT",
     finishedAsset,
@@ -2845,7 +2910,8 @@ function finalize(result, reason = null) {
     finishedTf,
     result,
     String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase(),
-    String(activeEngineKey || "")
+    String(activeEngineKey || ""),
+    normalizeEngineSource(currentEnginePrefs().engineSource)
   );
   if (result === "LOSS") quarantinePair(finishedAsset, reason || "final_loss");
 
@@ -2864,7 +2930,7 @@ function resolveOperation() {
   const entryAt = Number(stage.entryAt);
   const expiryAt = Number(stage.expiryAt);
   const stageTf = String(stage.timeframe || strategyTimeframe()).toUpperCase();
-  const rows = stageTf === "M5" ? (candlesM5[stage.asset] || []) : (candles[stage.asset] || []);
+  const rows = candleRowsForEngine(stage.asset, stageTf);
 
   // REGRA DE RESULTADO DO NEXUS:
   // 1) preço de referência = fechamento da vela que TERMINOU no horário da entrada;
@@ -3379,15 +3445,16 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
     return true;
   }
 
-  // REGULAR: o feed nativo recente é a autoridade operacional.
-  // A IQ pode listar o ativo no catálogo com produto indisponível/sem payout
-  // para esta conta e ainda entregar candles regulares M1/M5 normalmente.
-  // Como feedFresh já foi validado acima, não transforme esse catálogo parcial
-  // em 0 PARES no Radar.
+  // REGULAR: fallback para o feed nativo somente quando a IQ ainda não
+  // forneceu evidência de catálogo para o ativo. Se o catálogo informou o
+  // produto como fechado/suspenso/stale/sem payout, essa evidência prevalece.
   if(!m.isOtc){
-    m.availableInstrumentTypes=["regular-live-feed"];
-    m.preferredInstrumentType="regular-live-feed";
-    return true;
+    const hasCatalogueEvidence=products.some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
+    if(!hasCatalogueEvidence){
+      m.availableInstrumentTypes=["regular-live-feed"];
+      m.preferredInstrumentType="regular-live-feed";
+      return true;
+    }
   }
 
   return false;
@@ -3630,6 +3697,9 @@ function regularEntryMarketOpen(asset) {
 
 function entryMarketAvailable(o) {
   if (!o?.asset) return false;
+  if (currentEnginePrefs().engineSource === "QUOTEX") {
+    return String(o.asset).toUpperCase().endsWith("-OTC") && quotexFeedState === "READY";
+  }
   const m = market[o.asset];
   if (!m) return false;
   if (m.isOtc && !otcModeEnabled()) return false;
@@ -3647,6 +3717,14 @@ function otcMarketUsable(asset) {
   return platformTradeableNow(asset);
 }
 function marketUsable(asset) {
+  if (currentEnginePrefs().engineSource === "QUOTEX") {
+    const rows = candleRowsForEngine(asset, strategyTimeframe());
+    const last = rows.at(-1);
+    return String(asset).toUpperCase().endsWith("-OTC") &&
+      quotexFeedState === "READY" &&
+      Number(last?.to || 0) > 0 &&
+      now() - Number(last.to) <= (strategyTimeframe() === "M5" ? M5 * 2 : M1 * 3);
+  }
   const m = market[asset];
   if (!m) return false;
   return m.isOtc ? otcMarketUsable(asset) : regularMarketUsable(asset);
@@ -3656,7 +3734,9 @@ function eligibleAssets() {
   // ACTIVES pode crescer durante a sessão quando a IQ Option anuncia
   // novos ativos. Não usamos a constante ASSETS aqui porque ela é apenas
   // o snapshot inicial e faria o Radar ignorar ativos descobertos depois.
-  const allAssets = [...new Set(ACTIVES.values())];
+  const allAssets = currentEnginePrefs().engineSource === "QUOTEX"
+    ? quotexKnownAssets(strategyTimeframe())
+    : [...new Set(ACTIVES.values())];
   return allAssets.filter(asset => marketUsable(asset));
 }
 
@@ -3683,9 +3763,7 @@ function repeatGuardAllows(candidate, boundary = now()) {
   const sequenceEndAt = Number(repeatGuard.sequenceEndAt || 0);
   if (!sequenceEndAt) return true;
 
-  const rows = strategyTimeframe() === "M5"
-    ? (candlesM5[candidate.asset] || [])
-    : (candles[candidate.asset] || []);
+  const rows = candleRowsForEngine(candidate.asset, strategyTimeframe());
 
   return rows.some(c =>
     c?.confirmed !== false &&
@@ -3700,7 +3778,7 @@ function actualCandidateForRepeatGuard(candidate) {
 }
 
 function scan(boundary, { allowEntry = true } = {}) {
-  if (!connected) return;
+  if (currentEnginePrefs().engineSource === "QUOTEX" ? quotexFeedState !== "READY" : !connected) return;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
 
   resolveRecoveryTests();
@@ -3709,7 +3787,9 @@ function scan(boundary, { allowEntry = true } = {}) {
   // O Radar só recebe ativos realmente utilizáveis. Assim, quando o feed
   // REGULAR está parado/fechado, nenhum sinal Mercado aparece; ao voltar a
   // receber candles atuais, marketUsable() libera automaticamente.
-  const allKnownAssets = [...new Set(ACTIVES.values())];
+  const allKnownAssets = currentEnginePrefs().engineSource === "QUOTEX"
+    ? quotexKnownAssets(strategyTimeframe())
+    : [...new Set(ACTIVES.values())];
   const assets = allKnownAssets.filter(asset => marketUsable(asset));
   const allCandidates = assets
     .map(a => timedCandidate(a, boundary))
@@ -4062,7 +4142,7 @@ function m5FreshBoundary() {
 }
 
 function m5FreshRows(asset, boundary, limit = 260) {
-  return (candlesM5[asset] || [])
+  return candleRowsForEngine(asset, "M5")
     .filter(c => Number(c.to) <= Number(boundary))
     .slice(-limit);
 }
@@ -4118,8 +4198,9 @@ function m5FreshCandidate(asset, boundary, options = {}) {
 
   const confidence = Math.max(call, put);
   const edge = Math.abs(call - put);
-  const meta = market[asset] || {};
-  const isOtc = Boolean(meta.isOtc) || String(asset).toUpperCase().endsWith('-OTC');
+  const source = normalizeEngineSource(currentEnginePrefs().engineSource);
+  const meta = source === "QUOTEX" ? {} : (market[asset] || {});
+  const isOtc = source === "QUOTEX" || Boolean(meta.isOtc) || String(asset).toUpperCase().endsWith('-OTC');
   const lastTo = Number(last.to) || 0;
   const feedFresh = lastTo > 0 && Number(boundary) - lastTo <= M5;
 
@@ -4238,7 +4319,8 @@ function m5FreshResolveOperation() {
 
   const entryAt = Number(stage.entryAt);
   const expiryAt = Number(stage.expiryAt);
-  const rows = candlesM5[stage.asset] || [];
+  const source = normalizeEngineSource(operation?.engineSource || currentEnginePrefs().engineSource);
+  const rows = candleStoreFor(source, "M5")[stage.asset] || [];
   const reference = rows.find(c => Number(c.from) === entryAt - M5);
   const result = rows.find(c => Number(c.from) === entryAt);
   if (!reference || !result) return false;
@@ -4302,7 +4384,7 @@ function m5FreshResolveOperation() {
 }
 
 function m5FreshScan(boundary) {
-  if (!connected) return;
+  if (currentEnginePrefs().engineSource === "QUOTEX" ? quotexFeedState !== "READY" : !connected) return;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
   if (!operation && !engineAcceptsNewSignals()) return;
   // v3.20.40: FINALIZED é histórico, não operação ativa.
@@ -4333,7 +4415,10 @@ function m5FreshScan(boundary) {
 
   if (Number(lastTimedEntryAt) === Number(scheduledEntryAt)) return;
 
-  const liveAssets = [...new Set(ACTIVES.values())].filter(asset=>executionMarketAllowed({asset,isOtc:market[asset]?.isOtc}));
+  const liveAssets = (currentEnginePrefs().engineSource === "QUOTEX"
+    ? quotexKnownAssets("M5")
+    : [...new Set(ACTIVES.values())])
+    .filter(asset=>executionMarketAllowed({asset,isOtc:String(asset).toUpperCase().endsWith("-OTC") || market[asset]?.isOtc}));
   let opportunities = liveAssets
     .map(asset => m5FreshCandidate(asset, boundary))
     .filter(Boolean)
@@ -4395,7 +4480,8 @@ function m5FreshScan(boundary) {
 }
 
 function m5FreshTick() {
-  if (!connected) return;
+  const source = normalizeEngineSource(currentEnginePrefs().engineSource);
+  if (source === "QUOTEX" ? quotexFeedState !== "READY" : !connected) return;
   restorePendingOperationForActiveProfile();
   // v3.20.40: limpa operação M5 já encerrada que tenha sobrevivido no estado.
   if (String(operation?.status || "").toUpperCase() === "FINALIZED") {
@@ -4411,8 +4497,9 @@ function m5FreshTick() {
   if (boundary <= 0) return;
 
   // O M5 novo so trabalha quando existe historico nativo de 300s suficiente.
-  const liveAssets = [...new Set(ACTIVES.values())];
-  const ready = liveAssets.some(a => (candlesM5[a] || []).filter(c => Number(c.to) <= boundary).length >= 80);
+  const liveAssets = source === "QUOTEX" ? quotexKnownAssets("M5") : [...new Set(ACTIVES.values())];
+  const m5Store = candleStoreFor(source, "M5");
+  const ready = liveAssets.some(a => (m5Store[a] || []).filter(c => Number(c.to) <= boundary).length >= 80);
   if (!ready) {
     latestScan = {
       event:'scan', scannerId:'NEXUS-CLOUD-v3.20.45-M5-INVERSE', timeframe:'M5',
@@ -4436,7 +4523,7 @@ function m5FreshTick() {
 }
 
 function scanEngineTick() {
-  if (!connected) return;
+  if (currentEnginePrefs().engineSource === "QUOTEX" ? quotexFeedState !== "READY" : !connected) return;
 
   restorePendingOperationForActiveProfile();
   updateG1Preview();
@@ -4447,8 +4534,11 @@ function scanEngineTick() {
 
   // Se o websocket aparenta conectado mas parou de entregar candles ao vivo,
   // força uma sessão nova em vez de deixar o NEXUS eternamente "online" sem dados.
-  if (lastLiveCandleAt > 0 && now() - lastLiveCandleAt > FEED_STALE_MS) {
+  if (currentEnginePrefs().engineSource !== "QUOTEX" && lastLiveCandleAt > 0 && now() - lastLiveCandleAt > FEED_STALE_MS) {
     forceIqReconnect("live_candle_feed_stale");
+    return;
+  }
+  if (currentEnginePrefs().engineSource === "QUOTEX" && quotexLastCandleAt > 0 && now() - quotexLastCandleAt > FEED_STALE_MS) {
     return;
   }
 
@@ -4458,10 +4548,11 @@ function scanEngineTick() {
   // v3.20.20: ACTIVES cresce durante a sessão quando a IQ anuncia novos ativos.
   // ASSETS é apenas o snapshot inicial e podia deixar o watchdog M5 sem rodar
   // mesmo com dezenas de pares dinâmicos já visíveis no Radar.
-  const liveAssets = [...new Set(ACTIVES.values())];
-  const assetsWithHistory = strategyTimeframe() === "M5"
-    ? liveAssets.filter(a => (candlesM5[a] || []).length >= 80).length
-    : liveAssets.filter(a => (candles[a] || []).length >= 80).length;
+  const liveAssets = currentEnginePrefs().engineSource === "QUOTEX"
+    ? quotexKnownAssets(strategyTimeframe())
+    : [...new Set(ACTIVES.values())];
+  const activeStore = activeCandleStore(strategyTimeframe());
+  const assetsWithHistory = liveAssets.filter(a => (activeStore[a] || []).length >= 80).length;
   if (assetsWithHistory <= 0) return;
 
   const scheduledEntryAt = nextTimedEntryAt(boundary);
@@ -4526,7 +4617,8 @@ function reconcileExpiredHistoryRows() {
 
     const tf = String(row.timeframe || row.direct?.timeframe || 'M1').toUpperCase() === 'M5' ? 'M5' : 'M1';
     const duration = tf === 'M5' ? M5 : M1;
-    const store = tf === 'M5' ? candlesM5 : candles;
+    const source = normalizeEngineSource(row.engineSource || (String(row.profileKey || "").startsWith("QUOTEX:") ? "QUOTEX" : "CURRENT"));
+    const store = candleStoreFor(source, tf);
     const asset = row.asset || row.direct?.asset;
     const rows = store[asset] || [];
     if (!asset) continue;
@@ -4615,7 +4707,7 @@ function reconcileExpiredHistoryRows() {
 }
 
 function scanWatchdogTick() {
-  if (!connected) return;
+  if (!connected && quotexFeedState !== "READY") return;
 
   reconcileExpiredHistoryRows();
   const tickAt = now();
@@ -5333,6 +5425,8 @@ function projectHistoryRow(row, recovery = "G2") {
 
 function normalizedProfileKeyFromRow(row) {
   const raw = String(row?.profileKey || "").toUpperCase();
+  const q = raw.match(/^QUOTEX:(M1|M5):OTC(?::(?:NONE|G1|G2))?$/);
+  if (q) return `QUOTEX:${q[1]}:OTC`;
   const m = raw.match(/^(M1|M5):(REGULAR|OTC|BOTH)(?::(?:NONE|G1|G2))?$/);
   if (m) return `${m[1]}:${m[2]}`;
   return "";
@@ -5349,6 +5443,7 @@ function historyForProfile(rows,prefs) {
   const wantedKey = profileKey(prefs);
   const tf = String(prefs?.timeframe || "M1").toUpperCase();
   const mode = String(prefs?.marketMode || "REGULAR").toUpperCase();
+  const source = normalizeEngineSource(prefs?.engineSource);
   const chosen = new Map();
 
   const priority = row => {
@@ -5362,6 +5457,8 @@ function historyForProfile(rows,prefs) {
   for (const row of rows) {
     const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
     if (rowTf !== tf) continue;
+    const rowSource = normalizeEngineSource(row?.engineSource || (String(row?.profileKey || "").toUpperCase().startsWith("QUOTEX:") ? "QUOTEX" : "CURRENT"));
+    if (rowSource !== source) continue;
 
     const rowKey = normalizedProfileKeyFromRow(row);
     const rowOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC";
@@ -5375,7 +5472,7 @@ function historyForProfile(rows,prefs) {
     }
 
     const entryAt = historyRowEpoch(row);
-    const slotKey = `${tf}|${mode}|${entryAt}`;
+    const slotKey = `${source}|${tf}|${mode}|${entryAt}`;
     const prev = chosen.get(slotKey);
     if (!prev || priority(row) > priority(prev)) chosen.set(slotKey,row);
   }
@@ -5414,15 +5511,16 @@ function buildStatsMatrix(rowsSource = history) {
 function engineStatusForUser(tf, prefs) {
   const normalizedTf = String(tf).toUpperCase() === "M5" ? "M5" : "M1";
   const state = engineData(normalizedTf, {...prefs,timeframe:normalizedTf});
+  const online = normalizeEngineSource(prefs?.engineSource) === "QUOTEX" ? quotexFeedState === "READY" : connected;
   const tickAt = Number(state?.lastTickAt || 0);
   const scanAt = Number(state?.lastScanAt || state?.latestScan?.receivedAt || state?.latestScan?.generatedAt || 0);
   const stallLimit = normalizedTf === "M5" ? ENGINE_SCAN_STALL_M5_MS : ENGINE_SCAN_STALL_M1_MS;
-  const stale = connected && scanAt > 0 && now() - scanAt > stallLimit;
+  const stale = online && scanAt > 0 && now() - scanAt > stallLimit;
   const op = state?.queuedDirect || state?.operation || null;
   return {
     timeframe: normalizedTf,
-    active: Boolean(connected && !stale),
-    state: !connected ? "OFFLINE" : stale ? "RECOVERING" : op ? String(op.status || "ACTIVE").toUpperCase() : "SCANNING",
+    active: Boolean(online && !stale),
+    state: !online ? "OFFLINE" : stale ? "RECOVERING" : op ? String(op.status || "ACTIVE").toUpperCase() : "SCANNING",
     operationId: op?.id || null,
     lastTickAt: tickAt,
     lastScanAt: scanAt,
@@ -5439,7 +5537,8 @@ function snapshotChart(tf = config.timeframe, prefs = null) {
     || null;
   const asset = opAsset || scanAsset;
   if (!asset) return { asset: null, candles: [] };
-  return { asset, candles: ((String(tf).toUpperCase() === "M5" ? candlesM5[asset] : candles[asset]) || []).slice(-44) };
+  const source = prefs?.engineSource || state?.prefs?.engineSource || "CURRENT";
+  return { asset, candles: (candleStoreFor(source, tf)[asset] || []).slice(-44), engineSource:normalizeEngineSource(source) };
 }
 
 function apiAuth(req, res, next) {
@@ -5843,7 +5942,10 @@ function radarForUser(scanState, prefs, preparedOperation = null) {
   // O contador do Radar representa os pares mapeados para o perfil escolhido.
   // REGULAR não deve aparecer como "0 pares" apenas porque o marcador de frescor
   // da IQ atrasou; OTC mantém a regra de frescor existente.
-  const monitoredAssets = [...new Set(ACTIVES.values())].filter(wants).filter(a=>{
+  const monitoredAssets = (normalizeEngineSource(prefs?.engineSource) === "QUOTEX"
+    ? quotexKnownAssets(prefs.timeframe)
+    : [...new Set(ACTIVES.values())]).filter(wants).filter(a=>{
+    if (normalizeEngineSource(prefs?.engineSource) === "QUOTEX") return marketUsableForPrefs(a,prefs);
     if (!isOtcAsset(a)) return true;
     return prefs.timeframe === "M5" ? m5MarketIsFresh(a) : marketIsFresh(a);
   });
@@ -5891,23 +5993,34 @@ function radarForUser(scanState, prefs, preparedOperation = null) {
   };
 }
 
+function marketUsableForPrefs(asset,prefs) {
+  if (normalizeEngineSource(prefs?.engineSource) !== "QUOTEX") return true;
+  const store = candleStoreFor("QUOTEX", prefs?.timeframe);
+  const last = (store[asset] || []).at(-1);
+  const duration = String(prefs?.timeframe).toUpperCase() === "M5" ? M5 : M1;
+  return quotexFeedState === "READY" && Number(last?.to || 0) > 0 && now() - Number(last.to) <= duration * 3;
+}
+
 function userSnapshot(prefs,uid=null) {
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
   const today=saoPauloDateKey();
   const profileRows=historyForProfile(rowsForDate(today),prefs);
-  const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe,prefs.marketMode),{
+  const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe,prefs.marketMode,prefs.engineSource),{
     timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode
   });
   return {
     nexus:"online",
     version:"3.27.6",
-    module:"Commercial Web/PWA • 4 isolated engines (REGULAR/OTC × M1/M5)",
-    connected,
+    module:"Commercial Web/PWA • CURRENT + QUOTEX isolated engines",
+    connected: normalizeEngineSource(prefs.engineSource) === "QUOTEX" ? quotexFeedState === "READY" : connected,
+    engineSource: normalizeEngineSource(prefs.engineSource),
+    quotex:{state:quotexFeedState,lastCandleAt:quotexLastCandleAt},
     time:now(),
     config:{
       timeframe:prefs.timeframe,
       recovery:prefs.recovery,
       marketMode:prefs.marketMode,
+      engineSource:normalizeEngineSource(prefs.engineSource),
       otc:prefs.marketMode !== "REGULAR",
       mg1:prefs.recovery !== "NONE"
     },
@@ -6027,7 +6140,7 @@ async function saveUserConfig(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
   const body = req.body || {};
-  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR"],recovery:["NONE","G1","G2"]})) {
+  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR"],engineSource:["CURRENT","QUOTEX"],recovery:["NONE","G1","G2"]})) {
     if (body[field] !== undefined && !allowed.includes(String(body[field]).toUpperCase())) return res.status(400).json({ok:false,error:"invalid_config"});
   }
   res.set("Cache-Control","no-store").json({ok:true,config:setUserPrefs(user.uid,body)});
@@ -6250,11 +6363,12 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
   const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
-  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC"],prefs.marketMode);
+  const engineSource=normalizeHistoryFilter(req.query.engineSource,["CURRENT","QUOTEX"],prefs.engineSource);
+  const engineMode=engineSource==="QUOTEX" ? "OTC" : normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC"],prefs.marketMode);
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
-  const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
+  const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode,engineSource};
   const profileRows=historyForProfile(rowsForDate(date),scopedPrefs);
-  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
+  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode,scopedPrefs.engineSource),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   // Estatísticas devem refletir exatamente a recuperação selecionada na tela.
@@ -6262,7 +6376,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   // buildStats() sem essa projeção e podia ficar 0x0 com operações visíveis.
   const projectedRows = rows.map(row => projectHistoryRow(row, viewRecovery));
   res.set("Cache-Control","no-store").json({rows:projectedRows.slice(offset,offset+limit),offset,limit,total:projectedRows.length,
-    hasMore:offset+limit<projectedRows.length,stats:buildStats(projectedRows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
+    hasMore:offset+limit<projectedRows.length,stats:buildStats(projectedRows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode,engineSource});
 });
 
 app.post("/web-api/history/clear",async(req,res)=>{
@@ -6271,16 +6385,17 @@ app.post("/web-api/history/clear",async(req,res)=>{
   const prefs=getUserPrefs(user.uid);
   const date=validDateKey(req.body?.date)||saoPauloDateKey();
   const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
-  const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC"],prefs.marketMode);
-  const scopedPrefs={...prefs,timeframe,marketMode};
-  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  const engineSource=normalizeHistoryFilter(req.body?.engineSource,["CURRENT","QUOTEX"],prefs.engineSource);
+  const marketMode=engineSource==="QUOTEX" ? "OTC" : normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC"],prefs.marketMode);
+  const scopedPrefs={...prefs,timeframe,marketMode,engineSource};
+  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode,scopedPrefs.engineSource);
   const state=engineData(timeframe,scopedPrefs);
   const preservedIds=[state?.operation?.id,state?.queuedDirect?.id].filter(Boolean).map(String);
-  setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode);
-  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode,scopedPrefs.engineSource);
+  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode,scopedPrefs.engineSource);
   const afterIds=new Set(after.map(x=>String(x?.id||"")));
   const removed=before.filter(x=>!afterIds.has(String(x?.id||""))).length;
-  res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,marketMode,operationPreserved:preservedIds.length>0,preservedIds});
+  res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,marketMode,engineSource,operationPreserved:preservedIds.length>0,preservedIds});
 });
 
 const ACCOUNT_LEDGER_FILE=path.join(DATA_DIR,"nexus-device-accounts.json");
@@ -6391,15 +6506,16 @@ async function serveMobileHistory(req,res){
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
   const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
-  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC"],prefs.marketMode);
+  const engineSource=normalizeHistoryFilter(req.query.engineSource,["CURRENT","QUOTEX"],prefs.engineSource);
+  const engineMode=engineSource==="QUOTEX" ? "OTC" : normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC"],prefs.marketMode);
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
-  const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
+  const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode,engineSource};
   const profileRows=historyForProfile(rowsForDate(date),scopedPrefs);
-  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
+  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode,scopedPrefs.engineSource),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
-    hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
+    hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode,engineSource});
 }
 
 app.use("/mobile-api",apiAuth);
@@ -6433,16 +6549,17 @@ app.post("/mobile-api/history/clear",requireMobileDeviceProof,async(req,res)=>{
   if(String(req.body?.confirm||"")!=="CLEAR_HISTORY")return res.status(400).json({ok:false,error:"confirmation_required"});
   const prefs=getUserPrefs(user.uid),date=validDateKey(req.body?.date)||saoPauloDateKey();
   const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
-  const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC"],prefs.marketMode);
-  const scopedPrefs={...prefs,timeframe,marketMode};
-  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  const engineSource=normalizeHistoryFilter(req.body?.engineSource,["CURRENT","QUOTEX"],prefs.engineSource);
+  const marketMode=engineSource==="QUOTEX" ? "OTC" : normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC"],prefs.marketMode);
+  const scopedPrefs={...prefs,timeframe,marketMode,engineSource};
+  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode,scopedPrefs.engineSource);
   const state=engineData(timeframe,scopedPrefs);
   const preservedIds=[state?.operation?.id,state?.queuedDirect?.id].filter(Boolean).map(String);
-  setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode);
-  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode,scopedPrefs.engineSource);
+  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode,scopedPrefs.engineSource);
   const afterIds=new Set(after.map(x=>String(x?.id||"")));
   const removed=before.filter(x=>!afterIds.has(String(x?.id||""))).length;
-  res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,marketMode,operationPreserved:preservedIds.length>0,preservedIds});
+  res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,marketMode,engineSource,operationPreserved:preservedIds.length>0,preservedIds});
 });
 
 process.on("unhandledRejection",err=>{
@@ -6453,6 +6570,26 @@ process.on("uncaughtException",err=>{
   setTimeout(()=>process.exit(1),50);
 });
 
+const { QuotexFeed } = require("./quotex-feed");
+const quotexFeed = new QuotexFeed();
+let quotexFeedState = "DISABLED";
+let quotexLastCandleAt = 0;
+
+quotexFeed.on("status", info => {
+  quotexFeedState = String(info?.state || "UNKNOWN");
+  console.log(`NEXUS QUOTEX • ${quotexFeedState}`);
+});
+quotexFeed.on("error", err => console.error("NEXUS QUOTEX:", String(err?.message || err)));
+quotexFeed.on("candle", c => {
+  if (!c?.asset) return;
+  quotexLastCandleAt = now();
+  upsertQuotexCandle(c.asset, c, c.timeframe);
+});
+quotexFeed.on("history", packet => {
+  const tf = Number(packet?.timeframe) === 300 ? "M5" : "M1";
+  for (const c of packet?.candles || []) if (c?.asset) upsertQuotexCandle(c.asset, c, tf);
+});
+
 app.listen(PORT, () => {
   console.log(`NEXUS Cloud v3.27.1 — regular live-feed authority fallback ouvindo na porta ${PORT}`);
 
@@ -6460,5 +6597,6 @@ app.listen(PORT, () => {
     console.error("Inicialização IQ Option:", err.message);
     scheduleReconnect();
   });
+  quotexFeed.start();
 });
 
