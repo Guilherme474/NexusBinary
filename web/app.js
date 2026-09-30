@@ -2041,11 +2041,28 @@ function requestCloudResultSync(force=false){
   try{
     if(document.hidden||!nexusCloudSessionAuthorized())return;
     const t=Date.now();
-    if(!force&&t-nexusResultSyncAt<500)return;
+    // Durante RESULTADO/WAIT_G1/WAIT_G2, o estágio pode mudar no Cloud a qualquer
+    // instante. Não deixe a UI conservar DIRECT/MG1/MG2 antigo por dezenas de segundos.
+    const critical=Boolean(nexusOperation&&(
+      ['WAIT_G1','WAIT_G2'].includes(String(nexusOperation.status||'').toUpperCase()) ||
+      (activeSignal&&Number(activeSignal.expiryAt||0)>0&&serverNow()>=Number(activeSignal.expiryAt||0))
+    ));
+    const minGap=critical?120:500;
+    if(!force&&t-nexusResultSyncAt<minGap)return;
     nexusResultSyncAt=t;
     if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
   }catch(e){}
 }
+// Janela crítica: se o contador zerou mas o snapshot ainda mostra o estágio antigo,
+// força sincronização em alta frequência até o Cloud devolver MG1/MG2/final.
+setInterval(()=>{
+  try{
+    if(document.hidden||!nexusCloudSessionAuthorized()||!nexusOperation)return;
+    const status=String(nexusOperation.status||'').toUpperCase();
+    const expired=activeSignal&&Number(activeSignal.expiryAt||0)>0&&serverNow()>=Number(activeSignal.expiryAt||0);
+    if(expired||status==='WAIT_G1'||status==='WAIT_G2')requestCloudResultSync(true);
+  }catch(e){}
+},150);
 function nexusForegroundRefresh(){
   const t=Date.now();
   if(t-nexusResumeRefreshAt<700)return;
