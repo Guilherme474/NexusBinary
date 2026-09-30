@@ -2031,19 +2031,14 @@ function nexusForegroundRefresh(){
     if(window.NexusAndroid&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
     if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
   }catch(e){}
-  // O histórico é paginado separadamente do snapshot. Ao voltar do segundo
-  // plano, recarrega a página atual para refletir WIN/LOSS já resolvido no Cloud.
-  setTimeout(()=>{
-    try{
-      cloudHistoryStats=null;
-      if(typeof resetHistoryPaging==='function')resetHistoryPaging();
-      if(typeof requestMoreHistory==='function')requestMoreHistory();
-      if(typeof renderHistory==='function')renderHistory();
-    }catch(e){}
-  },180);
-  setTimeout(()=>{
-    try{if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();}catch(e){}
-  },550);
+  // Snapshot e histórico são atualizados já no primeiro frame de retorno.
+  // Nada de aguardar 180/550 ms para repintar estado, resultado ou placar.
+  try{
+    cloudHistoryStats=null;
+    if(typeof resetHistoryPaging==='function')resetHistoryPaging();
+    if(typeof requestMoreHistory==='function')requestMoreHistory();
+    if(typeof renderHistory==='function')renderHistory();
+  }catch(e){}
 }
 window.NexusAppResume=nexusForegroundRefresh;
 
