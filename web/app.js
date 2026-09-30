@@ -2063,7 +2063,7 @@ function nexusStartLiveSync(){
       if(!home?.classList.contains('active'))return;
       if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
     }catch(e){}
-  },750);
+  },250);
 }
 nexusStartLiveSync();
 
