@@ -5872,6 +5872,27 @@ function userSnapshot(prefs,uid=null) {
     history:userRows.slice(0,SNAPSHOT_HISTORY_LIMIT),
     historyMeta:{retainedToday:userRows.length,rollingRetention:history.length,retentionLimit:HISTORY_RETENTION,snapshotLimit:SNAPSHOT_HISTORY_LIMIT},
     stats:buildStats(userRows),
+    // Precompute every navigation profile in the same snapshot so clients can
+    // switch M1/M5 and REGULAR/OTC without waiting for another history request.
+    // Existing fields above remain unchanged for backward compatibility.
+    profileCache:Object.fromEntries(["REGULAR","OTC"].flatMap(marketMode =>
+      ["M1","M5"].map(timeframe => {
+        const scopedPrefs={...prefs,timeframe,marketMode};
+        const scopedRows=filterHistoryRows(
+          applyUserHistoryClear(historyForProfile(rowsForDate(today),scopedPrefs),uid,today,timeframe,marketMode),
+          {timeframe,recovery:"ALL",market:marketMode}
+        );
+        const key=`${marketMode}:${timeframe}`;
+        return [key,{
+          timeframe,marketMode,
+          operation:operationForUser(engineData(timeframe,scopedPrefs).queuedDirect || engineData(timeframe,scopedPrefs).operation,scopedPrefs),
+          radar:radarForUser(engineData(timeframe,scopedPrefs).latestScan,scopedPrefs),
+          history:scopedRows.slice(0,SNAPSHOT_HISTORY_LIMIT),
+          stats:buildStats(scopedRows),
+          engineStatus:engineStatusForUser(timeframe,scopedPrefs)
+        }];
+      })
+    )),
     statsByStrategy:buildStatsMatrix(userRows),
     market,
     marketDiagnostics:{
