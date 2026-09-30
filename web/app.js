@@ -2035,8 +2035,25 @@ function nexusForegroundRefresh(){
   try{
     const allowed=localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&!!nexusFirebaseAuth?.currentUser;
     if(!allowed){accessPauseCloud();return;}
-    if(window.NexusAndroid&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
+    // Ao voltar do segundo plano, peça primeiro o snapshot da sessão já viva.
+    // Reiniciar o Cloud antes do pedido podia zerar/reabrir a conexão e fazer o
+    // primeiro request se perder, deixando o Radar velho até o próximo ciclo.
+    const snapshotBeforeResume=cloudLastSnapshotAt;
     if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
+    setTimeout(()=>{
+      try{
+        if(document.hidden||!nexusCloudSessionAuthorized())return;
+        // Se o snapshot chegou, a conexão sobreviveu ao background: não reinicia nada.
+        if(cloudLastSnapshotAt>snapshotBeforeResume)return;
+        // Só reconecta quando realmente não houve resposta da sessão existente.
+        if(window.NexusAndroid&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
+        setTimeout(()=>{
+          try{
+            if(!document.hidden&&nexusCloudSessionAuthorized()&&window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
+          }catch(e){}
+        },250);
+      }catch(e){}
+    },400);
   }catch(e){}
   // Snapshot e histórico são atualizados já no primeiro frame de retorno.
   // Nada de aguardar 180/550 ms para repintar estado, resultado ou placar.
