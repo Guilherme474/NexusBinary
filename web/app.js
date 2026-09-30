@@ -537,7 +537,10 @@ function isRemovedHistoryRow(x){
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
   const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
 
-  // Limpeza pontual 30/09: remove também cópias locais/cache dos sinais 17:42 e 17:45.\n  if(Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_20260930_1742/60000)||Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_20260930_1745/60000))return true;\n\n  // Limpeza pontual: M5 OTC das 14:50.
+  // Limpeza pontual 30/09: remove também cópias locais/cache dos sinais 17:42 e 17:45.
+  if(Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_20260930_1742/60000)||Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_20260930_1745/60000))return true;
+
+  // Limpeza pontual: M5 OTC das 14:50.
   if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
 
   // Limpeza já aplicada no Cloud: M1 Mercado de 16/09/2026, 12:06 inclusive para trás.
