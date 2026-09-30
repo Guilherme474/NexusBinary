@@ -631,8 +631,8 @@ const HISTORY_PAGE_MAX = 500;
 const SCAN_WATCHDOG_INTERVAL_MS = 2000;
 const FEED_STALE_MS = 75000;
 const FEED_RECONNECT_COOLDOWN_MS = 30000;
-const OPERATION_HISTORY_RETRY_AFTER_MS = 4000;
-const OPERATION_HISTORY_RETRY_INTERVAL_MS = 4000;
+const OPERATION_HISTORY_RETRY_AFTER_MS = 800;
+const OPERATION_HISTORY_RETRY_INTERVAL_MS = 1200;
 const OPERATION_DATA_TIMEOUT_MS = 30000;
 // M1: se o candle de resultado não chegar, não deixa o card travado por 3 minutos.
 const STALE_OPERATION_RELEASE_M1_MS = 75 * 1000;
@@ -3999,8 +3999,11 @@ function requestOperationHistory(asset) {
       body: {
         active_id: activeId,
         size: isM5 ? 300 : 60,
-        to: nowSec,
-        count: isM5 ? 60 : 80
+        // Ask immediately past the closed stage boundary. A huge rolling
+        // window can arrive noticeably later on some OTC assets; a compact
+        // result window is enough to confirm reference + result candles.
+        to: Math.max(nowSec,Math.floor(Number(stage?.expiryAt||now())/1000)+1),
+        count: isM5 ? 8 : 6
       }
     },
     request_id: `${isM5 ? "hist5" : "hist"}-${activeId}-operation-recovery-${now()}`
