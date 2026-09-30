@@ -241,6 +241,7 @@ const HISTORY_PAGE_MAX = 500;
 
 // v3.9+ / v3.10+: watchdog mais rápido, proteção de feed e destravamento seguro.
 const SCAN_WATCHDOG_INTERVAL_MS = 2000;
+const M1_DIRECT_MIN_LEAD_MS = 45 * 1000; // nunca publicar DIRECT M1 em cima da hora
 const FEED_STALE_MS = 75000;
 const FEED_RECONNECT_COOLDOWN_MS = 30000;
 const OPERATION_HISTORY_RETRY_AFTER_MS = 4000;
@@ -2478,6 +2479,20 @@ function scan(boundary, { allowEntry = true } = {}) {
     latestScan = {
       ...scanState,
       signalRejectedReason: strategyTimeframe()==="M5" ? "waiting_m5_cycle" : "waiting_3_minute_slot"
+    };
+    return;
+  }
+
+  // DIRECT M1 precisa nascer com antecedência útil. O watchdog pode reprocessar
+  // o mesmo boundary depois que uma operação anterior termina; sem esta trava,
+  // o horário já reservado poderia ser publicado faltando poucos segundos.
+  // Não muda candidato/direção: apenas rejeita o slot que já ficou tarde.
+  if (strategyTimeframe()==="M1" && Number(scheduledEntryAt)-now() < M1_DIRECT_MIN_LEAD_MS) {
+    latestScan = {
+      ...scanState,
+      signalAccepted: false,
+      best: selectable[0] || analysisCandidates[0] || null,
+      signalRejectedReason: "m1_direct_insufficient_lead"
     };
     return;
   }
