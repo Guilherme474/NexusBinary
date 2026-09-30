@@ -1755,9 +1755,29 @@ function applyCloudLiveView(s,strictTf=false){
     latestScan=radar;
     renderScanner(radar);
   }else if(!op){
-    paintIdleCard();
-    $('scannerGrid').innerHTML='<div class="connection-msg">Sem oportunidades</div>';
-    $('scannerCount').textContent='0 PARES';
+    // O histórico PREPARAR pode chegar no mesmo snapshot antes de operations/radar.
+    // Nesse caso, o sinal pendente do Cloud é a autoridade visual: nunca mostrar
+    // "SEM OPORTUNIDADES" enquanto já existe uma entrada futura em PREPARAR.
+    const pendingRows=Array.isArray(s.history)?s.history:[];
+    const pending=pendingRows
+      .map(cloudHistoryRow)
+      .filter(row=>{
+        const tf=String(row.timeframe||'M1').toUpperCase();
+        const otc=Boolean(row.isOtc)||String(row.market||'').toUpperCase()==='OTC'||String(row.asset||'').toUpperCase().endsWith('-OTC');
+        const marketOk=currentMarketMode==='OTC'?otc:!otc;
+        const phase=String(row.phase||row.status||'').toUpperCase();
+        return tf===selectedTimeframe&&marketOk&&['PREPARE','PREPARAR','PENDING','DIRECT'].includes(phase)&&Number(row.entryAt)>serverNow();
+      })
+      .sort((a,b)=>Number(a.entryAt)-Number(b.entryAt))[0];
+    if(pending){
+      const signal={...pending,direction:String(pending.direction||pending.direct?.direction||'').toUpperCase(),stage:'DIRECT',expiryAt:Number(pending.direct?.expiryAt||pending.expiryAt||Number(pending.entryAt)+tfMs(selectedTimeframe))};
+      if(['CALL','PUT'].includes(signal.direction))paintSignalState(signal,{real:false,restored:true});
+      else paintIdleCard();
+    }else{
+      paintIdleCard();
+      $('scannerGrid').innerHTML='<div class="connection-msg">Sem oportunidades</div>';
+      $('scannerCount').textContent='0 PARES';
+    }
   }
 
   const selectedChart=strictTf
