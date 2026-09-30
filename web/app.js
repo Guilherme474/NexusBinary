@@ -211,6 +211,9 @@ function updateClock(){
     }else{
       $('countdown').textContent='00:00';$('countdownLabel').textContent='RESULTADO';
       $('entryText').textContent='AGUARDANDO RESULTADO';$('scannerTitle').textContent='SCANNER ATIVO';
+      // O relógio chegou ao fechamento: não espera navegação de aba nem o próximo
+      // snapshot periódico. Pede imediatamente ao Cloud o estado canônico atualizado.
+      requestCloudResultSync();
       $('scannerSubtitle').textContent=originalSignalSummary();
       $('radarEntryLabel').textContent=gale?`ENTRADA DO SINAL (${gale})`:'ENTRADA DO SINAL';$('radarEntryTime').textContent=timeShort(gale?Number(activeSignal.originalEntryAt||nexusOperation?.direct?.entryAt||activeSignal.entryAt):activeSignal.entryAt);
       $('radarEntryMeta').textContent='';
@@ -1978,6 +1981,11 @@ window.NexusCloud={
       saveHistoryViewCache();
       const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
       renderHistory();
+      // Se o histórico já recebeu a finalização da operação que ainda está no card,
+      // força o snapshot canônico para retirar "AGUARDANDO RESULTADO" imediatamente.
+      if(activeSignal&&rows.some(row=>String(row.id||'')===String(nexusOperation?.id||'')&&String(row.result||'PENDING').toUpperCase()!=='PENDING')){
+        requestCloudResultSync(true);
+      }
     }catch(e){cloudHistoryPageLoading=false;}
   },
   onStatus(payload){
@@ -2028,6 +2036,16 @@ setTimeout(()=>{
 
 // ── NEXUS v6.7.40 • Retomada automática do Cloud/Histórico ─────────────
 let nexusResumeRefreshAt=0;
+let nexusResultSyncAt=0;
+function requestCloudResultSync(force=false){
+  try{
+    if(document.hidden||!nexusCloudSessionAuthorized())return;
+    const t=Date.now();
+    if(!force&&t-nexusResultSyncAt<500)return;
+    nexusResultSyncAt=t;
+    if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
+  }catch(e){}
+}
 function nexusForegroundRefresh(){
   const t=Date.now();
   if(t-nexusResumeRefreshAt<700)return;
