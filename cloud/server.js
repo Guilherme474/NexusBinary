@@ -5303,7 +5303,29 @@ function projectHistoryRow(row, recovery = "G2") {
     else result = original;
   }
 
-  return { ...row, recoveryMode: rec, strategyRecovery: rec, result };
+  // UI phase is server-authoritative. This prevents a row whose scheduled
+  // entry time has already arrived from remaining visually stuck as PREPARAR.
+  // It does not settle WIN/LOSS; result remains candle-confirmation authority.
+  const directEntryAt=Number(row?.direct?.entryAt||row?.createdAt||0);
+  const activeStage=row?.g2 || row?.g1 || row?.direct || null;
+  const activeEntryAt=Number(activeStage?.entryAt||directEntryAt||0);
+  const activeExpiryAt=Number(activeStage?.expiryAt||0);
+  const resolved=["WIN_DIRECT","WIN_G1","WIN_G2","LOSS","DRAW"].includes(result);
+  let uiPhase="PREPARE";
+  if(resolved) uiPhase="RESULT";
+  else if(directEntryAt>0 && now()>=directEntryAt) uiPhase="IN_PROGRESS";
+  if(!resolved && activeExpiryAt>0 && now()>=activeExpiryAt) uiPhase="AWAITING_RESULT";
+
+  return {
+    ...row,
+    recoveryMode:rec,
+    strategyRecovery:rec,
+    result,
+    uiPhase,
+    uiServerTime:now(),
+    uiEntryAt:activeEntryAt||directEntryAt||null,
+    uiExpiryAt:activeExpiryAt||null
+  };
 }
 
 function normalizedProfileKeyFromRow(row) {
