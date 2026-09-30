@@ -1713,7 +1713,7 @@ function applyCloudLiveView(s,strictTf=false){
   const selectedOperationRaw=strictTf
     ? ((s.operations&&Object.prototype.hasOwnProperty.call(s.operations,selectedTimeframe))?s.operations[selectedTimeframe]:null)
     : tfState.operation;
-  const radar=cloudScan(selectedRadarRaw);
+  let radar=cloudScan(selectedRadarRaw);
   const rawOp=cloudOperation(selectedOperationRaw,radar);
   const opIsOtc=Boolean(rawOp?.isOtc)||String(rawOp?.asset||rawOp?.direct?.asset||'').toUpperCase().endsWith('-OTC');
   const currentMarketMode=marketMode();
@@ -1722,6 +1722,20 @@ function applyCloudLiveView(s,strictTf=false){
   // O recovery do sinal ativo é imutável desde o nascimento da operação.
   // Trocar Sem Gale/G1/G2 altera somente a próxima sequência.
   const op=opMarketAllowed?rawOp:null;
+  // A operação nasce do Radar no Cloud. Se ela já existe, o card principal
+  // nunca pode cair para "SEM OPORTUNIDADES" só porque o snapshot de radar
+  // chegou vazio/desatualizado. Reconstrói o estado visual a partir da própria
+  // operação ativa, sem usar o Histórico como fonte do Radar.
+  if(op && !radar){
+    const stage=op.status==='MG2'?op.g2:op.status==='MG1'?op.g1:op.direct;
+    if(stage){
+      radar=cloudScan({
+        timeframe:String(stage.timeframe||op.timeframe||selectedTimeframe).toUpperCase(),
+        opportunities:[stage],
+        best:stage
+      });
+    }
+  }
   nexusOperation=op;
   if(op){
     localStorage.setItem(OPERATION_KEY,JSON.stringify(op));
@@ -1755,29 +1769,9 @@ function applyCloudLiveView(s,strictTf=false){
     latestScan=radar;
     renderScanner(radar);
   }else if(!op){
-    // O histórico PREPARAR pode chegar no mesmo snapshot antes de operations/radar.
-    // Nesse caso, o sinal pendente do Cloud é a autoridade visual: nunca mostrar
-    // "SEM OPORTUNIDADES" enquanto já existe uma entrada futura em PREPARAR.
-    const pendingRows=Array.isArray(s.history)?s.history:[];
-    const pending=pendingRows
-      .map(cloudHistoryRow)
-      .filter(row=>{
-        const tf=String(row.timeframe||'M1').toUpperCase();
-        const otc=Boolean(row.isOtc)||String(row.market||'').toUpperCase()==='OTC'||String(row.asset||'').toUpperCase().endsWith('-OTC');
-        const marketOk=currentMarketMode==='OTC'?otc:!otc;
-        const phase=String(row.phase||row.status||'').toUpperCase();
-        return tf===selectedTimeframe&&marketOk&&['PREPARE','PREPARAR','PENDING','DIRECT'].includes(phase)&&Number(row.entryAt)>serverNow();
-      })
-      .sort((a,b)=>Number(a.entryAt)-Number(b.entryAt))[0];
-    if(pending){
-      const signal={...pending,direction:String(pending.direction||pending.direct?.direction||'').toUpperCase(),stage:'DIRECT',expiryAt:Number(pending.direct?.expiryAt||pending.expiryAt||Number(pending.entryAt)+tfMs(selectedTimeframe))};
-      if(['CALL','PUT'].includes(signal.direction))paintSignalState(signal,{real:false,restored:true});
-      else paintIdleCard();
-    }else{
-      paintIdleCard();
-      $('scannerGrid').innerHTML='<div class="connection-msg">Sem oportunidades</div>';
-      $('scannerCount').textContent='0 PARES';
-    }
+    paintIdleCard();
+    $('scannerGrid').innerHTML='<div class="connection-msg">Sem oportunidades</div>';
+    $('scannerCount').textContent='0 PARES';
   }
 
   const selectedChart=strictTf
