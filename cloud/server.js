@@ -3426,6 +3426,25 @@ function handleLiveCandle(msg) {
     if (strategyTimeframe() === "M1") recoverStuckOperation();
   });
 
+  // v3.20.46 — M1 também reage à própria virada da vela da IQ.
+  // A primeira vela M1 recebida na nova fronteira dispara imediatamente o scan
+  // do minuto de preparação; o watchdog de 2 s permanece apenas como fallback.
+  if (!isM5Candle) {
+    try {
+      enterEngine("M1");
+      const boundary = Number(c.from) || (Number(c.to) ? Number(c.to) - M1 : 0);
+      if (boundary > 0 && boundary % M1 === 0 && boundary !== lastScanBoundary) {
+        lastScanBoundary = boundary;
+        scan(boundary);
+      }
+    } catch (e) {
+      console.error("NEXUS M1 candle trigger:", e.message);
+    } finally {
+      syncActiveEngine();
+      leaveEngine();
+    }
+  }
+
   // v3.20.40 — gatilho M5 dirigido pela própria vela da IQ, como no motor
   // antigo que funcionava. A chegada de uma nova vela nativa de 300 s marca
   // a fronteira M5: analisamos a vela que acabou de fechar e reservamos o
