@@ -107,9 +107,15 @@ const pad=n=>String(n).padStart(2,'0');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 function serverNow(){return Date.now()+serverClockOffset;}
-function syncServerClock(ts){
+function syncServerClock(ts,requestStartedAt=null,receivedAt=Date.now()){
   const n=Number(ts); if(!Number.isFinite(n))return;
-  const delta=n-Date.now();
+  const recv=Number(receivedAt)||Date.now();
+  const sent=Number(requestStartedAt);
+  // Snapshot serverTime is stamped before the HTTP response reaches the device.
+  // Estimate the server clock at receipt using half the request round trip,
+  // preventing the visible countdown from lagging several seconds behind IQ.
+  const transit=Number.isFinite(sent)&&sent>0&&recv>=sent?Math.max(0,Math.min(5000,(recv-sent)/2)):0;
+  const delta=(n+transit)-recv;
   serverClockOffset=Math.abs(delta-serverClockOffset)>1500?delta:(serverClockOffset*.7+delta*.3);
   $('clockSkew').textContent=`${serverClockOffset>=0?'+':''}${Math.round(serverClockOffset)} ms`;
 }
@@ -1797,7 +1803,7 @@ function applyCloudSnapshot(s){
   lastCloudRawSnapshot=s;
   cloudSnapshotReceived=true;
   cloudLastSnapshotAt=Date.now();
-  syncServerClock(Number(s.time)||Date.now());
+  syncServerClock(Number(s.sync?.serverTime||s.time)||Date.now(),Number(s.__requestStartedAt||0),Date.now());
   cloudSetOnline(true,Boolean(s.connected));
   cacheCloudTimeframes(s);
   paintEngineStatuses(s.engineStatus);
