@@ -390,10 +390,26 @@ function archiveHistoryRecord(rec) {
 
 function rowsForDate(dateKey) {
   const key = validDateKey(dateKey) || saoPauloDateKey();
-  const map = new Map();
-  for (const row of readDailyHistory(key)) if (row?.id) map.set(String(row.id), row);
-  for (const row of history) if (row?.id && historyRowDateKey(row) === key) map.set(String(row.id), row);
-  return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
+  const byId = new Map();
+  for (const row of readDailyHistory(key)) if (row?.id) byId.set(String(row.id), row);
+  for (const row of history) if (row?.id && historyRowDateKey(row) === key) byId.set(String(row.id), row);
+
+  // Um sinal oficial por timeframe/mercado/minuto de entrada.
+  // O histórico legado pode conter IDs diferentes para o mesmo sinal (ex.: BOTH
+  // e o perfil OTC/REGULAR). Esses registros não podem entrar duas vezes no placar.
+  const bySlot = new Map();
+  for (const row of byId.values()) {
+    const tf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
+    const isOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC" ||
+      String(row?.asset || row?.direct?.asset || "").toUpperCase().endsWith("-OTC");
+    const market = isOtc ? "OTC" : "REGULAR";
+    const entryAt = Number(row?.entryAt || row?.direct?.entryAt || row?.createdAt || 0);
+    const minute = entryAt ? Math.floor(entryAt / 60000) : 0;
+    const identity = minute ? `${tf}|${market}|${minute}` : `id|${String(row.id)}`;
+    const prev = bySlot.get(identity);
+    if (!prev || historyRowEpoch(row) >= historyRowEpoch(prev)) bySlot.set(identity, row);
+  }
+  return [...bySlot.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
 }
 
 function listHistoryDays() {
