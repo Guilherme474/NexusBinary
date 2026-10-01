@@ -615,8 +615,6 @@ function setUserPrefs(uid, patch) {
   // Como M1 e M5 trabalham em paralelo, os DOIS motores precisam receber
   // a mesma seleção imediatamente. Antes, só o timeframe atualmente salvo
   // era atualizado e o outro motor podia continuar preso no filtro anterior.
-  engineMarketMode.M1 = next.marketMode;
-  engineMarketMode.M5 = next.marketMode;
 
   persistUserPreferences();
   return next;
@@ -629,8 +627,6 @@ for (const pref of Object.values(userPreferences)) {
   if (n.timeframe === "M5") m5RecoverySetting = n.recovery;
   // Restaura o último modo persistido nos dois motores, evitando que M5
   // reinicie em BOTH/OTC enquanto o app está em Mercado (ou vice-versa).
-  engineMarketMode.M1 = n.marketMode;
-  engineMarketMode.M5 = n.marketMode;
 }
 
 let config = {
@@ -2286,13 +2282,7 @@ function eligibleAssets() {
 }
 
 function executionMarketAllowed(o) {
-  if (!o) return false;
-  const tf = strategyTimeframe() === "M5" ? "M5" : "M1";
-  const mode = String(engineMarketMode[tf] || "BOTH").toUpperCase();
-  const isOtc = Boolean(o.isOtc) || String(o.asset || "").toUpperCase().endsWith("-OTC");
-  if (mode === "REGULAR") return !isOtc;
-  if (mode === "OTC") return isOtc;
-  return true;
+  return Boolean(o);
 }
 
 function cooldownActive() {
