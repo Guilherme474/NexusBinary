@@ -390,25 +390,12 @@ function archiveHistoryRecord(rec) {
 
 function rowsForDate(dateKey) {
   const key = validDateKey(dateKey) || saoPauloDateKey();
-  const map = new Map();
-  const identity = row => {
-    const tf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
-    const asset = String(row?.asset || row?.direct?.asset || "").toUpperCase();
-    const at = historyRowEpoch(row);
-    return asset && at ? `${tf}|${asset}|${at}` : (row?.id ? `id|${String(row.id)}` : "");
-  };
-  // Deduplica pelo sinal real (timeframe + ativo + horário), não apenas pelo id.
-  // Isso evita que versões antigas do mesmo sinal inflem os placares M1/M5 e OTC/REGULAR.
-  for (const row of readDailyHistory(key)) {
-    const k = identity(row);
-    if (k) map.set(k, row);
-  }
-  for (const row of history) {
-    if (historyRowDateKey(row) !== key) continue;
-    const k = identity(row);
-    if (k) map.set(k, row);
-  }
-  return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
+  // nexus-state.json é a fonte autoritativa do histórico corrente.
+  // Os arquivos history-daily são legado/cache e podem conter cópias antigas
+  // do mesmo dia com IDs/horários diferentes, inflando todos os placares.
+  return history
+    .filter(row => row?.id && historyRowDateKey(row) === key)
+    .sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
 }
 
 function listHistoryDays() {
