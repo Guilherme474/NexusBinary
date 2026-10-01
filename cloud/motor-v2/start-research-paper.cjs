@@ -33,6 +33,7 @@ function wireBridge(bridge,label){
   // A second login on every restart can trip the broker's request limit.
   const liveBridge=new PythonIQBridge();
   wireBridge(liveBridge,'shared');
+  liveBridge.on('connection-state',m=>console.log('[MOTOR_V2] IQ_CONNECTION_STATE '+JSON.stringify(m)));
   const historyTransport=new IQOptionBridgeTransport({bridge:liveBridge});
   const historical=new HistoricalValidator({transport:historyTransport});
   liveBridge.on('stream-started',m=>console.log('[MOTOR_V2] STREAM_STARTED '+JSON.stringify({symbol:m.symbol,timeframe:m.timeframe,size:m.size,depth:m.depth})));
@@ -45,6 +46,7 @@ function wireBridge(bridge,label){
   const port=Number(process.env.PORT||3000);
   const http=createDashboard({runtime,historical}).listen(port,'0.0.0.0',()=>console.log('[MOTOR_V2] DASHBOARD_READY port='+port));
   runtime.on('decision',x=>console.log(JSON.stringify({type:'decision',...x})));
+  runtime.on('strategy-selection',x=>console.log(JSON.stringify({type:'strategy_selection',...x})));
   runtime.on('recovered',x=>console.log(JSON.stringify({type:'recovered_candle',...x})));
   runtime.on('rejected',x=>console.error(JSON.stringify({type:'rejected',...x})));
 
@@ -108,7 +110,9 @@ function wireBridge(bridge,label){
         console.log('[MOTOR_V2] RESEARCH_COMPLETE '+JSON.stringify({symbol:asset.symbol,timeframe,candles:result.totalCandles,
           fingerprint:result.fingerprint,candidates:result.candidates.filter(c=>c.status!=='INSUFFICIENT_TRAIN')
             .map(c=>({strategy:c.strategy,expiryMinutes:c.expiryMinutes,validationSignals:c.validation.signals,
-              validationRate:c.validation.assertividade,confidenceLow:c.validation.confidence95.low,status:c.status}))}));
+              validationRate:c.validation.assertividade,confidenceLow:c.validation.confidence95.low,status:c.status,
+              chosenByScenario:c.model?Object.fromEntries(Object.entries(c.model.routes).map(([k,v])=>[k,v.strategy])):undefined,
+              checks:c.strategy==='scenario_selector'?c.checks:undefined}))}));
       }catch(error){
         console.error('[MOTOR_V2] RESEARCH_ERROR symbol='+asset.symbol+' tf='+timeframe+' error='+error.message);
         if(/IQ_HISTORY_TIMEOUT|IQ_BRIDGE_EXIT|EURAUD_HISTORY_PROBE/.test(error.message)){
@@ -124,9 +128,10 @@ function wireBridge(bridge,label){
     console.error('[MOTOR_V2] HISTORY_SESSION_ERROR '+error.message);
   }
   finally{
-    if(historySessionFailed)await historyTransport.disconnect();
-    console.log('[MOTOR_V2] '+(historySessionFailed?'HISTORICAL_SESSION_CLOSED':'HISTORICAL_SESSION_REUSED'));
+    // History and live share the session: a research failure must not stop live data.
+    console.log('[MOTOR_V2] '+(historySessionFailed?'HISTORICAL_DEGRADED_LIVE_PRESERVED':'HISTORICAL_SESSION_REUSED'));
   }
+  console.log('[MOTOR_V2] SCENARIO_MODELS_READY '+JSON.stringify(runtime.setScenarioModels(historical.researchLatest())));
   if(historyRateLimited)console.error('[MOTOR_V2] AUTH_RATE_LIMIT_COOLDOWN minutes=30');
   await sleep(historyRateLimited?1800000:historySessionFailed?60000:1000);
 

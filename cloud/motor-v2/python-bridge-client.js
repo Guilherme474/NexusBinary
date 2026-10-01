@@ -58,6 +58,7 @@ class PythonIQBridge extends EventEmitter {
   }
   route(m){
     if(m.type==='candle'){this.emit('candle',m);return}
+    if(m.type==='reconnect_wait'||m.type==='reconnected'){this.emit('connection-state',m);return}
     if(m.type==='stream_started'){this.emit('stream-started',m);return}
     if(m.type==='stream_empty'){this.emit('stream-empty',m);return}
     if(m.type==='stream_gap'){this.emit('stream-gap',m);return}
@@ -76,7 +77,8 @@ class PythonIQBridge extends EventEmitter {
       const timer=setTimeout(()=>{
         this.pending.delete(id);
         reject(new Error(cmd==='history'?'IQ_HISTORY_TIMEOUT':'IQ_ASSETS_TIMEOUT'));
-        this.disconnect();
+        // A timed-out request does not invalidate every live subscription.
+        // Python bounds each history call and stream recovery owns reconnection.
       },timeoutMs);
       this.pending.set(id,{type,resolve,reject,timer});
       try{this.proc.stdin.write(JSON.stringify({cmd,...fields,requestId:id})+'\n')}

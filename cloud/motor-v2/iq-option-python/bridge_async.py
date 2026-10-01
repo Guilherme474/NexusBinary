@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import asyncio,json,os,re,sys,time
 from iqoptionapi.aio import AsyncIQOption
+from resilient_session import RecoverableSession
 from iqoptionapi.stable_api import IQ_Option
 import iqoptionapi.constants as op_codes
 
@@ -73,14 +74,16 @@ async def main():
         emit({"type":"auth_error","errorClass":type(e).__name__,"message":str(e),"repr":repr(e)})
         return
     emit({"type":"ready","source":"IQ_OPTION_ASYNC"})
+    session=RecoverableSession(client,lambda: AsyncIQOption(EMAIL,PASSWORD),emit)
     streams={}
     async def run_stream(symbol,tf):
         size=300 if tf=="M5" else 60
         last=0
-        try:
-            while True:
+        while True:
+            active_client=session.client
+            try:
                 now=int(time.time())
-                raw=await client.get_candles(symbol,size,4,now,timeout=30.0)
+                raw=await active_client.get_candles(symbol,size,4,now,timeout=30.0)
                 closed=[]
                 for c in raw:
                     row=normalize(c)
@@ -97,7 +100,7 @@ async def main():
                     # context/settle pending paper trades but MUST NOT open retroactive entries.
                     try:
                         need=min(1000,missing+2)
-                        back=await client.get_candles(symbol,size,need,int(gap_before//1000),timeout=30.0)
+                        back=await active_client.get_candles(symbol,size,need,int(gap_before//1000),timeout=30.0)
                         recovered=[]
                         for bc in back:
                             br=normalize(bc)
@@ -113,14 +116,18 @@ async def main():
                         emit({"type":"stream_gap_recovery_error","symbol":symbol,"timeframe":tf,"message":repr(ge)})
                 for row in new_rows:
                     if row["t"]<=last: continue
-                    row["recovered"]=False
+                    row["recovered"]=now-(row["t"]//1000+size)>15
                     last=row["t"]
                     emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":asset_class(symbol),"candle":row})
                 await asyncio.sleep(5)
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            emit({"type":"error","message":"async_stream "+symbol+" "+tf+": "+repr(e)})
+            except asyncio.CancelledError:
+                raise
+            except KeyError as e:
+                emit({"type":"error","message":"unsupported_stream "+symbol+" "+tf+": "+repr(e)})
+                return
+            except Exception as e:
+                emit({"type":"error","message":"async_stream "+symbol+" "+tf+": "+repr(e)})
+                await session.recover(active_client,e)
 
     while True:
         line=await loop.run_in_executor(None,sys.stdin.readline)
@@ -137,7 +144,7 @@ async def main():
             elif cmd=="history":
                 symbol=m["symbol"];tf=m["timeframe"];size=300 if tf=="M5" else 60
                 count=max(1,min(int(m.get("count",120)),1000));end=int(min(float(m.get("end") or time.time()),time.time()))
-                raw=await client.get_candles(symbol,size,count,end,timeout=30.0)
+                raw=await session.client.get_candles(symbol,size,count,end,timeout=30.0)
                 now=int(time.time())
                 items=[normalize(c) for c in raw if int(c.get("from",0))+size<=now]
                 emit({"type":"history","symbol":symbol,"timeframe":tf,"requestId":m.get("requestId"),"items":items})
@@ -150,5 +157,5 @@ async def main():
         except Exception as e:
             emit({"type":"error","requestId":m.get("requestId") if isinstance(m,dict) else None,"message":repr(e)})
     for t in streams.values():t.cancel()
-    await client.close()
+    await session.close(session.client)
 asyncio.run(main())
