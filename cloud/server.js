@@ -1810,15 +1810,13 @@ function resolveOperation() {
   if (!referenceCandle || !resultCandle) return false;
 
   const nextCandleStarted = rows.some(c => Number(c.from) >= expiryAt);
-  // DIRECT, G1 e G2 usam a mesma regra temporal: assim que a vela seguinte
-  // começa, a vela do estágio anterior está fechada e o resultado já pode ser
-  // decidido. Não existe motivo para G1/G2 aguardarem o settle delay.
-  const fastStageSettlement =
-    ["DIRECT","MG1","MG2"].includes(operation.status) &&
+  const fastDirectSettlement =
+    operation.status === "DIRECT" &&
+    recoveryAllows(1) &&
     now() >= expiryAt &&
     nextCandleStarted;
 
-  if (!fastStageSettlement && now() < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
+  if (!fastDirectSettlement && now() < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
 
   // Para decidir WIN/LOSS, lê novamente os closes dos candles corretos.
   // Não reutiliza referência antiga/salva se o histórico foi atualizado.
@@ -3427,25 +3425,6 @@ function handleLiveCandle(msg) {
     else resolveOperation();
     if (strategyTimeframe() === "M1") recoverStuckOperation();
   });
-
-  // v3.20.46 — M1 também reage à própria virada da vela da IQ.
-  // A primeira vela M1 recebida na nova fronteira dispara imediatamente o scan
-  // do minuto de preparação; o watchdog de 2 s permanece apenas como fallback.
-  if (!isM5Candle) {
-    try {
-      enterEngine("M1");
-      const boundary = Number(c.from) || (Number(c.to) ? Number(c.to) - M1 : 0);
-      if (boundary > 0 && boundary % M1 === 0 && boundary !== lastScanBoundary) {
-        lastScanBoundary = boundary;
-        scan(boundary);
-      }
-    } catch (e) {
-      console.error("NEXUS M1 candle trigger:", e.message);
-    } finally {
-      syncActiveEngine();
-      leaveEngine();
-    }
-  }
 
   // v3.20.40 — gatilho M5 dirigido pela própria vela da IQ, como no motor
   // antigo que funcionava. A chegada de uma nova vela nativa de 300 s marca
