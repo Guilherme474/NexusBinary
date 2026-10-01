@@ -685,10 +685,10 @@ function refreshStrategyLabels(){
   if($('activeStrategyRecovery'))$('activeStrategyRecovery').textContent=recoveryLabel(selectedRecovery);
 }
 function currentCloudStats(){
-  if(cloudHistoryStats)return cloudHistoryStats;
-  if(historySelectedDate&&cloudTodayKey&&historySelectedDate!==cloudTodayKey)return null;
-  if(cloudStatsScope?.timeframe!==selectedTimeframe||cloudStatsScope?.market!==marketMode()||cloudStatsScope?.date!==cloudTodayKey)return null;
-  try{return cloudStatsMatrix?.[selectedTimeframe]?.[selectedRecovery]?.[historyMarketFilter]||null}catch(e){return null}
+  // O placar pertence à mesma consulta paginada que alimenta a lista do Histórico.
+  // Não usar statsByStrategy do snapshot como fallback: ele pode representar
+  // outro escopo e inflar o placar enquanto a lista exibida está correta.
+  return cloudHistoryStats||null;
 }
 function mergedRealHistory(){
   // Consolida primeiro por ID e depois por slot real de execução.
