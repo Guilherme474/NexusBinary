@@ -353,7 +353,11 @@ function historyRowEpoch(row) {
 }
 
 function historyRowDateKey(row) {
-  return saoPauloDateKey(historyRowEpoch(row) || Date.now());
+  const epoch = historyRowEpoch(row);
+  // Registro legado sem horário não pertence automaticamente ao dia atual.
+  // O fallback para Date.now() fazia todo histórico sem timestamp reaparecer
+  // no placar de hoje a cada restart/deploy.
+  return epoch > 0 ? saoPauloDateKey(epoch) : null;
 }
 
 function dailyHistoryFile(dateKey) {
@@ -381,6 +385,7 @@ function writeDailyHistory(dateKey, rows) {
 function archiveHistoryRecord(rec) {
   if (!rec?.id) return;
   const dateKey = historyRowDateKey(rec);
+  if (!dateKey) return;
   const rows = readDailyHistory(dateKey);
   const i = rows.findIndex(x => String(x?.id) === String(rec.id));
   if (i >= 0) rows[i] = rec; else rows.push(rec);
@@ -420,7 +425,10 @@ function listHistoryDays() {
       if (m) days.add(m[1]);
     }
   } catch (_) {}
-  for (const row of history) days.add(historyRowDateKey(row));
+  for (const row of history) {
+    const day = historyRowDateKey(row);
+    if (day) days.add(day);
+  }
   days.add(saoPauloDateKey());
   return [...days].sort().reverse();
 }
