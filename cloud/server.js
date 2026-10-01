@@ -353,11 +353,7 @@ function historyRowEpoch(row) {
 }
 
 function historyRowDateKey(row) {
-  const epoch = historyRowEpoch(row);
-  // Registro legado sem horário não pertence automaticamente ao dia atual.
-  // O fallback para Date.now() fazia todo histórico sem timestamp reaparecer
-  // no placar de hoje a cada restart/deploy.
-  return epoch > 0 ? saoPauloDateKey(epoch) : null;
+  return saoPauloDateKey(historyRowEpoch(row) || Date.now());
 }
 
 function dailyHistoryFile(dateKey) {
@@ -385,7 +381,6 @@ function writeDailyHistory(dateKey, rows) {
 function archiveHistoryRecord(rec) {
   if (!rec?.id) return;
   const dateKey = historyRowDateKey(rec);
-  if (!dateKey) return;
   const rows = readDailyHistory(dateKey);
   const i = rows.findIndex(x => String(x?.id) === String(rec.id));
   if (i >= 0) rows[i] = rec; else rows.push(rec);
@@ -395,26 +390,10 @@ function archiveHistoryRecord(rec) {
 
 function rowsForDate(dateKey) {
   const key = validDateKey(dateKey) || saoPauloDateKey();
-  const byId = new Map();
-  for (const row of readDailyHistory(key)) if (row?.id) byId.set(String(row.id), row);
-  for (const row of history) if (row?.id && historyRowDateKey(row) === key) byId.set(String(row.id), row);
-
-  // Um sinal oficial por timeframe/mercado/minuto de entrada.
-  // O histórico legado pode conter IDs diferentes para o mesmo sinal (ex.: BOTH
-  // e o perfil OTC/REGULAR). Esses registros não podem entrar duas vezes no placar.
-  const bySlot = new Map();
-  for (const row of byId.values()) {
-    const tf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
-    const isOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC" ||
-      String(row?.asset || row?.direct?.asset || "").toUpperCase().endsWith("-OTC");
-    const market = isOtc ? "OTC" : "REGULAR";
-    const entryAt = Number(row?.entryAt || row?.direct?.entryAt || row?.createdAt || 0);
-    const minute = entryAt ? Math.floor(entryAt / 60000) : 0;
-    const identity = minute ? `${tf}|${market}|${minute}` : `id|${String(row.id)}`;
-    const prev = bySlot.get(identity);
-    if (!prev || historyRowEpoch(row) >= historyRowEpoch(prev)) bySlot.set(identity, row);
-  }
-  return [...bySlot.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
+  const map = new Map();
+  for (const row of readDailyHistory(key)) if (row?.id) map.set(String(row.id), row);
+  for (const row of history) if (row?.id && historyRowDateKey(row) === key) map.set(String(row.id), row);
+  return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
 }
 
 function listHistoryDays() {
@@ -425,10 +404,7 @@ function listHistoryDays() {
       if (m) days.add(m[1]);
     }
   } catch (_) {}
-  for (const row of history) {
-    const day = historyRowDateKey(row);
-    if (day) days.add(day);
-  }
+  for (const row of history) days.add(historyRowDateKey(row));
   days.add(saoPauloDateKey());
   return [...days].sort().reverse();
 }
@@ -635,8 +611,12 @@ function setUserPrefs(uid, patch) {
   userPreferences[uid] = next;
   if (next.timeframe === "M5") m5RecoverySetting = next.recovery;
 
-  // Preferência Mercado/OTC é somente da projeção do usuário.
-  // Os motores globais precisam manter os dois universos ativos em paralelo.
+  // O seletor Mercado / OTC / Ambos é global na interface do usuário.
+  // Como M1 e M5 trabalham em paralelo, os DOIS motores precisam receber
+  // a mesma seleção imediatamente. Antes, só o timeframe atualmente salvo
+  // era atualizado e o outro motor podia continuar preso no filtro anterior.
+  engineMarketMode.M1 = next.marketMode;
+  engineMarketMode.M5 = next.marketMode;
 
   persistUserPreferences();
   return next;
@@ -647,7 +627,10 @@ function setUserPrefs(uid, patch) {
 for (const pref of Object.values(userPreferences)) {
   const n = normalizeUserPrefs(pref);
   if (n.timeframe === "M5") m5RecoverySetting = n.recovery;
-  // Não restaura marketMode no motor global: isso é preferência por UID.
+  // Restaura o último modo persistido nos dois motores, evitando que M5
+  // reinicie em BOTH/OTC enquanto o app está em Mercado (ou vice-versa).
+  engineMarketMode.M1 = n.marketMode;
+  engineMarketMode.M5 = n.marketMode;
 }
 
 let config = {
@@ -878,37 +861,7 @@ config.timeframe = "M1";
 saveState();
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
-// Histórico legado permanece em memória; novas operações continuam sendo arquivadas normalmente.\n// Não migra todo o histórico no boot para não bloquear o healthcheck/event loop.
-
-// Correção pontual solicitada: remove do histórico REGULAR de 18/09/2026
-// tudo a partir de 18:00 (America/Sao_Paulo). O marcador no volume impede
-// que a limpeza seja repetida em futuros restarts.
-try {
-  const marker = path.join(DATA_DIR || ".", ".purged-regular-2026-09-18-from-1800-v1");
-  if (!fs.existsSync(marker)) {
-    const cutoff = Date.parse("2026-09-18T21:00:00.000Z");
-    const dateKey = "2026-09-18";
-    const shouldDrop = row => {
-      const isOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC" || String(row?.asset || "").toUpperCase().endsWith("-OTC");
-      return !isOtc && historyRowDateKey(row) === dateKey && historyRowEpoch(row) >= cutoff;
-    };
-    const beforeMem = history.length;
-    history = history.filter(row => !shouldDrop(row));
-    const dailyBefore = readDailyHistory(dateKey);
-    const dailyAfter = dailyBefore.filter(row => !shouldDrop(row));
-    writeDailyHistory(dateKey, dailyAfter);
-    for (const tf of ["M1","M5"]) {
-      const e = engines[tf];
-      if (e?.operation && shouldDrop({ ...e.operation, direct:e.operation.direct })) e.operation = null;
-      if (e?.queuedDirect && shouldDrop({ ...e.queuedDirect, direct:e.queuedDirect.direct })) e.queuedDirect = null;
-    }
-    fs.writeFileSync(marker, new Date().toISOString());
-    saveState();
-    console.log(`NEXUS HISTORY PURGE • REGULAR 2026-09-18 >=18:00 • memory=${beforeMem-history.length} daily=${dailyBefore.length-dailyAfter.length}`);
-  }
-} catch (e) {
-  console.error("NEXUS history purge:", e.message);
-}
+try { for (const row of history) archiveHistoryRecord(row); } catch (e) { console.error("NEXUS history migration:", e.message); }
 
 function upsertCandleStore(store, asset, c, limit = 420) {
   const list = store[asset];
@@ -1573,19 +1526,6 @@ function recordOperationObject(op, { honorHistoryReset = false } = {}) {
 
 function recordOperation() {
   recordOperationObject(operation, { honorHistoryReset: true });
-}
-
-// Remove uma operação sem resultado confirmado sem fabricar WIN/LOSS/DRAW.
-// Também apaga a cópia diária, para que ela não reapareça após atualizar a página.
-function dropOperationWithoutResult(op, reason = "result_data_unavailable") {
-  if (!op?.id) return false;
-  const id = String(op.id);
-  const dateKey = historyRowDateKey({ ...op, direct: op.direct });
-  history = history.filter(row => String(row?.id || "") !== id);
-  const daily = readDailyHistory(dateKey).filter(row => String(row?.id || "") !== id);
-  writeDailyHistory(dateKey, daily);
-  console.warn(`NEXUS • operação removida sem resultado confirmado: ${id} • ${reason}`);
-  return true;
 }
 
 function invertDirection(direction) {
@@ -2304,9 +2244,11 @@ function eligibleAssets() {
 
 function executionMarketAllowed(o) {
   if (!o) return false;
-  // O Cloud é multiusuário e precisa manter Mercado + OTC gerando em paralelo.
-  // marketMode pertence à preferência/projeção de cada usuário e não pode
-  // desligar globalmente um dos mercados para todos os demais usuários.
+  const tf = strategyTimeframe() === "M5" ? "M5" : "M1";
+  const mode = String(engineMarketMode[tf] || "BOTH").toUpperCase();
+  const isOtc = Boolean(o.isOtc) || String(o.asset || "").toUpperCase().endsWith("-OTC");
+  if (mode === "REGULAR") return !isOtc;
+  if (mode === "OTC") return isOtc;
   return true;
 }
 
@@ -2613,12 +2555,7 @@ function recoverStuckOperation() {
       `NEXUS • operação destravada sem dados suficientes: ${stage.asset} ` +
       `(${operation.status})`
     );
-    const stale = operation;
-    dropOperationWithoutResult(stale, "m1_result_data_timeout");
-    operation = null;
-    queuedDirect = null;
-    lastG1PreviewAt = 0;
-    saveState();
+    finalize("DRAW", "result_data_timeout");
     return true;
   }
 
@@ -2723,8 +2660,9 @@ function m5FreshCandidate(asset, boundary) {
   // v3.20.40: Mercado / OTC / Ambos é aplicado ANTES da seleção do sinal.
   // Assim o M5 não mistura universos: REGULAR só escolhe regular, OTC só OTC,
   // e BOTH é a união dos dois.
-  // O M5 global avalia REGULAR e OTC em paralelo. O filtro de mercado
-  // é aplicado somente quando o snapshot/histórico é projetado para cada UID.
+  const marketMode = String(engineMarketMode.M5 || 'BOTH').toUpperCase();
+  if (marketMode === 'REGULAR' && isOtc) return null;
+  if (marketMode === 'OTC' && !isOtc) return null;
   if (isOtc && !otcModeEnabled()) return null;
   if (!isOtc && !regularModeEnabled()) return null;
   // OTC mantém o gate de feed vivo. REGULAR continua analisando o último
@@ -2974,12 +2912,7 @@ function recoverStuckM5Operation() {
       `NEXUS M5 • operação destravada sem dados suficientes: ${stage.asset} ` +
       `(${operation.status})`
     );
-    const stale = operation;
-    dropOperationWithoutResult(stale, "m5_result_data_timeout");
-    operation = null;
-    queuedDirect = null;
-    lastG1PreviewAt = 0;
-    saveState();
+    finalize("DRAW", "m5_result_data_timeout");
     return true;
   }
 
@@ -3856,47 +3789,6 @@ app.post("/api/access/trial/activate", async (req, res) => {
   persistDeviceTrials();
   res.set("Cache-Control", "no-store");
   res.json({ok:true, ...accessStatus(user.uid, fp)});
-});
-
-// Painel comercial administrativo. Lê o mesmo ledger persistente de acessos
-// sem alterar motores, histórico ou configuração de sinais.
-app.get("/api/admin/accounts", async (req, res) => {
-  const user = await requireFirebaseUser(req, res);
-  if (!user) return;
-  const adminEmails = String(process.env.NEXUS_ADMIN_EMAILS || process.env.NEXUS_ADMIN_EMAIL || "")
-    .split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
-  const tokenEmail = String(user.decoded?.email || "").trim().toLowerCase();
-  const adminUids = String(process.env.NEXUS_ADMIN_UIDS || "")
-    .split(",").map(x=>x.trim()).filter(Boolean);
-  const allowed = adminEmails.includes(tokenEmail) || adminUids.includes(String(user.uid));
-  if (!allowed) return res.status(403).json({ok:false,error:"admin_required"});
-
-  const nowMs=Date.now(),byUid=new Map();
-  for (const [key,raw] of Object.entries(deviceTrials||{})) {
-    if (!raw || typeof raw!=="object") continue;
-    const uid=String(raw.uid || (key.startsWith("uid:")?key.slice(4):"")).trim();
-    if (!uid) continue;
-    const prev=byUid.get(uid);
-    if (!prev || Number(raw.lastSeenAt||raw.startedAt||0)>Number(prev.lastSeenAt||prev.startedAt||0)) byUid.set(uid,raw);
-  }
-  const accounts=[...byUid.entries()].map(([uid,raw])=>{
-    const startedAt=Number(raw.startedAt||0),trialEndsAt=Number(raw.endsAt||0);
-    const planEndsAt=Number(raw.planEndsAt||0);
-    const planActive=planEndsAt>nowMs;
-    const trialActive=!planActive&&trialEndsAt>nowMs;
-    const status=planActive?"PLAN_ACTIVE":planEndsAt?"PLAN_EXPIRED":trialActive?"TRIAL_ACTIVE":"TRIAL_COMPLETED";
-    const label=planActive?"PLANO ATIVO":planEndsAt?"PLANO EXPIRADO":trialActive?"TESTE ATIVO":"TESTE CONCLUÍDO";
-    return {uid,email:String(raw.email||""),name:String(raw.name||""),startedAt,trialEndsAt,planEndsAt,status,label};
-  }).sort((a,b)=>Math.max(b.planEndsAt,b.trialEndsAt,b.startedAt)-Math.max(a.planEndsAt,a.trialEndsAt,a.startedAt));
-  const counts={
-    total:accounts.length,
-    trialActive:accounts.filter(x=>x.status==="TRIAL_ACTIVE").length,
-    trialCompleted:accounts.filter(x=>x.status==="TRIAL_COMPLETED").length,
-    planActive:accounts.filter(x=>x.status==="PLAN_ACTIVE").length,
-    planExpired:accounts.filter(x=>x.status==="PLAN_EXPIRED").length
-  };
-  res.set("Cache-Control","no-store");
-  res.json({ok:true,registeredTotal:accounts.length,counts,accounts});
 });
 
 app.get("/api/access/status", async (req, res) => {
