@@ -99,9 +99,7 @@
   window.addEventListener('focus',refreshOnResume);
   function pause(){running=false;if(timer){clearInterval(timer);timer=null}}
   function syncConfig(){
-    // WEB: a seleção Mercado/OTC é somente filtro desta sessão.
-    // Não envia marketMode ao Cloud compartilhado para não desligar o outro mercado.
-    pendingConfig={timeframe,recovery,notifications};
+    pendingConfig={marketMode,timeframe,recovery,notifications};
     if(configPromise)return configPromise;
     configPromise=(async()=>{
       while(pendingConfig){
