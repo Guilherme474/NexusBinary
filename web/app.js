@@ -776,11 +776,32 @@ function resetHistoryPaging(){
   cloudPagedHistory=[];cloudHistoryPageOffset=0;cloudHistoryPageTotal=0;cloudHistoryHasMore=false;cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=false;cloudHistoryRetryAt=0;
   const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
 }
-function requestMoreHistory(refresh=false){
+async function requestMoreHistory(refresh=false){
   if(demoMode||cloudHistoryPageLoading)return;
-  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
+  const offset=refresh===true?0:cloudHistoryPageOffset;
+  const limit=250,tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey();
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
-  try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
+  try{
+    if(window.NexusAndroid&&typeof NexusAndroid.requestCloudHistoryPage==='function'){
+      NexusAndroid.requestCloudHistoryPage(offset,limit,tf,recovery,market,date);
+      return;
+    }
+    // Site/PWA: o histórico e o placar vêm da MESMA resposta oficial do Cloud.
+    // Nunca cai em localStorage/snapshot para montar o placar.
+    const user=nexusFirebaseAuth?.currentUser;
+    if(!user)throw new Error('history_auth_missing');
+    const token=await user.getIdToken();
+    const q=new URLSearchParams({offset:String(offset),limit:String(limit),timeframe:tf,recovery,market,date});
+    const response=await fetch('/web-api/history?'+q.toString(),{cache:'no-store',headers:{Authorization:'Bearer '+token,'Cache-Control':'no-cache'}});
+    if(!response.ok)throw new Error('history_http_'+response.status);
+    const payload=await response.json();
+    payload.viewKey=historyViewKey(tf,recovery,market,date,marketMode());
+    window.NexusCloud.onHistoryPage(payload);
+  }catch(e){
+    cloudHistoryPageLoading=false;cloudHistoryRetryAt=Date.now()+3000;
+    if(b){b.disabled=false;b.textContent='Tentar novamente';}
+    console.warn('[NEXUS history sync]',e);
+  }
 }
 function updateHistoryLoadUi(loadedCount){
   const b=$('loadMoreHistory'),m=$('historyLoadMeta');if(!b||!m)return;
