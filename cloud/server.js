@@ -863,6 +863,36 @@ saveState();
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
 try { for (const row of history) archiveHistoryRecord(row); } catch (e) { console.error("NEXUS history migration:", e.message); }
 
+// Correção pontual solicitada: remove do histórico REGULAR de 18/09/2026
+// tudo a partir de 18:00 (America/Sao_Paulo). O marcador no volume impede
+// que a limpeza seja repetida em futuros restarts.
+try {
+  const marker = path.join(DATA_DIR || ".", ".purged-regular-2026-09-18-from-1800-v1");
+  if (!fs.existsSync(marker)) {
+    const cutoff = Date.parse("2026-09-18T21:00:00.000Z");
+    const dateKey = "2026-09-18";
+    const shouldDrop = row => {
+      const isOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC" || String(row?.asset || "").toUpperCase().endsWith("-OTC");
+      return !isOtc && historyRowDateKey(row) === dateKey && historyRowEpoch(row) >= cutoff;
+    };
+    const beforeMem = history.length;
+    history = history.filter(row => !shouldDrop(row));
+    const dailyBefore = readDailyHistory(dateKey);
+    const dailyAfter = dailyBefore.filter(row => !shouldDrop(row));
+    writeDailyHistory(dateKey, dailyAfter);
+    for (const tf of ["M1","M5"]) {
+      const e = engines[tf];
+      if (e?.operation && shouldDrop({ ...e.operation, direct:e.operation.direct })) e.operation = null;
+      if (e?.queuedDirect && shouldDrop({ ...e.queuedDirect, direct:e.queuedDirect.direct })) e.queuedDirect = null;
+    }
+    fs.writeFileSync(marker, new Date().toISOString());
+    saveState();
+    console.log(`NEXUS HISTORY PURGE • REGULAR 2026-09-18 >=18:00 • memory=${beforeMem-history.length} daily=${dailyBefore.length-dailyAfter.length}`);
+  }
+} catch (e) {
+  console.error("NEXUS history purge:", e.message);
+}
+
 function upsertCandleStore(store, asset, c, limit = 420) {
   const list = store[asset];
   if (!list) return;
@@ -1528,6 +1558,19 @@ function recordOperation() {
   recordOperationObject(operation, { honorHistoryReset: true });
 }
 
+// Remove uma operação sem resultado confirmado sem fabricar WIN/LOSS/DRAW.
+// Também apaga a cópia diária, para que ela não reapareça após atualizar a página.
+function dropOperationWithoutResult(op, reason = "result_data_unavailable") {
+  if (!op?.id) return false;
+  const id = String(op.id);
+  const dateKey = historyRowDateKey({ ...op, direct: op.direct });
+  history = history.filter(row => String(row?.id || "") !== id);
+  const daily = readDailyHistory(dateKey).filter(row => String(row?.id || "") !== id);
+  writeDailyHistory(dateKey, daily);
+  console.warn(`NEXUS • operação removida sem resultado confirmado: ${id} • ${reason}`);
+  return true;
+}
+
 function invertDirection(direction) {
   const d = String(direction || "").toUpperCase();
   if (d === "CALL") return "PUT";
@@ -1767,13 +1810,15 @@ function resolveOperation() {
   if (!referenceCandle || !resultCandle) return false;
 
   const nextCandleStarted = rows.some(c => Number(c.from) >= expiryAt);
-  const fastDirectSettlement =
-    operation.status === "DIRECT" &&
-    recoveryAllows(1) &&
+  // DIRECT, G1 e G2 usam a mesma regra temporal: assim que a vela seguinte
+  // começa, a vela do estágio anterior está fechada e o resultado já pode ser
+  // decidido. Não existe motivo para G1/G2 aguardarem o settle delay.
+  const fastStageSettlement =
+    ["DIRECT","MG1","MG2"].includes(operation.status) &&
     now() >= expiryAt &&
     nextCandleStarted;
 
-  if (!fastDirectSettlement && now() < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
+  if (!fastStageSettlement && now() < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
 
   // Para decidir WIN/LOSS, lê novamente os closes dos candles corretos.
   // Não reutiliza referência antiga/salva se o histórico foi atualizado.
@@ -2555,7 +2600,12 @@ function recoverStuckOperation() {
       `NEXUS • operação destravada sem dados suficientes: ${stage.asset} ` +
       `(${operation.status})`
     );
-    finalize("DRAW", "result_data_timeout");
+    const stale = operation;
+    dropOperationWithoutResult(stale, "m1_result_data_timeout");
+    operation = null;
+    queuedDirect = null;
+    lastG1PreviewAt = 0;
+    saveState();
     return true;
   }
 
@@ -2912,7 +2962,12 @@ function recoverStuckM5Operation() {
       `NEXUS M5 • operação destravada sem dados suficientes: ${stage.asset} ` +
       `(${operation.status})`
     );
-    finalize("DRAW", "m5_result_data_timeout");
+    const stale = operation;
+    dropOperationWithoutResult(stale, "m5_result_data_timeout");
+    operation = null;
+    queuedDirect = null;
+    lastG1PreviewAt = 0;
+    saveState();
     return true;
   }
 
@@ -3372,6 +3427,25 @@ function handleLiveCandle(msg) {
     else resolveOperation();
     if (strategyTimeframe() === "M1") recoverStuckOperation();
   });
+
+  // v3.20.46 — M1 também reage à própria virada da vela da IQ.
+  // A primeira vela M1 recebida na nova fronteira dispara imediatamente o scan
+  // do minuto de preparação; o watchdog de 2 s permanece apenas como fallback.
+  if (!isM5Candle) {
+    try {
+      enterEngine("M1");
+      const boundary = Number(c.from) || (Number(c.to) ? Number(c.to) - M1 : 0);
+      if (boundary > 0 && boundary % M1 === 0 && boundary !== lastScanBoundary) {
+        lastScanBoundary = boundary;
+        scan(boundary);
+      }
+    } catch (e) {
+      console.error("NEXUS M1 candle trigger:", e.message);
+    } finally {
+      syncActiveEngine();
+      leaveEngine();
+    }
+  }
 
   // v3.20.40 — gatilho M5 dirigido pela própria vela da IQ, como no motor
   // antigo que funcionava. A chegada de uma nova vela nativa de 300 s marca
