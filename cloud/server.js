@@ -391,8 +391,23 @@ function archiveHistoryRecord(rec) {
 function rowsForDate(dateKey) {
   const key = validDateKey(dateKey) || saoPauloDateKey();
   const map = new Map();
-  for (const row of readDailyHistory(key)) if (row?.id) map.set(String(row.id), row);
-  for (const row of history) if (row?.id && historyRowDateKey(row) === key) map.set(String(row.id), row);
+  const identity = row => {
+    const tf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
+    const asset = String(row?.asset || row?.direct?.asset || "").toUpperCase();
+    const at = historyRowEpoch(row);
+    return asset && at ? `${tf}|${asset}|${at}` : (row?.id ? `id|${String(row.id)}` : "");
+  };
+  // Deduplica pelo sinal real (timeframe + ativo + horário), não apenas pelo id.
+  // Isso evita que versões antigas do mesmo sinal inflem os placares M1/M5 e OTC/REGULAR.
+  for (const row of readDailyHistory(key)) {
+    const k = identity(row);
+    if (k) map.set(k, row);
+  }
+  for (const row of history) {
+    if (historyRowDateKey(row) !== key) continue;
+    const k = identity(row);
+    if (k) map.set(k, row);
+  }
   return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
 }
 
