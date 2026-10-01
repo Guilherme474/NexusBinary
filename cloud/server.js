@@ -4045,7 +4045,11 @@ app.get("/api/user-snapshot", async (req, res) => {
       M5:radarForUser(engineData("M5").latestScan,prefs)
     },
     chart:snapshotChart(tf),
-    charts:{M1:snapshotChart("M1"),M5:snapshotChart("M5")}
+    charts:{M1:snapshotChart("M1"),M5:snapshotChart("M5")},
+    engineStatus:{
+      M1:{state:engineData("M1").operation?.status||"SCANNING",active:Boolean(connected)},
+      M5:{state:engineData("M5").operation?.status||"SCANNING",active:Boolean(connected)}
+    }
   });
 });
 
