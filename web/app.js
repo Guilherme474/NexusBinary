@@ -812,13 +812,15 @@ function renderHistory(){
   const settled=visible.filter(x=>finals.includes(String(x.result||'').toUpperCase()));
   const localWinDirect=settled.filter(x=>['WIN','WIN_DIRECT'].includes(String(x.result).toUpperCase())).length,localWinG1=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G1').length,localWinG2=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G2').length;
   const localWins=localWinDirect+localWinG1+localWinG2,localLosses=settled.filter(x=>String(x.result).toUpperCase()==='LOSS').length,localResolved=localWins+localLosses;
-  const serverStats=!demoMode?currentCloudStats():null;
-  const winDirect=serverStats?Number(serverStats.winDirect||0):localWinDirect,winG1=serverStats?Number(serverStats.winG1||0):localWinG1,winG2=serverStats?Number(serverStats.winG2||0):localWinG2;
-  const wins=winDirect+winG1+winG2;
-  const losses=serverStats?Number(serverStats.losses||0):localLosses;
-  const resolved=serverStats?Number(serverStats.resolved||wins+losses):localResolved;
+  // O placar deve refletir exatamente os sinais consolidados que esta tela exibe.
+  // Não usa statsByStrategy do snapshot: esse agregado do Cloud pode incluir registros
+  // históricos legados que não aparecem na lista após a reconciliação por slot.
+  const winDirect=localWinDirect,winG1=localWinG1,winG2=localWinG2;
+  const wins=localWins;
+  const losses=localLosses;
+  const resolved=localResolved;
   const rate=resolved?Math.round(wins/resolved*100):0;
-  const total=serverStats?Number(serverStats.total||0):visible.length;
+  const total=visible.length;
   $('histRate').textContent=resolved?`${rate}%`:'--';$('histWinDirect').textContent=winDirect;$('histWinG1').textContent=winG1;$('histWinG2').textContent=winG2;$('histLoss').textContent=losses;
   const histRateVisible=$('histRateVisible');if(histRateVisible)histRateVisible.textContent=resolved?`${rate}%`:'--';
   const histWin=$('histWin');if(histWin)histWin.textContent=wins;
