@@ -106,12 +106,11 @@ const qsa=q=>[...document.querySelectorAll(q)];
 const pad=n=>String(n).padStart(2,'0');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
-function serverNow(){return Date.now()+serverClockOffset;}
-function syncServerClock(ts){
-  const n=Number(ts); if(!Number.isFinite(n))return;
-  const delta=n-Date.now();
-  serverClockOffset=Math.abs(delta-serverClockOffset)>1500?delta:(serverClockOffset*.7+delta*.3);
-  $('clockSkew').textContent=`${serverClockOffset>=0?'+':''}${Math.round(serverClockOffset)} ms`;
+// Relógio visual e contagens regressivas seguem diretamente o relógio do aparelho.
+function serverNow(){return Date.now();}
+function syncServerClock(){
+  serverClockOffset=0;
+  if($('clockSkew'))$('clockSkew').textContent='0 ms';
 }
 function timeNow(ts=Date.now()){
   const d=new Date(Number(ts));
@@ -530,15 +529,10 @@ const REMOVED_HISTORY_M5_OTC_1450=Date.parse('2026-09-16T14:50:00-03:00');
 const REMOVED_HISTORY_M1_REGULAR_CUTOFF=Date.parse('2026-09-16T12:06:59.999-03:00');
 const REMOVED_HISTORY_REGULAR_1800_START=Date.parse('2026-09-18T18:00:00-03:00');
 const REMOVED_HISTORY_REGULAR_1800_END=Date.parse('2026-09-18T23:59:59.999-03:00');
-const REMOVED_HISTORY_20260930_1742=Date.parse('2026-09-30T17:42:00-03:00');
-const REMOVED_HISTORY_20260930_1745=Date.parse('2026-09-30T17:45:00-03:00');
 function isRemovedHistoryRow(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
   const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
-
-  // Limpeza pontual 30/09: remove também cópias locais/cache dos sinais 17:42 e 17:45.
-  if(Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_20260930_1742/60000)||Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_20260930_1745/60000))return true;
 
   // Limpeza pontual: M5 OTC das 14:50.
   if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
@@ -685,10 +679,10 @@ function refreshStrategyLabels(){
   if($('activeStrategyRecovery'))$('activeStrategyRecovery').textContent=recoveryLabel(selectedRecovery);
 }
 function currentCloudStats(){
-  // O placar pertence à mesma consulta paginada que alimenta a lista do Histórico.
-  // Não usar statsByStrategy do snapshot como fallback: ele pode representar
-  // outro escopo e inflar o placar enquanto a lista exibida está correta.
-  return cloudHistoryStats||null;
+  if(cloudHistoryStats)return cloudHistoryStats;
+  if(historySelectedDate&&cloudTodayKey&&historySelectedDate!==cloudTodayKey)return null;
+  if(cloudStatsScope?.timeframe!==selectedTimeframe||cloudStatsScope?.market!==marketMode()||cloudStatsScope?.date!==cloudTodayKey)return null;
+  try{return cloudStatsMatrix?.[selectedTimeframe]?.[selectedRecovery]?.[historyMarketFilter]||null}catch(e){return null}
 }
 function mergedRealHistory(){
   // Consolida primeiro por ID e depois por slot real de execução.
@@ -776,33 +770,11 @@ function resetHistoryPaging(){
   cloudPagedHistory=[];cloudHistoryPageOffset=0;cloudHistoryPageTotal=0;cloudHistoryHasMore=false;cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=false;cloudHistoryRetryAt=0;
   const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
 }
-async function requestMoreHistory(refresh=false){
+function requestMoreHistory(refresh=false){
   if(demoMode||cloudHistoryPageLoading)return;
-  const offset=refresh===true?0:cloudHistoryPageOffset;
-  const limit=250,tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey();
+  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
-  try{
-    if(window.NexusAndroid&&typeof NexusAndroid.requestCloudHistoryPage==='function'){
-      NexusAndroid.requestCloudHistoryPage(offset,limit,tf,recovery,market,date);
-      return;
-    }
-    // Site/PWA: o histórico e o placar vêm da MESMA resposta oficial do Cloud.
-    // Nunca cai em localStorage/snapshot para montar o placar.
-    const user=nexusFirebaseAuth?.currentUser;
-    if(!user)throw new Error('history_auth_missing');
-    const token=await user.getIdToken();
-    const q=new URLSearchParams({offset:String(offset),limit:String(limit),timeframe:tf,recovery,market,date});
-    // O proxy público expõe /api/history; /web-api/history não é uma rota do Cloud.
-    const response=await fetch('/api/history?'+q.toString(),{cache:'no-store',headers:{Authorization:'Bearer '+token,'Cache-Control':'no-cache'}});
-    if(!response.ok)throw new Error('history_http_'+response.status);
-    const payload=await response.json();
-    payload.viewKey=historyViewKey(tf,recovery,market,date,marketMode());
-    window.NexusCloud.onHistoryPage(payload);
-  }catch(e){
-    cloudHistoryPageLoading=false;cloudHistoryRetryAt=Date.now()+3000;
-    if(b){b.disabled=false;b.textContent='Tentar novamente';}
-    console.warn('[NEXUS history sync]',e);
-  }
+  try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
 }
 function updateHistoryLoadUi(loadedCount){
   const b=$('loadMoreHistory'),m=$('historyLoadMeta');if(!b||!m)return;
@@ -834,14 +806,13 @@ function renderHistory(){
   const settled=visible.filter(x=>finals.includes(String(x.result||'').toUpperCase()));
   const localWinDirect=settled.filter(x=>['WIN','WIN_DIRECT'].includes(String(x.result).toUpperCase())).length,localWinG1=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G1').length,localWinG2=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G2').length;
   const localWins=localWinDirect+localWinG1+localWinG2,localLosses=settled.filter(x=>String(x.result).toUpperCase()==='LOSS').length,localResolved=localWins+localLosses;
-  // O placar é calculado exclusivamente das mesmas linhas deduplicadas que a tela exibe.
-  // Isso impede qualquer estatística histórica/stale do servidor de inflar o placar.
-  const winDirect=localWinDirect,winG1=localWinG1,winG2=localWinG2;
-  const wins=localWins;
-  const losses=localLosses;
-  const resolved=localResolved;
+  const serverStats=!demoMode?currentCloudStats():null;
+  const winDirect=serverStats?Number(serverStats.winDirect||0):localWinDirect,winG1=serverStats?Number(serverStats.winG1||0):localWinG1,winG2=serverStats?Number(serverStats.winG2||0):localWinG2;
+  const wins=winDirect+winG1+winG2;
+  const losses=serverStats?Number(serverStats.losses||0):localLosses;
+  const resolved=serverStats?Number(serverStats.resolved||wins+losses):localResolved;
   const rate=resolved?Math.round(wins/resolved*100):0;
-  const total=visible.length;
+  const total=serverStats?Number(serverStats.total||0):visible.length;
   $('histRate').textContent=resolved?`${rate}%`:'--';$('histWinDirect').textContent=winDirect;$('histWinG1').textContent=winG1;$('histWinG2').textContent=winG2;$('histLoss').textContent=losses;
   const histRateVisible=$('histRateVisible');if(histRateVisible)histRateVisible.textContent=resolved?`${rate}%`:'--';
   const histWin=$('histWin');if(histWin)histWin.textContent=wins;
@@ -1742,7 +1713,7 @@ function applyCloudLiveView(s,strictTf=false){
   const selectedOperationRaw=strictTf
     ? ((s.operations&&Object.prototype.hasOwnProperty.call(s.operations,selectedTimeframe))?s.operations[selectedTimeframe]:null)
     : tfState.operation;
-  const radar=cloudScan(selectedRadarRaw);
+  let radar=cloudScan(selectedRadarRaw);
   const rawOp=cloudOperation(selectedOperationRaw,radar);
   const opIsOtc=Boolean(rawOp?.isOtc)||String(rawOp?.asset||rawOp?.direct?.asset||'').toUpperCase().endsWith('-OTC');
   const currentMarketMode=marketMode();
@@ -1751,6 +1722,20 @@ function applyCloudLiveView(s,strictTf=false){
   // O recovery do sinal ativo é imutável desde o nascimento da operação.
   // Trocar Sem Gale/G1/G2 altera somente a próxima sequência.
   const op=opMarketAllowed?rawOp:null;
+  // A operação nasce do Radar no Cloud. Se ela já existe, o card principal
+  // nunca pode cair para "SEM OPORTUNIDADES" só porque o snapshot de radar
+  // chegou vazio/desatualizado. Reconstrói o estado visual a partir da própria
+  // operação ativa, sem usar o Histórico como fonte do Radar.
+  if(op && !radar){
+    const stage=op.status==='MG2'?op.g2:op.status==='MG1'?op.g1:op.direct;
+    if(stage){
+      radar=cloudScan({
+        timeframe:String(stage.timeframe||op.timeframe||selectedTimeframe).toUpperCase(),
+        opportunities:[stage],
+        best:stage
+      });
+    }
+  }
   nexusOperation=op;
   if(op){
     localStorage.setItem(OPERATION_KEY,JSON.stringify(op));
@@ -1825,7 +1810,7 @@ function applyCloudSnapshot(s){
   lastCloudRawSnapshot=s;
   cloudSnapshotReceived=true;
   cloudLastSnapshotAt=Date.now();
-  syncServerClock(Number(s.time)||Date.now());
+  syncServerClock(Number(s.sync?.serverTime||s.time)||Date.now(),Number(s.__requestStartedAt||0),Date.now());
   cloudSetOnline(true,Boolean(s.connected));
   cacheCloudTimeframes(s);
   paintEngineStatuses(s.engineStatus);
@@ -1876,9 +1861,7 @@ function applyCloudSnapshot(s){
   if(s.statsByStrategy){
     cloudStatsMatrix=s.statsByStrategy;
     cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey};
-    // Não apague o placar já confirmado por /history a cada snapshot.
-    // Fazer isso fazia renderHistory() cair temporariamente na contagem local e,
-    // milissegundos depois, voltar ao valor oficial: o "flash" no placar.
+    if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
   }
   if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
   cloudNotifyNewHistory(Array.isArray(s.history)?s.history:[]);
@@ -2043,9 +2026,6 @@ setTimeout(()=>{
   }catch(e){}
 },300);
 
-// A ponte web (web-shim.js) já mantém um único poll contínuo do snapshot.
-// Não iniciar um segundo fetch concorrente aqui: em rede móvel isso criava rajadas
-// de requests/aborts e podia fazer a interface aplicar snapshots fora de ordem.
 // ── NEXUS v6.7.40 • Retomada automática do Cloud/Histórico ─────────────
 let nexusResumeRefreshAt=0;
 function nexusForegroundRefresh(){
@@ -2058,22 +2038,20 @@ function nexusForegroundRefresh(){
     if(window.NexusAndroid&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
     if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
   }catch(e){}
-  // O histórico é paginado separadamente do snapshot. Ao voltar do segundo
-  // plano, recarrega a página atual para refletir WIN/LOSS já resolvido no Cloud.
-  setTimeout(()=>{
-    try{
-      // Preserve o último placar confirmado enquanto a atualização em foreground
-      // busca a página nova. A resposta de /history substitui os números de forma atômica.
-      if(typeof resetHistoryPaging==='function')resetHistoryPaging();
-      if(typeof requestMoreHistory==='function')requestMoreHistory();
-      if(typeof renderHistory==='function')renderHistory();
-    }catch(e){}
-  },180);
-  setTimeout(()=>{
-    try{if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();}catch(e){}
-  },550);
+  // Snapshot e histórico são atualizados já no primeiro frame de retorno.
+  // Nada de aguardar 180/550 ms para repintar estado, resultado ou placar.
+  try{
+    cloudHistoryStats=null;
+    if(typeof resetHistoryPaging==='function')resetHistoryPaging();
+    if(typeof requestMoreHistory==='function')requestMoreHistory();
+    if(typeof renderHistory==='function')renderHistory();
+  }catch(e){}
 }
 window.NexusAppResume=nexusForegroundRefresh;
+
+// Radar recebe os snapshots normais da ponte Cloud. Não força requestCloudSync
+// em loop: essa chamada também percorre a ponte/autorização e pode reabrir
+// "Verificando acesso..." durante uma sessão válida.
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)nexusForegroundRefresh();});
 window.addEventListener('focus',nexusForegroundRefresh);
