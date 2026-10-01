@@ -2,8 +2,10 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('nod
 const values=new Map([['nexusMarketMode','REGULAR'],['nexusStrategyTf','M1']]);
 const snapshots=[],requests=[],pending=[];
 const user={uid:'test-user',getIdToken:async()=> 'test-token'};
-const auth=()=>({currentUser:user,onAuthStateChanged(){}});
-const window={firebase:{auth},NexusCloud:{onSnapshot:s=>snapshots.push(s),onStatus(){}},addEventListener(){}};
+let initialized=false;
+const auth=()=>{assert(initialized,'Firebase must initialize before auth');return {currentUser:user,onAuthStateChanged(){}}};
+const firebaseSdk={auth,apps:[],initializeApp(){initialized=true;firebaseSdk.apps.push({})}};
+const window={firebase:firebaseSdk,NEXUS_FIREBASE_CONFIG:{projectId:'test-project'},NexusCloud:{onSnapshot:s=>snapshots.push(s),onStatus(){}},addEventListener(){}};
 const context={window,firebase:window.firebase,location:{origin:'https://nexus.test'},localStorage:{getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)},
   document:{documentElement:{dataset:{}},addEventListener(){},visibilityState:'visible'},navigator:{},sessionStorage:{getItem(){},setItem(){}},
   console,crypto:require('node:crypto').webcrypto,AbortController,setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},

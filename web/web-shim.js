@@ -1,8 +1,12 @@
 // Browser bridge for the original NEXUS APK interface.
 (function(){
   if(window.NexusAndroid)return;
+  // This script loads before app.js, so Firebase must exist before auth().
+  if(window.firebase?.apps&&!firebase.apps.length&&window.NEXUS_FIREBASE_CONFIG){
+    firebase.initializeApp(window.NEXUS_FIREBASE_CONFIG);
+  }
   const CLOUD=location.origin;
-  const WEB_VERSION='6.9.13';
+  const WEB_VERSION='6.9.14';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historySequence=0,historyController=null,configPromise=null,pendingConfig=null;
   let lastRescanAt=0,rescanBusy=false;
