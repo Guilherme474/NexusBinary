@@ -635,12 +635,8 @@ function setUserPrefs(uid, patch) {
   userPreferences[uid] = next;
   if (next.timeframe === "M5") m5RecoverySetting = next.recovery;
 
-  // O seletor Mercado / OTC / Ambos é global na interface do usuário.
-  // Como M1 e M5 trabalham em paralelo, os DOIS motores precisam receber
-  // a mesma seleção imediatamente. Antes, só o timeframe atualmente salvo
-  // era atualizado e o outro motor podia continuar preso no filtro anterior.
-  engineMarketMode.M1 = next.marketMode;
-  engineMarketMode.M5 = next.marketMode;
+  // Preferência Mercado/OTC é somente da projeção do usuário.
+  // Os motores globais precisam manter os dois universos ativos em paralelo.
 
   persistUserPreferences();
   return next;
@@ -651,10 +647,7 @@ function setUserPrefs(uid, patch) {
 for (const pref of Object.values(userPreferences)) {
   const n = normalizeUserPrefs(pref);
   if (n.timeframe === "M5") m5RecoverySetting = n.recovery;
-  // Restaura o último modo persistido nos dois motores, evitando que M5
-  // reinicie em BOTH/OTC enquanto o app está em Mercado (ou vice-versa).
-  engineMarketMode.M1 = n.marketMode;
-  engineMarketMode.M5 = n.marketMode;
+  // Não restaura marketMode no motor global: isso é preferência por UID.
 }
 
 let config = {
@@ -2730,9 +2723,8 @@ function m5FreshCandidate(asset, boundary) {
   // v3.20.40: Mercado / OTC / Ambos é aplicado ANTES da seleção do sinal.
   // Assim o M5 não mistura universos: REGULAR só escolhe regular, OTC só OTC,
   // e BOTH é a união dos dois.
-  const marketMode = String(engineMarketMode.M5 || 'BOTH').toUpperCase();
-  if (marketMode === 'REGULAR' && isOtc) return null;
-  if (marketMode === 'OTC' && !isOtc) return null;
+  // O M5 global avalia REGULAR e OTC em paralelo. O filtro de mercado
+  // é aplicado somente quando o snapshot/histórico é projetado para cada UID.
   if (isOtc && !otcModeEnabled()) return null;
   if (!isOtc && !regularModeEnabled()) return null;
   // OTC mantém o gate de feed vivo. REGULAR continua analisando o último
