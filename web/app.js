@@ -1797,7 +1797,7 @@ function paintEngineStatuses(status){
     const el=$('engineStatus'+tf);if(!el)continue;
     const s=status?.[tf]||{};
     const state=String(s.state||'OFFLINE').toUpperCase();
-    el.textContent=`${tf} ${state==='SCANNING'||state==='DIRECT'||state==='MG1'||state==='MG2'||state==='WAIT_G1'||state==='WAIT_G2'?'ATIVO':state==='RECOVERING'?'RECUPERANDO':'OFF'}`;
+    el.textContent=`${tf} ${state==='RECOVERING'?'RECUPERANDO':s.active===true?'ATIVO':'OFF'}`;
     el.classList.remove('active','recovering','offline');
     el.classList.add(state==='RECOVERING'?'recovering':s.active?'active':'offline');
   }

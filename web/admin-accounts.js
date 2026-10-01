@@ -103,6 +103,7 @@
     if(busy||!panel||panel.hidden)return;
     if(!force&&Date.now()-lastLoad<30000)return;
     busy=true;
+    lastLoad=Date.now();
     const btn=panel.querySelector('.nexus-admin-refresh');
     if(btn)btn.disabled=true;
     summary.textContent='Atualizando acessos…';

@@ -2,7 +2,7 @@
 (function(){
   if(window.NexusAndroid)return;
   const CLOUD=location.origin;
-  const WEB_VERSION='6.9.12';
+  const WEB_VERSION='6.9.13';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historySequence=0,historyController=null,configPromise=null,pendingConfig=null;
   let lastRescanAt=0,rescanBusy=false;
@@ -71,12 +71,15 @@
     if(!running||polling)return;polling=true;
     try{
       const requestStartedAt=Date.now();
+      const requestedMode=marketMode,requestedTf=timeframe,requestedUser=window.firebase?.auth?.().currentUser?.uid;
       const raw=await request('/web-api/snapshot?t='+requestStartedAt);
+      if(!running||requestedUser!==window.firebase?.auth?.().currentUser?.uid||requestedMode!==marketMode||requestedTf!==timeframe)return;
+      if(raw?.config?.marketMode!==marketMode)return;
       if(raw&&typeof raw==='object')raw.__requestStartedAt=requestStartedAt;
       // Abrir/navegar no site deve ser somente leitura. O Cloud já mantém os
       // engines M1/M5 vivos em background; um navegador não pode disparar scan
       // nem alterar a sequência operacional apenas por estar aberto.
-      const p=releaseStaleLiveOperation(raw);failures=0;lastGoodSnapshot=p;try{localStorage.setItem('nexusLastCloudSnapshotV1',JSON.stringify({savedAt:Date.now(),snapshot:p}))}catch(e){};
+      const p=releaseStaleLiveOperation(raw);failures=0;lastGoodSnapshot=p;try{localStorage.setItem('nexusLastCloudSnapshotV1',JSON.stringify({uid:requestedUser,savedAt:Date.now(),snapshot:p}))}catch(e){};
       window.NexusCloud?.onStatus?.({online:true,iq:!!p.connected,snapshotReady:true,http:200,message:'NEXUS Cloud sincronizado'});
       window.NexusCloud?.onSnapshot?.(p);
     }catch(e){
@@ -89,7 +92,7 @@
       failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'});
     }finally{polling=false}
   }
-  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.snapshot&&Date.now()-Number(cached.savedAt||0)<6*60*60*1000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,500)}
+  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,1000)}
   // Timers are throttled/suspended by Android while the PWA is in background.
   // Force an immediate fresh snapshot when the user returns instead of waiting
   // for the old 500 ms interval to wake up on the browser's schedule.
@@ -104,10 +107,10 @@
     configPromise=(async()=>{
       while(pendingConfig){
         const config=pendingConfig;pendingConfig=null;
-        try{await request('/web-api/config','POST',config);}catch(e){}
+        try{await request('/web-api/config','POST',config);}catch(e){pendingConfig=pendingConfig||config;setTimeout(()=>{if(pendingConfig)void syncConfig()},5000);break;}
       }
       void poll();
-    })().finally(()=>{configPromise=null;if(pendingConfig)return syncConfig();});
+    })().finally(()=>{configPromise=null;});
     return configPromise;
   }
 
