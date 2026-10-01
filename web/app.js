@@ -792,7 +792,8 @@ async function requestMoreHistory(refresh=false){
     if(!user)throw new Error('history_auth_missing');
     const token=await user.getIdToken();
     const q=new URLSearchParams({offset:String(offset),limit:String(limit),timeframe:tf,recovery,market,date});
-    const response=await fetch('/web-api/history?'+q.toString(),{cache:'no-store',headers:{Authorization:'Bearer '+token,'Cache-Control':'no-cache'}});
+    // O proxy público expõe /api/history; /web-api/history não é uma rota do Cloud.
+    const response=await fetch('/api/history?'+q.toString(),{cache:'no-store',headers:{Authorization:'Bearer '+token,'Cache-Control':'no-cache'}});
     if(!response.ok)throw new Error('history_http_'+response.status);
     const payload=await response.json();
     payload.viewKey=historyViewKey(tf,recovery,market,date,marketMode());
