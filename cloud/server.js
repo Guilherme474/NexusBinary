@@ -3868,6 +3868,47 @@ app.post("/api/access/trial/activate", async (req, res) => {
   res.json({ok:true, ...accessStatus(user.uid, fp)});
 });
 
+// Painel comercial administrativo. Lê o mesmo ledger persistente de acessos
+// sem alterar motores, histórico ou configuração de sinais.
+app.get("/api/admin/accounts", async (req, res) => {
+  const user = await requireFirebaseUser(req, res);
+  if (!user) return;
+  const adminEmails = String(process.env.NEXUS_ADMIN_EMAILS || process.env.NEXUS_ADMIN_EMAIL || "")
+    .split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+  const tokenEmail = String(user.decoded?.email || "").trim().toLowerCase();
+  const adminUids = String(process.env.NEXUS_ADMIN_UIDS || "")
+    .split(",").map(x=>x.trim()).filter(Boolean);
+  const allowed = adminEmails.includes(tokenEmail) || adminUids.includes(String(user.uid));
+  if (!allowed) return res.status(403).json({ok:false,error:"admin_required"});
+
+  const nowMs=Date.now(),byUid=new Map();
+  for (const [key,raw] of Object.entries(deviceTrials||{})) {
+    if (!raw || typeof raw!=="object") continue;
+    const uid=String(raw.uid || (key.startsWith("uid:")?key.slice(4):"")).trim();
+    if (!uid) continue;
+    const prev=byUid.get(uid);
+    if (!prev || Number(raw.lastSeenAt||raw.startedAt||0)>Number(prev.lastSeenAt||prev.startedAt||0)) byUid.set(uid,raw);
+  }
+  const accounts=[...byUid.entries()].map(([uid,raw])=>{
+    const startedAt=Number(raw.startedAt||0),trialEndsAt=Number(raw.endsAt||0);
+    const planEndsAt=Number(raw.planEndsAt||0);
+    const planActive=planEndsAt>nowMs;
+    const trialActive=!planActive&&trialEndsAt>nowMs;
+    const status=planActive?"PLAN_ACTIVE":planEndsAt?"PLAN_EXPIRED":trialActive?"TRIAL_ACTIVE":"TRIAL_COMPLETED";
+    const label=planActive?"PLANO ATIVO":planEndsAt?"PLANO EXPIRADO":trialActive?"TESTE ATIVO":"TESTE CONCLUÍDO";
+    return {uid,email:String(raw.email||""),name:String(raw.name||""),startedAt,trialEndsAt,planEndsAt,status,label};
+  }).sort((a,b)=>Math.max(b.planEndsAt,b.trialEndsAt,b.startedAt)-Math.max(a.planEndsAt,a.trialEndsAt,a.startedAt));
+  const counts={
+    total:accounts.length,
+    trialActive:accounts.filter(x=>x.status==="TRIAL_ACTIVE").length,
+    trialCompleted:accounts.filter(x=>x.status==="TRIAL_COMPLETED").length,
+    planActive:accounts.filter(x=>x.status==="PLAN_ACTIVE").length,
+    planExpired:accounts.filter(x=>x.status==="PLAN_EXPIRED").length
+  };
+  res.set("Cache-Control","no-store");
+  res.json({ok:true,registeredTotal:accounts.length,counts,accounts});
+});
+
 app.get("/api/access/status", async (req, res) => {
   const user = await requireFirebaseUser(req, res);
   if (!user) return;
