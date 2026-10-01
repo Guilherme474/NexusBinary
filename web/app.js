@@ -1969,7 +1969,7 @@ window.NexusCloud={
       cloudHistoryHasMore=Boolean(payload?.hasMore);
       if(payload?.todayKey)cloudTodayKey=String(payload.todayKey);
       if(Array.isArray(payload?.availableDays))cloudHistoryDays=payload.availableDays.map(String);
-      if(payload?.date&&String(payload.date)===String(historySelectedDate))cloudHistoryStats=null; // placar é calculado somente pelos sinais reais reconciliados da lista
+      // A resposta de /history já vem filtrada pelo mesmo dia/timeframe/recuperação/mercado da lista.\n      // Use exatamente o stats dessa resposta no placar; não reutilize statsByStrategy do snapshot,\n      // que é global e pode conter registros fora da página/visão exibida.\n      if(payload?.date&&String(payload.date)===String(historySelectedDate))cloudHistoryStats=payload?.stats?{...payload.stats}:null;
       syncHistoryDateUi();
       saveHistoryViewCache();
       const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
