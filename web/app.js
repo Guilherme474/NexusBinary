@@ -2020,6 +2020,25 @@ setTimeout(()=>{
   }catch(e){}
 },300);
 
+// Watchdog do transporte: o APK não pode depender apenas do loop nativo.
+// Enquanto a sessão estiver autorizada e a tela estiver ativa, força um snapshot
+// periódico. Se o callback nativo parar silenciosamente, reinicia o Cloud e busca
+// imediatamente outro snapshot, sem alterar motores ou sinais.
+let nexusCloudWatchdogBusy=false;
+setInterval(()=>{
+  try{
+    if(document.hidden||nexusCloudWatchdogBusy||!nexusCloudSessionAuthorized())return;
+    if(!window.NexusAndroid||typeof NexusAndroid.requestCloudSync!=='function')return;
+    const age=cloudLastSnapshotAt?Date.now()-cloudLastSnapshotAt:Infinity;
+    nexusCloudWatchdogBusy=true;
+    if(age>=7000&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
+    NexusAndroid.requestCloudSync();
+    if(age>=7000&&typeof requestMoreHistory==='function')requestMoreHistory(true);
+  }catch(e){}finally{
+    setTimeout(()=>{nexusCloudWatchdogBusy=false;},1200);
+  }
+},5000);
+
 // ── NEXUS v6.7.40 • Retomada automática do Cloud/Histórico ─────────────
 let nexusResumeRefreshAt=0;
 function nexusForegroundRefresh(){
