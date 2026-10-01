@@ -1853,7 +1853,9 @@ function applyCloudSnapshot(s){
   if(s.statsByStrategy){
     cloudStatsMatrix=s.statsByStrategy;
     cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey};
-    if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
+    // Não apague o placar já confirmado por /history a cada snapshot.
+    // Fazer isso fazia renderHistory() cair temporariamente na contagem local e,
+    // milissegundos depois, voltar ao valor oficial: o "flash" no placar.
   }
   if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
   cloudNotifyNewHistory(Array.isArray(s.history)?s.history:[]);
@@ -2034,7 +2036,8 @@ function nexusForegroundRefresh(){
   // plano, recarrega a página atual para refletir WIN/LOSS já resolvido no Cloud.
   setTimeout(()=>{
     try{
-      cloudHistoryStats=null;
+      // Preserve o último placar confirmado enquanto a atualização em foreground
+      // busca a página nova. A resposta de /history substitui os números de forma atômica.
       if(typeof resetHistoryPaging==='function')resetHistoryPaging();
       if(typeof requestMoreHistory==='function')requestMoreHistory();
       if(typeof renderHistory==='function')renderHistory();
