@@ -2020,21 +2020,41 @@ setTimeout(()=>{
   }catch(e){}
 },300);
 
-// Watchdog do transporte: o APK não pode depender apenas do loop nativo.
-// Enquanto a sessão estiver autorizada e a tela estiver ativa, força um snapshot
-// periódico. Se o callback nativo parar silenciosamente, reinicia o Cloud e busca
-// imediatamente outro snapshot, sem alterar motores ou sinais.
+// Watchdog de sincronização compartilhado pelo site/PWA e pelo APK.
+// No navegador usa /web-api/snapshot diretamente; no APK mantém a ponte nativa.
+// Assim o site nunca depende de NexusAndroid para continuar recebendo sinais.
 let nexusCloudWatchdogBusy=false;
-setInterval(()=>{
+async function nexusWebCloudSync(){
+  const user=nexusFirebaseAuth?.currentUser;
+  if(!user)return false;
+  const token=await user.getIdToken();
+  const response=await fetch('/web-api/snapshot?ts='+Date.now(),{
+    cache:'no-store',
+    headers:{Authorization:'Bearer '+token,'Cache-Control':'no-cache'}
+  });
+  if(!response.ok)throw new Error('snapshot_http_'+response.status);
+  const payload=await response.json();
+  if(window.NexusCloud&&typeof window.NexusCloud.onSnapshot==='function'){
+    window.NexusCloud.onSnapshot(payload);
+    return true;
+  }
+  return false;
+}
+setInterval(async()=>{
+  if(document.hidden||nexusCloudWatchdogBusy||!nexusCloudSessionAuthorized())return;
+  nexusCloudWatchdogBusy=true;
   try{
-    if(document.hidden||nexusCloudWatchdogBusy||!nexusCloudSessionAuthorized())return;
-    if(!window.NexusAndroid||typeof NexusAndroid.requestCloudSync!=='function')return;
     const age=cloudLastSnapshotAt?Date.now()-cloudLastSnapshotAt:Infinity;
-    nexusCloudWatchdogBusy=true;
-    if(age>=7000&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
-    NexusAndroid.requestCloudSync();
+    if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function'){
+      if(age>=7000&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
+      NexusAndroid.requestCloudSync();
+    }else{
+      await nexusWebCloudSync();
+    }
     if(age>=7000&&typeof requestMoreHistory==='function')requestMoreHistory(true);
-  }catch(e){}finally{
+  }catch(e){
+    console.warn('[NEXUS sync watchdog]',e);
+  }finally{
     setTimeout(()=>{nexusCloudWatchdogBusy=false;},1200);
   }
 },5000);
