@@ -695,7 +695,11 @@ function mergedRealHistory(){
   // Isso remove duplicatas históricas deixadas pelo antigo perfil BOTH
   // (ex.: M1:OTC e M1:BOTH no mesmo horário) sem misturar Mercado com OTC.
   const byId=new Map();
-  for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
+  // Quando a página do Cloud já foi carregada, ela é a fonte autoritativa.
+  // Não misture novamente o cache local do aparelho: ele pode guardar sinais
+  // antigos/removidos e era justamente o que inflava o placar.
+  const sourceRows=cloudHistoryPageLoadedOnce?cloudPagedHistory:[...cloudPagedHistory,...getRealHistory()];
+  for(const rawRow of sourceRows){
     if(isRemovedHistoryRow(rawRow))continue;
     const id=String(rawRow?.id||'');
     if(!id)continue;
