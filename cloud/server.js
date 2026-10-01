@@ -136,6 +136,7 @@ const API_KEY = String(process.env.NEXUS_API_KEY || "").trim();
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const STATE_FILE = path.join(DATA_DIR, "nexus-state.json");
 const HISTORY_DIR = path.join(DATA_DIR, "history-daily");
+const HISTORY_SCHEMA_EPOCH = Date.parse("2026-09-30T00:00:00-03:00");
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // v3.20.42 — Device-bound trial protection. The trial authority lives on the Cloud;
@@ -808,7 +809,15 @@ function loadState() {
           mg1: true
         };
       }
-      if (Array.isArray(raw.history)) history = raw.history.slice(0, HISTORY_RETENTION);
+      if (Array.isArray(raw.history)) {
+        // Descarta placares acumulados de versões anteriores ao histórico diário atual.
+        // Mantém somente operações da data operacional de hoje; evita carregar centenas
+        // de resultados antigos no placar ao reiniciar o Cloud.
+        const today = saoPauloDateKey();
+        history = raw.history
+          .filter(row => historyRowEpoch(row) >= HISTORY_SCHEMA_EPOCH && historyRowDateKey(row) === today)
+          .slice(0, HISTORY_RETENTION);
+      }
       if (raw.engines && typeof raw.engines === "object") {
         for (const tf of ["M1", "M5"]) {
           const src = raw.engines[tf];
