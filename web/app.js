@@ -812,7 +812,7 @@ function renderHistory(){
   const settled=visible.filter(x=>finals.includes(String(x.result||'').toUpperCase()));
   const localWinDirect=settled.filter(x=>['WIN','WIN_DIRECT'].includes(String(x.result).toUpperCase())).length,localWinG1=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G1').length,localWinG2=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G2').length;
   const localWins=localWinDirect+localWinG1+localWinG2,localLosses=settled.filter(x=>String(x.result).toUpperCase()==='LOSS').length,localResolved=localWins+localLosses;
-  const serverStats=!demoMode?currentCloudStats():null;
+  const serverStats=null; // não usar agregados brutos do Cloud no placar
   const winDirect=serverStats?Number(serverStats.winDirect||0):localWinDirect,winG1=serverStats?Number(serverStats.winG1||0):localWinG1,winG2=serverStats?Number(serverStats.winG2||0):localWinG2;
   const wins=winDirect+winG1+winG2;
   const losses=serverStats?Number(serverStats.losses||0):localLosses;
@@ -1965,7 +1965,7 @@ window.NexusCloud={
       cloudHistoryHasMore=Boolean(payload?.hasMore);
       if(payload?.todayKey)cloudTodayKey=String(payload.todayKey);
       if(Array.isArray(payload?.availableDays))cloudHistoryDays=payload.availableDays.map(String);
-      if(payload?.date&&String(payload.date)===String(historySelectedDate))cloudHistoryStats={...(payload.stats||{}),total:Number(payload?.stats?.total??cloudHistoryPageTotal)};
+      if(payload?.date&&String(payload.date)===String(historySelectedDate))cloudHistoryStats=null; // placar é calculado somente pelos sinais reais reconciliados da lista
       syncHistoryDateUi();
       saveHistoryViewCache();
       const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
