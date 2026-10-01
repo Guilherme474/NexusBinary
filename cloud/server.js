@@ -5486,7 +5486,16 @@ function operationForUser(op, prefs) {
 }
 
 function radarForUser(scanState, prefs) {
-  if (!scanState) return null;
+  if (!scanState) {
+    const state=engineData(prefs.timeframe,prefs);
+    const op=state.queuedDirect||state.operation;
+    const stage=op?.status==="MG2"?op.g2:op?.status==="MG1"?op.g1:op?.direct;
+    // A sequence migrated during deployment already has an official signal.
+    // Keep its radar visible until this profile performs its first new scan.
+    scanState={timeframe:prefs.timeframe,generatedAt:Number(stage?.generatedAt||0),
+      entryAt:Number(stage?.entryAt||0),opportunities:stage?[stage]:[],
+      signalAccepted:Boolean(stage),signalRejectedReason:stage?null:"awaiting_first_scan"};
+  }
   const mode = String(prefs?.marketMode || "REGULAR").toUpperCase();
 
   const isOtcAsset = asset =>
@@ -5569,8 +5578,8 @@ function userSnapshot(prefs,uid=null) {
     },
     radar:radarForUser(engineData(tf,prefs).latestScan,prefs),
     radars:{
-      M1:radarForUser(engineData("M1",prefs).latestScan,prefs),
-      M5:radarForUser(engineData("M5",prefs).latestScan,prefs)
+      M1:radarForUser(engineData("M1",prefs).latestScan,{...prefs,timeframe:"M1"}),
+      M5:radarForUser(engineData("M5",prefs).latestScan,{...prefs,timeframe:"M5"})
     },
     chart:snapshotChart(tf,prefs),
     charts:{M1:snapshotChart("M1",prefs),M5:snapshotChart("M5",prefs)},
