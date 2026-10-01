@@ -59,6 +59,13 @@ public class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        // Refresh obsolete page resources once when upgrading the APK. Keep
+        // cookies, local storage and the installed device identity untouched.
+        android.content.SharedPreferences webPrefs = getSharedPreferences("nexus_web_release", MODE_PRIVATE);
+        if (webPrefs.getInt("cache_version", 0) != BuildConfig.VERSION_CODE) {
+            webView.clearCache(true);
+            webPrefs.edit().putInt("cache_version", BuildConfig.VERSION_CODE).apply();
+        }
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false);
         updateManager = new NexusUpdateManager(this);
@@ -162,3 +169,4 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 }
+

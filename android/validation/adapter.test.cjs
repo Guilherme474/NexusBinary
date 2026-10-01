@@ -18,12 +18,12 @@ function environment(native) {
       put(value,key){idb.set(key,value);queueMicrotask(()=>tx.oncomplete?.());}})};return tx;
   }};
   const transport = {postMessage(raw) {const m=JSON.parse(raw);nativeCalls.push(m);queueMicrotask(()=>transport.onmessage({data:JSON.stringify({id:m.id,ok:true,value:m.method==='identity'?{deviceId:'android-id-existing',publicKey:'android-public-key-existing'}:m.method==='sign'?'android-signature':true})}));}};
-  const ctx = {URL,Request,Response,Headers,TextEncoder,Uint8Array,crypto:webcrypto,btoa:s=>Buffer.from(s,'binary').toString('base64'),
+  const ctx = {URL,Request,Response,Headers,AbortController,TextEncoder,Uint8Array,crypto:webcrypto,btoa:s=>Buffer.from(s,'binary').toString('base64'),
     console:{info(){}},location:{origin,href:origin+'/',reload(){}},localStorage:storage,sessionStorage:storage,
-    navigator:{},document:{documentElement:{dataset:{}},getElementById:()=>null},
+    navigator:{},document:{documentElement:{dataset:{}},getElementById:()=>null,addEventListener(){}},addEventListener(){},
     indexedDB:{open(){const q={};queueMicrotask(()=>{q.result=database;q.onsuccess()});return q;}},
     setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},
-    firebase:{auth:()=>({currentUser:{getIdToken:async()=> 'fixture-token'},onAuthStateChanged(){}})},
+    firebase:{auth:()=>({currentUser:{uid:'fixture-user',getIdToken:async()=> 'fixture-token'},onAuthStateChanged(){}})},
     NexusCloud:{onStatus(){},onSnapshot:p=>callbacks.push({snapshot:p}),onHistoryPage:p=>callbacks.push({history:p})},
     fetch:async(input,init)=>{const r=new Request(input,init),body=r.method==='POST'?JSON.parse(await r.clone().text()):null;
       const u=new URL(r.url);requests.push({path:u.pathname,query:[...u.searchParams].filter(([k])=>k!=='t'),method:r.method,body,auth:r.headers.get('Authorization')});
@@ -95,4 +95,26 @@ test('non-device fetch options, response bodies and foreign origins pass through
   await e.ctx.fetch('https://example.com/web-api/account/device/bind',{method:'POST',body:JSON.stringify({deviceId:'foreign',publicKey:'foreign'})});
   assert.deepEqual(e.requests[1].body,{deviceId:'foreign',publicKey:'foreign'});
   assert.equal(e.nativeCalls.filter(x=>x.method==='identity').length,0);
+});
+
+
+// Check the current deployed web transport rather than an obsolete embedded UI.
+test('all four live profiles and direct/G1/G2 stages preserve official snapshots without rescanning',async()=>{
+  for(const market of ['REGULAR','OTC'])for(const tf of ['M1','M5'])for(const stage of ['DIRECT','MG1','MG2']) {
+    for(const native of [false,true]) {
+      const e=environment(native);
+      await e.ctx.NexusAndroid.setCloudStrategyMode(market,tf,'G2');
+      const signal={asset:market==='OTC'?'TEST-OTC':'TEST',entryAt:Date.now()+60000,expiryAt:Date.now()+360000,timeframe:tf};
+      const op={id:'official-operation',asset:signal.asset,status:stage,timeframe:tf,direct:signal,g1:signal,g2:signal};
+      const payload={nexus:'online',connected:true,time:Date.now(),config:{marketMode:market,timeframe:tf,recovery:'G2'},operations:{[tf]:op},history:[{id:'official-history',result:'WIN_G2'}],stats:{winG2:1},radars:{[tf]:{timeframe:tf,marketMode:market,monitored:46}}};
+      e.responses.push(()=>new Response(JSON.stringify(payload),{status:200}));
+      e.ctx.NexusAndroid.startCloud();await settle();await settle();
+      const painted=e.callbacks.find(x=>x.snapshot)?.snapshot;
+      assert(painted,'current official snapshot reaches the interface');
+      delete painted.__requestStartedAt;
+      assert.equal(JSON.stringify(painted),JSON.stringify(payload));
+      assert(!e.requests.some(x=>x.path.endsWith('/rescan')),'opening APK does not trigger another signal');
+      e.ctx.NexusAndroid.pauseCloud();
+    }
+  }
 });

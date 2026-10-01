@@ -1,7 +1,7 @@
-name: Android PWA v6.7.69 - signed build and validation
+name: Android PWA v6.7.71 - signed build and validation
 on:
   push:
-    branches: [android/pwa-v6.7.69]
+    branches: [android/cloud-sync-v6.7.71]
     paths: ['android/**', '.github/workflows/android-pwa.yml']
   workflow_dispatch:
 permissions:
@@ -16,8 +16,6 @@ jobs:
     env:
       NEXUS_KEYSTORE_PATH: ${{ github.workspace }}/nexus-release.jks
       NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
-      NEXUS_CLOUD_API_KEY: ${{ secrets.NEXUS_CLOUD_API_KEY }}
-      NEXUS_API_KEY: ${{ secrets.NEXUS_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,13 +32,13 @@ jobs:
           python3 - <<'PY'
           import json, os, urllib.request, urllib.error
           for repo in ['NexusBinary', 'NexusBinary-Releases']:
-              request=urllib.request.Request('https://api.github.com/repos/Guilherme474/'+repo+'/releases/tags/v6.7.69',headers={'Authorization':'Bearer '+os.environ['GH_TOKEN']})
+              request=urllib.request.Request('https://api.github.com/repos/Guilherme474/'+repo+'/releases/tags/v6.7.71',headers={'Authorization':'Bearer '+os.environ['GH_TOKEN']})
               try:
                   urllib.request.urlopen(request)
               except urllib.error.HTTPError as error:
                   if error.code!=404: raise
               else:
-                  raise SystemExit('Version v6.7.69 already exists in '+repo)
+                  raise SystemExit('Version v6.7.71 already exists in '+repo)
           PY
       - name: Restore official signing key and public certificate
         env:
@@ -60,19 +58,19 @@ jobs:
       - name: Verify output signature and reject embedded legacy web code
         run: |
           mkdir -p validation
-          cp android/app/build/outputs/apk/release/app-release.apk NEXUS-Binary-v6.7.69.apk
+          cp android/app/build/outputs/apk/release/app-release.apk NEXUS-Binary-v6.7.71.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.69.apk > validation/apk-signature.txt
+          "$APKSIGNER" verify --verbose --print-certs NEXUS-Binary-v6.7.71.apk > validation/apk-signature.txt
           python3 - <<'PY'
           import zipfile
-          with zipfile.ZipFile('NEXUS-Binary-v6.7.69.apk') as apk:
+          with zipfile.ZipFile('NEXUS-Binary-v6.7.71.apk') as apk:
               names=apk.namelist()
               assert 'assets/native-adapter.js' in names
               assert not any(n in names for n in ['assets/index.html','assets/app.js','assets/web-shim.js','assets/admin-accounts.js','assets/history-backfill.js'])
           PY
-          sha256sum NEXUS-Binary-v6.7.69.apk | cut -d ' ' -f 1 | tr -d '\n' > NEXUS-Binary-v6.7.69.apk.sha256
+          sha256sum NEXUS-Binary-v6.7.71.apk | cut -d ' ' -f 1 | tr -d '\n' > NEXUS-Binary-v6.7.71.apk.sha256
           javac scripts/SignUpdate.java
-          java -cp scripts SignUpdate "$NEXUS_KEYSTORE_PATH" "$NEXUS_KEYSTORE_PASSWORD" nexus NEXUS-Binary-v6.7.69.apk.sha256 NEXUS-Binary-v6.7.69.apk.sha256.sig
+          java -cp scripts SignUpdate "$NEXUS_KEYSTORE_PATH" "$NEXUS_KEYSTORE_PASSWORD" nexus NEXUS-Binary-v6.7.71.apk.sha256 NEXUS-Binary-v6.7.71.apk.sha256.sig
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -94,11 +92,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-Binary-v6.7.69-REVIEW
+          name: NEXUS-Binary-v6.7.71-REVIEW
           path: |
-            NEXUS-Binary-v6.7.69.apk
-            NEXUS-Binary-v6.7.69.apk.sha256
-            NEXUS-Binary-v6.7.69.apk.sha256.sig
+            NEXUS-Binary-v6.7.71.apk
+            NEXUS-Binary-v6.7.71.apk.sha256
+            NEXUS-Binary-v6.7.71.apk.sha256.sig
             validation/
             android/app/build/reports/
             android/app/build/outputs/androidTest-results/
@@ -107,3 +105,4 @@ jobs:
       - name: Remove signing material
         if: always()
         run: rm -f "$NEXUS_KEYSTORE_PATH" nexus-public.der
+

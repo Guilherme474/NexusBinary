@@ -136,8 +136,9 @@ public class ReleaseSmokeTest {
         assertEquals("device key stable after recreation",key,after.publicKeyBase64());
         assertEquals(id,after.deviceId());
         try(FileOutputStream out=new FileOutputStream(new File(dir,"release-smoke.json"))){
-            JSONObject report=new JSONObject().put("version","6.7.69").put("officialPwaLoaded",true).put("marketTimeframeRecoverySelectors",true).put("nativeMessaging",true).put("deviceKeySignature",true).put("deviceKeyStable",true).put("authenticatedCloudValidation",false);
+            JSONObject report=new JSONObject().put("version","6.7.71").put("officialPwaLoaded",true).put("marketTimeframeRecoverySelectors",true).put("nativeMessaging",true).put("deviceKeySignature",true).put("deviceKeyStable",true).put("authenticatedCloudValidation",false);
             out.write(report.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
     }
 }
+

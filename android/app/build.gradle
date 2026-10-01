@@ -12,8 +12,8 @@ android {
         applicationId 'com.nexus.binarysignals'
         minSdk 26
         targetSdk 35
-        versionCode 6769
-        versionName '6.7.69'
+        versionCode 6771
+        versionName '6.7.71'
         testInstrumentationRunner 'com.nexus.binarysignals.ReleaseSmokeRunner'
         buildConfigField 'String', 'NEXUS_WEB_URL', quoted('https://nexusbinary.up.railway.app')
         buildConfigField 'String', 'NEXUS_CLOUD_URL', quoted('https://nexusbinary.up.railway.app')
@@ -50,3 +50,4 @@ dependencies {
     implementation platform('com.google.firebase:firebase-bom:34.18.0')
     implementation 'com.google.firebase:firebase-messaging'
 }
+
