@@ -136,7 +136,6 @@ const API_KEY = String(process.env.NEXUS_API_KEY || "").trim();
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const STATE_FILE = path.join(DATA_DIR, "nexus-state.json");
 const HISTORY_DIR = path.join(DATA_DIR, "history-daily");
-const HISTORY_SCHEMA_EPOCH = Date.parse("2026-09-30T00:00:00-03:00");
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // v3.20.42 — Device-bound trial protection. The trial authority lives on the Cloud;
@@ -391,21 +390,9 @@ function archiveHistoryRecord(rec) {
 
 function rowsForDate(dateKey) {
   const key = validDateKey(dateKey) || saoPauloDateKey();
-  // nexus-state.json é a fonte autoritativa do histórico corrente.
-  // Os arquivos history-daily são legado/cache e podem conter cópias antigas
-  // do mesmo dia com IDs/horários diferentes, inflando todos os placares.
   const map = new Map();
-  for (const row of history) {
-    if (!row?.id || historyRowDateKey(row) !== key) continue;
-    const tf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
-    const entryAt = normalizeEpochMs(row?.direct?.entryAt || row?.entryAt || row?.createdAt || 0);
-    // O NEXUS possui somente um sinal oficial por timeframe em cada horário de entrada.
-    // Estados antigos podem conter candidatos/cópias com ativos ou ids diferentes no mesmo minuto.
-    const slot = entryAt ? Math.floor(entryAt / 60000) : 0;
-    const identity = slot ? `${tf}|${slot}` : `id|${String(row.id)}`;
-    const prev = map.get(identity);
-    if (!prev || historyRowEpoch(row) >= historyRowEpoch(prev)) map.set(identity, row);
-  }
+  for (const row of readDailyHistory(key)) if (row?.id) map.set(String(row.id), row);
+  for (const row of history) if (row?.id && historyRowDateKey(row) === key) map.set(String(row.id), row);
   return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
 }
 
@@ -819,15 +806,7 @@ function loadState() {
           mg1: true
         };
       }
-      if (Array.isArray(raw.history)) {
-        // Descarta placares acumulados de versões anteriores ao histórico diário atual.
-        // Mantém somente operações da data operacional de hoje; evita carregar centenas
-        // de resultados antigos no placar ao reiniciar o Cloud.
-        const today = saoPauloDateKey();
-        history = raw.history
-          .filter(row => historyRowEpoch(row) >= HISTORY_SCHEMA_EPOCH && historyRowDateKey(row) === today)
-          .slice(0, HISTORY_RETENTION);
-      }
+      if (Array.isArray(raw.history)) history = raw.history.slice(0, HISTORY_RETENTION);
       if (raw.engines && typeof raw.engines === "object") {
         for (const tf of ["M1", "M5"]) {
           const src = raw.engines[tf];
@@ -882,8 +861,7 @@ config.timeframe = "M1";
 saveState();
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
-// Histórico legado permanece disponível em memória; novas operações continuam sendo arquivadas normalmente.
-// A migração síncrona em massa foi removida para não bloquear o event loop e congelar snapshot/history.
+// Histórico legado permanece em memória; novas operações continuam sendo arquivadas normalmente.\n// Não migra todo o histórico no boot para não bloquear o healthcheck/event loop.
 
 // Correção pontual solicitada: remove do histórico REGULAR de 18/09/2026
 // tudo a partir de 18:00 (America/Sao_Paulo). O marcador no volume impede
