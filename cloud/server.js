@@ -394,9 +394,19 @@ function rowsForDate(dateKey) {
   // nexus-state.json é a fonte autoritativa do histórico corrente.
   // Os arquivos history-daily são legado/cache e podem conter cópias antigas
   // do mesmo dia com IDs/horários diferentes, inflando todos os placares.
-  return history
-    .filter(row => row?.id && historyRowDateKey(row) === key)
-    .sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
+  const map = new Map();
+  for (const row of history) {
+    if (!row?.id || historyRowDateKey(row) !== key) continue;
+    const tf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
+    const entryAt = normalizeEpochMs(row?.direct?.entryAt || row?.entryAt || row?.createdAt || 0);
+    // O NEXUS possui somente um sinal oficial por timeframe em cada horário de entrada.
+    // Estados antigos podem conter candidatos/cópias com ativos ou ids diferentes no mesmo minuto.
+    const slot = entryAt ? Math.floor(entryAt / 60000) : 0;
+    const identity = slot ? `${tf}|${slot}` : `id|${String(row.id)}`;
+    const prev = map.get(identity);
+    if (!prev || historyRowEpoch(row) >= historyRowEpoch(prev)) map.set(identity, row);
+  }
+  return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
 }
 
 function listHistoryDays() {
