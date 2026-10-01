@@ -861,7 +861,7 @@ config.timeframe = "M1";
 saveState();
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
-try { for (const row of history) archiveHistoryRecord(row); } catch (e) { console.error("NEXUS history migration:", e.message); }
+setTimeout(() => { try { for (const row of history) archiveHistoryRecord(row); } catch (e) { console.error("NEXUS history migration:", e.message); } }, 30000);
 
 // Correção pontual solicitada: remove do histórico REGULAR de 18/09/2026
 // tudo a partir de 18:00 (America/Sao_Paulo). O marcador no volume impede
