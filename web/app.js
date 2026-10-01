@@ -816,7 +816,7 @@ function renderHistory(){
   const settled=visible.filter(x=>finals.includes(String(x.result||'').toUpperCase()));
   const localWinDirect=settled.filter(x=>['WIN','WIN_DIRECT'].includes(String(x.result).toUpperCase())).length,localWinG1=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G1').length,localWinG2=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G2').length;
   const localWins=localWinDirect+localWinG1+localWinG2,localLosses=settled.filter(x=>String(x.result).toUpperCase()==='LOSS').length,localResolved=localWins+localLosses;
-  const serverStats=null; // não usar agregados brutos do Cloud no placar
+  // O placar usa o agregado autoritativo do Cloud para o mesmo dia/timeframe/recuperação/filtro.\n  // A lista local continua apenas para renderização; ela pode conter páginas/cache e não deve definir o total oficial.\n  const serverStats=!demoMode?currentCloudStats():null;
   const winDirect=serverStats?Number(serverStats.winDirect||0):localWinDirect,winG1=serverStats?Number(serverStats.winG1||0):localWinG1,winG2=serverStats?Number(serverStats.winG2||0):localWinG2;
   const wins=winDirect+winG1+winG2;
   const losses=serverStats?Number(serverStats.losses||0):localLosses;
