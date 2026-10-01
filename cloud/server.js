@@ -2311,11 +2311,9 @@ function eligibleAssets() {
 
 function executionMarketAllowed(o) {
   if (!o) return false;
-  const tf = strategyTimeframe() === "M5" ? "M5" : "M1";
-  const mode = String(engineMarketMode[tf] || "BOTH").toUpperCase();
-  const isOtc = Boolean(o.isOtc) || String(o.asset || "").toUpperCase().endsWith("-OTC");
-  if (mode === "REGULAR") return !isOtc;
-  if (mode === "OTC") return isOtc;
+  // O Cloud é multiusuário e precisa manter Mercado + OTC gerando em paralelo.
+  // marketMode pertence à preferência/projeção de cada usuário e não pode
+  // desligar globalmente um dos mercados para todos os demais usuários.
   return true;
 }
 
