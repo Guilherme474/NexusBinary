@@ -45,7 +45,7 @@ assert.equal(evaluateWindow({...args,rows:[{...turned,swingTurn:{...turned.swing
 const series=Array.from({length:1600},(_,i)=>({t:1700000000000+i*60000,o:1+i*.00001,h:1.001+i*.00001,l:.999+i*.00001,c:1.00001+i*.00001}));
 const study=research({candles:series,symbol:'EURUSD-OTC',timeframe:'M1'});
 assert.equal(study.status,'OK');
-assert.deepEqual([...new Set(study.candidates.map(x=>x.expiryMinutes))],[1]);
+assert.deepEqual([...new Set(study.candidates.map(x=>x.expiryMinutes).filter(Number.isFinite))],[1,2,3]);
 assert(study.candidates.some(x=>x.strategy==='range_support_reversal'));
 assert(study.candidates.some(x=>x.strategy==='swing_rejection'));
 assert(study.candidates.some(x=>x.strategy==='swing_turn_confirm'));
@@ -53,6 +53,7 @@ assert(study.candidates.some(x=>x.strategy==='green_red_micro_down_30'));
 assert.deepEqual(study.candidates.filter(x=>x.strategy.startsWith('red_green_')).map(x=>x.expiryMinutes),[1,1]);
 assert.deepEqual(study.candidates.filter(x=>x.strategy==='green_red_micro_down_30').map(x=>x.expiryMinutes),[1]);
 assert.deepEqual(study.candidates.filter(x=>x.strategy==='color_context_auto').map(x=>x.expiryMinutes),[1]);
+assert.deepEqual(study.candidates.filter(x=>x.strategy==='range_rejection').map(x=>x.expiryMinutes),[1,2,3]);
 const score=(wins,signals)=>({wins,signals,assertividade:wins/signals,confidence95:wilson(wins,signals)});
 assert.equal(chooseColorDirection('PUT',score(200,250),score(170,250)),'CALL');
 assert.equal(chooseColorDirection('PUT',score(180,250),score(178,250)),'PUT');

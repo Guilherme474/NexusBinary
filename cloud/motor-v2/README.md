@@ -14,7 +14,7 @@ Motor independente para pesquisa e validação. Não está ligado ao fluxo de si
 9. Validação: backtest e walk-forward, mantendo DRAW separado de WIN/LOSS.
 
 ## Pesquisa OTC com G1 (2026-09)
-A meta atual é 85% de ciclos vencedores, contando DRAW no denominador e nunca como WIN. No máximo um G1. Na configuração atual, M1 usa expiração de 1 minuto com cadência mínima de 3 minutos. O módulo de pesquisa M5 admite 5, 10 e 15 minutos; a coleta do serviço está configurada para M1. O branch e o serviço motor-v2-iq-paper são experimentais, separados da produção.
+A meta atual é 85% de ciclos vencedores, contando DRAW no denominador e nunca como WIN. No máximo um G1. A pesquisa genérica M1 compara expirações de 1, 2 e 3 minutos; as regras específicas de reversão por duas cores permanecem fixas em 1 minuto. M5 compara 5, 10 e 15 minutos. O serviço experimental coleta M1 e M5, registra pontualidade/gaps da amostra prospectiva e mantém o seletor somente em sombra. O branch e o serviço motor-v2-iq-paper são experimentais, separados da produção.
 
 O serviço coleta páginas históricas em série e reutiliza a sessão autenticada no LIVE/PAPER. A API `/api/research` mostra os candidatos, o hash dos candles, perdas, empates, baseline, três janelas OOS cronológicas e o status do holdout. A tela `/research` resume esses dados. Erros e lacunas da coleta são registrados; candles ausentes nunca criam DRAW.
 

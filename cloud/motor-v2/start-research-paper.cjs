@@ -7,6 +7,8 @@ const {MotorV2Runtime}=require('./runtime');
 const {createDashboard}=require('./dashboard');
 const {HistoricalValidator}=require('./historical-validator');
 const {collectHistory}=require('./history-collector');
+const {collectionPlan,timeframesFor}=require('./collection-plan');
+const {summarizeCandles}=require('./dataset-quality');
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 function wireBridge(bridge,label){
@@ -24,6 +26,7 @@ function wireBridge(bridge,label){
   const researchRequested=(process.env.MOTOR_V2_RESEARCH_ASSETS||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
   const probeRequested=(process.env.MOTOR_V2_PROBE_ASSETS||'USDMXN-OTC,USDBRL-OTC,CADCHF-OTC,NZDJPY-OTC,GBPCAD-OTC,USDCAD-OTC,GBPCHF-OTC,AUDNZD-OTC,USDNGN-OTC,USDCLP-OTC,PEPE-OTC,RIPPLE-OTC,XAUUSDGOTC,SHIBUSD-OTC').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
   const minOtcPairs=Math.max(1,Number(process.env.MOTOR_V2_MIN_OTC_PAIRS||1));
+  const prospectiveStart=Date.parse(process.env.MOTOR_V2_PROSPECTIVE_START||'2026-10-01T03:04:36Z');
   const researchCountFor=timeframe=>Math.max(1200,Math.min(12000,Number(
     process.env['MOTOR_V2_RESEARCH_'+timeframe+'_CANDLES']||process.env.MOTOR_V2_RESEARCH_CANDLES||
     (timeframe==='M5'?9600:7200))));
@@ -50,14 +53,21 @@ function wireBridge(bridge,label){
   runtime.on('recovered',x=>console.log(JSON.stringify({type:'recovered_candle',...x})));
   runtime.on('rejected',x=>console.error(JSON.stringify({type:'rejected',...x})));
 
+  let qualityTimer=null;
+  const logDataQuality=assets=>{
+    const datasets=collectionPlan(assets).map(({asset,timeframe})=>({symbol:asset.symbol,...summarizeCandles(
+      runtime.store.read({market:asset.market,symbol:asset.symbol,timeframe}),{timeframe,since:prospectiveStart})}));
+    console.log('[MOTOR_V2] DATA_QUALITY '+JSON.stringify({prospectiveStart:new Date(prospectiveStart).toISOString(),datasets}));
+  };
+
   // LIVE must start before historical research so prospective collection is never blocked.
     let liveRetry=0,rateLimitRetry=0;
     while(true){
       try{
         const discovered=await feed.connect();
-        const livePool=discovered.filter(a=>a.available&&a.market===marketFocus&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
+        const livePool=discovered.filter(a=>a.available&&a.market===marketFocus&&timeframesFor(a).length&&(!requested.length||requested.includes(a.symbol)));
         const selected=researchRequested.length?livePool.filter(a=>researchRequested.includes(a.symbol)):livePool;
-        for(const a of selected)for(const timeframe of ['M1']){
+        for(const {asset:a,timeframe} of collectionPlan(selected)){
           try{
             const history=await transport.history({symbol:a.symbol,timeframe,count:120});
             for(const candle of history)runtime.store.append({source:'IQ_OPTION',market:a.market,symbol:a.symbol,timeframe,assetClass:a.assetClass},candle);
@@ -65,7 +75,10 @@ function wireBridge(bridge,label){
             console.log('[MOTOR_V2] SUBSCRIBED symbol='+a.symbol+' tf='+timeframe+' candles='+history.length);
           }catch(error){console.error('[MOTOR_V2] SUBSCRIPTION_ERROR symbol='+a.symbol+' tf='+timeframe+' error='+error.message)}
         }
-        console.log('[MOTOR_V2] LIVE_PAPER_READY assets='+selected.length);
+        console.log('[MOTOR_V2] LIVE_PAPER_READY assets='+selected.length+' subscriptions='+collectionPlan(selected).length+' timeframes=M1,M5');
+        logDataQuality(selected);
+        qualityTimer=setInterval(()=>logDataQuality(selected),60*60*1000);
+        qualityTimer.unref?.();
         break;
       }catch(error){
         const rateLimited=/HTTP 429|requests_limit_exceeded/.test(error.message);
@@ -83,18 +96,19 @@ function wireBridge(bridge,label){
   let historySessionFailed=false,historyRateLimited=false;
   try{
     await historyTransport.connect();
-    const otcForex=(await historyTransport.listAssets()).filter(a=>a.available&&a.market===marketFocus&&a.timeframes.includes('M1')&&(!requested.length||requested.includes(a.symbol)));
+    const otcForex=(await historyTransport.listAssets()).filter(a=>a.available&&a.market===marketFocus&&timeframesFor(a).length&&(!requested.length||requested.includes(a.symbol)));
     const discoveredBySymbol=new Map(otcForex.map(a=>[a.symbol,a]));
     const probeAssets=probeRequested.filter(s=>!discoveredBySymbol.has(s)).map(symbol=>({symbol,available:true,market:'OTC',assetClass:'FOREX',timeframes:['M1','M5'],source:'IQ_OPTION_PROBE'}));
     const expanded=[...otcForex,...probeAssets];
     const assets=researchRequested.length?expanded.filter(a=>researchRequested.includes(a.symbol)):expanded;
     console.log('[MOTOR_V2] OTC_PROBE_REQUESTED '+JSON.stringify(probeRequested));
 
-    console.log('[MOTOR_V2] RESEARCH_START assets='+assets.length+' M1='+researchCountFor('M1')+' mode=OTC_M1_3MIN_SCORE80_G1 cutoff='+new Date(researchCutoffUnix*1000).toISOString());
+    console.log('[MOTOR_V2] RESEARCH_START assets='+assets.length+' M1='+researchCountFor('M1')+' M5='+researchCountFor('M5')+' mode=OTC_M1_M5_MAX_G1 cutoff='+new Date(researchCutoffUnix*1000).toISOString());
     // Finish known pairs before probing the newly added one. A failed history
     // request must not trigger repeated broker logins for unrelated pairs.
     const ordered=[...assets].sort((a,b)=>(a.symbol==='EURAUD-OTC')-(b.symbol==='EURAUD-OTC'));
-    researchLoop:for(const asset of ordered)for(const timeframe of ['M1']){
+    let consecutiveHistoryFailures=0;
+    researchLoop:for(const asset of ordered)for(const timeframe of ['M5','M1'].filter(tf=>timeframesFor(asset).includes(tf))){
       try{
         if(asset.symbol==='EURAUD-OTC'){
           const probe=await historyTransport.history({symbol:asset.symbol,timeframe,count:120,end:researchCutoffUnix});
@@ -106,6 +120,7 @@ function wireBridge(bridge,label){
           pageSize:asset.symbol==='EURAUD-OTC'?400:800,
           onProgress:event=>{if(event.type==='retry')console.error('[MOTOR_V2] HISTORY_RETRY '+JSON.stringify(event))}});
         const result=historical.runResearch(asset,timeframe,candles);
+        consecutiveHistoryFailures=0;
         if(asset.symbol==='EURAUD-OTC'&&result.status==='OK')verifiedEurAud.add(timeframe);
         console.log('[MOTOR_V2] RESEARCH_COMPLETE '+JSON.stringify({symbol:asset.symbol,timeframe,candles:result.totalCandles,
           fingerprint:result.fingerprint,candidates:result.candidates.filter(c=>c.status!=='INSUFFICIENT_TRAIN')
@@ -115,10 +130,18 @@ function wireBridge(bridge,label){
               checks:c.strategy==='scenario_selector'?c.checks:undefined}))}));
       }catch(error){
         console.error('[MOTOR_V2] RESEARCH_ERROR symbol='+asset.symbol+' tf='+timeframe+' error='+error.message);
-        if(/IQ_HISTORY_TIMEOUT|IQ_BRIDGE_EXIT|EURAUD_HISTORY_PROBE/.test(error.message)){
+        const rateLimited=/HTTP 429|requests_limit_exceeded/.test(error.message);
+        const sessionFailure=/IQ_HISTORY_TIMEOUT|IQ_BRIDGE_EXIT|EURAUD_HISTORY_PROBE/.test(error.message);
+        if(rateLimited){
           historySessionFailed=true;
-          historyRateLimited=/HTTP 429|requests_limit_exceeded/.test(error.message);
+          historyRateLimited=true;
           break researchLoop;
+        }
+        if(sessionFailure){
+          historySessionFailed=true;
+          consecutiveHistoryFailures++;
+          if(consecutiveHistoryFailures>=3)break researchLoop;
+          await sleep(5000);
         }
       }
     }
@@ -135,6 +158,6 @@ function wireBridge(bridge,label){
   if(historyRateLimited)console.error('[MOTOR_V2] AUTH_RATE_LIMIT_COOLDOWN minutes=30');
   await sleep(historyRateLimited?1800000:historySessionFailed?60000:1000);
 
-  const stop=async()=>{http.close();feed.off('candle',runtime.handle);await runtime.stop();process.exit(0)};
+  const stop=async()=>{if(qualityTimer)clearInterval(qualityTimer);http.close();feed.off('candle',runtime.handle);await runtime.stop();process.exit(0)};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
 })().catch(error=>{console.error('[MOTOR_V2] START_ERROR '+error.stack);process.exit(1)});
