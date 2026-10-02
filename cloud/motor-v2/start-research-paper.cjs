@@ -9,6 +9,7 @@ const {HistoricalValidator}=require('./historical-validator');
 const {collectHistory}=require('./history-collector');
 const {collectionPlan,timeframesFor}=require('./collection-plan');
 const {summarizeCandles}=require('./dataset-quality');
+const {summarizeResearchRun}=require('./research-log');
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 function wireBridge(bridge,label){
@@ -54,8 +55,8 @@ function wireBridge(bridge,label){
   runtime.on('rejected',x=>console.error(JSON.stringify({type:'rejected',...x})));
 
   let qualityTimer=null;
-  const logDataQuality=assets=>{
-    const datasets=collectionPlan(assets).map(({asset,timeframe})=>({symbol:asset.symbol,...summarizeCandles(
+  const logDataQuality=plans=>{
+    const datasets=plans.map(({asset,timeframe})=>({symbol:asset.symbol,...summarizeCandles(
       runtime.store.read({market:asset.market,symbol:asset.symbol,timeframe}),{timeframe,since:prospectiveStart})}));
     console.log('[MOTOR_V2] DATA_QUALITY '+JSON.stringify({prospectiveStart:new Date(prospectiveStart).toISOString(),datasets}));
   };
@@ -67,18 +68,25 @@ function wireBridge(bridge,label){
         const discovered=await feed.connect();
         const livePool=discovered.filter(a=>a.available&&a.market===marketFocus&&timeframesFor(a).length&&(!requested.length||requested.includes(a.symbol)));
         const selected=researchRequested.length?livePool.filter(a=>researchRequested.includes(a.symbol)):livePool;
+        const activePlans=[],unsupportedSymbols=new Set();
         for(const {asset:a,timeframe} of collectionPlan(selected)){
           try{
             const history=await transport.history({symbol:a.symbol,timeframe,count:120});
             for(const candle of history)runtime.store.append({source:'IQ_OPTION',market:a.market,symbol:a.symbol,timeframe,assetClass:a.assetClass},candle);
             feed.subscribe({symbol:a.symbol,timeframe});
+            activePlans.push({asset:a,timeframe});
             console.log('[MOTOR_V2] SUBSCRIBED symbol='+a.symbol+' tf='+timeframe+' candles='+history.length);
-          }catch(error){console.error('[MOTOR_V2] SUBSCRIPTION_ERROR symbol='+a.symbol+' tf='+timeframe+' error='+error.message)}
+          }catch(error){
+            if(/Unknown active name|KeyError/.test(error.message))unsupportedSymbols.add(a.symbol);
+            console.error('[MOTOR_V2] SUBSCRIPTION_ERROR symbol='+a.symbol+' tf='+timeframe+' error='+error.message);
+          }
         }
-        console.log('[MOTOR_V2] LIVE_PAPER_READY assets='+selected.length+' subscriptions='+collectionPlan(selected).length+' timeframes=M1,M5');
-        logDataQuality(selected);
-        qualityTimer=setInterval(()=>logDataQuality(selected),60*60*1000);
+        const activeAssets=new Set(activePlans.map(plan=>plan.asset.symbol));
+        console.log('[MOTOR_V2] LIVE_PAPER_READY assets='+activeAssets.size+' subscriptions='+activePlans.length+' timeframes=M1,M5');
+        logDataQuality(activePlans);
+        qualityTimer=setInterval(()=>logDataQuality(activePlans),60*60*1000);
         qualityTimer.unref?.();
+        runtime.unsupportedLiveSymbols=unsupportedSymbols;
         break;
       }catch(error){
         const rateLimited=/HTTP 429|requests_limit_exceeded/.test(error.message);
@@ -96,7 +104,8 @@ function wireBridge(bridge,label){
   let historySessionFailed=false,historyRateLimited=false;
   try{
     await historyTransport.connect();
-    const otcForex=(await historyTransport.listAssets()).filter(a=>a.available&&a.market===marketFocus&&timeframesFor(a).length&&(!requested.length||requested.includes(a.symbol)));
+    const otcForex=(await historyTransport.listAssets()).filter(a=>a.available&&a.market===marketFocus&&timeframesFor(a).length&&
+      !runtime.unsupportedLiveSymbols?.has(a.symbol)&&(!requested.length||requested.includes(a.symbol)));
     const discoveredBySymbol=new Map(otcForex.map(a=>[a.symbol,a]));
     const probeAssets=probeRequested.filter(s=>!discoveredBySymbol.has(s)).map(symbol=>({symbol,available:true,market:'OTC',assetClass:'FOREX',timeframes:['M1','M5'],source:'IQ_OPTION_PROBE'}));
     const expanded=[...otcForex,...probeAssets];
@@ -122,12 +131,7 @@ function wireBridge(bridge,label){
         const result=historical.runResearch(asset,timeframe,candles);
         consecutiveHistoryFailures=0;
         if(asset.symbol==='EURAUD-OTC'&&result.status==='OK')verifiedEurAud.add(timeframe);
-        console.log('[MOTOR_V2] RESEARCH_COMPLETE '+JSON.stringify({symbol:asset.symbol,timeframe,candles:result.totalCandles,
-          fingerprint:result.fingerprint,candidates:result.candidates.filter(c=>c.status!=='INSUFFICIENT_TRAIN')
-            .map(c=>({strategy:c.strategy,expiryMinutes:c.expiryMinutes,validationSignals:c.validation.signals,
-              validationRate:c.validation.assertividade,confidenceLow:c.validation.confidence95.low,status:c.status,
-              chosenByScenario:c.model?Object.fromEntries(Object.entries(c.model.routes).map(([k,v])=>[k,v.strategy])):undefined,
-              checks:c.strategy==='scenario_selector'?c.checks:undefined}))}));
+        console.log('[MOTOR_V2] RESEARCH_COMPLETE '+JSON.stringify(summarizeResearchRun(result)));
       }catch(error){
         console.error('[MOTOR_V2] RESEARCH_ERROR symbol='+asset.symbol+' tf='+timeframe+' error='+error.message);
         const rateLimited=/HTTP 429|requests_limit_exceeded/.test(error.message);

@@ -142,6 +142,7 @@ assert.deepEqual(buildRows(futureChanged,meta).find(x=>x.i===119),known);
 const m5=research({candles:series.map((c,i)=>({...c,t:1700000000000+i*300000})),symbol:'EURUSD-OTC',timeframe:'M5'});
 assert.deepEqual([...new Set(m5.candidates.map(x=>x.expiryMinutes))],[5,10,15]);
 assert(m5.candidates.every(x=>!x.strategy.startsWith('red_green_')));
+assert(m5.candidates.every(x=>x.strategy!=='green_red_micro_down_30'));
 assert(m5.candidates.every(x=>x.strategy!=='color_context_auto'));
 assert(study.candidates.every(x=>x.status==='INSUFFICIENT_TRAIN'||x.holdout==='SEALED'||x.holdout==='OPENED_ONCE'));
 (async()=>{

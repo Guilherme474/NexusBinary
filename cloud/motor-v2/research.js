@@ -369,9 +369,10 @@ function research({candles,symbol,timeframe,market='OTC',assetClass='FOREX',sour
     const redGreenBaselineWindows=timeframe==='M1'&&horizon===1?windows.map(range=>test(range,horizon,'red_green_buy',{})):null;
     for(const strategy of STRATEGIES){
       // Color reversal on M1 is always a one-minute entry with at most one one-minute G1.
-      if((timeframe==='M5'&&strategy.startsWith('red_green_'))||
+      const colorReversal=strategy.startsWith('red_green_')||strategy==='green_red_micro_down_30';
+      if((timeframe==='M5'&&colorReversal)||
         (timeframe==='M1'&&horizon!==1&&
-          (strategy.startsWith('red_green_')||strategy==='green_red_micro_down_30')))continue;
+          colorReversal))continue;
       // Engine score is not calibrated as a probability. Test modest score floors on TRAIN only,
       // including no floor, so candidate selection cannot collapse to zero signals.
       const configs=CONFIGS[strategy].flatMap(base=>[null,0.55,0.60,0.65,0.70].map(scoreFloor=>({...base,scoreFloor,minAgreement:2})));
