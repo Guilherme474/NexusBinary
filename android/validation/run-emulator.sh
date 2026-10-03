@@ -21,6 +21,6 @@ adb shell wm size 720x1600
 adb shell wm density 280
 adb install -r -g android/app/build/outputs/apk/release/app-release.apk
 adb install -r android/app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
-timeout 240s adb shell am instrument -w -r com.nexus.binarysignals.test/com.nexus.binarysignals.ReleaseSmokeRunner | tee validation/instrumentation.txt
+timeout 450s adb shell am instrument -w -r com.nexus.binarysignals.test/com.nexus.binarysignals.ReleaseSmokeRunner | tee validation/instrumentation.txt
 grep -q NEXUS_RELEASE_VALIDATED validation/instrumentation.txt
 

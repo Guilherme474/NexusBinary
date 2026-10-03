@@ -100,7 +100,10 @@ public class ReleaseSmokeTest {
         // The frozen site's version marker is not reliably assigned before its
         // Firebase bootstrap. Assert its working UI, bridge and initialized auth.
         String condition="Boolean(location.origin==='https://nexusbinary.up.railway.app' && document.readyState==='complete' && window.NexusAndroid && document.querySelector('#historyList') && window.NexusAppResume && window.firebase?.apps?.length && typeof window.accessLogin==='function' && !document.querySelector('.access-gate.auth-pending'))";
-        long end=SystemClock.elapsedRealtime()+90000;
+        long loadStartedAt=SystemClock.elapsedRealtime();
+        // Google Play setup competes with WebView on a newly booted CI image.
+        // Keep the same readiness assertion and report elapsed cold-start time.
+        long end=loadStartedAt+240000;
         while(SystemClock.elapsedRealtime()<end&&!"true".equals(evaluate(view,condition)))SystemClock.sleep(750);
         capture(context,view,"loaded-page");
         assertEquals("official site and its web bridge loaded","true",evaluate(view,condition));
@@ -136,7 +139,7 @@ public class ReleaseSmokeTest {
         assertEquals("device key stable after recreation",key,after.publicKeyBase64());
         assertEquals(id,after.deviceId());
         try(FileOutputStream out=new FileOutputStream(new File(dir,"release-smoke.json"))){
-            JSONObject report=new JSONObject().put("version","6.7.71").put("officialPwaLoaded",true).put("marketTimeframeRecoverySelectors",true).put("nativeMessaging",true).put("deviceKeySignature",true).put("deviceKeyStable",true).put("authenticatedCloudValidation",false);
+            JSONObject report=new JSONObject().put("version","6.7.71").put("coldStartMillis",SystemClock.elapsedRealtime()-loadStartedAt).put("officialPwaLoaded",true).put("marketTimeframeRecoverySelectors",true).put("nativeMessaging",true).put("deviceKeySignature",true).put("deviceKeyStable",true).put("authenticatedCloudValidation",false);
             out.write(report.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
     }
