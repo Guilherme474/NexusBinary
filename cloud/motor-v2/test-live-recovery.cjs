@@ -17,6 +17,11 @@ const {direction}=require('./research');
   bridge.on('connection-state',m=>states.push(m.type));
   bridge.route({type:'reconnect_wait'});bridge.route({type:'reconnected'});
   assert.deepEqual(states,['reconnect_wait','reconnected']);
+  const recoveries=[];
+  bridge.on('stream-gap-recovery',m=>recoveries.push(m));
+  bridge.route({type:'stream_gap_recovered',symbol:'TEST-OTC',timeframe:'M1',count:2,expected:2,complete:true});
+  bridge.route({type:'stream_gap_recovery_error',symbol:'TEST-OTC',timeframe:'M1',message:'fixture'});
+  assert.deepEqual(recoveries.map(m=>m.type),['stream_gap_recovered','stream_gap_recovery_error']);
 
   // An optional shadow model error cannot interrupt storage or existing settlement.
   const t=Date.now()-61000;

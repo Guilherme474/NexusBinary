@@ -76,6 +76,41 @@ async def main():
     emit({"type":"ready","source":"IQ_OPTION_ASYNC"})
     session=RecoverableSession(client,lambda: AsyncIQOption(EMAIL,PASSWORD),emit)
     streams={}
+    async def recover_gap(active_client,symbol,tf,size,last,gap_before,now):
+        step=size*1000
+        expected=list(range(last+step,gap_before,step))
+        found={}
+        errors=[]
+        attempts=0
+        # IQ Option's `to` boundary can be inclusive or exclusive depending on
+        # the active. Ask just beyond the gap and retry after the server has had
+        # time to publish the missing closed candles. Never synthesize candles.
+        for delay in (0,2,5):
+            if delay:
+                await asyncio.sleep(delay)
+            attempts+=1
+            end=max(int(time.time()),int(gap_before//1000)+size)
+            earliest=expected[0] if expected else gap_before
+            span=max(0,end*1000-earliest)
+            need=min(1000,max(len(expected)+4,span//step+3))
+            try:
+                back=await active_client.get_candles(symbol,size,need,end,timeout=12.0)
+            except Exception as error:
+                errors.append(type(error).__name__+': '+str(error)[:120])
+                continue
+            for candle in back:
+                row=normalize(candle)
+                if row["t"] in expected and row["t"]//1000+size<=int(time.time()):
+                    found[row["t"]]=row
+            if len(found)==len(expected):
+                break
+        rows=[found[t] for t in expected if t in found]
+        unresolved=[t for t in expected if t not in found]
+        emit({"type":"stream_gap_recovered","symbol":symbol,"timeframe":tf,
+              "count":len(rows),"expected":len(expected),"complete":not unresolved,
+              "attempts":attempts,"unresolved":unresolved,"errors":errors})
+        return rows
+
     async def run_stream(symbol,tf):
         size=300 if tf=="M5" else 60
         last=0
@@ -99,24 +134,18 @@ async def main():
                     # Backfill every missing closed candle. Recovered candles rebuild
                     # context/settle pending paper trades but MUST NOT open retroactive entries.
                     try:
-                        need=min(1000,missing+2)
-                        back=await active_client.get_candles(symbol,size,need,int(gap_before//1000),timeout=30.0)
-                        recovered=[]
-                        for bc in back:
-                            br=normalize(bc)
-                            if last < br["t"] < gap_before and br["t"]//1000+size<=now:
-                                recovered.append(br)
-                        recovered.sort(key=lambda x:x["t"])
+                        recovered=await recover_gap(active_client,symbol,tf,size,last,gap_before,now)
                         for br in recovered:
                             br["recovered"]=True
                             last=br["t"]
                             emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":asset_class(symbol),"candle":br})
-                        emit({"type":"stream_gap_recovered","symbol":symbol,"timeframe":tf,"count":len(recovered)})
                     except Exception as ge:
                         emit({"type":"stream_gap_recovery_error","symbol":symbol,"timeframe":tf,"message":repr(ge)})
                 for row in new_rows:
                     if row["t"]<=last: continue
-                    row["recovered"]=now-(row["t"]//1000+size)>15
+                    # Re-evaluate wall time after any recovery attempts so a
+                    # delayed row can never become a retroactive paper entry.
+                    row["recovered"]=int(time.time())-(row["t"]//1000+size)>15
                     last=row["t"]
                     emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":asset_class(symbol),"candle":row})
                 await asyncio.sleep(5)
