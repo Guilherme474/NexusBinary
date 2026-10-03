@@ -76,44 +76,53 @@ async def main():
     emit({"type":"ready","source":"IQ_OPTION_ASYNC"})
     session=RecoverableSession(client,lambda: AsyncIQOption(EMAIL,PASSWORD),emit)
     streams={}
-    async def recover_gap(active_client,symbol,tf,size,last,gap_before,now):
+    # Retry missing broker candles without blocking the live stream. The broker
+    # occasionally publishes an OTC candle minutes after the following candle.
+    # Every recovered row remains marked as late and can never open an entry.
+    recovery_delays=(0,30,120,300,900,1800)
+    async def recover_gap(active_client,symbol,tf,size,state):
+        expected=sorted(state["pending"])
+        if not expected:
+            return True
         step=size*1000
-        expected=list(range(last+step,gap_before,step))
         found={}
         errors=[]
-        attempts=0
-        # IQ Option's `to` boundary can be inclusive or exclusive depending on
-        # the active. Ask just beyond the gap and retry after the server has had
-        # time to publish the missing closed candles. Never synthesize candles.
-        for delay in (0,2,5):
-            if delay:
-                await asyncio.sleep(delay)
-            attempts+=1
-            end=max(int(time.time()),int(gap_before//1000)+size)
-            earliest=expected[0] if expected else gap_before
-            span=max(0,end*1000-earliest)
-            need=min(1000,max(len(expected)+4,span//step+3))
-            try:
-                back=await active_client.get_candles(symbol,size,need,end,timeout=12.0)
-            except Exception as error:
-                errors.append(type(error).__name__+': '+str(error)[:120])
-                continue
-            for candle in back:
-                row=normalize(candle)
-                if row["t"] in expected and row["t"]//1000+size<=int(time.time()):
-                    found[row["t"]]=row
-            if len(found)==len(expected):
-                break
+        state["attempt"]+=1
+        end=int(time.time())
+        earliest=expected[0]
+        span=max(0,end*1000-earliest)
+        need=min(1000,max(len(expected)+4,span//step+3))
+        try:
+            back=await active_client.get_candles(symbol,size,need,end,timeout=12.0)
+        except Exception as error:
+            errors.append(type(error).__name__+': '+str(error)[:120])
+            back=[]
+        wall_now=int(time.time())
+        for candle in back:
+            row=normalize(candle)
+            if row["t"] in state["pending"] and row["t"]//1000+size<=wall_now:
+                found[row["t"]]=row
         rows=[found[t] for t in expected if t in found]
-        unresolved=[t for t in expected if t not in found]
+        for row in rows:
+            state["pending"].discard(row["t"])
+            row["recovered"]=True
+            emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":asset_class(symbol),"candle":row})
+        unresolved=sorted(state["pending"])
+        complete=not unresolved
+        final=complete or state["attempt"]>=len(recovery_delays)
+        next_retry=None if final else recovery_delays[state["attempt"]]
         emit({"type":"stream_gap_recovered","symbol":symbol,"timeframe":tf,
-              "count":len(rows),"expected":len(expected),"complete":not unresolved,
-              "attempts":attempts,"unresolved":unresolved,"errors":errors})
-        return rows
+              "count":len(rows),"recoveredTotal":state["expected"]-len(unresolved),
+              "expected":state["expected"],"complete":complete,"final":final,
+              "phase":"immediate" if state["attempt"]==1 else "deferred",
+              "attempts":state["attempt"],"nextRetrySeconds":next_retry,
+              "unresolved":unresolved,"errors":errors})
+        return final
 
     async def run_stream(symbol,tf):
         size=300 if tf=="M5" else 60
         last=0
+        pending_gaps=[]
         while True:
             active_client=session.client
             try:
@@ -129,18 +138,24 @@ async def main():
                 new_rows=[row for row in closed if row["t"]>last]
                 if new_rows and last and new_rows[0]["t"]>last+size*1000:
                     gap_before=new_rows[0]["t"]
-                    missing=max(0,(gap_before-last)//(size*1000)-1)
-                    emit({"type":"stream_gap","symbol":symbol,"timeframe":tf,"after":last,"before":gap_before,"missing":missing})
-                    # Backfill every missing closed candle. Recovered candles rebuild
-                    # context/settle pending paper trades but MUST NOT open retroactive entries.
+                    expected=set(range(last+size*1000,gap_before,size*1000))
+                    already=set().union(*(x["pending"] for x in pending_gaps)) if pending_gaps else set()
+                    expected-=already
+                    if expected:
+                        emit({"type":"stream_gap","symbol":symbol,"timeframe":tf,"after":last,"before":gap_before,"missing":len(expected)})
+                        pending_gaps.append({"pending":expected,"expected":len(expected),
+                                             "attempt":0,"detected":time.monotonic()})
+                for state in list(pending_gaps):
+                    due=recovery_delays[state["attempt"]]
+                    if time.monotonic()-state["detected"]<due:
+                        continue
                     try:
-                        recovered=await recover_gap(active_client,symbol,tf,size,last,gap_before,now)
-                        for br in recovered:
-                            br["recovered"]=True
-                            last=br["t"]
-                            emit({"type":"candle","symbol":symbol,"timeframe":tf,"market":market_of(symbol),"assetClass":asset_class(symbol),"candle":br})
+                        final=await recover_gap(session.client,symbol,tf,size,state)
                     except Exception as ge:
                         emit({"type":"stream_gap_recovery_error","symbol":symbol,"timeframe":tf,"message":repr(ge)})
+                        final=True
+                    if final:
+                        pending_gaps.remove(state)
                 for row in new_rows:
                     if row["t"]<=last: continue
                     # Re-evaluate wall time after any recovery attempts so a

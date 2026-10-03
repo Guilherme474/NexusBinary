@@ -43,8 +43,8 @@ function wireBridge(bridge,label){
   liveBridge.on('stream-started',m=>console.log('[MOTOR_V2] STREAM_STARTED '+JSON.stringify({symbol:m.symbol,timeframe:m.timeframe,size:m.size,depth:m.depth})));
   liveBridge.on('stream-gap',m=>console.error('[MOTOR_V2] STREAM_GAP '+JSON.stringify({symbol:m.symbol,timeframe:m.timeframe,after:m.after,before:m.before,missing:m.missing})));
   liveBridge.on('stream-gap-recovery',m=>{
-    const detail={symbol:m.symbol,timeframe:m.timeframe,count:m.count,expected:m.expected,complete:m.complete,attempts:m.attempts,unresolved:m.unresolved,error:m.message,errors:m.errors};
-    const log=m.type==='stream_gap_recovery_error'||m.complete===false?console.error:console.log;
+    const detail={symbol:m.symbol,timeframe:m.timeframe,count:m.count,recoveredTotal:m.recoveredTotal,expected:m.expected,complete:m.complete,final:m.final,phase:m.phase,attempts:m.attempts,nextRetrySeconds:m.nextRetrySeconds,unresolved:m.unresolved,error:m.message,errors:m.errors};
+    const log=m.type==='stream_gap_recovery_error'||(m.complete===false&&m.final!==false)?console.error:console.log;
     log('[MOTOR_V2] STREAM_GAP_RECOVERY '+JSON.stringify(detail));
   });
   const transport=new IQOptionBridgeTransport({bridge:liveBridge});

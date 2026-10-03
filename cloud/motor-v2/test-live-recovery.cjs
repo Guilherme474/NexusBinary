@@ -41,6 +41,11 @@ const {direction}=require('./research');
   assert.equal(shadow[0].execution,'NOT_EXECUTED');
   runtime.handle({...event,candle:{...event.candle,t:t+60000,recovered:true}});
   assert.equal(paperCalls[1][2].allowEntry,false);
+  runtime.handle({...event,candle:{...event.candle,t:t+180000}});
+  const beforeLate=paperCalls.length;
+  runtime.handle({...event,candle:{...event.candle,t:t+120000,recovered:true}});
+  assert.equal(paperCalls.length,beforeLate,'late recovery must be storage-only');
+  assert.equal(received.at(-1).t,t+120000);
 
   // The EMA/SMA trend guard uses real feature fields, not a missing quant.emaSlope.
   const bullish={maCross:{prevEma5:10,prevSma20:10,ema5:11,sma20:10.1},candlePattern30:{green:18,red:12}};
