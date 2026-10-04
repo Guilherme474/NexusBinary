@@ -77,9 +77,11 @@ async def main():
     session=RecoverableSession(client,lambda: AsyncIQOption(EMAIL,PASSWORD),emit)
     streams={}
     # Retry missing broker candles without blocking the live stream. The broker
-    # occasionally publishes an OTC candle minutes after the following candle.
-    # Every recovered row remains marked as late and can never open an entry.
-    recovery_delays=(0,30,120,300,900,1800)
+    # occasionally publishes an OTC candle well after the following candle.
+    # Keep two sparse, low-cost retries after the original 30-minute window so
+    # delayed history can still be repaired at one and two hours. Every
+    # recovered row remains marked as late and can never open an entry.
+    recovery_delays=(0,30,120,300,900,1800,3600,7200)
     async def recover_gap(active_client,symbol,tf,size,state):
         expected=sorted(state["pending"])
         if not expected:
