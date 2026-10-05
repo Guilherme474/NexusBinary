@@ -302,3 +302,26 @@
   console.info('NEXUS Web v'+WEB_VERSION);
   if('serviceWorker'in navigator){navigator.serviceWorker.register('/sw.js?v='+WEB_VERSION,{updateViaCache:'none'}).then(reg=>{reg.update().catch(()=>{});setInterval(()=>reg.update().catch(()=>{}),60000)}).catch(()=>{});navigator.serviceWorker.addEventListener('controllerchange',()=>{if(sessionStorage.getItem('nexusSwReloaded')==='1')return;sessionStorage.setItem('nexusSwReloaded','1');location.reload()})}
 })();
+
+// Auth bridge is independent of the native snapshot adapter above.
+(function(){
+  const BOT_ORIGIN='https://nexus-bot-production-6b40.up.railway.app';
+  if(location.origin!=='https://nexusbinary.up.railway.app')return;
+  const pending=new Set();
+  window.addEventListener('message',async function(event){
+    const frame=document.getElementById('nexusBotFrame'),data=event.data;
+    if(event.origin!==BOT_ORIGIN||!frame||event.source!==frame.contentWindow)return;
+    if(data?.type!=='NEXUS_BOT_AUTH_REQUEST'||typeof data.requestId!=='string'||!/^[a-zA-Z0-9-]{16,80}$/.test(data.requestId))return;
+    if(pending.has(data.requestId))return;
+    pending.add(data.requestId);
+    const reply=payload=>event.source.postMessage({type:'NEXUS_BOT_AUTH_RESPONSE',requestId:data.requestId,...payload},BOT_ORIGIN);
+    try{
+      const user=window.firebase?.auth?.().currentUser;
+      if(!user||typeof nexusCloudSessionAuthorized!=='function'||!nexusCloudSessionAuthorized())throw new Error('login_required');
+      const token=await user.getIdToken();
+      if(window.firebase?.auth?.().currentUser!==user||!nexusCloudSessionAuthorized()||document.getElementById('nexusBotFrame')?.contentWindow!==event.source)throw new Error('account_changed');
+      reply({uid:user.uid,token});
+    }catch(_){reply({error:'login_required'});}
+    finally{pending.delete(data.requestId);}
+  });
+})();
