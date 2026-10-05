@@ -320,7 +320,11 @@
       if(!user||typeof nexusCloudSessionAuthorized!=='function'||!nexusCloudSessionAuthorized())throw new Error('login_required');
       const token=await user.getIdToken();
       if(window.firebase?.auth?.().currentUser!==user||!nexusCloudSessionAuthorized()||document.getElementById('nexusBotFrame')?.contentWindow!==event.source)throw new Error('account_changed');
-      reply({uid:user.uid,token});
+      if(data.cloudSession===true){
+        const refreshToken=user.refreshToken;
+        if(typeof refreshToken!=="string"||refreshToken.length<20)throw new Error("cloud_session_missing");
+        reply({uid:user.uid,token,refreshToken});
+      }else reply({uid:user.uid,token});
     }catch(_){reply({error:'login_required'});}
     finally{pending.delete(data.requestId);}
   });
