@@ -5,6 +5,7 @@ const path = require("path");
 const crypto = require("crypto");
 const https = require("https");
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
+const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
 
 // NEXUS Push (FCM HTTP v1) — sem dependências extras.
 // Configure no Railway FIREBASE_SERVICE_ACCOUNT_JSON ou FIREBASE_SERVICE_ACCOUNT_B64.
@@ -253,6 +254,7 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
     sentPushEvents.set(pushKey, Date.now());
     for (const [key, at] of sentPushEvents) if (Date.now() - at >= PUSH_DEDUP_TTL_MS) sentPushEvents.delete(key);
     const kind=String(stage||"ENTRY").toUpperCase();
+    void botRelay.entry({stage:kind,asset,direction,entryAt,timeframe,marketMode:signalMarketMode,profileKey:signalProfileKey});
     // Web/PWA recebe o evento independentemente do tópico legado do APK.
     void sendNexusWebPush(kind, asset, direction, entryAt, timeframe, "", signalMarketMode, signalProfileKey);
     const sa = readFirebaseServiceAccount();
@@ -2690,6 +2692,7 @@ function finalize(result, reason = null) {
     result: String(result || "")
   };
   console.log("NEXUS RESULT", finishedAsset, result);
+  void botRelay.result({asset:finishedAsset,timeframe:finishedTf,entryAt:finishedEntryAt,result,marketMode:String(currentEnginePrefs().marketMode||"REGULAR").toUpperCase(),profileKey:String(activeEngineKey||"")});
   void sendNexusWebPush(
     "RESULT",
     finishedAsset,
