@@ -518,12 +518,20 @@ const MIN_PAYOUT = 80;
 
 // v3.20.40 — M5 mais seletivo e quarentena temporal por par após LOSS.
 // A ideia é reduzir entradas fracas sem alterar a cadência dinâmica do M5.
-const M5_MIN_SCORE_REGULAR = 80;
-const M5_MIN_EDGE_REGULAR = 20;
-const M5_MIN_SCORE_OTC = 84;
-const M5_MIN_EDGE_OTC = 24;
-const M5_MIN_TREND_STRENGTH = 0.08;
+const M5_MIN_SCORE_REGULAR = 82;
+const M5_MIN_EDGE_REGULAR = 22;
+const M5_MIN_SCORE_OTC = 86;
+const M5_MIN_EDGE_OTC = 26;
+const M5_MIN_TREND_STRENGTH = 0.10;
 const M5_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
+
+// Piso moderado para o caminho M1 temporizado, que antes aceitava qualquer score.
+// A flexibilização mantém um piso e nunca altera disponibilidade ou recuperação.
+const TIMED_DIRECT_SCORE_REGULAR = 80;
+const TIMED_DIRECT_SCORE_OTC = 84;
+const TIMED_DIRECT_EDGE_REGULAR = 20;
+const TIMED_DIRECT_EDGE_OTC = 24;
+const DIRECT_QUALITY_WAIT_MS = M15;
 
 // M1 é mais ruidoso: filtros um pouco mais rígidos que no antigo M5.
 const MIN_SCORE_REAL = 94;
@@ -2967,9 +2975,8 @@ function timedCandidate(asset, boundary) {
 }
 
 function sortTimedCandidates(a, b) {
-  // A análise não bloqueia a emissão. Ela apenas escolhe o melhor candidato
-  // disponível naquele slot de 3 minutos. Primeiro prioriza leitura mais limpa;
-  // se todos estiverem ruins, ainda assim escolhe o melhor deles.
+  // O ranking prioriza a leitura mais limpa sem eliminar candidatos.
+  // O piso de qualidade da nova entrada direta é aplicado depois, no slot.
   const aSafe = a.reversalBlocked === true ? 0 : 1;
   const bSafe = b.reversalBlocked === true ? 0 : 1;
   const aFresh = a.dataFresh === false ? 0 : 1;
@@ -2985,6 +2992,37 @@ function sortTimedCandidates(a, b) {
     (Number(b.edge) || 0) - (Number(a.edge) || 0) ||
     (Number(a.reversalRisk) || 0) - (Number(b.reversalRisk) || 0) ||
     (Number(b.payout) || 0) - (Number(a.payout) || 0);
+}
+
+function directQualityWaitSince(boundary, previous) {
+  const current = Number(boundary);
+  const saved = Number(previous);
+  return Number.isFinite(saved) && saved > 0 && saved <= current ? saved : current;
+}
+
+function timedDirectThresholds(isOtc, relaxed = false) {
+  return relaxed
+    ? { score: isOtc ? 78 : 74, edge: isOtc ? 20 : 16 }
+    : { score: isOtc ? TIMED_DIRECT_SCORE_OTC : TIMED_DIRECT_SCORE_REGULAR,
+        edge: isOtc ? TIMED_DIRECT_EDGE_OTC : TIMED_DIRECT_EDGE_REGULAR };
+}
+
+function selectTimedDirectCandidates(candidates, boundary, previousWaitSince, isOtc) {
+  const accepts = (o, limits) => o && ['CALL','PUT'].includes(o.direction) &&
+    o.dataFresh !== false && Number.isFinite(Number(o.confidence)) &&
+    Number.isFinite(Number(o.edge)) && Number(o.confidence) >= limits.score &&
+    Number(o.edge) >= limits.edge;
+  const strictLimits = timedDirectThresholds(isOtc);
+  const strict = candidates.filter(o => accepts(o, strictLimits));
+  if (strict.length) return { candidates: strict, limits: strictLimits, waitSince: 0, fallbackUsed: false };
+
+  const waitSince = directQualityWaitSince(boundary, previousWaitSince);
+  if (Number(boundary) - waitSince < DIRECT_QUALITY_WAIT_MS) {
+    return { candidates: [], limits: strictLimits, waitSince, fallbackUsed: false };
+  }
+  const limits = timedDirectThresholds(isOtc, true);
+  const fallback = candidates.filter(o => accepts(o, limits));
+  return { candidates: fallback, limits, waitSince, fallbackUsed: fallback.length > 0 };
 }
 
 function nextTimedEntryAt(boundary) {
@@ -3509,6 +3547,8 @@ function scan(boundary, { allowEntry = true } = {}) {
   resolveRecoveryTests();
   resolveOperation();
 
+  const previousQualityWaitSince = Number(latestScan?.qualityWaitSince) || 0;
+
   const assets = eligibleAssets();
   const allCandidates = assets
     .map(a => timedCandidate(a, boundary))
@@ -3555,6 +3595,7 @@ function scan(boundary, { allowEntry = true } = {}) {
     opportunities: analysisCandidates,
     minScore: 0,
     minEdge: 0,
+    qualityWaitSince: previousQualityWaitSince,
     reversalGuard: {
       enabled: REVERSAL_GUARD_ENABLED,
       blockScore: REVERSAL_GUARD_BLOCK_SCORE,
@@ -3687,24 +3728,33 @@ function scan(boundary, { allowEntry = true } = {}) {
     return;
   }
 
-  // v3.20.43 — INVERSÃO EXCLUSIVA DO M5.
-  // M1 permanece 100% inalterado. O M5 continua usando exatamente
-  // os mesmos filtros, score, par, timing, mercado e recuperação;
-  // somente a direção final do sinal M5 é invertida (CALL <-> PUT).
+  // Este piso é aplicado somente a uma nova entrada direta M1, depois dos
+  // gates de operação/slot. G1/G2 continuam seguindo sua sequência existente.
+  const quality = strategyTimeframe() === 'M1'
+    ? selectTimedDirectCandidates(selectable, boundary, previousQualityWaitSince,
+        currentEnginePrefs().marketMode === 'OTC')
+    : { candidates: selectable, limits: {score:0,edge:0}, waitSince:0, fallbackUsed:false };
+  scanState.minScore = quality.limits.score;
+  scanState.minEdge = quality.limits.edge;
+  scanState.qualityWaitSince = quality.waitSince;
+  scanState.qualityFallbackUsed = quality.fallbackUsed;
+  scanState.qualityCandidateCount = quality.candidates.length;
+
+  // Mantém a inversão exclusiva do M5 e a direção original do M1.
   const best = strategyTimeframe() === "M5"
-    ? directInverseCandidate(selectable[0])
-    : (selectable[0] || null);
+    ? directInverseCandidate(quality.candidates[0])
+    : (quality.candidates[0] || null);
   if (!best) {
     latestScan = {
       ...scanState,
       best: null,
-      signalRejectedReason: analysisCandidates.length ? "no_executable_candidate_in_selected_market" : "no_analysis_candidate"
+      signalRejectedReason: selectable.length ? "below_direct_quality_floor" :
+        analysisCandidates.length ? "no_executable_candidate_in_selected_market" : "no_analysis_candidate"
     };
     return;
   }
 
-  // Regra central mantida na v3.11: havendo ao menos um par disponível, o horário
-  // decide que haverá sinal. A análise apenas escolhe par e direção.
+  // Só reserva o slot depois que uma entrada com qualidade mínima é iniciada.
   const started = startDirect({ ...scanState, entryAt: scheduledEntryAt }, best);
   if (!started) {
     latestScan = {
@@ -3722,6 +3772,7 @@ function scan(boundary, { allowEntry = true } = {}) {
   latestScan = {
     ...scanState,
     signalAccepted: true,
+    qualityWaitSince: 0,
     best,
     selectionMode: strategyTimeframe()==="M5"?"M5_DYNAMIC_CYCLE_BEST_PAIR":"TIMED_3_MIN_BEST_PAIR",
     signalRejectedReason: null
@@ -3913,8 +3964,8 @@ function m5FreshCandidate(asset, boundary, options = {}) {
     // Fallback anti-silêncio: só entra depois de um ciclo inteiro sem novo DIRECT.
     // Continua exigindo confirmação M15, tendência, MACD, feed/mercado/payout e
     // um mínimo de força; apenas afrouxa a faixa de RSI e os limiares extremos.
-    const fallbackScore = confidence >= (isOtc ? 74 : 72);
-    const fallbackEdge = edge >= 10;
+    const fallbackScore = confidence >= (isOtc ? 76 : 74);
+    const fallbackEdge = edge >= 12;
     const fallbackTrend = trendStrength >= 0.04;
     if (!confirmOk || !volatilityOk || !trendAligned || !macdAligned ||
         !fallbackTrend || !fallbackScore || !fallbackEdge || oppositeCandle) return null;
@@ -4094,9 +4145,12 @@ function m5FreshScan(boundary) {
     .filter(o => !pairIsQuarantined(o.asset))
     .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
 
-  const silentFor = Number(lastSequenceEndAt) > 0 ? Number(scheduledEntryAt) - Number(lastSequenceEndAt) : 0;
+  // Também conta a espera quando o perfil ainda não concluiu a primeira operação.
+  const qualityWaitSince = opportunities.length ? 0 :
+    directQualityWaitSince(boundary, latestScan?.qualityWaitSince);
+  const silentFor = qualityWaitSince ? Number(boundary) - qualityWaitSince : 0;
   let fallbackUsed = false;
-  if (!opportunities.length && silentFor >= M15) {
+  if (!opportunities.length && silentFor >= DIRECT_QUALITY_WAIT_MS) {
     opportunities = liveAssets
       .map(asset => m5FreshCandidate(asset, boundary, {relaxed:true}))
       .filter(Boolean)
@@ -4122,6 +4176,8 @@ function m5FreshScan(boundary) {
     deadlineAt:scheduledEntryAt - 4000, expiryBars:1,
     monitored:liveAssets.length, opportunities:invertedOpportunities, best,
     signalAccepted:false,
+    qualityWaitSince,
+    qualityFallbackUsed:fallbackUsed,
     signalRejectedReason: best ? null : 'no_m5_fresh_candidate',
     selectionMode:fallbackUsed?'M5_FRESH_NATIVE_300_M15_FALLBACK':'M5_FRESH_NATIVE_300_M15'
   };
@@ -4140,7 +4196,7 @@ function m5FreshScan(boundary) {
     return;
   }
   lastTimedEntryAt = scheduledEntryAt;
-  latestScan = {...latestScan, signalAccepted:true, signalRejectedReason:null};
+  latestScan = {...latestScan, signalAccepted:true, signalRejectedReason:null, qualityWaitSince:0};
   saveState();
 }
 
@@ -5143,7 +5199,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
   res.json({
     ok:true,
     nexus:"online",
-    version:"3.27.7",
+    version:"3.27.8",
     iq:Boolean(connected),
     time:now(),
     engines:Object.fromEntries([...requestedEngineKeys()].map(key=>{
@@ -5152,7 +5208,9 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
       return [key,{...engineStatusForUser(tf,{timeframe:tf,marketMode}),
         monitored:Number(state?.latestScan?.monitored||0),
         candidates:Number(state?.latestScan?.candidateCount||0),
-        reason:state?.latestScan?.signalRejectedReason||null}];
+        reason:state?.latestScan?.signalRejectedReason||null,
+        qualityWaitSince:Number(state?.latestScan?.qualityWaitSince||0),
+        qualityFallbackUsed:Boolean(state?.latestScan?.qualityFallbackUsed)}];
     })),
     iqRawDiagnostics,
     diagnostics:{
@@ -6063,3 +6121,4 @@ app.listen(PORT, () => {
     scheduleReconnect();
   });
 });
+

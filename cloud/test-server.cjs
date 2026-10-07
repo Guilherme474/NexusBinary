@@ -548,3 +548,6 @@ assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecor
 
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
+require('./test-direct-quality.cjs');
+
+
