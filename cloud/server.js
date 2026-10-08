@@ -3537,7 +3537,7 @@ function repeatGuardAllows(candidate, boundary = now()) {
 
 function actualCandidateForRepeatGuard(candidate) {
   if (!candidate) return null;
-  return strategyTimeframe() === "M5" ? directInverseCandidate(candidate) : candidate;
+  return directInverseCandidate(candidate);
 }
 
 function scan(boundary, { allowEntry = true } = {}) {
@@ -3592,7 +3592,7 @@ function scan(boundary, { allowEntry = true } = {}) {
     regularMonitored,
     otcMonitored,
     candidateCount: analysisCandidates.length,
-    opportunities: analysisCandidates,
+    opportunities: analysisCandidates.map(directInverseCandidate).filter(Boolean),
     minScore: 0,
     minEdge: 0,
     qualityWaitSince: previousQualityWaitSince,
@@ -3608,7 +3608,7 @@ function scan(boundary, { allowEntry = true } = {}) {
     signalRejectedReason: null,
     analysisCandidateCount: analysisCandidates.length,
     executableCandidateCount: selectable.length,
-    best: selectable[0] || analysisCandidates[0] || null
+    best: directInverseCandidate(selectable[0] || analysisCandidates[0])
   };
 
   latestScan = scanState;
@@ -3740,10 +3740,9 @@ function scan(boundary, { allowEntry = true } = {}) {
   scanState.qualityFallbackUsed = quality.fallbackUsed;
   scanState.qualityCandidateCount = quality.candidates.length;
 
-  // Mantém a inversão exclusiva do M5 e a direção original do M1.
-  const best = strategyTimeframe() === "M5"
-    ? directInverseCandidate(quality.candidates[0])
-    : (quality.candidates[0] || null);
+  // M1 Mercado e OTC: filtros usam a análise original; publicação e execução
+  // usam a direção oposta. M5 mantém sua inversão existente.
+  const best = directInverseCandidate(quality.candidates[0]);
   if (!best) {
     latestScan = {
       ...scanState,
