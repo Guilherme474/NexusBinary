@@ -505,7 +505,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </section>
 <section class="view nexus-bot-view" id="nexusBot">
 <div class="nexus-bot-shell">
-<iframe id="nexusBotFrame" class="nexus-bot-frame" src="https://nexus-bot-production-6b40.up.railway.app/?v=20261005.bot-auth2" title="NEXUS BOT" loading="eager" allow="clipboard-read; clipboard-write"></iframe>
+<iframe id="nexusBotFrame" class="nexus-bot-frame" src="https://nexus-bot-production-6b40.up.railway.app/?v=20261007.theme-sync1" title="NEXUS BOT" loading="eager" allow="clipboard-read; clipboard-write"></iframe>
 </div>
 </section>
 <section class="view" id="settings">
@@ -587,11 +587,17 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <script id="nexus-theme-controls">
 (function(){
   var buttons=document.querySelectorAll('[data-nexus-theme]');
+  var botFrame=document.getElementById('nexusBotFrame');
+  var botOrigin=botFrame?new URL(botFrame.src,window.location.href).origin:null;
+  function syncBot(){if(botFrame&&botFrame.contentWindow)botFrame.contentWindow.postMessage({type:'NEXUS_THEME',theme:document.documentElement.dataset.theme},botOrigin);}
+  if(botFrame)botFrame.addEventListener('load',syncBot);
+  window.addEventListener('message',function(e){if(botFrame&&e.source===botFrame.contentWindow&&e.origin===botOrigin&&e.data&&e.data.type==='NEXUS_THEME_READY')syncBot();});
   function apply(theme){
     theme=theme==='light'?'light':'dark';
     document.documentElement.dataset.theme=theme;
     document.querySelector('meta[name="theme-color"]').content=theme==='light'?'#f0f2f5':'#05070d';
     buttons.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.nexusTheme===theme));});
+    syncBot();
   }
   buttons.forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.nexusTheme);try{localStorage.setItem('nexus.ui.theme',b.dataset.nexusTheme);}catch(e){}});});
   window.addEventListener('storage',function(e){if(e.key==='nexus.ui.theme')apply(e.newValue);});
@@ -600,6 +606,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </script>
 </body>
 </html>
+
 
 
 
