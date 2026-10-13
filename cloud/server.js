@@ -2416,9 +2416,10 @@ function directInverseCandidate(o) {
     // A execução direta usa o lado oposto, conforme a estratégia Direct Inverse.
     trend: o.trend === "Alta" ? "Contra alta" : o.trend === "Baixa" ? "Contra baixa" : "Contrária",
     confirm: "INVERSÃO DIRETA",
-    reversalGuard: null,
-    reversalRisk: 0,
-    reversalBlocked: false,
+    analysisDirection: o.direction,
+    analysisConfidence: o.confidence,
+    confidenceAppliesTo: "ORIGINAL_SETUP",
+    trendAligned: false,
     executionMode: "DIRECT_INVERSE"
   };
 }
@@ -3009,7 +3010,9 @@ function timedDirectThresholds(isOtc, relaxed = false) {
 
 function selectTimedDirectCandidates(candidates, boundary, previousWaitSince, isOtc) {
   const accepts = (o, limits) => o && ['CALL','PUT'].includes(o.direction) &&
-    o.dataFresh !== false && Number.isFinite(Number(o.confidence)) &&
+    o.dataFresh === true && o.regimeOk === true && o.volatilityOk === true &&
+    o.reversalBlocked !== true && o.reversalGuard?.blocked !== true &&
+    o.confidence != null && o.edge != null && Number.isFinite(Number(o.confidence)) &&
     Number.isFinite(Number(o.edge)) && Number(o.confidence) >= limits.score &&
     Number(o.edge) >= limits.edge;
   const strictLimits = timedDirectThresholds(isOtc);
@@ -3020,9 +3023,8 @@ function selectTimedDirectCandidates(candidates, boundary, previousWaitSince, is
   if (Number(boundary) - waitSince < DIRECT_QUALITY_WAIT_MS) {
     return { candidates: [], limits: strictLimits, waitSince, fallbackUsed: false };
   }
-  const limits = timedDirectThresholds(isOtc, true);
-  const fallback = candidates.filter(o => accepts(o, limits));
-  return { candidates: fallback, limits, waitSince, fallbackUsed: fallback.length > 0 };
+  // A lack of signals must not lower the acceptance floor.
+  return { candidates: [], limits: strictLimits, waitSince, fallbackUsed: false };
 }
 
 function nextTimedEntryAt(boundary) {
@@ -3133,7 +3135,10 @@ function scheduleRecoveryTests(boundary, entryAt) {
     const m = market[asset];
     if (!m || !marketUsable(asset)) continue;
 
-    const c = timedCandidate(asset, boundary);
+    const raw = timedCandidate(asset, boundary);
+    if (!raw) continue;
+    const quality = selectTimedDirectCandidates([raw], boundary, 0, Boolean(raw.isOtc));
+    const c = directInverseCandidate(quality.candidates[0]);
     if (!c) continue;
 
     state.pending = {

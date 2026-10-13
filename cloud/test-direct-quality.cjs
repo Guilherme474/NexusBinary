@@ -11,6 +11,26 @@ const context={assert,process:{env:{DATA_DIR:'/test'},on(){},exit(){}},__dirname
   require:n=>n==='express'?express:n==='ws'?WebSocket:n==='fs'?fakeFs:require(n)};
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'server.js'),'utf8'),context);
+
+vm.runInContext(`
+(()=>{
+ const strong={asset:'TEST-OTC',isOtc:true,direction:'CALL',confidence:95,edge:40,dataFresh:true,regimeOk:true,volatilityOk:true,reversalBlocked:false};
+ for(const patch of [{dataFresh:false},{regimeOk:false},{volatilityOk:false},{reversalBlocked:true},{reversalGuard:{blocked:true}},{confidence:null}]){
+  assert.equal(selectTimedDirectCandidates([{...strong,...patch}],1800001000000,1800000000000,true).candidates.length,0);
+ }
+ const inverse=directInverseCandidate({...strong,trendAligned:true,reversalRisk:3,reversalGuard:{riskScore:3}});
+ assert.equal(inverse.direction,'PUT');assert.equal(inverse.trendAligned,false);
+ assert.equal(inverse.reversalRisk,3);assert.equal(inverse.confidenceAppliesTo,'ORIGINAL_SETUP');
+ const saved={timedCandidate,marketUsable,saveState,pairRecovery,market,activeEngineTf};
+ try{
+  activeEngineTf='M1';pairRecovery={'TEST-OTC':{blocked:true}};market['TEST-OTC']={isOtc:true};
+  timedCandidate=()=>strong;marketUsable=()=>true;saveState=()=>{};
+  scheduleRecoveryTests(1800000000000,1800000060000);
+  assert.equal(pairRecovery['TEST-OTC'].pending.direction,'PUT','quarantine must test published side');
+ }finally{timedCandidate=saved.timedCandidate;marketUsable=saved.marketUsable;saveState=saved.saveState;pairRecovery=saved.pairRecovery;delete market['TEST-OTC'];activeEngineTf=saved.activeEngineTf;}
+})();
+`,context);
+
 vm.runInContext(`
 let clock=1800000000000;
 now=()=>clock;connected=true;
@@ -20,7 +40,7 @@ entryMarketAvailable=()=>true;
 scheduleRecoveryTests=()=>{};resolveRecoveryTests=()=>{};resolveOperation=()=>{};
 pairIsQuarantined=()=>false;
 const realM5Candidate=m5FreshCandidate;
-const makeCandidate=(asset,confidence=99,edge=40)=>({asset,isOtc:asset.endsWith('-OTC'),direction:'CALL',confidence,edge,qualityScore:150,price:1,rsi:60,payout:90,dataFresh:true});
+const makeCandidate=(asset,confidence=99,edge=40)=>({asset,isOtc:asset.endsWith('-OTC'),direction:'CALL',confidence,edge,qualityScore:150,price:1,rsi:60,payout:90,dataFresh:true,regimeOk:true,volatilityOk:true,reversalBlocked:false});
 function resetProfile(tf,mode){
   ensureProfileEngine({timeframe:tf,marketMode:mode});enterEngine(tf+':'+mode);
   operation=null;queuedDirect=null;latestScan=null;lastTimedEntryAt=0;lastSequenceEndAt=0;lastFinalizedAt=0;repeatGuard=null;pairRecovery={};history=[];
@@ -42,7 +62,7 @@ for(const mode of ['REGULAR','OTC']){
   const relaxed=timedDirectThresholds(otc,true);
   const moderate=makeCandidate(asset,relaxed.score,relaxed.edge);
   assert.equal(selectTimedDirectCandidates([moderate],clock+M15-1,clock,otc).candidates.length,0);
-  assert.equal(selectTimedDirectCandidates([moderate],clock+M15,clock,otc).fallbackUsed,true);
+  assert.equal(selectTimedDirectCandidates([moderate],clock+M15,clock,otc).candidates.length,0);
   assert.equal(selectTimedDirectCandidates([moderate,strong],clock+M15,clock,otc).fallbackUsed,false,'strong setup always wins over fallback');
   assert.equal(selectTimedDirectCandidates([moderate],clock,clock+M15,otc).candidates.length,0,'future wait marker resets');
 
@@ -63,7 +83,7 @@ for(const mode of ['REGULAR','OTC']){
   resetProfile('M1',mode);timedCandidate=a=>makeCandidate(a,relaxed.score,relaxed.edge);
   boundary=Math.ceil((clock+M1)/(3*M1))*(3*M1)-M1;clock=boundary;
   scan(clock);assert.equal(operation,null);
-  clock=boundary+M15;scan(clock);assert(operation,'M1 resumes after bounded quality wait');assert.equal(latestScan.qualityFallbackUsed,true);
+  clock=boundary+M15;scan(clock);assert.equal(operation,null,'M1 does not lower quality after waiting');assert.equal(latestScan.qualityFallbackUsed,false);
 
   resetProfile('M5',mode);
   m5FreshCandidate=(a,b,options={})=>options.relaxed?makeCandidate(a):null;
@@ -103,4 +123,4 @@ for(const mode of ['REGULAR','OTC']){
   assert.equal(realM5Candidate(asset,boundary+2*M5,{relaxed:true}),null,'stale M5 feed cannot use fallback');
 }
 `,context);
-console.log('PASS: real M1 slot rejection/resumption; M1/M5 bounded fallback including startup; strict preference; separate markets; no reserved rejected slot; no operation overlap; actual M5 scoring; stale/invalid/unavailable candidates stay blocked.');
+console.log('PASS: real M1 slot rejection/resumption; M1 fixed floor and M5 bounded fallback; strict preference; separate markets; no reserved rejected slot; no operation overlap; actual M5 scoring; stale/invalid/unavailable candidates stay blocked.');
