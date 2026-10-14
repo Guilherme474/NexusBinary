@@ -235,6 +235,41 @@ assert.equal(digitalProduct.listedNow,false,'authoritative empty catalogue remov
 clock+=MARKET_META_MAX_AGE_MS+1;
 assert.equal(productTradeabilityDiagnostic(availability).metaFresh,false,'actual age still expires');
 
+// Published DIRECT losses count even when the cycle is recovered at G1/G2.
+const realQuarantineCheck=pairIsQuarantined;
+for(const tf of ['M1','M5']) for(const mode of ['REGULAR','OTC']) {
+ resetProfile(tf,mode);
+ const asset=mode==='OTC'?'TEST-OTC':'TEST';
+ function row(i,directResult,cycleResult='WIN_G2'){
+   return {id:'published-'+tf+mode+i,asset,profileKey:activeEngineKey,timeframe:tf,market:mode,
+     result:cycleResult,status:'FINALIZED',direct:{timeframe:tf,entryAt:clock-(10-i)*M5,result:directResult}};
+ }
+ history=[row(1,'LOSS'),row(2,'WIN','WIN_DIRECT'),row(3,'LOSS'),row(4,'WIN','WIN_DIRECT')];
+ assert.equal(publishedDirectPerformance(asset).quarantine,false);
+ operation=buildDirectOperation({generatedAt:clock-M5,entryAt:clock-M5}, {...makeCandidate(asset),direction:'PUT'});
+ operation.direct.result='LOSS';
+ const before=operation;
+ assert.equal(pairRecovery[asset],undefined,'no quarantine interrupts an active sequence');
+ finalize('WIN_G2');
+ assert.equal(operation,null,'sequence finishes before block');
+ assert.equal(pairRecovery[asset].blocked,true,'recovered cycle must not hide repeated direct loss');
+ assert.equal(pairRecovery[asset].reason,'three_of_five_published_direct_losses');
+ assert.equal(pairRecovery[asset].publishedDirectPerformance.samples,5);
+ assert.equal(history.find(r=>r.id===before.id).result,'WIN_G2','actual cycle result remains unchanged');
+ assert.equal(pairRecovery[mode==='OTC'?'TEST':'TEST-OTC'],undefined,'other pair not blocked');
+ const otherMode=mode==='OTC'?'REGULAR':'OTC';
+ ensureProfileEngine({timeframe:tf,marketMode:otherMode});enterEngine(tf+':'+otherMode);
+ assert.equal(publishedDirectPerformance(asset).samples,0,'other market excluded');
+ enterEngine(tf+':'+mode);
+ history=[row(1,'LOSS'),row(2,'LOSS'),row(3,'LOSS')];
+ assert.equal(publishedDirectPerformance(asset).reason,'three_published_direct_losses');
+ history.push({...history[2]});assert.equal(publishedDirectPerformance(asset).samples,3,'duplicate id excluded');
+ history=[row(1,'LOSS'),row(2,'DRAW','DRAW'),row(3,'LOSS')];
+ assert.equal(publishedDirectPerformance(asset).quarantine,false,'draw is neither WIN nor consecutive LOSS');
+ history=[row(1,'LOSS'),row(2,'LOSS'),row(3,'LOSS')].map(r=>({...r,direct:{...r.direct,entryAt:clock-7*60*60*1000}}));
+ assert.equal(publishedDirectPerformance(asset).samples,0,'old regimes age out');
+}
+
 `,context);
 console.log('PASS: real M1 slot rejection/resumption; M1/M5 fixed floors and empirical gate; strict preference; separate markets; no reserved rejected slot; no operation overlap; actual M5 scoring; stale/invalid/unavailable candidates stay blocked.');
 

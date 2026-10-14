@@ -2746,6 +2746,30 @@ function qualityOutcome(op) {
   };
 }
 
+function publishedDirectPerformance(asset) {
+  // Published signal outcomes, never broker fills or recovered cycle WINs.
+  // Keep pair, timeframe and market isolated; DRAW breaks a loss streak.
+  const t=now(), tf=strategyTimeframe(), mode=currentEnginePrefs().marketMode;
+  const unique=new Map();
+  for(const row of history) {
+    const entry=Number(row?.direct?.entryAt);
+    if(row?.asset!==asset || row?.profileKey!==activeEngineKey ||
+       (row.timeframe || row.direct?.timeframe)!==tf || row.market!==mode ||
+       !['WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(row.result) ||
+       !['WIN','LOSS','DRAW'].includes(row.direct?.result) ||
+       !Number.isFinite(entry) || entry>t || entry<t-6*60*60*1000 || !row.id) continue;
+    unique.set(row.id,row);
+  }
+  const rows=[...unique.values()].sort((a,b)=>Number(a.direct.entryAt)-Number(b.direct.entryAt)).slice(-5);
+  const losses=rows.filter(r=>r.direct.result==='LOSS').length;
+  const lastThree=rows.slice(-3);
+  const repeated=lastThree.length===3 && lastThree.every(r=>r.direct.result==='LOSS');
+  const weakWindow=rows.length===5 && losses>=3;
+  return {basis:'PUBLISHED_SIGNALS_DIRECT',windowHours:6,samples:rows.length,losses,
+    quarantine:repeated||weakWindow,
+    reason:repeated?'three_published_direct_losses':weakWindow?'three_of_five_published_direct_losses':null};
+}
+
 function finalize(result, reason = null) {
   if (!operation) return;
   if (result === "DRAW") {
@@ -2795,6 +2819,14 @@ function finalize(result, reason = null) {
     String(activeEngineKey || "")
   );
   if (result === "LOSS") quarantinePair(finishedAsset, reason || "final_loss");
+  else if (operation.direct?.result === 'LOSS') {
+    const directPerformance=publishedDirectPerformance(finishedAsset);
+    if(directPerformance.quarantine) {
+      quarantinePair(finishedAsset,directPerformance.reason);
+      pairRecovery[finishedAsset].publishedDirectPerformance=directPerformance;
+      console.log('NEXUS_DIRECT_PERFORMANCE_BLOCK',JSON.stringify({profile:activeEngineKey,asset:finishedAsset,...directPerformance}));
+    }
+  }
 
   operation = null;
   lastG1PreviewAt = 0;
@@ -5311,6 +5343,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     nexus:"online",
     version:"3.27.8",
     availabilityDiagnosticsVersion:2,
+    publishedDirectGuard:{enabled:true,consecutiveLosses:3,lossesInLastFive:3,windowHours:6},
     m1Cadence:{mode:"QUALITY_DRIVEN",reevaluationMinutes:1,minimumEntrySpacingMinutes:3},
     pairValidation:{version:PAIR_VALIDATION_VERSION,mode:'TECHNICAL_WITH_PARALLEL_VALIDATION',policy:PAIR_VALIDATION_POLICY,
       storageOk:pairValidationStorageOk,profiles:Object.fromEntries(

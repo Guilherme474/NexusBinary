@@ -29,3 +29,7 @@ node cloud/test-repair.cjs
 ## Cadência M1 por qualidade
 
 O scanner reavalia cada minuto e agenda a entrada para a próxima vela M1 quando os filtros passam. Mantém pelo menos três minutos entre entradas diretas efetivamente publicadas, mas não fica preso a minutos múltiplos de três. Uma rejeição não reserva o próximo horário: se o minuto seis não passar e o minuto sete passar, o sinal pode ser para o minuto sete. Nenhuma sequência nova se sobrepõe a DIRECT/G1/G2 em andamento. M5 preserva seu ciclo nativo. A coleta prospectiva acompanha as novas fronteiras elegíveis, mantendo seu espaçamento por par.
+
+## Quarentena por perdas diretas publicadas
+
+Ao terminar uma sequência recuperada em G1/G2, o motor também verifica a entrada direta: três perdas diretas consecutivas ou três perdas entre as últimas cinco entradas do mesmo par/perfil, nas últimas seis horas, colocam esse par em quarentena. WIN no Gale não vira WIN direto. DRAW quebra a sequência de perdas, e duplicatas, resultados pendentes e outros perfis não entram na contagem. A sequência corrente termina normalmente e seus resultados não são alterados. Mantêm-se os critérios de retorno existentes: M1 exige três WINs diretos virtuais consecutivos; M5 espera 45 minutos, além dos demais filtros. Não há espera por 80 amostras nem pausa global. Esta é uma política reativa de contenção, não evidência de aumento de assertividade, e usa resultados dos sinais no feed do motor, não comprovantes de operações na corretora.
