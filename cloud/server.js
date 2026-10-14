@@ -3350,6 +3350,14 @@ function productTradeabilityDiagnostic(product, { coverRecovery = false, timefra
     out.reason = "missing_product";
     return out;
   }
+  const metaAge = now() - Number(product.metaUpdatedAt || 0);
+  out.metaFresh = Number.isFinite(metaAge) && metaAge >= 0 && metaAge <= MARKET_META_MAX_AGE_MS;
+  out.metaAgeMs = Number.isFinite(metaAge) ? metaAge : null;
+  out.payoutOk = out.payout !== null && out.payout >= MIN_PAYOUT;
+  out.scheduleOpen = scheduleWindowOpen({ schedule: product.schedule }, now());
+  out.availabilitySource = product.availabilitySource || null;
+  out.brokerEnabled = product.brokerEnabled ?? null;
+  out.brokerSuspended = product.brokerSuspended ?? null;
   if (!out.listedNow) {
     out.reason = "not_listed_now";
     return out;
@@ -3359,9 +3367,6 @@ function productTradeabilityDiagnostic(product, { coverRecovery = false, timefra
     return out;
   }
 
-  const metaAge = now() - Number(product.metaUpdatedAt || 0);
-  out.metaFresh = Number.isFinite(metaAge) && metaAge >= 0 && metaAge <= MARKET_META_MAX_AGE_MS;
-  out.metaAgeMs = Number.isFinite(metaAge) ? metaAge : null;
   if (!out.metaFresh) {
     out.reason = "metadata_stale";
     return out;
@@ -3510,6 +3515,10 @@ function marketDiagnosticsSnapshot(timeframe = "M1", marketMode = "REGULAR") {
           listedNow: p.listedNow,
           open: p.open,
           metaFresh: p.metaFresh,
+          metaAgeMs:p.metaAgeMs,
+          brokerEnabled:p.brokerEnabled,
+          brokerSuspended:p.brokerSuspended,
+          availabilitySource:p.availabilitySource,
           payout: p.payout,
           payoutOk: p.payoutOk,
           scheduleOpen: p.scheduleOpen,
@@ -4657,9 +4666,8 @@ function emitInitialization(msg) {
 
   if (!sources.length) return;
 
-  resetProductListing("binary-option");
-  resetProductListing("turbo-option");
-  resetProductListing("blitz-option");
+  // A partial snapshot must not erase products supplied by another catalogue.
+  for (const [instrumentType] of sources) resetProductListing(instrumentType);
 
   for (const [instrumentType, source] of sources) {
     for (const [idRaw, a] of Object.entries(source)) {
@@ -4673,7 +4681,7 @@ function emitInitialization(msg) {
       const product = ensureProductState(asset, instrumentType);
       if (!product) continue;
 
-      const enabled = a?.enabled !== false;
+      const enabled = a?.enabled !== false && a?.is_enabled !== false;
       const suspended = a?.is_suspended === true;
       const commission = a?.option?.profit?.commission;
       const payout = payoutFromCommission(commission);
@@ -4685,6 +4693,9 @@ function emitInitialization(msg) {
         listedNow:true,
         listedAt:now(),
         open:officiallyOpen,
+        brokerEnabled:enabled,
+        brokerSuspended:suspended,
+        availabilitySource:'initialization-data',
         schedule,
         metaUpdatedAt:now()
       });
@@ -4707,11 +4718,13 @@ function emitInitialization(msg) {
 
 function emitDigitalUnderlyings(msg) {
   recordIqRawDiagnostic("digital",msg,"nexus-digital-underlyings");
-  resetProductListing("digital-option");
   const rows = Array.isArray(msg?.underlying) ? msg.underlying
     : Array.isArray(msg?.underlyings) ? msg.underlyings
     : Array.isArray(msg?.data) ? msg.data
-    : [];
+    : null;
+  // An error or malformed response is not an authoritative empty catalogue.
+  if (!rows) return;
+  resetProductListing("digital-option");
 
   for (const row of rows) {
     const activeId = Number(row?.active_id ?? row?.activeId ?? row?.id);
@@ -4728,11 +4741,14 @@ function emitDigitalUnderlyings(msg) {
     const product = ensureProductState(asset,"digital-option");
     const schedule = Array.isArray(row?.schedule) ? row.schedule : [];
     const scheduleOpen = scheduleWindowOpen({schedule});
-    const enabled = row?.enabled !== false && row?.is_suspended !== true;
+    const enabled = row?.enabled !== false && row?.is_enabled !== false && row?.is_suspended !== true;
     Object.assign(product,{
       listedNow:true,
       listedAt:now(),
       open:enabled && (scheduleOpen === null ? true : scheduleOpen),
+      brokerEnabled:row?.enabled !== false && row?.is_enabled !== false,
+      brokerSuspended:row?.is_suspended === true,
+      availabilitySource:'digital-underlyings',
       schedule,
       metaUpdatedAt:now()
     });
@@ -5294,6 +5310,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     ok:true,
     nexus:"online",
     version:"3.27.8",
+    availabilityDiagnosticsVersion:2,
     m1Cadence:{mode:"QUALITY_DRIVEN",reevaluationMinutes:1,minimumEntrySpacingMinutes:3},
     pairValidation:{version:PAIR_VALIDATION_VERSION,mode:'TECHNICAL_WITH_PARALLEL_VALIDATION',policy:PAIR_VALIDATION_POLICY,
       storageOk:pairValidationStorageOk,profiles:Object.fromEntries(

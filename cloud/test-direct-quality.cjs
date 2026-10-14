@@ -209,6 +209,32 @@ for(const tf of ['M1','M5']) for(const mode of ['REGULAR','OTC']){
  assert(rs[0].createdAt<rs[0].entryAt);assert.equal(operation.id,'active');
 }
 
+// Availability refresh: false closure updates, accurate freshness and partial responses.
+const catalogue={name:'front.EURUSD-OTC',enabled:true,is_suspended:true,option:{profit:{commission:15}},schedule:[]};
+emitInitialization({turbo:{actives:{76:catalogue}}});
+let availability=market['EUR/USD-OTC'].products['turbo-option'];
+assert.equal(availability.open,false);
+let diagnostic=productTradeabilityDiagnostic(availability);
+assert.equal(diagnostic.metaFresh,true,'fresh broker closure is not stale metadata');
+assert.equal(diagnostic.brokerSuspended,true);
+assert.equal(diagnostic.payoutOk,true);
+clock+=20000;
+emitInitialization({turbo:{actives:{76:{...catalogue,is_suspended:false}}}});
+availability=market['EUR/USD-OTC'].products['turbo-option'];
+assert.equal(availability.open,true,'new authoritative snapshot reopens the asset');
+assert.equal(availability.metaUpdatedAt,clock);
+emitInitialization({binary:{actives:{}}});
+assert.equal(availability.listedNow,true,'partial binary snapshot cannot erase turbo');
+emitDigitalUnderlyings({underlying:[{active_id:76,is_enabled:false,schedule:[]}]});
+const digitalProduct=market['EUR/USD-OTC'].products['digital-option'];
+assert.equal(digitalProduct.open,false,'is_enabled=false must be honored');
+emitDigitalUnderlyings({error:'temporarily unavailable'});
+assert.equal(digitalProduct.listedNow,true,'error response must not reset valid catalogue');
+emitDigitalUnderlyings({underlying:[]});
+assert.equal(digitalProduct.listedNow,false,'authoritative empty catalogue removes product');
+clock+=MARKET_META_MAX_AGE_MS+1;
+assert.equal(productTradeabilityDiagnostic(availability).metaFresh,false,'actual age still expires');
+
 `,context);
 console.log('PASS: real M1 slot rejection/resumption; M1/M5 fixed floors and empirical gate; strict preference; separate markets; no reserved rejected slot; no operation overlap; actual M5 scoring; stale/invalid/unavailable candidates stay blocked.');
 
