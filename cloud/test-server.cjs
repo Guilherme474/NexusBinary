@@ -41,6 +41,12 @@ run(`
   let testTime=1800000000000;
   now=()=>testTime;
   connected=true;
+  // Existing operation invariants use genuinely qualified paper fixtures.
+  for(const tf of ['M1','M5']) for(const isOtc of [false,true]) for(let i=0;i<80;i++){
+    const entry=testTime-(80-i)*1200000;
+    pairValidation.schedule({asset:isOtc?'TEST-OTC':'TEST',timeframe:tf,isOtc,direction:'PUT',payout:90},entry,entry-30000);
+    pairValidation.settle(entry+(tf==='M5'?M5:M1),()=>({entry:1,exit:i%5?0.9:1.1}));
+  }
   sendNexusPush=async()=>false;
   sendNexusWebPush=async()=>false;
   marketIsFresh=()=>true;
@@ -549,5 +555,6 @@ assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecor
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
 require('./test-direct-quality.cjs');
+
 
 

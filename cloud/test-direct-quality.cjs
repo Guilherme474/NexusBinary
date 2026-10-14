@@ -62,6 +62,15 @@ scheduleRecoveryTests=()=>{};resolveRecoveryTests=()=>{};resolveOperation=()=>{}
 pairIsQuarantined=()=>false;
 const realM5Candidate=m5FreshCandidate;
 const makeCandidate=(asset,confidence=99,edge=40)=>({asset,isOtc:asset.endsWith('-OTC'),direction:'CALL',confidence,edge,qualityScore:150,price:1,rsi:60,payout:90,dataFresh:true,regimeOk:true,volatilityOk:true,reversalBlocked:false});
+function seedEvidence(tf,asset){
+  const candidate={...makeCandidate(asset),timeframe:tf,direction:'PUT'};
+  delete pairValidation.records[tf+':'+(candidate.isOtc?'OTC':'REGULAR')+':'+asset];
+  for(let i=0;i<80;i++){
+    const entry=clock-(80-i)*1200000;
+    pairValidation.schedule(candidate,entry,entry-30000);
+    pairValidation.settle(entry+(tf==='M5'?M5:M1),()=>({entry:1,exit:i%5?0.9:1.1}));
+  }
+}
 function resetProfile(tf,mode){
   ensureProfileEngine({timeframe:tf,marketMode:mode});enterEngine(tf+':'+mode);
   operation=null;queuedDirect=null;latestScan=null;lastTimedEntryAt=0;lastSequenceEndAt=0;lastFinalizedAt=0;repeatGuard=null;pairRecovery={};history=[];
@@ -97,6 +106,11 @@ for(const mode of ['REGULAR','OTC']){
   scan(boundary+M1,{allowEntry:false});assert.equal(latestScan.qualityWaitSince,marker,'passive refresh preserves wait');
   timedCandidate=a=>makeCandidate(a,limits.score,limits.edge);
   clock=boundary+3*M1;scan(clock);
+  assert.equal(operation,null,'good score alone cannot qualify a pair');
+  assert.equal(latestScan.signalRejectedReason,'pair_validation_blocked');
+  assert.equal(startDirect({entryAt:clock+M1,generatedAt:clock},makeCandidate(asset)),false,'central gate blocks direct bypass');
+  seedEvidence('M1',asset);
+  scan(clock);
   assert(operation,'next acceptable M1 slot starts normally');assert.equal(operation.asset,asset,'markets stay separate');
   assert.equal(latestScan.qualityWaitSince,0);
   const active=operation;clock+=3*M1;scan(clock);assert.equal(operation,active,'quality filter cannot replace active operation');
@@ -112,8 +126,13 @@ for(const mode of ['REGULAR','OTC']){
   m5FreshScan(clock);assert.equal(operation,null,'new M5 profile waits before fallback');assert.equal(lastTimedEntryAt,0);
   clock=boundary+M15-M5;m5FreshScan(clock);assert.equal(operation,null,'M5 fallback is not early');
   clock=boundary+M15;m5FreshScan(clock);
-  assert(operation,'M5 startup fallback works without a completed sequence');assert.equal(operation.asset,asset);
-  assert.equal(operation.direction,'PUT','existing M5 inversion is preserved');assert.equal(latestScan.qualityFallbackUsed,true);
+  assert.equal(operation,null,'waiting cannot enable relaxed M5 signals');
+  m5FreshCandidate=a=>makeCandidate(a);m5FreshScan(clock);
+  assert.equal(operation,null,'M5 also requires its own evidence');
+  assert.equal(latestScan.signalRejectedReason,'pair_validation_blocked');
+  seedEvidence('M5',asset);m5FreshScan(clock);
+  assert(operation,'qualified strict M5 candidate starts');assert.equal(operation.asset,asset);
+  assert.equal(operation.direction,'PUT','existing M5 inversion is preserved');assert.equal(latestScan.qualityFallbackUsed,false);
   assert.equal(latestScan.qualityWaitSince,0);
   const m5Active=operation;clock+=M5;m5FreshScan(clock);assert.equal(operation,m5Active,'M5 does not overlap operations');
 
@@ -143,6 +162,28 @@ for(const mode of ['REGULAR','OTC']){
   assert.equal(realM5Candidate(asset,boundary,{relaxed:true})?.confidence,78,'bounded fallback still needs a real scored setup');
   assert.equal(realM5Candidate(asset,boundary+2*M5,{relaxed:true}),null,'stale M5 feed cannot use fallback');
 }
+
+// Storage failure blocks publication even when the in-memory evidence qualifies.
+resetProfile('M1','REGULAR');seedEvidence('M1','TEST');
+assert.equal(pairValidationAllows(makeCandidate('TEST')),true);
+pairValidationStorageOk=false;
+assert.equal(pairValidationAllows(makeCandidate('TEST')),false);
+pairValidationStorageOk=true;
+// Paper collection runs independently of a live sequence and tests the inverse side.
+pairValidation.records=Object.create(null);
+timedCandidate=a=>makeCandidate(a);m5FreshCandidate=a=>makeCandidate(a);
+entryMarketAvailable=()=>true;
+for(const tf of ['M1','M5']) for(const mode of ['REGULAR','OTC']){
+ resetProfile(tf,mode);const asset=mode==='OTC'?'TEST-OTC':'TEST';
+ clock=Math.ceil((clock+M1)/(3*M1))*(3*M1)-M1;
+ operation={id:'active',status:'DIRECT'};
+ pairValidationTick();pairValidationTick();
+ const rs=pairValidation.records[tf+':'+mode+':'+asset];
+ assert.equal(rs.length,1,'no duplicate paper forecast per tick');
+ assert.equal(rs[0].direction,'PUT');assert.equal(rs[0].result,'PENDING');
+ assert(rs[0].createdAt<rs[0].entryAt);assert.equal(operation.id,'active');
+}
+
 `,context);
-console.log('PASS: real M1 slot rejection/resumption; M1 fixed floor and M5 bounded fallback; strict preference; separate markets; no reserved rejected slot; no operation overlap; actual M5 scoring; stale/invalid/unavailable candidates stay blocked.');
+console.log('PASS: real M1 slot rejection/resumption; M1/M5 fixed floors and empirical gate; strict preference; separate markets; no reserved rejected slot; no operation overlap; actual M5 scoring; stale/invalid/unavailable candidates stay blocked.');
 

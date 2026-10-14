@@ -1,0 +1,27 @@
+# Validação prospectiva dos pares
+
+Novas entradas diretas exigem evidência própria por ativo, M1/M5 e REGULAR/OTC, além dos filtros técnicos e de disponibilidade existentes. A direção simulada é a mesma direção invertida que seria publicada. O M5 não reduz seus filtros após um período sem sinais.
+
+A inicialização é fechada: histórico antigo de operações, Gale e três vitórias de quarentena não qualificam pares. Sem evidência, nenhum novo sinal direto é publicado. Sequências já publicadas continuam sendo reconciliadas normalmente.
+
+## Política v3
+
+- 80 observações prospectivas concluídas nos últimos sete dias, cobrindo pelo menos 24 horas. Espaçamento mínimo de 20 minutos por par para reduzir observações adjacentes; isso não prova independência estatística.
+- Primeiras 40 e últimas 40 observações precisam, separadamente, de pelo menos 70% de vitórias diretas. As últimas 20 também precisam de 70%.
+- Limite inferior Wilson de 95% nas últimas 40 acima da taxa de equilíbrio do payout atual; saldo simulado positivo em ambos os blocos usando os payouts registrados. Wilson é um filtro conservador, não uma probabilidade garantida: dependência temporal, seleção entre vários pares e mudanças de mercado limitam sua interpretação.
+- Três perdas diretas consecutivas, evidência sem atualização há mais de 24 horas ou resultados faltantes bloqueiam o par.
+- Empate não conta como vitória. Resultado pendente há mais de 30 segundos após o fechamento suspende a aprovação; sem preços confirmados após uma hora, fica UNKNOWN e bloqueia a janela até sair dela.
+
+As previsões são registradas antes da entrada e resolvidas apenas pelos candles exatos confirmados de referência e fechamento. Não há replay retrospectivo para preencher a amostra. A coleta continua durante quarentenas e sequências ativas, sem publicar sinais ou enviar ordens. Amostras são conservadas em `/app/data/pair-validation.json`, com gravação atômica. Falha na gravação bloqueia entradas. Uma mudança de versão da estratégia invalida a evidência anterior.
+
+Com espaçamento de 20 minutos, 80 amostras exigem no mínimo cerca de 27 horas, podendo levar muito mais quando poucos setups passam nos filtros. Não existe prazo para um par se qualificar, e alguns podem nunca passar. O relatório de cada candidato fica em `latestScan.pairValidation`; `/health` mostra versão, política e contagem de amostras por perfil. Cada operação nova registra o relatório de qualificação em `direct.qualityAudit.pairValidation`.
+
+Esses resultados usam o feed de candles do motor, não comprovantes de execução da Safirion ou de outra corretora. Não medem diferenças de cotação, latência, slippage ou payout executado. Os testes automatizados verificam as travas e o cálculo com dados sintéticos; não demonstram rentabilidade nem aumento de assertividade real. O corte cronológico é uma verificação prospectiva móvel, não um backtest independente de todo o processo de seleção.
+
+## Verificação
+
+```
+node --check cloud/server.js
+node cloud/test-pair-validation.cjs
+node cloud/test-repair.cjs
+```
