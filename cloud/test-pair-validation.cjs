@@ -40,3 +40,17 @@ p=new PairValidation();p.schedule(c,start,start-1);p.settle(start+60000,()=>({en
 assert.equal(p.records[keyFor(c)][0].result,'LOSS');
 assert.equal(p.records[keyFor(c)][0].direction,'PUT');
 console.log('PASS: prospective evidence, chronological holdout, isolation, payout margin, stale/missing results, recent loss blocks, persistence/version invalidation, no duplicate/hindsight/Gale credit');
+
+const warming=new PairValidation();
+assert.equal(warming.entryDecision(c,at).entryAllowed,true);
+assert.equal(warming.entryDecision(c,at).qualified,false);
+assert.equal(evidence(i=>i<77).entryDecision(c,at).entryAllowed,false);
+assert.equal(evidence(i=>i<60 || i%2===0).entryDecision(c,at).entryAllowed,false);
+assert.equal(evidence().entryDecision(c,at).qualified,true);
+for(let i=0;i<3;i++){
+ const entry=start+i*POLICY.sampleSpacingMs;
+ warming.schedule(c,entry,entry-1);warming.settle(entry+60000,()=>({entry:1,exit:2}));
+}
+assert.equal(warming.entryDecision(c,start+3*POLICY.sampleSpacingMs).entryAllowed,false);
+assert.equal(warming.entryDecision({...c,isOtc:true},at).entryAllowed,true);
+console.log('PASS: warmup permits technical signals without claiming qualification; observed losses block only the affected pair/profile');

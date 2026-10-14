@@ -443,14 +443,14 @@ function savePairValidation() {
     pairValidationStorageOk = true;
   } catch (err) {
     pairValidationStorageOk = false;
-    console.error('NEXUS PAIR VALIDATION save; new signals blocked:', err.message);
+    console.error('NEXUS PAIR VALIDATION save; evidence unavailable:', err.message);
   }
 }
 function pairValidationReport(o) {
-  const report = pairValidation.assess({...o, timeframe:strategyTimeframe()}, now());
-  return pairValidationStorageOk ? report : {...report, qualified:false, reason:'evidence_storage_unavailable'};
+  const report = pairValidation.entryDecision({...o, timeframe:strategyTimeframe()}, now());
+  return pairValidationStorageOk ? report : {...report, qualified:false, storageWarning:'evidence_storage_unavailable'};
 }
-function pairValidationAllows(o) { return pairValidationReport(o).qualified; }
+function pairValidationAllows(o) { return pairValidationReport(o).entryAllowed; }
 function pairValidationTick() {
   // Runs even during an active sequence or quarantine. Never sends a signal/order.
   const t=now(), tf=strategyTimeframe(), duration=tf==='M5'?M5:M1;
@@ -5289,7 +5289,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     ok:true,
     nexus:"online",
     version:"3.27.8",
-    pairValidation:{version:PAIR_VALIDATION_VERSION,policy:PAIR_VALIDATION_POLICY,
+    pairValidation:{version:PAIR_VALIDATION_VERSION,mode:'TECHNICAL_WITH_PARALLEL_VALIDATION',policy:PAIR_VALIDATION_POLICY,
       storageOk:pairValidationStorageOk,profiles:Object.fromEntries(
         ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC'].map(profile=>{
           const entries=Object.entries(pairValidation.records).filter(([key])=>key.startsWith(profile+':'));

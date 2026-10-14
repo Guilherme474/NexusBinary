@@ -32,6 +32,21 @@ class PairValidation {
     }
   }
   snapshot() { return {version:VERSION, records:this.records}; }
+  entryDecision(candidate, t) {
+    const report=this.assess(candidate,t);
+    const rows=(this.records[keyFor(candidate)] || []).filter(s=>
+      s.expiryAt<=t && s.expiryAt>=t-POLICY.windowMs && s.result!=='PENDING');
+    const recent=rows.slice(-POLICY.recentCount);
+    let entryAllowed=report.qualified || ['insufficient_evidence','insufficient_time_span','stale_evidence'].includes(report.reason);
+    let entryReason=report.qualified?'qualified_paper_evidence':entryAllowed?'technical_filters_while_validating':report.reason;
+    // Poor observed performance blocks this pair even before 80 observations.
+    if(rows.length>=3 && rows.slice(-3).every(s=>s.result==='LOSS')) {
+      entryAllowed=false;entryReason='consecutive_direct_losses';
+    } else if(recent.length===POLICY.recentCount && recent.filter(s=>s.result==='WIN').length/recent.length<POLICY.minRate) {
+      entryAllowed=false;entryReason='weak_recent_direct_results';
+    }
+    return {...report,mode:'TECHNICAL_WITH_PARALLEL_VALIDATION',entryAllowed,entryReason};
+  }
   schedule(candidate, entryAt, createdAt) {
     const s={asset:candidate.asset,timeframe:candidate.timeframe,isOtc:candidate.isOtc,
       direction:candidate.direction,payout:candidate.payout,createdAt,entryAt,

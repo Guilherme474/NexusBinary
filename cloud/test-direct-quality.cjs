@@ -106,9 +106,9 @@ for(const mode of ['REGULAR','OTC']){
   scan(boundary+M1,{allowEntry:false});assert.equal(latestScan.qualityWaitSince,marker,'passive refresh preserves wait');
   timedCandidate=a=>makeCandidate(a,limits.score,limits.edge);
   clock=boundary+3*M1;scan(clock);
-  assert.equal(operation,null,'good score alone cannot qualify a pair');
-  assert.equal(latestScan.signalRejectedReason,'pair_validation_blocked');
-  assert.equal(startDirect({entryAt:clock+M1,generatedAt:clock},makeCandidate(asset)),false,'central gate blocks direct bypass');
+  assert(operation,'strict technical M1 signal starts during evidence warmup');
+  assert.equal(operation.direct.qualityAudit.pairValidation.qualified,false);
+  assert.equal(operation.direct.qualityAudit.pairValidation.entryAllowed,true);
   seedEvidence('M1',asset);
   scan(clock);
   assert(operation,'next acceptable M1 slot starts normally');assert.equal(operation.asset,asset,'markets stay separate');
@@ -128,8 +128,8 @@ for(const mode of ['REGULAR','OTC']){
   clock=boundary+M15;m5FreshScan(clock);
   assert.equal(operation,null,'waiting cannot enable relaxed M5 signals');
   m5FreshCandidate=a=>makeCandidate(a);m5FreshScan(clock);
-  assert.equal(operation,null,'M5 also requires its own evidence');
-  assert.equal(latestScan.signalRejectedReason,'pair_validation_blocked');
+  assert(operation,'strict M5 signal starts during evidence warmup');
+  assert.equal(operation.direct.qualityAudit.pairValidation.qualified,false);
   seedEvidence('M5',asset);m5FreshScan(clock);
   assert(operation,'qualified strict M5 candidate starts');assert.equal(operation.asset,asset);
   assert.equal(operation.direction,'PUT','existing M5 inversion is preserved');assert.equal(latestScan.qualityFallbackUsed,false);
@@ -163,12 +163,19 @@ for(const mode of ['REGULAR','OTC']){
   assert.equal(realM5Candidate(asset,boundary+2*M5,{relaxed:true}),null,'stale M5 feed cannot use fallback');
 }
 
-// Storage failure blocks publication even when the in-memory evidence qualifies.
+// Evidence storage failure does not stop technical signals across all pairs.
 resetProfile('M1','REGULAR');seedEvidence('M1','TEST');
 assert.equal(pairValidationAllows(makeCandidate('TEST')),true);
 pairValidationStorageOk=false;
-assert.equal(pairValidationAllows(makeCandidate('TEST')),false);
+assert.equal(pairValidationAllows(makeCandidate('TEST')),true);
+assert.equal(pairValidationReport(makeCandidate('TEST')).qualified,false);
 pairValidationStorageOk=true;
+// Known poor evidence still blocks both central entry paths and preserves profile isolation.
+const candidateForBlock={...makeCandidate('TEST'),timeframe:'M1',direction:'PUT'};
+pairValidation.records['M1:REGULAR:TEST'].slice(-3).forEach(row=>row.result='LOSS');
+assert.equal(pairValidationAllows(candidateForBlock),false);
+assert.equal(startDirect({entryAt:clock+M1,generatedAt:clock},candidateForBlock),false);
+assert.equal(operation,null);
 // Paper collection runs independently of a live sequence and tests the inverse side.
 pairValidation.records=Object.create(null);
 timedCandidate=a=>makeCandidate(a);m5FreshCandidate=a=>makeCandidate(a);
