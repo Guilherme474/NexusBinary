@@ -1403,6 +1403,7 @@ function enterEngine(tf) {
   lastTimedEntryAt = Number(e.lastTimedEntryAt) || 0;
   lastOperationHistoryRequestAt = Number(e.lastOperationHistoryRequestAt) || 0;
   pairRecovery = e.pairRecovery && typeof e.pairRecovery === "object" ? e.pairRecovery : {};
+  migratePairRecoveryQuality(pairRecovery, activeEngineTf);
   lastFinalizedAt = Number(e.lastFinalizedAt) || 0;
   lastSequenceEndAt = Number(e.lastSequenceEndAt) || 0;
   repeatGuard = e.repeatGuard && typeof e.repeatGuard === "object" ? e.repeatGuard : null;
@@ -2536,6 +2537,19 @@ function buildDirectOperation(scan, o) {
       momentum: o.momentum,
       confirm: o.confirm,
       reversalGuard: o.reversalGuard || null,
+      qualityAudit: {
+        version: 2,
+        analysisDirection: o.analysisDirection || o.direction,
+        executionDirection: o.direction,
+        score: o.analysisConfidence ?? o.confidence,
+        scoreMeaning: 'SETUP_POINTS_NOT_WIN_PROBABILITY',
+        edge: o.edge,
+        regimeOk: o.regimeOk === true,
+        volatilityOk: o.volatilityOk === true,
+        dataFresh: o.dataFresh === true,
+        reversalRisk: o.reversalRisk ?? null,
+        fallbackUsed: scan.qualityFallbackUsed === true
+      },
       isOtc: Boolean(o.isOtc),
       generatedAt: scan.generatedAt,
       entryAt: scan.entryAt,
@@ -2665,6 +2679,21 @@ function startG2(scan, o, decisionMeta = {}) {
   console.log("NEXUS G2", operation.asset, selectedDirection, new Date(g2EntryAt).toISOString());
 }
 
+function qualityOutcome(op) {
+  const d = op.direct || {};
+  const settled = ['WIN','LOSS','DRAW'].includes(d.result);
+  const opposite = settled ? (d.result === 'WIN' ? 'LOSS' : d.result === 'LOSS' ? 'WIN' : 'DRAW') : null;
+  return {
+    id: op.id, timeframe: d.timeframe, market: op.market, asset: op.asset,
+    entryAt: d.entryAt, direction: d.direction,
+    directResult: settled ? d.result : null,
+    oppositeDirectResult: opposite,
+    comparison: 'SAME_PRICES_SAME_ENTRY_NOT_AN_EXECUTED_ORDER',
+    cycleResult: op.finalResult,
+    quality: d.qualityAudit || null
+  };
+}
+
 function finalize(result, reason = null) {
   if (!operation) return;
   if (result === "DRAW") {
@@ -2701,6 +2730,7 @@ function finalize(result, reason = null) {
     result: String(result || "")
   };
   console.log("NEXUS RESULT", finishedAsset, result);
+  console.log('NEXUS_QUALITY_RESULT', JSON.stringify(qualityOutcome(operation)));
   void botRelay.result({asset:finishedAsset,timeframe:finishedTf,entryAt:finishedEntryAt,result,marketMode:String(currentEnginePrefs().marketMode||"REGULAR").toUpperCase(),profileKey:String(activeEngineKey||"")});
   void sendNexusWebPush(
     "RESULT",
@@ -2888,6 +2918,22 @@ function resolveOperation() {
 }
 
 
+function migratePairRecoveryQuality(states, timeframe) {
+  if (timeframe !== "M1") return false;
+  let changed = false;
+  for (const state of Object.values(states || {})) {
+    if (!state?.blocked || state.qualityVersion === 2) continue;
+    // Old virtual wins used the opposite strategy. Keep the quarantine,
+    // but restart only its virtual evidence; never touch actual operations.
+    state.winStreak = 0;
+    state.pending = null;
+    state.lastVirtualResult = null;
+    state.qualityVersion = 2;
+    changed = true;
+  }
+  return changed;
+}
+
 function pairIsQuarantined(asset) {
   const state = pairRecovery?.[asset];
   if (!state?.blocked) return false;
@@ -2922,6 +2968,7 @@ function quarantinePair(asset, reason = "loss") {
 
   pairRecovery[asset] = {
     blocked: true,
+    qualityVersion: 2,
     timeframe: isM5 ? "M5" : "M1",
     since,
     blockedUntil: isM5 ? since + M5_LOSS_COOLDOWN_MS : 0,
@@ -2964,9 +3011,8 @@ function candidateDirectionFallback(asset, boundary) {
 function timedCandidate(asset, boundary) {
   const raw = scoreAsset(asset, boundary);
   if (!raw) return null;
-  const direction = ["CALL", "PUT"].includes(String(raw.direction || "").toUpperCase())
-    ? String(raw.direction).toUpperCase()
-    : candidateDirectionFallback(asset, boundary);
+  const direction = String(raw.direction || "").toUpperCase();
+  if (!["CALL", "PUT"].includes(direction)) return null;
   return {
     ...raw,
     direction,
@@ -3100,18 +3146,8 @@ function resolveRecoveryTests() {
         continue;
       }
 
-      if (direct === "LOSS" && config.mg1) {
-        state.pending = {
-          stage: "MG1",
-          direction: test.direction,
-          entryAt: Number(test.entryAt) + M1,
-          expiryAt: Number(test.entryAt) + 2 * M1,
-          parentEntryAt: test.entryAt
-        };
-        saveState();
-        continue;
-      }
-
+      // Re-admission measures direct entries. A virtual Gale must not hide
+      // the direct loss when the goal is to improve first-entry quality.
       finishRecoveryVirtualSignal(asset, direct === "DRAW" ? "DRAW" : "LOSS");
       continue;
     }
@@ -6125,4 +6161,5 @@ app.listen(PORT, () => {
     scheduleReconnect();
   });
 });
+
 

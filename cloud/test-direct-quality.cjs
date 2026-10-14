@@ -14,6 +14,27 @@ vm.runInContext(fs.readFileSync(path.join(__dirname,'server.js'),'utf8'),context
 
 vm.runInContext(`
 (()=>{
+ const old={A:{blocked:true,winStreak:2,pending:{direction:'CALL'},lastTestEntryAt:123}};
+ assert.equal(migratePairRecoveryQuality(old,'M1'),true);
+ assert.equal(old.A.blocked,true);assert.equal(old.A.winStreak,0);assert.equal(old.A.pending,null);
+ assert.equal(old.A.lastTestEntryAt,123);
+ old.A.winStreak=1;assert.equal(migratePairRecoveryQuality(old,'M1'),false);assert.equal(old.A.winStreak,1);
+ const m5={A:{blocked:true,winStreak:2,pending:{direction:'CALL'}}};
+ assert.equal(migratePairRecoveryQuality(m5,'M5'),false);assert.equal(m5.A.winStreak,2);
+ for(const [direct,opposite] of [['WIN','LOSS'],['LOSS','WIN'],['DRAW','DRAW'],['PENDING',null]]){
+   const report=qualityOutcome({id:'paper',market:'OTC',direct:{result:direct,timeframe:'M1'},finalResult:'WIN_G1'});
+   assert.equal(report.oppositeDirectResult,opposite);assert.equal(report.cycleResult,'WIN_G1');
+ }
+ const scoreBefore=scoreAsset;
+ try{scoreAsset=()=>({direction:'WAIT'});assert.equal(timedCandidate('TEST',1800000000000),null);}
+ finally{scoreAsset=scoreBefore;}
+ const recoveryBefore={pairRecovery,virtualResultForEntry,saveState};
+ try{
+   pairRecovery={T:{blocked:true,qualityVersion:2,winStreak:2,pending:{stage:'DIRECT',direction:'PUT',entryAt:1}}};
+   virtualResultForEntry=()=> 'LOSS';saveState=()=>{};
+   resolveRecoveryTests();
+   assert.equal(pairRecovery.T.winStreak,0);assert.equal(pairRecovery.T.pending,null,'a virtual Gale cannot qualify a weak direct entry');
+ }finally{pairRecovery=recoveryBefore.pairRecovery;virtualResultForEntry=recoveryBefore.virtualResultForEntry;saveState=recoveryBefore.saveState;}
  const strong={asset:'TEST-OTC',isOtc:true,direction:'CALL',confidence:95,edge:40,dataFresh:true,regimeOk:true,volatilityOk:true,reversalBlocked:false};
  for(const patch of [{dataFresh:false},{regimeOk:false},{volatilityOk:false},{reversalBlocked:true},{reversalGuard:{blocked:true}},{confidence:null}]){
   assert.equal(selectTimedDirectCandidates([{...strong,...patch}],1800001000000,1800000000000,true).candidates.length,0);
@@ -124,3 +145,4 @@ for(const mode of ['REGULAR','OTC']){
 }
 `,context);
 console.log('PASS: real M1 slot rejection/resumption; M1 fixed floor and M5 bounded fallback; strict preference; separate markets; no reserved rejected slot; no operation overlap; actual M5 scoring; stale/invalid/unavailable candidates stay blocked.');
+
