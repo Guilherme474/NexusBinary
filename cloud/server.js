@@ -3,6 +3,7 @@ const WebSocket = require("ws");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { PairValidation, POLICY: PAIR_VALIDATION_POLICY, VERSION: PAIR_VALIDATION_VERSION } = require("./pair-validation");
 const https = require("https");
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
@@ -426,6 +427,54 @@ const API_KEY = String(process.env.NEXUS_API_KEY || "").trim();
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const STATE_FILE = path.join(DATA_DIR, "nexus-state.json");
 const HISTORY_DIR = path.join(DATA_DIR, "history-daily");
+const PAIR_VALIDATION_FILE = path.join(DATA_DIR, "pair-validation.json");
+let pairValidationRaw = null;
+try {
+  if (fs.existsSync(PAIR_VALIDATION_FILE)) pairValidationRaw = JSON.parse(fs.readFileSync(PAIR_VALIDATION_FILE, "utf8"));
+} catch (err) { console.error("NEXUS PAIR VALIDATION load; new signals fail closed:", err.message); }
+const pairValidation = new PairValidation(pairValidationRaw);
+let pairValidationStorageOk = true;
+const pairValidationBoundaries = Object.create(null);
+function savePairValidation() {
+  try {
+    const tmp = PAIR_VALIDATION_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(pairValidation.snapshot()));
+    fs.renameSync(tmp, PAIR_VALIDATION_FILE);
+    pairValidationStorageOk = true;
+  } catch (err) {
+    pairValidationStorageOk = false;
+    console.error('NEXUS PAIR VALIDATION save; new signals blocked:', err.message);
+  }
+}
+function pairValidationReport(o) {
+  const report = pairValidation.assess({...o, timeframe:strategyTimeframe()}, now());
+  return pairValidationStorageOk ? report : {...report, qualified:false, reason:'evidence_storage_unavailable'};
+}
+function pairValidationAllows(o) { return pairValidationReport(o).qualified; }
+function pairValidationTick() {
+  // Runs even during an active sequence or quarantine. Never sends a signal/order.
+  const t=now(), tf=strategyTimeframe(), duration=tf==='M5'?M5:M1;
+  let changed=pairValidation.settle(t, confirmedStagePrices);
+  const boundary=Math.floor(t/duration)*duration;
+  const profile=tf+':'+currentEnginePrefs().marketMode;
+  const entryAt=boundary+duration;
+  if(pairValidationBoundaries[profile]!==boundary && t<entryAt-4000) {
+    // A boundary gets one prospective observation pass, never a hindsight replay.
+    pairValidationBoundaries[profile]=boundary;
+    if(tf==='M5' || entryAt%(3*M1)===0) {
+      let candidates=[...new Set(ACTIVES.values())]
+        .map(asset=>tf==='M5'?m5FreshCandidate(asset,boundary):timedCandidate(asset,boundary))
+        .filter(Boolean).filter(executionMarketAllowed).filter(entryMarketAvailable);
+      if(tf==='M1') candidates=selectTimedDirectCandidates(candidates,boundary,0,currentEnginePrefs().marketMode==='OTC').candidates;
+      for(const raw of candidates) {
+        const candidate=directInverseCandidate(raw);
+        if(candidate) changed=pairValidation.schedule({...candidate,timeframe:tf},entryAt,t)||changed;
+      }
+    }
+  }
+  if(changed || !pairValidationStorageOk) savePairValidation();
+}
+
 const WEB_PUSH_TOKENS_FILE = path.join(DATA_DIR, "nexus-web-push-tokens.json");
 const WEB_PUSH_VAPID_KEY = String(process.env.NEXUS_WEB_VAPID_KEY || "").trim();
 let webPushTokens = {};
@@ -2538,7 +2587,8 @@ function buildDirectOperation(scan, o) {
       confirm: o.confirm,
       reversalGuard: o.reversalGuard || null,
       qualityAudit: {
-        version: 2,
+        version: 3,
+        pairValidation: pairValidationReport(o),
         analysisDirection: o.analysisDirection || o.direction,
         executionDirection: o.direction,
         score: o.analysisConfidence ?? o.confidence,
@@ -2571,6 +2621,7 @@ function startDirect(scan, o) {
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
+  if (!pairValidationAllows(o)) return false;
   if (!repeatGuardAllows(o, Number(scan.generatedAt || now()))) return false;
 
   const expectedId = operationId(scan.entryAt);
@@ -2590,6 +2641,7 @@ function queueNextDirect(scan, o) {
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
+  if (!pairValidationAllows(o)) return false;
   if (!repeatGuardAllows(o, Number(scan.generatedAt || now()))) return false;
   if (strategyTimeframe() !== "M5") return false;
   const id = operationId(scan.entryAt);
@@ -3633,7 +3685,7 @@ function scan(boundary, { allowEntry = true } = {}) {
     regularMonitored,
     otcMonitored,
     candidateCount: analysisCandidates.length,
-    opportunities: analysisCandidates.map(directInverseCandidate).filter(Boolean),
+    opportunities: analysisCandidates.filter(pairValidationAllows).map(directInverseCandidate).filter(Boolean),
     minScore: 0,
     minEdge: 0,
     qualityWaitSince: previousQualityWaitSince,
@@ -3649,7 +3701,7 @@ function scan(boundary, { allowEntry = true } = {}) {
     signalRejectedReason: null,
     analysisCandidateCount: analysisCandidates.length,
     executableCandidateCount: selectable.length,
-    best: directInverseCandidate(selectable[0] || analysisCandidates[0])
+    best: directInverseCandidate(selectable.find(pairValidationAllows))
   };
 
   latestScan = scanState;
@@ -3783,12 +3835,15 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   // M1 Mercado e OTC: filtros usam a análise original; publicação e execução
   // usam a direção oposta. M5 mantém sua inversão existente.
-  const best = directInverseCandidate(quality.candidates[0]);
+  const validated = quality.candidates.filter(pairValidationAllows);
+  scanState.pairValidation = quality.candidates.map(o=>({asset:o.asset,...pairValidationReport(o)}));
+  scanState.opportunities = validated.map(directInverseCandidate).filter(Boolean);
+  const best = directInverseCandidate(validated[0]);
   if (!best) {
     latestScan = {
       ...scanState,
       best: null,
-      signalRejectedReason: selectable.length ? "below_direct_quality_floor" :
+      signalRejectedReason: quality.candidates.length ? "pair_validation_blocked" : selectable.length ? "below_direct_quality_floor" :
         analysisCandidates.length ? "no_executable_candidate_in_selected_market" : "no_analysis_candidate"
     };
     return;
@@ -4188,18 +4243,8 @@ function m5FreshScan(boundary) {
   // Também conta a espera quando o perfil ainda não concluiu a primeira operação.
   const qualityWaitSince = opportunities.length ? 0 :
     directQualityWaitSince(boundary, latestScan?.qualityWaitSince);
-  const silentFor = qualityWaitSince ? Number(boundary) - qualityWaitSince : 0;
-  let fallbackUsed = false;
-  if (!opportunities.length && silentFor >= DIRECT_QUALITY_WAIT_MS) {
-    opportunities = liveAssets
-      .map(asset => m5FreshCandidate(asset, boundary, {relaxed:true}))
-      .filter(Boolean)
-      .filter(executionMarketAllowed)
-      .filter(entryMarketAvailable)
-      .filter(o => !pairIsQuarantined(o.asset))
-      .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
-    fallbackUsed = opportunities.length > 0;
-  }
+  const fallbackUsed = false;
+  // No timeout-based downgrade: only the strict sampled strategy is eligible.
 
   // v3.20.43 — inversão EXCLUSIVA do M5.
   // A seleção continua sendo feita com a análise original, mas a direção
@@ -4208,7 +4253,8 @@ function m5FreshScan(boundary) {
   const invertedOpportunities = opportunities
     .map(directInverseCandidate)
     .filter(Boolean)
-    .filter(o => repeatGuardAllows(o, boundary));
+    .filter(o => repeatGuardAllows(o, boundary))
+    .filter(pairValidationAllows);
   const best = invertedOpportunities[0] || null;
   latestScan = {
     event:'scan', scannerId:'NEXUS-CLOUD-v3.20.45-M5-INVERSE', timeframe:'M5',
@@ -4218,7 +4264,8 @@ function m5FreshScan(boundary) {
     signalAccepted:false,
     qualityWaitSince,
     qualityFallbackUsed:fallbackUsed,
-    signalRejectedReason: best ? null : 'no_m5_fresh_candidate',
+    pairValidation:opportunities.map(o=>({asset:o.asset,...pairValidationReport(o)})),
+    signalRejectedReason: best ? null : opportunities.length ? 'pair_validation_blocked' : 'no_m5_fresh_candidate',
     selectionMode:fallbackUsed?'M5_FRESH_NATIVE_300_M15_FALLBACK':'M5_FRESH_NATIVE_300_M15'
   };
 
@@ -4242,6 +4289,7 @@ function m5FreshScan(boundary) {
 
 function m5FreshTick() {
   if (!connected) return;
+  pairValidationTick();
   restorePendingOperationForActiveProfile();
   // v3.20.40: limpa operação M5 já encerrada que tenha sobrevivido no estado.
   if (String(operation?.status || "").toUpperCase() === "FINALIZED") {
@@ -4283,6 +4331,7 @@ function m5FreshTick() {
 
 function scanEngineTick() {
   if (!connected) return;
+  pairValidationTick();
 
   restorePendingOperationForActiveProfile();
   updateG1Preview();
@@ -5240,6 +5289,13 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     ok:true,
     nexus:"online",
     version:"3.27.8",
+    pairValidation:{version:PAIR_VALIDATION_VERSION,policy:PAIR_VALIDATION_POLICY,
+      storageOk:pairValidationStorageOk,profiles:Object.fromEntries(
+        ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC'].map(profile=>{
+          const entries=Object.entries(pairValidation.records).filter(([key])=>key.startsWith(profile+':'));
+          return [profile,{pairs:entries.length,settled:entries.reduce((n,[,rows])=>n+rows.filter(s=>s.result!=='PENDING').length,0),
+            pending:entries.reduce((n,[,rows])=>n+rows.filter(s=>s.result==='PENDING').length,0)}];
+        }))},
     iq:Boolean(connected),
     time:now(),
     engines:Object.fromEntries([...requestedEngineKeys()].map(key=>{
