@@ -2621,7 +2621,7 @@ function startDirect(scan, o) {
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
-  if (!pairValidationAllows(o)) return false;
+  if (!pairValidationAllows(o) || !postLossAllows(o)) return false;
   if (!repeatGuardAllows(o, Number(scan.generatedAt || now()))) return false;
 
   const expectedId = operationId(scan.entryAt);
@@ -2641,7 +2641,7 @@ function queueNextDirect(scan, o) {
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
-  if (!pairValidationAllows(o)) return false;
+  if (!pairValidationAllows(o) || !postLossAllows(o)) return false;
   if (!repeatGuardAllows(o, Number(scan.generatedAt || now()))) return false;
   if (strategyTimeframe() !== "M5") return false;
   const id = operationId(scan.entryAt);
@@ -2744,6 +2744,46 @@ function qualityOutcome(op) {
     cycleResult: op.finalResult,
     quality: d.qualityAudit || null
   };
+}
+
+// Profile-wide protection also follows losses across different assets.
+// Derived from persisted finalized history; recovered Gales do not reset it.
+function postLossState() {
+  const t=now(), tf=strategyTimeframe(), mode=currentEnginePrefs().marketMode;
+  const duration=tf==='M5'?M5:M1, windowMs=tf==='M5'?90*M1:30*M1;
+  const rows=history.filter(r=>r.profileKey===activeEngineKey &&
+    (r.timeframe||r.direct?.timeframe)===tf && r.market===mode &&
+    Number(r.finalizedAt)>0 && Number(r.finalizedAt)<=t &&
+    ['LOSS','WIN_DIRECT'].includes(r.result))
+    .sort((a,b)=>Number(b.finalizedAt)-Number(a.finalizedAt));
+  const last=rows[0];
+  if(!last || last.result!=='LOSS' || t>=Number(last.finalizedAt)+windowMs) return {active:false};
+  const lossAt=Number(last.finalizedAt);
+  return {active:true,profile:activeEngineKey,lossAt,until:lossAt+windowMs,
+    duration,requiredClosedCandles:2,scoreIncrement:4,edgeIncrement:8};
+}
+function postLossAllows(o) {
+  const state=postLossState();
+  if(!state.active) return true;
+  if(!o || o.dataFresh!==true || o.regimeOk!==true || o.volatilityOk!==true ||
+    o.reversalBlocked===true || o.reversalGuard?.blocked===true) return false;
+  const otc=currentEnginePrefs().marketMode==='OTC';
+  const base=strategyTimeframe()==='M5'
+    ? {score:otc?M5_MIN_SCORE_OTC:M5_MIN_SCORE_REGULAR,edge:otc?M5_MIN_EDGE_OTC:M5_MIN_EDGE_REGULAR}
+    : timedDirectThresholds(otc);
+  const score=o.analysisConfidence??o.confidence;
+  if(score==null || o.edge==null || !Number.isFinite(Number(score)) || !Number.isFinite(Number(o.edge)) ||
+    Number(score)<base.score+state.scoreIncrement || Number(o.edge)<base.edge+state.edgeIncrement) return false;
+  const end=Math.floor(now()/state.duration)*state.duration;
+  const rows=(strategyTimeframe()==='M5'?candlesM5:candles)[o.asset]||[];
+  // Both complete candles must begin after the loss was confirmed. Waiting
+  // alone cannot release an asset with missing/unconfirmed market data.
+  for(let i=0;i<state.requiredClosedCandles;i++) {
+    const to=end-i*state.duration,from=to-state.duration;
+    if(from<state.lossAt || !rows.some(c=>Number(c.from)===from && Number(c.to)===to &&
+      c.confirmed===true && Number.isFinite(Number(c.close)) && Number(c.close)>0)) return false;
+  }
+  return true;
 }
 
 function publishedDirectPerformance(asset) {
@@ -3881,7 +3921,8 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   // M1 Mercado e OTC: filtros usam a análise original; publicação e execução
   // usam a direção oposta. M5 mantém sua inversão existente.
-  const validated = quality.candidates.filter(pairValidationAllows);
+  const validated = quality.candidates.filter(pairValidationAllows).filter(postLossAllows);
+  scanState.postLossGuard = postLossState();
   scanState.pairValidation = quality.candidates.map(o=>({asset:o.asset,...pairValidationReport(o)}));
   scanState.opportunities = validated.map(directInverseCandidate).filter(Boolean);
   const best = directInverseCandidate(validated[0]);
@@ -3889,7 +3930,7 @@ function scan(boundary, { allowEntry = true } = {}) {
     latestScan = {
       ...scanState,
       best: null,
-      signalRejectedReason: quality.candidates.length ? "pair_validation_blocked" : selectable.length ? "below_direct_quality_floor" :
+      signalRejectedReason: quality.candidates.some(pairValidationAllows) && postLossState().active ? "post_loss_quality_guard" : quality.candidates.length ? "pair_validation_blocked" : selectable.length ? "below_direct_quality_floor" :
         analysisCandidates.length ? "no_executable_candidate_in_selected_market" : "no_analysis_candidate"
     };
     return;
@@ -4300,7 +4341,8 @@ function m5FreshScan(boundary) {
     .map(directInverseCandidate)
     .filter(Boolean)
     .filter(o => repeatGuardAllows(o, boundary))
-    .filter(pairValidationAllows);
+    .filter(pairValidationAllows)
+    .filter(postLossAllows);
   const best = invertedOpportunities[0] || null;
   latestScan = {
     event:'scan', scannerId:'NEXUS-CLOUD-v3.20.45-M5-INVERSE', timeframe:'M5',
@@ -4311,7 +4353,8 @@ function m5FreshScan(boundary) {
     qualityWaitSince,
     qualityFallbackUsed:fallbackUsed,
     pairValidation:opportunities.map(o=>({asset:o.asset,...pairValidationReport(o)})),
-    signalRejectedReason: best ? null : opportunities.length ? 'pair_validation_blocked' : 'no_m5_fresh_candidate',
+    postLossGuard:postLossState(),
+    signalRejectedReason: best ? null : opportunities.some(pairValidationAllows) && postLossState().active ? 'post_loss_quality_guard' : opportunities.length ? 'pair_validation_blocked' : 'no_m5_fresh_candidate',
     selectionMode:fallbackUsed?'M5_FRESH_NATIVE_300_M15_FALLBACK':'M5_FRESH_NATIVE_300_M15'
   };
 
@@ -5343,6 +5386,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     nexus:"online",
     version:"3.27.8",
     availabilityDiagnosticsVersion:2,
+    postLossGuardPolicy:{enabled:true,scope:"PROFILE",closedCandles:2,scoreIncrement:4,edgeIncrement:8,m1WindowMinutes:30,m5WindowMinutes:90,releaseOn:"WIN_DIRECT_OR_WINDOW_END"},
     publishedDirectGuard:{enabled:true,consecutiveLosses:3,lossesInLastFive:3,windowHours:6},
     m1Cadence:{mode:"QUALITY_DRIVEN",reevaluationMinutes:1,minimumEntrySpacingMinutes:3},
     pairValidation:{version:PAIR_VALIDATION_VERSION,mode:'TECHNICAL_WITH_PARALLEL_VALIDATION',policy:PAIR_VALIDATION_POLICY,

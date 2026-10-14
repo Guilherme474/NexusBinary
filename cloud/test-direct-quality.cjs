@@ -270,6 +270,36 @@ for(const tf of ['M1','M5']) for(const mode of ['REGULAR','OTC']) {
  assert.equal(publishedDirectPerformance(asset).samples,0,'old regimes age out');
 }
 
+// Post-LOSS protection follows the profile across pairs and survives history reload.
+for(const tf of ['M1','M5']) for(const mode of ['REGULAR','OTC']) {
+ resetProfile(tf,mode);
+ const d=tf==='M5'?M5:M1,asset=mode==='OTC'?'TEST-OTC':'TEST';
+ const end=Math.floor(clock/d)*d,lossAt=end-2*d;
+ const loss={id:'loss',asset:'DIFFERENT',profileKey:activeEngineKey,timeframe:tf,market:mode,result:'LOSS',finalizedAt:lossAt};
+ history=JSON.parse(JSON.stringify([loss]));
+ const c=makeCandidate(asset,99,50), book=tf==='M5'?candlesM5:candles;
+ book[asset]=[];
+ assert.equal(postLossState().active,true);
+ assert.equal(postLossAllows(c),false,'elapsed time without confirmed candles cannot release');
+ book[asset]=[1,2].map(i=>({from:end-i*d,to:end-(i-1)*d,close:1,confirmed:true}));
+ assert.equal(postLossAllows(c),true,'two new complete candles and stronger quality permit another pair');
+ assert.equal(postLossAllows(directInverseCandidate(c)),true,'same gate before and after inversion');
+ assert.equal(postLossAllows({...c,confidence:80}),false);
+ assert.equal(postLossAllows({...c,edge:25}),false);
+ assert.equal(postLossAllows({...c,dataFresh:false}),false);
+ book[asset][0].confirmed=false;assert.equal(postLossAllows(c),false);book[asset][0].confirmed=true;
+ history[0].finalizedAt=end-d;assert.equal(postLossAllows(c),false,'no candle starting before loss counts');
+ history[0].finalizedAt=lossAt;
+ history.push({...loss,id:'g2',result:'WIN_G2',finalizedAt:end-1});assert.equal(postLossState().active,true);
+ history.push({...loss,id:'direct',result:'WIN_DIRECT',finalizedAt:end});assert.equal(postLossState().active,false);
+ history=[{...loss,market:mode==='OTC'?'REGULAR':'OTC'}];assert.equal(postLossState().active,false);
+ history=[{...loss,profileKey:(tf==='M1'?'M5':'M1')+':'+mode}];assert.equal(postLossState().active,false);
+ history=[{...loss,finalizedAt:clock-(tf==='M5'?90:30)*M1}];assert.equal(postLossState().active,false);
+ history=[{...loss,finalizedAt:clock+1}];assert.equal(postLossState().active,false);
+ history=[loss];operation=null;queuedDirect=null;
+ assert.equal(startDirect({generatedAt:clock,entryAt:clock+d},{...c,confidence:80}),false,'central publish gate cannot bypass policy');
+}
+
 `,context);
 console.log('PASS: real M1 slot rejection/resumption; M1/M5 fixed floors and empirical gate; strict preference; separate markets; no reserved rejected slot; no operation overlap; actual M5 scoring; stale/invalid/unavailable candidates stay blocked.');
 
