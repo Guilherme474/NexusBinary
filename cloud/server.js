@@ -1403,6 +1403,7 @@ function enterEngine(tf) {
   lastTimedEntryAt = Number(e.lastTimedEntryAt) || 0;
   lastOperationHistoryRequestAt = Number(e.lastOperationHistoryRequestAt) || 0;
   pairRecovery = e.pairRecovery && typeof e.pairRecovery === "object" ? e.pairRecovery : {};
+  migratePairRecoveryQuality(pairRecovery, activeEngineTf);
   lastFinalizedAt = Number(e.lastFinalizedAt) || 0;
   lastSequenceEndAt = Number(e.lastSequenceEndAt) || 0;
   repeatGuard = e.repeatGuard && typeof e.repeatGuard === "object" ? e.repeatGuard : null;
@@ -2416,9 +2417,10 @@ function directInverseCandidate(o) {
     // A execução direta usa o lado oposto, conforme a estratégia Direct Inverse.
     trend: o.trend === "Alta" ? "Contra alta" : o.trend === "Baixa" ? "Contra baixa" : "Contrária",
     confirm: "INVERSÃO DIRETA",
-    reversalGuard: null,
-    reversalRisk: 0,
-    reversalBlocked: false,
+    analysisDirection: o.direction,
+    analysisConfidence: o.confidence,
+    confidenceAppliesTo: "ORIGINAL_SETUP",
+    trendAligned: false,
     executionMode: "DIRECT_INVERSE"
   };
 }
@@ -2535,6 +2537,19 @@ function buildDirectOperation(scan, o) {
       momentum: o.momentum,
       confirm: o.confirm,
       reversalGuard: o.reversalGuard || null,
+      qualityAudit: {
+        version: 2,
+        analysisDirection: o.analysisDirection || o.direction,
+        executionDirection: o.direction,
+        score: o.analysisConfidence ?? o.confidence,
+        scoreMeaning: 'SETUP_POINTS_NOT_WIN_PROBABILITY',
+        edge: o.edge,
+        regimeOk: o.regimeOk === true,
+        volatilityOk: o.volatilityOk === true,
+        dataFresh: o.dataFresh === true,
+        reversalRisk: o.reversalRisk ?? null,
+        fallbackUsed: scan.qualityFallbackUsed === true
+      },
       isOtc: Boolean(o.isOtc),
       generatedAt: scan.generatedAt,
       entryAt: scan.entryAt,
@@ -2664,6 +2679,21 @@ function startG2(scan, o, decisionMeta = {}) {
   console.log("NEXUS G2", operation.asset, selectedDirection, new Date(g2EntryAt).toISOString());
 }
 
+function qualityOutcome(op) {
+  const d = op.direct || {};
+  const settled = ['WIN','LOSS','DRAW'].includes(d.result);
+  const opposite = settled ? (d.result === 'WIN' ? 'LOSS' : d.result === 'LOSS' ? 'WIN' : 'DRAW') : null;
+  return {
+    id: op.id, timeframe: d.timeframe, market: op.market, asset: op.asset,
+    entryAt: d.entryAt, direction: d.direction,
+    directResult: settled ? d.result : null,
+    oppositeDirectResult: opposite,
+    comparison: 'SAME_PRICES_SAME_ENTRY_NOT_AN_EXECUTED_ORDER',
+    cycleResult: op.finalResult,
+    quality: d.qualityAudit || null
+  };
+}
+
 function finalize(result, reason = null) {
   if (!operation) return;
   if (result === "DRAW") {
@@ -2700,6 +2730,7 @@ function finalize(result, reason = null) {
     result: String(result || "")
   };
   console.log("NEXUS RESULT", finishedAsset, result);
+  console.log('NEXUS_QUALITY_RESULT', JSON.stringify(qualityOutcome(operation)));
   void botRelay.result({asset:finishedAsset,timeframe:finishedTf,entryAt:finishedEntryAt,result,marketMode:String(currentEnginePrefs().marketMode||"REGULAR").toUpperCase(),profileKey:String(activeEngineKey||"")});
   void sendNexusWebPush(
     "RESULT",
@@ -2887,6 +2918,22 @@ function resolveOperation() {
 }
 
 
+function migratePairRecoveryQuality(states, timeframe) {
+  if (timeframe !== "M1") return false;
+  let changed = false;
+  for (const state of Object.values(states || {})) {
+    if (!state?.blocked || state.qualityVersion === 2) continue;
+    // Old virtual wins used the opposite strategy. Keep the quarantine,
+    // but restart only its virtual evidence; never touch actual operations.
+    state.winStreak = 0;
+    state.pending = null;
+    state.lastVirtualResult = null;
+    state.qualityVersion = 2;
+    changed = true;
+  }
+  return changed;
+}
+
 function pairIsQuarantined(asset) {
   const state = pairRecovery?.[asset];
   if (!state?.blocked) return false;
@@ -2921,6 +2968,7 @@ function quarantinePair(asset, reason = "loss") {
 
   pairRecovery[asset] = {
     blocked: true,
+    qualityVersion: 2,
     timeframe: isM5 ? "M5" : "M1",
     since,
     blockedUntil: isM5 ? since + M5_LOSS_COOLDOWN_MS : 0,
@@ -2963,9 +3011,8 @@ function candidateDirectionFallback(asset, boundary) {
 function timedCandidate(asset, boundary) {
   const raw = scoreAsset(asset, boundary);
   if (!raw) return null;
-  const direction = ["CALL", "PUT"].includes(String(raw.direction || "").toUpperCase())
-    ? String(raw.direction).toUpperCase()
-    : candidateDirectionFallback(asset, boundary);
+  const direction = String(raw.direction || "").toUpperCase();
+  if (!["CALL", "PUT"].includes(direction)) return null;
   return {
     ...raw,
     direction,
@@ -3009,7 +3056,9 @@ function timedDirectThresholds(isOtc, relaxed = false) {
 
 function selectTimedDirectCandidates(candidates, boundary, previousWaitSince, isOtc) {
   const accepts = (o, limits) => o && ['CALL','PUT'].includes(o.direction) &&
-    o.dataFresh !== false && Number.isFinite(Number(o.confidence)) &&
+    o.dataFresh === true && o.regimeOk === true && o.volatilityOk === true &&
+    o.reversalBlocked !== true && o.reversalGuard?.blocked !== true &&
+    o.confidence != null && o.edge != null && Number.isFinite(Number(o.confidence)) &&
     Number.isFinite(Number(o.edge)) && Number(o.confidence) >= limits.score &&
     Number(o.edge) >= limits.edge;
   const strictLimits = timedDirectThresholds(isOtc);
@@ -3020,9 +3069,8 @@ function selectTimedDirectCandidates(candidates, boundary, previousWaitSince, is
   if (Number(boundary) - waitSince < DIRECT_QUALITY_WAIT_MS) {
     return { candidates: [], limits: strictLimits, waitSince, fallbackUsed: false };
   }
-  const limits = timedDirectThresholds(isOtc, true);
-  const fallback = candidates.filter(o => accepts(o, limits));
-  return { candidates: fallback, limits, waitSince, fallbackUsed: fallback.length > 0 };
+  // A lack of signals must not lower the acceptance floor.
+  return { candidates: [], limits: strictLimits, waitSince, fallbackUsed: false };
 }
 
 function nextTimedEntryAt(boundary) {
@@ -3098,18 +3146,8 @@ function resolveRecoveryTests() {
         continue;
       }
 
-      if (direct === "LOSS" && config.mg1) {
-        state.pending = {
-          stage: "MG1",
-          direction: test.direction,
-          entryAt: Number(test.entryAt) + M1,
-          expiryAt: Number(test.entryAt) + 2 * M1,
-          parentEntryAt: test.entryAt
-        };
-        saveState();
-        continue;
-      }
-
+      // Re-admission measures direct entries. A virtual Gale must not hide
+      // the direct loss when the goal is to improve first-entry quality.
       finishRecoveryVirtualSignal(asset, direct === "DRAW" ? "DRAW" : "LOSS");
       continue;
     }
@@ -3133,7 +3171,10 @@ function scheduleRecoveryTests(boundary, entryAt) {
     const m = market[asset];
     if (!m || !marketUsable(asset)) continue;
 
-    const c = timedCandidate(asset, boundary);
+    const raw = timedCandidate(asset, boundary);
+    if (!raw) continue;
+    const quality = selectTimedDirectCandidates([raw], boundary, 0, Boolean(raw.isOtc));
+    const c = directInverseCandidate(quality.candidates[0]);
     if (!c) continue;
 
     state.pending = {
@@ -6120,4 +6161,5 @@ app.listen(PORT, () => {
     scheduleReconnect();
   });
 });
+
 
