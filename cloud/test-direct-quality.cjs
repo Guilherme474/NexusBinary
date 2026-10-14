@@ -163,6 +163,24 @@ for(const mode of ['REGULAR','OTC']){
   assert.equal(realM5Candidate(asset,boundary+2*M5,{relaxed:true}),null,'stale M5 feed cannot use fallback');
 }
 
+// M1 is evaluated each minute after minimum spacing, without a wall-clock slot.
+resetProfile('M1','OTC');
+clock=Math.ceil(clock/(3*M1))*(3*M1);
+const cadenceStart=clock;
+lastTimedEntryAt=cadenceStart;
+timedCandidate=a=>({...makeCandidate(a),dataFresh:false});
+assert.equal(nextTimedEntryAt(cadenceStart),cadenceStart+3*M1);
+clock=cadenceStart+2*M1;scan(clock);assert.equal(operation,null);
+clock=cadenceStart+5*M1;scan(clock);assert.equal(operation,null,'no forced signal at minute six');
+assert.equal(lastTimedEntryAt,cadenceStart,'rejected minute cannot reserve a slot');
+timedCandidate=a=>makeCandidate(a);
+clock=cadenceStart+6*M1;scan(clock);
+assert(operation,'good candidate at minute seven does not wait until minute nine');
+assert.equal(operation.direct.entryAt,cadenceStart+7*M1);
+const sequence=operation;
+clock+=M1;scan(clock);assert.equal(operation,sequence,'dynamic scanning preserves an active sequence');
+assert.equal(nextTimedEntryAt(cadenceStart+7*M1),cadenceStart+10*M1);
+
 // Evidence storage failure does not stop technical signals across all pairs.
 resetProfile('M1','REGULAR');seedEvidence('M1','TEST');
 assert.equal(pairValidationAllows(makeCandidate('TEST')),true);

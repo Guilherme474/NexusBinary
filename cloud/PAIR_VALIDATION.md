@@ -25,3 +25,7 @@ node --check cloud/server.js
 node cloud/test-pair-validation.cjs
 node cloud/test-repair.cjs
 ```
+
+## Cadência M1 por qualidade
+
+O scanner reavalia cada minuto e agenda a entrada para a próxima vela M1 quando os filtros passam. Mantém pelo menos três minutos entre entradas diretas efetivamente publicadas, mas não fica preso a minutos múltiplos de três. Uma rejeição não reserva o próximo horário: se o minuto seis não passar e o minuto sete passar, o sinal pode ser para o minuto sete. Nenhuma sequência nova se sobrepõe a DIRECT/G1/G2 em andamento. M5 preserva seu ciclo nativo. A coleta prospectiva acompanha as novas fronteiras elegíveis, mantendo seu espaçamento por par.

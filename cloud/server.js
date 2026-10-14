@@ -461,7 +461,7 @@ function pairValidationTick() {
   if(pairValidationBoundaries[profile]!==boundary && t<entryAt-4000) {
     // A boundary gets one prospective observation pass, never a hindsight replay.
     pairValidationBoundaries[profile]=boundary;
-    if(tf==='M5' || entryAt%(3*M1)===0) {
+    { // Every M1 boundary is eligible; sample spacing remains enforced per pair.
       let candidates=[...new Set(ACTIVES.values())]
         .map(asset=>tf==='M5'?m5FreshCandidate(asset,boundary):timedCandidate(asset,boundary))
         .filter(Boolean).filter(executionMarketAllowed).filter(entryMarketAvailable);
@@ -3069,7 +3069,7 @@ function timedCandidate(asset, boundary) {
     ...raw,
     direction,
     trend: direction === "CALL" ? "Alta" : "Baixa",
-    executionMode: strategyTimeframe() === "M5" ? "M5_DYNAMIC_CYCLE" : "TIMED_3_MIN"
+    executionMode: strategyTimeframe() === "M5" ? "M5_DYNAMIC_CYCLE" : "M1_QUALITY_DRIVEN"
   };
 }
 
@@ -3151,7 +3151,10 @@ function nextTimedEntryAt(boundary) {
     return Math.ceil(earliest / M5) * M5;
   }
 
-  return Math.ceil(earliest / SIGNAL_INTERVAL_MS) * SIGNAL_INTERVAL_MS;
+  // Minimum separation is relative to the last actual entry, not a wall-clock grid.
+  // If quality is absent, the next minute is evaluated without waiting another 3 minutes.
+  const previousEntry = Number(lastTimedEntryAt) || 0;
+  return Math.max(earliest, previousEntry > 0 ? previousEntry + SIGNAL_INTERVAL_MS : earliest);
 }
 
 function virtualResultForEntry(asset, direction, entryAt) {
@@ -3696,6 +3699,8 @@ function scan(boundary, { allowEntry = true } = {}) {
       watchedCount: analysisCandidates.filter(o => o.reversalGuard?.level === "WATCH").length
     },
     signalIntervalMinutes: strategyTimeframe()==="M5"?5:3,
+    cadenceMode: strategyTimeframe()==="M5"?'M5_CYCLE':'M1_QUALITY_DRIVEN',
+    reevaluationMinutes: strategyTimeframe()==="M5"?5:1,
     quarantinedPairs: Object.keys(pairRecovery).filter(pairIsQuarantined),
     signalAccepted: false,
     signalRejectedReason: null,
@@ -3804,7 +3809,7 @@ function scan(boundary, { allowEntry = true } = {}) {
   if (!slotDue) {
     latestScan = {
       ...scanState,
-      signalRejectedReason: strategyTimeframe()==="M5" ? "waiting_m5_cycle" : "waiting_3_minute_slot"
+      signalRejectedReason: strategyTimeframe()==="M5" ? "waiting_m5_cycle" : "waiting_minimum_entry_spacing"
     };
     return;
   }
@@ -3869,7 +3874,7 @@ function scan(boundary, { allowEntry = true } = {}) {
     signalAccepted: true,
     qualityWaitSince: 0,
     best,
-    selectionMode: strategyTimeframe()==="M5"?"M5_DYNAMIC_CYCLE_BEST_PAIR":"TIMED_3_MIN_BEST_PAIR",
+    selectionMode: strategyTimeframe()==="M5"?"M5_DYNAMIC_CYCLE_BEST_PAIR":"M1_QUALITY_DRIVEN_BEST_PAIR",
     signalRejectedReason: null
   };
 }
@@ -5289,6 +5294,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     ok:true,
     nexus:"online",
     version:"3.27.8",
+    m1Cadence:{mode:"QUALITY_DRIVEN",reevaluationMinutes:1,minimumEntrySpacingMinutes:3},
     pairValidation:{version:PAIR_VALIDATION_VERSION,mode:'TECHNICAL_WITH_PARALLEL_VALIDATION',policy:PAIR_VALIDATION_POLICY,
       storageOk:pairValidationStorageOk,profiles:Object.fromEntries(
         ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC'].map(profile=>{
