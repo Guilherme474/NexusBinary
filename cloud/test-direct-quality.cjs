@@ -284,8 +284,8 @@ for(const tf of ['M1','M5']) for(const mode of ['REGULAR','OTC']) {
  book[asset]=[1,2].map(i=>({from:end-i*d,to:end-(i-1)*d,close:1,confirmed:true}));
  assert.equal(postLossAllows(c),true,'two new complete candles and stronger quality permit another pair');
  assert.equal(postLossAllows(directInverseCandidate(c)),true,'same gate before and after inversion');
- assert.equal(postLossAllows({...c,confidence:80}),false);
- assert.equal(postLossAllows({...c,edge:25}),false);
+ assert.equal(postLossAllows({...c,confidence:79}),false);
+ assert.equal(postLossAllows({...c,edge:19}),false);
  assert.equal(postLossAllows({...c,dataFresh:false}),false);
  book[asset][0].confirmed=false;assert.equal(postLossAllows(c),false);book[asset][0].confirmed=true;
  history[0].finalizedAt=end-d;assert.equal(postLossAllows(c),false,'no candle starting before loss counts');
@@ -297,7 +297,7 @@ for(const tf of ['M1','M5']) for(const mode of ['REGULAR','OTC']) {
  history=[{...loss,finalizedAt:clock-(tf==='M5'?90:30)*M1}];assert.equal(postLossState().active,false);
  history=[{...loss,finalizedAt:clock+1}];assert.equal(postLossState().active,false);
  history=[loss];operation=null;queuedDirect=null;
- assert.equal(startDirect({generatedAt:clock,entryAt:clock+d},{...c,confidence:80}),false,'central publish gate cannot bypass policy');
+ assert.equal(startDirect({generatedAt:clock,entryAt:clock+d},{...c,confidence:79}),false,'central publish gate cannot bypass policy');
 }
 
 `,context);

@@ -32,6 +32,18 @@ class PairValidation {
     }
   }
   snapshot() { return {version:VERSION, records:this.records}; }
+  selectionEvidence(candidate, t) {
+    const rows=(this.records[keyFor(candidate)] || []).filter(s=>
+      s.expiryAt<=t && s.expiryAt>=t-POLICY.freshnessMs &&
+      ['WIN','LOSS','DRAW'].includes(s.result)).slice(-POLICY.recentCount);
+    const wins=rows.filter(s=>s.result==='WIN').length;
+    const resolved=rows.filter(s=>s.result!=='DRAW');
+    return {samples:rows.length,wins,
+      // Shrink small observations toward neutral; this is a rank, not a forecast.
+      rank:rows.length>=POLICY.recentCount?(wins+10)/(rows.length+20):0.5,
+      resolvedSamples:resolved.length,
+      upper95:resolved.length?1-wilsonLower(resolved.length-wins,resolved.length):1};
+  }
   entryDecision(candidate, t) {
     const report=this.assess(candidate,t);
     const rows=(this.records[keyFor(candidate)] || []).filter(s=>
@@ -39,13 +51,25 @@ class PairValidation {
     const recent=rows.slice(-POLICY.recentCount);
     let entryAllowed=report.qualified || ['insufficient_evidence','insufficient_time_span','stale_evidence'].includes(report.reason);
     let entryReason=report.qualified?'qualified_paper_evidence':entryAllowed?'technical_filters_while_validating':report.reason;
-    // Poor observed performance blocks this pair even before 80 observations.
+    const selection=this.selectionEvidence(candidate,t);
+    if(candidate.timeframe==='M1') {
+      // Qualification is a stronger claim than permission to run strict technical
+      // signals. Do not silently turn the 70% qualification target into a global
+      // warmup gate as pairs reach 20 samples. Missing data still blocks.
+      entryAllowed=!['missing_results','unresolved_evidence'].includes(report.reason) &&
+        Number.isFinite(candidate.payout) && candidate.payout>0 && candidate.payout<=100;
+      entryReason=report.qualified?'qualified_paper_evidence':entryAllowed?'technical_filters_with_evidence_ranking':report.reason;
+    }
+    // Poor observed performance blocks only the affected pair/profile.
     if(rows.length>=3 && rows.slice(-3).every(s=>s.result==='LOSS')) {
       entryAllowed=false;entryReason='consecutive_direct_losses';
-    } else if(recent.length===POLICY.recentCount && recent.filter(s=>s.result==='WIN').length/recent.length<POLICY.minRate) {
+    } else if(candidate.timeframe==='M1' && selection.resolvedSamples>=POLICY.recentCount &&
+      selection.upper95<1/(1+candidate.payout/100)) {
+      entryAllowed=false;entryReason='recent_direct_underperformance';
+    } else if(candidate.timeframe!=='M1' && recent.length===POLICY.recentCount && recent.filter(s=>s.result==='WIN').length/recent.length<POLICY.minRate) {
       entryAllowed=false;entryReason='weak_recent_direct_results';
     }
-    return {...report,mode:'TECHNICAL_WITH_PARALLEL_VALIDATION',entryAllowed,entryReason};
+    return {...report,selectionEvidence:selection,mode:'TECHNICAL_WITH_PARALLEL_VALIDATION',entryAllowed,entryReason};
   }
   schedule(candidate, entryAt, createdAt) {
     const s={asset:candidate.asset,timeframe:candidate.timeframe,isOtc:candidate.isOtc,

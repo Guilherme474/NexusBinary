@@ -2760,7 +2760,7 @@ function postLossState() {
   if(!last || last.result!=='LOSS' || t>=Number(last.finalizedAt)+windowMs) return {active:false};
   const lossAt=Number(last.finalizedAt);
   return {active:true,profile:activeEngineKey,lossAt,until:lossAt+windowMs,
-    duration,requiredClosedCandles:2,scoreIncrement:4,edgeIncrement:8};
+    duration,requiredClosedCandles:2,scoreIncrement:tf==='M1'?0:4,edgeIncrement:tf==='M1'?0:8};
 }
 function postLossAllows(o) {
   const state=postLossState();
@@ -3921,7 +3921,11 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   // M1 Mercado e OTC: filtros usam a análise original; publicação e execução
   // usam a direção oposta. M5 mantém sua inversão existente.
-  const validated = quality.candidates.filter(pairValidationAllows).filter(postLossAllows);
+  const validated = quality.candidates.filter(pairValidationAllows).filter(postLossAllows)
+    .sort((a,b)=>{
+      const rank=o=>pairValidation.selectionEvidence({...o,timeframe:strategyTimeframe()},now()).rank;
+      return rank(b)-rank(a) || sortTimedCandidates(a,b);
+    });
   scanState.postLossGuard = postLossState();
   scanState.pairValidation = quality.candidates.map(o=>({asset:o.asset,...pairValidationReport(o)}));
   scanState.opportunities = validated.map(directInverseCandidate).filter(Boolean);
@@ -5386,7 +5390,8 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     nexus:"online",
     version:"3.27.8",
     availabilityDiagnosticsVersion:2,
-    postLossGuardPolicy:{enabled:true,scope:"PROFILE",closedCandles:2,scoreIncrement:4,edgeIncrement:8,m1WindowMinutes:30,m5WindowMinutes:90,releaseOn:"WIN_DIRECT_OR_WINDOW_END"},
+    postLossGuardPolicy:{enabled:true,scope:"PROFILE",closedCandles:2,m1ScoreIncrement:0,m1EdgeIncrement:0,m5ScoreIncrement:4,m5EdgeIncrement:8,m1WindowMinutes:30,m5WindowMinutes:90,releaseOn:"WIN_DIRECT_OR_WINDOW_END"},
+    m1SelectionPolicy:{version:2,ranking:"RECENT_PAPER_DIRECT_SHRUNK",minRankSamples:20,qualificationTargetIsAdmissionGate:false},
     publishedDirectGuard:{enabled:true,consecutiveLosses:3,lossesInLastFive:3,windowHours:6},
     m1Cadence:{mode:"QUALITY_DRIVEN",reevaluationMinutes:1,minimumEntrySpacingMinutes:3},
     pairValidation:{version:PAIR_VALIDATION_VERSION,mode:'TECHNICAL_WITH_PARALLEL_VALIDATION',policy:PAIR_VALIDATION_POLICY,

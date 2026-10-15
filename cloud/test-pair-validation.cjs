@@ -45,7 +45,7 @@ const warming=new PairValidation();
 assert.equal(warming.entryDecision(c,at).entryAllowed,true);
 assert.equal(warming.entryDecision(c,at).qualified,false);
 assert.equal(evidence(i=>i<77).entryDecision(c,at).entryAllowed,false);
-assert.equal(evidence(i=>i<60 || i%2===0).entryDecision(c,at).entryAllowed,false);
+assert.equal(evidence(i=>i<60 || i%2===0).entryDecision(c,at).entryAllowed,true,'M1 qualification target does not become admission gate');
 assert.equal(evidence().entryDecision(c,at).qualified,true);
 for(let i=0;i<3;i++){
  const entry=start+i*POLICY.sampleSpacingMs;
@@ -54,3 +54,15 @@ for(let i=0;i<3;i++){
 assert.equal(warming.entryDecision(c,start+3*POLICY.sampleSpacingMs).entryAllowed,false);
 assert.equal(warming.entryDecision({...c,isOtc:true},at).entryAllowed,true);
 console.log('PASS: warmup permits technical signals without claiming qualification; observed losses block only the affected pair/profile');
+
+const balanced=evidence(i=>i%2===0);
+assert.equal(balanced.entryDecision(c,at).qualified,false);
+assert.equal(balanced.entryDecision(c,at).entryAllowed,true);
+assert.equal(evidence(i=>i%5===0).entryDecision(c,at).entryAllowed,false);
+assert(evidence().selectionEvidence(c,at).rank>balanced.selectionEvidence(c,at).rank);
+assert.equal(new PairValidation().selectionEvidence(c,at).rank,0.5);
+assert.equal(evidence().selectionEvidence({...c,isOtc:true},at).samples,0);
+assert.equal(evidence().selectionEvidence(c,at+2*86400000).samples,0);
+const m5={...c,timeframe:'M5'};
+assert.equal(evidence(i=>i%2===0,m5).entryDecision(m5,at+300000).entryAllowed,false,'M5 admission unchanged');
+console.log('PASS: M1 qualification separate from admission; evidence rank isolated and fresh; weak evidence still blocks; M5 unchanged');
