@@ -1715,32 +1715,44 @@ function renderSelectedCloudTimeframe(){
 
 let currentStructure=null;
 function renderStructureAlerts(payload){
-  if(payload!==undefined)currentStructure=payload;
+  if(payload!==undefined&&payload)currentStructure=payload;
   const container=$('structureCards'),status=$('structureStatus');
   if(!container||!status)return;
-  container.replaceChildren();
   const p=currentStructure,t=serverNow();
-  if(!p||p.timeframe!==selectedTimeframe||p.marketMode!==marketMode()||t-p.generatedAt>12000||p.generatedAt>t+3000){
+  if(!p||p.timeframe!==selectedTimeframe||p.marketMode!==marketMode()||p.generatedAt>t+3000){
+    container.replaceChildren();
     status.textContent='Aguardando dados atuais deste mercado';return;
   }
-  const alerts=Array.isArray(p.alerts)?p.alerts:[];
-  status.textContent=p.timeframe+' · '+p.ready+' ativos com dados · '+(alerts.length?'regiões em observação':'aguardando região e tendência');
-  const names={WATCH:'ATENÇÃO · aguardar chegada à região',TOUCHED:'REGIÃO TOCADA · observar a reação',REJECTION_OBSERVED:'REAÇÃO OBSERVADA · retração',PRESSURE:'AGUARDAR · pressão de rompimento',CANCELLED:'CANCELADO · região rompida',EXPIRED:'ENCERRADO · próximo da expiração',MISSED:'MOVIMENTO JÁ AFASTADO · não perseguir preço'};
-  const setup={REJECTION:'Rejeição',BREAKOUT_RETEST:'Rompimento + reteste',FALSE_BREAKOUT:'Falso rompimento'};
-  const number=n=>Number(n).toLocaleString('pt-BR',{maximumSignificantDigits:8});
-  const time=n=>new Date(n).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  for(const a of alerts){
-    if(a.timeframe!==selectedTimeframe||Boolean(a.isOtc)!==(marketMode()==='OTC'))continue;
-    const state=t>=a.watchUntil?'EXPIRED':a.state;
-    const card=document.createElement('article');card.style.cssText='border:1px solid #70809055;border-radius:14px;padding:14px;line-height:1.5';
-    const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;card.appendChild(el);return el;};
-    const title=add('strong',a.asset+' · possível '+(a.direction==='CALL'?'COMPRA':'VENDA'));
-    title.style.color=['EXPIRED','CANCELLED','PRESSURE','MISSED'].includes(state)?'#929ca9':a.direction==='CALL'?'#00b88a':'#ee627d';
-    add('div',names[state]||'Aguardando');
-    add('div','Taxa '+number(a.price)+' · região '+number(a.lower)+' a '+number(a.upper));
-    add('div','Expiração '+time(a.expiryAt)+' · preço observado '+number(a.observedPrice));
-    add('small',(setup[a.setup]||'Região')+' · '+a.touches+' reações anteriores · tendência de '+(a.trend==='UP'?'alta':'baixa'));
-    if(a.next)add('div','Próxima vela: '+(t>a.next.entryAt+5000?'confirmação anterior; retração independente':'reação confirmada')+' · '+time(a.next.entryAt));
+  // Keep published signals visible through their expiration even if transport pauses.
+  const alerts=(Array.isArray(p.alerts)?p.alerts:[]).filter(a=>
+    a.timeframe===selectedTimeframe&&Boolean(a.isOtc)===(marketMode()==='OTC')&&
+    Number(a.expiryAt)>t);
+  if(!alerts.length&&t-p.generatedAt>12000){
+    container.replaceChildren();status.textContent='Aguardando atualização do Cloud';return;
+  }
+  status.textContent=p.timeframe+' · '+alerts.length+' região(ões) em observação';
+  const number=n=>Number(n).toLocaleString('pt-BR',{maximumFractionDigits:8});
+  const time=n=>new Date(n).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  container.replaceChildren();
+  for(const a of alerts.slice(0,3)){
+    const card=document.createElement('article');
+    card.style.cssText='border:1px solid #70809055;border-radius:16px;padding:16px;display:grid;gap:12px';
+    const header=document.createElement('div');
+    header.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px';
+    const asset=document.createElement('strong');asset.textContent=a.asset;
+    asset.style.cssText='font-size:17px;font-weight:750';
+    const badge=document.createElement('span');badge.textContent='Retração';
+    badge.style.cssText='border-radius:20px;background:#80808025;padding:5px 10px;font-size:12px';
+    header.append(asset,badge);card.appendChild(header);
+    const row=(label,value)=>{
+      const el=document.createElement('div');el.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px';
+      const l=document.createElement('span');l.textContent=label;l.style.opacity='.72';
+      const v=document.createElement('strong');v.textContent=value;v.style.fontSize='17px';
+      el.append(l,v);card.appendChild(el);
+    };
+    row('Direção',a.direction);
+    row('Taxa da região',number(a.price));
+    row('Expiração',time(a.expiryAt));
     container.appendChild(card);
   }
 }
