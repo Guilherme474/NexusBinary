@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <meta name="apple-mobile-web-app-title" content="NEXUS">
 
-<link href="styles.css?v=20261016.retracement-design-v5" rel="stylesheet"/>
+<link href="styles.css?v=20261016.retracement-history-tab-v6" rel="stylesheet"/>
 <script id="nexus-theme-init">
 (function(){var theme='dark';try{if(localStorage.getItem('nexus.ui.theme')==='light')theme='light';}catch(e){}document.documentElement.dataset.theme=theme;document.querySelector('meta[name="theme-color"]').content=theme==='light'?'#f0f2f5':'#05070d';})();
 </script>
@@ -456,7 +456,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="auto-head"><div><span class="kicker">REGIÕES · RETRAÇÃO</span><p id="structureStatus">Analisando regiões de suporte e resistência</p></div></div>
 <p style="font-size:12px;opacity:.7">Monitoramento de regiões em tempo real · entradas manuais · sem Martingale</p>
 <div id="structureCards" style="display:grid;gap:12px"></div>
-<div id="retracementHistory" style="margin-top:16px"></div>
+
 </section>
 <div hidden="" id="assetRow"></div>
 <button hidden="" id="scanBtn"></button>
@@ -493,6 +493,11 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div id="histWinG2Card"><b id="histWinG2">0</b></div>
 <b id="histLoss">0</b>
 </div>
+<section id="retracementHistoryPanel" class="glass nexus-retrace-history-panel">
+<div class="section-heading"><div><p class="mini-title">REGIÕES · RETRAÇÃO</p><h2>Histórico de retração</h2></div></div>
+<p class="nexus-retrace-history-subtitle">Resultados dos sinais por região · sem Martingale</p>
+<div id="retracementHistory"></div>
+</section>
 <div class="history-list" id="historyList"></div>
 <div class="history-load-wrap"><button class="ghost-btn" id="loadMoreHistory" type="button">Carregar mais</button><span id="historyLoadMeta"></span></div>
 </section>
@@ -589,7 +594,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <script src="firebase-config.js"></script>
 <script src="web-shim.js?v=20261005.bot-auth1"></script>
 <script src="history-backfill.js?v=20260925.refresh"></script>
-<script src="app.js?v=20261016.retracement-design-v5"></script>
+<script src="app.js?v=20261016.retracement-history-tab-v6"></script>
 <script src="admin-accounts.js?v=6763"></script>
 <script id="nexus-theme-controls">
 (function(){
