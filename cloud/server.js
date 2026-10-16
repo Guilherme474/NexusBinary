@@ -5781,7 +5781,15 @@ function structureForUser(prefs) {
   const result={version:STRUCTURE_VERSION,timeframe:tf,marketMode:mode,generatedAt:t,
     source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
     ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length,
-    retracementHistory:tracked.filter(r=>['WIN','LOSS','DRAW','NOT_REACHED'].includes(r.status)).slice(0,100),
+    retracementHistory:retracementTracker.history(tf,mode==='OTC')
+      .filter(r=>['WIN','LOSS','DRAW','NOT_REACHED'].includes(r.status)).slice(0,100),
+    retracementStats:(()=>{
+      const resolved=retracementTracker.history(tf,mode==='OTC').filter(r=>['WIN','LOSS','DRAW','NOT_REACHED'].includes(r.status));
+      return {WIN:resolved.filter(r=>r.status==='WIN').length,
+        LOSS:resolved.filter(r=>r.status==='LOSS').length,
+        DRAW:resolved.filter(r=>r.status==='DRAW').length,
+        NOT_REACHED:resolved.filter(r=>r.status==='NOT_REACHED').length};
+    })(),
     alerts:fixed.alerts};
   structureSnapshots.set(key,result);return result;
 }
