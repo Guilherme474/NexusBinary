@@ -17,13 +17,13 @@ function zones(rows,atr){
   const c=rows[i],v=kind==='SUPPORT'?c.low:c.high,neighbors=[rows[i-2],rows[i-1],rows[i+1],rows[i+2]];
   const pivot=kind==='SUPPORT'?neighbors.every(r=>r.low>v):neighbors.every(r=>r.high<v);
   const reaction=kind==='SUPPORT'?Math.max(rows[i+1].high,rows[i+2].high)-v:v-Math.min(rows[i+1].low,rows[i+2].low);
-  if(!pivot||reaction<atr*.7)continue;
+  if(!pivot||reaction<atr*1.05)continue;
   let z=found.find(z=>z.kind===kind&&Math.abs(z.price-v)<=width);
   if(!z){z={kind,price:v,touches:0,lastIndex:-99,formedAt:rows[i+2].to};found.push(z);}
   if(i-z.lastIndex<4)continue;
   z.price=(z.price*z.touches+v)/(z.touches+1);z.touches++;z.lastIndex=i;z.formedAt=rows[i+2].to;
  }
- return found.filter(z=>z.touches>=2).map(z=>({...z,lower:z.price-width,upper:z.price+width}));
+ return found.filter(z=>z.touches>=3).map(z=>({...z,lower:z.price-width,upper:z.price+width}));
 }
 function evaluate(zone,rows,live,trend,atr,t,tf){
  const last=rows.at(-1),prev=rows.at(-2),d=duration(tf),expiryAt=live.to;
@@ -68,7 +68,8 @@ class StructureAlerts{
   let cached=this.cache.get(key);
   if(!cached||cached.boundary!==boundary){const m=metrics(closed);cached={boundary,...m,zones:m.atr>0?zones(closed,m.atr):[]};this.cache.set(key,cached);this.states.set(key,new Map());}
   const memory=this.states.get(key);
-  const alerts=cached.zones.filter(z=>Math.abs(z.price-live.close)<=cached.atr*.65).map(z=>evaluate(z,closed,live,cached.trend,cached.atr,now,timeframe)).filter(Boolean);
+  const alerts=cached.zones.filter(z=>Math.abs(z.price-live.close)<=cached.atr*.5).map(z=>evaluate(z,closed,live,cached.trend,cached.atr,now,timeframe))
+   .filter(a=>a&&['WATCH','TOUCHED','REJECTION_OBSERVED'].includes(a.state));
   for(const a of alerts){
    // Once invalidated, don't re-arm the same level during the same candle.
    if(memory.get(a.id)==='CANCELLED')a.state='CANCELLED';
