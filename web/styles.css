@@ -479,3 +479,6 @@ body.nexus-retracement-mode #home > .signal-card,
 body.nexus-retracement-mode #home > .auto-scanner-v36,
 body.nexus-retracement-mode #home > .filters,
 body.nexus-retracement-mode #home > .signal-time-clean{display:none!important}
+
+/* Conventional signal summary belongs to normal scanner, never retracement. */
+body.nexus-retracement-mode #scannerSubtitle{display:none!important}
