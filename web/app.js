@@ -1732,13 +1732,13 @@ function renderStructureAlerts(payload){
   const container=$('structureCards'),status=$('structureStatus');
   if(!container||!status)return;
   const p=currentStructure,t=serverNow();
-  if(!p||p.timeframe!==selectedTimeframe||p.marketMode!==marketMode()||p.generatedAt>t+3000){
+  if(!p||p.timeframe!==selectedTimeframe||p.marketMode!=='BOTH'||p.generatedAt>t+3000){
     container.replaceChildren();
     status.textContent='Sincronizando análise de regiões…';return;
   }
   // Keep published signals visible through their expiration even if transport pauses.
   const alerts=(Array.isArray(p.alerts)?p.alerts:[]).filter(a=>
-    a.timeframe===selectedTimeframe&&Boolean(a.isOtc)===(marketMode()==='OTC')&&
+    a.timeframe===selectedTimeframe&&
     Number(a.expiryAt)>t);
   if(!alerts.length&&t-p.generatedAt>12000){
     container.replaceChildren();status.textContent='Atualizando cotações em tempo real…';return;
@@ -1769,7 +1769,7 @@ function renderStructureAlerts(payload){
     for(const r of history.slice(0,50)){
       const item=document.createElement('article');item.className='nexus-retrace-history-card';
       const header=document.createElement('div');header.className='nexus-retrace-history-card-head';
-      const asset=document.createElement('strong');asset.textContent=r.asset;
+      const asset=document.createElement('strong');asset.textContent=r.asset+(r.isOtc?' · OTC':' · MERCADO');
       const result=document.createElement('strong');result.className='nexus-retrace-result nexus-retrace-'+r.status.toLowerCase();
       result.textContent=({WIN:'WIN',LOSS:'LOSS',DRAW:'DRAW',NOT_REACHED:'NÃO ATINGIDO'})[r.status]||r.status;
       header.append(asset,result);
@@ -1792,7 +1792,7 @@ function renderStructureAlerts(payload){
     card.className='nexus-retrace-signal';
     const header=document.createElement('div');
     header.className='nexus-retrace-signal-head';
-    const asset=document.createElement('strong');asset.textContent=a.asset;
+    const asset=document.createElement('strong');asset.textContent=a.asset+(a.isOtc?' · OTC':' · MERCADO');
     asset.className='nexus-retrace-asset';
     const badge=document.createElement('span');badge.textContent='Retração';
     badge.className='nexus-retrace-badge';
