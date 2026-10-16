@@ -1805,6 +1805,7 @@ function renderStructureAlerts(payload){
     card.classList.add(a.direction==='CALL'?'nexus-retrace-call':'nexus-retrace-put');
     row('Taxa de entrada',number(a.price));
     row('Expiração',time(a.expiryAt));
+    row('Toque na taxa',a.touchStatus==='TOUCHED'?'TOCOU NA TAXA':'AGUARDANDO TOQUE');
     container.appendChild(card);
   }
 }
