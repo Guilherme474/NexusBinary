@@ -38,6 +38,7 @@ class RetracementTracker {
         const reached=(a<=p&&b>=p)||(a>=p&&b<=p)||Math.abs(b-p)<=tolerance;
         if(reached){r.status='TOUCHED';r.touchedAt=now;
           r.touchPrice=b;r.touchTolerance=tolerance;r.touchType=Math.abs(b-p)<=tolerance&&b!==p?'NEAR':'CROSS';
+          r.entryPrice=r.touchType==='NEAR'?b:p;
           changed=true;}
         if(b!==r.lastObserved){r.lastObserved=b;r.lastObservedAt=now;changed=true;}
       }
@@ -45,8 +46,9 @@ class RetracementTracker {
         const closed=rows.find(c=>c.to===r.expiryAt&&c.confirmed===true&&Number.isFinite(c.close));
         if(!closed)continue; // Wait for actual confirmed expiry price.
         r.closePrice=closed.close;
-        r.status=r.touchedAt===null?'NOT_REACHED':closed.close===r.price?'DRAW':
-          ((r.direction==='CALL'&&closed.close>r.price)||(r.direction==='PUT'&&closed.close<r.price))?'WIN':'LOSS';
+        const entry=Number.isFinite(r.entryPrice)?r.entryPrice:r.price;
+        r.status=r.touchedAt===null?'NOT_REACHED':closed.close===entry?'DRAW':
+          ((r.direction==='CALL'&&closed.close>entry)||(r.direction==='PUT'&&closed.close<entry))?'WIN':'LOSS';
         r.resolvedAt=now;changed=true;
       }
     }
