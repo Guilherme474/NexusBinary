@@ -5792,7 +5792,7 @@ function combinedStructureForUser(prefs){
     .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice))
     .slice(0,3);
   const retracementHistory=[...(regular.retracementHistory||[]),...(otc.retracementHistory||[])]
-    .sort((a,b)=>b.expiryAt-a.expiryAt).slice(0,100);
+    .sort((a,b)=>b.expiryAt-a.expiryAt);
   const retracementStats={};
   for(const status of ['WIN','LOSS','DRAW'])retracementStats[status]=
     retracementHistory.filter(r=>r.status===status).length;
@@ -5868,7 +5868,7 @@ function structureForUser(prefs) {
     source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
     ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length,
     retracementHistory:retracementTracker.history(tf,mode==='OTC')
-      .filter(r=>['WIN','LOSS','DRAW'].includes(r.status)).slice(0,100),
+      .filter(r=>['WIN','LOSS','DRAW'].includes(r.status)),
     retracementStats:(()=>{
       const resolved=retracementTracker.history(tf,mode==='OTC').filter(r=>['WIN','LOSS','DRAW'].includes(r.status));
       return {WIN:resolved.filter(r=>r.status==='WIN').length,
