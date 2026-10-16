@@ -23,9 +23,9 @@ class RetracementTracker {
     for(const a of alerts||[]){
       if(!a||!Number.isFinite(a.price)||!Number.isFinite(a.expiryAt)||!['CALL','PUT'].includes(a.direction))continue;
       const id=prefix+a.id;
-      // M1 touch window: only the first 20 seconds of the entry candle.
+      // M1 touch window: only the first 30 seconds of the entry candle.
       const candleStart=a.expiryAt-(timeframe==='M5'?300000:60000);
-      if(timeframe==='M1'&&now>candleStart+20000)continue;
+      if(timeframe==='M1'&&now>candleStart+30000)continue;
       if(this.records.has(id)||now>=a.expiryAt||!live||!Number.isFinite(live.close))continue;
       this.records.set(id,{id,asset,timeframe,isOtc,direction:a.direction,price:a.price,expiryAt:a.expiryAt,
         publishedAt:now,lastObserved:live.close,lastObservedAt:now,
@@ -37,7 +37,7 @@ class RetracementTracker {
       if(!r.id.startsWith(prefix)||!['WATCH','TOUCHED'].includes(r.status))continue;
       const current=rows.find(c=>c.from<=now&&c.to>now);
       // Only observed live quotes AFTER publication qualify; past candle wicks never do.
-      const touchDeadline=r.timeframe==='M1'?r.expiryAt-60000+20000:r.expiryAt;
+      const touchDeadline=r.timeframe==='M1'?r.expiryAt-60000+30000:r.expiryAt;
       if(r.status==='WATCH'&&current&&now<=touchDeadline&&now<r.expiryAt&&Number.isFinite(current.close)&&
          Number.isFinite(current.receivedAt)&&current.receivedAt>=r.publishedAt&&now-current.receivedAt<=10000){
         const a=r.lastObserved,b=current.close,p=r.price;
