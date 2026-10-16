@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <meta name="apple-mobile-web-app-title" content="NEXUS">
 
-<link href="styles.css?v=20260924.nav-icons-original" rel="stylesheet"/>
+<link href="styles.css?v=20261016.retracement-design-v5" rel="stylesheet"/>
 <script id="nexus-theme-init">
 (function(){var theme='dark';try{if(localStorage.getItem('nexus.ui.theme')==='light')theme='light';}catch(e){}document.documentElement.dataset.theme=theme;document.querySelector('meta[name="theme-color"]').content=theme==='light'?'#f0f2f5':'#05070d';})();
 </script>
@@ -453,9 +453,10 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="scanner-grid" id="scannerGrid"></div>
 </section>
 <section class="auto-scanner glass" id="structurePanel" style="margin-top:14px;padding:18px">
-<div class="auto-head"><div><span class="kicker">REGIÕES · RETRAÇÃO</span><p id="structureStatus">Aguardando leitura do gráfico</p></div></div>
-<p style="font-size:12px;opacity:.7">Preços IQ Option · observação manual · não executa o Bot</p>
+<div class="auto-head"><div><span class="kicker">REGIÕES · RETRAÇÃO</span><p id="structureStatus">Analisando regiões de suporte e resistência</p></div></div>
+<p style="font-size:12px;opacity:.7">Monitoramento de regiões em tempo real · entradas manuais · sem Martingale</p>
 <div id="structureCards" style="display:grid;gap:12px"></div>
+<div id="retracementHistory" style="margin-top:16px"></div>
 </section>
 <div hidden="" id="assetRow"></div>
 <button hidden="" id="scanBtn"></button>
@@ -588,7 +589,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <script src="firebase-config.js"></script>
 <script src="web-shim.js?v=20261005.bot-auth1"></script>
 <script src="history-backfill.js?v=20260925.refresh"></script>
-<script src="app.js?v=20261015.structure-v1"></script>
+<script src="app.js?v=20261016.retracement-design-v5"></script>
 <script src="admin-accounts.js?v=6763"></script>
 <script id="nexus-theme-controls">
 (function(){
