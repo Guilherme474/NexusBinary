@@ -3913,10 +3913,9 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   // Este piso é aplicado somente a uma nova entrada direta M1, depois dos
   // gates de operação/slot. G1/G2 continuam seguindo sua sequência existente.
-  const quality = strategyTimeframe() === 'M1'
-    ? selectTimedDirectCandidates(selectable, boundary, previousQualityWaitSince,
-        currentEnginePrefs().marketMode === 'OTC')
-    : { candidates: selectable, limits: {score:0,edge:0}, waitSince:0, fallbackUsed:false };
+  // Restore pre-2026-10-07 M1 admission: rank available candidates without
+  // rejecting a timed slot solely for score/edge. Keep all other safety gates.
+  const quality = { candidates: selectable, limits: {score:0,edge:0}, waitSince:0, fallbackUsed:false };
   scanState.minScore = quality.limits.score;
   scanState.minEdge = quality.limits.edge;
   scanState.qualityWaitSince = quality.waitSince;
