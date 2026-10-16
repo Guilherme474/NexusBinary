@@ -1756,7 +1756,7 @@ function renderStructureAlerts(payload){
     }
     historyBox.appendChild(totals);
     const shown=new Set(retracementShownIds());
-    const history=(Array.isArray(p.retracementHistory)?p.retracementHistory:[]).filter(r=>shown.has(r.id)&&['WIN','LOSS','DRAW'].includes(r.status));
+    const history=(Array.isArray(p.retracementHistory)?p.retracementHistory:[]).filter(r=>['WIN','LOSS','DRAW'].includes(r.status));
     const visibleStats={WIN:0,LOSS:0,DRAW:0,NOT_REACHED:0};
     for(const r of history)if(Object.prototype.hasOwnProperty.call(visibleStats,r.status))visibleStats[r.status]++;
     totals.replaceChildren();
