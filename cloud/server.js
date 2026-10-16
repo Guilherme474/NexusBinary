@@ -7,6 +7,8 @@ const { PairValidation, POLICY: PAIR_VALIDATION_POLICY, VERSION: PAIR_VALIDATION
 const https = require("https");
 const {StructureAlerts,VERSION:STRUCTURE_VERSION}=require("./structure-alerts");
 const structureAlerts=new StructureAlerts();
+const {RetracementTracker}=require('./retracement-tracker');
+const retracementTracker=new RetracementTracker();
 const structureSnapshots=new Map();
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
@@ -5759,9 +5761,14 @@ function structureForUser(prefs) {
     .map(asset=>structureAlerts.analyze({asset,timeframe:tf,isOtc:mode==='OTC',
       rows:(tf==='M5'?candlesM5:candles)[asset]||[],now:t,
       available:connected && platformTradeableNow(asset,{timeframe:tf})}));
+  const tracked=reports.flatMap(report=>retracementTracker.update({
+    asset:report.asset,timeframe:tf,isOtc:mode==='OTC',alerts:report.alerts,
+    rows:(tf==='M5'?candlesM5:candles)[report.asset]||[],now:t
+  }));
   const result={version:STRUCTURE_VERSION,timeframe:tf,marketMode:mode,generatedAt:t,
     source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
     ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length,
+    retracementHistory:tracked.filter(r=>['WIN','LOSS','DRAW','NOT_REACHED'].includes(r.status)).slice(0,100),
     alerts:reports.flatMap(r=>r.alerts).sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice)||b.touches-a.touches).filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i).slice(0,3)};
   structureSnapshots.set(key,result);return result;
 }
