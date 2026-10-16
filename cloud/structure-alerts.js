@@ -68,7 +68,7 @@ class StructureAlerts{
   let cached=this.cache.get(key);
   if(!cached||cached.boundary!==boundary){const m=metrics(closed);cached={boundary,...m,zones:m.atr>0?zones(closed,m.atr):[]};this.cache.set(key,cached);this.states.set(key,new Map());}
   const memory=this.states.get(key);
-  const alerts=cached.zones.filter(z=>Math.abs(z.price-live.close)<=cached.atr*2).map(z=>evaluate(z,closed,live,cached.trend,cached.atr,now,timeframe)).filter(Boolean);
+  const alerts=cached.zones.filter(z=>Math.abs(z.price-live.close)<=cached.atr*.65).map(z=>evaluate(z,closed,live,cached.trend,cached.atr,now,timeframe)).filter(Boolean);
   for(const a of alerts){
    // Once invalidated, don't re-arm the same level during the same candle.
    if(memory.get(a.id)==='CANCELLED')a.state='CANCELLED';
