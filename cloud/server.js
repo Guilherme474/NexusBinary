@@ -5777,7 +5777,7 @@ function structureForUser(prefs) {
     // After a real LOSS, don't immediately repeat the same failed level.
     // Require a more extreme and better-confirmed support/resistance for that asset/direction.
     const recentLosses=retracementTracker.history(tf,mode==='OTC')
-      .filter(r=>r.status==='LOSS'&&Number.isFinite(r.resolvedAt)&&t-r.resolvedAt<=60*60000);
+      .filter(r=>r.status==='LOSS'&&Number.isFinite(r.resolvedAt)&&t-r.resolvedAt<=20*60000);
     const selected=reports.flatMap(r=>r.alerts)
       .filter(a=>a.expiryAt>t&&['CALL','PUT'].includes(a.direction))
       .filter(a=>{
