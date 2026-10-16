@@ -5781,11 +5781,15 @@ function structureForUser(prefs) {
     const selected=reports.flatMap(r=>r.alerts)
       .filter(a=>a.expiryAt>t&&['CALL','PUT'].includes(a.direction))
       .filter(a=>{
-        const previous=recentLosses.find(r=>r.asset===a.asset&&r.direction===a.direction);
+        const previous=recentLosses.find(r=>r.asset===a.asset);
         if(!previous)return true;
         const minDistance=Math.abs(previous.price)*0.0002;
+        // Do not alter normal analysis. Only the asset that lost is temporarily stricter.
+        // A reversal on the same asset also needs its own confirmed zone.
         const stronger=Number(a.touches)>=3;
-        const further=a.direction==='PUT'?a.price>previous.price+minDistance:a.price<previous.price-minDistance;
+        const further=a.direction==='PUT'
+          ? a.price>previous.price+minDistance
+          : a.price<previous.price-minDistance;
         return stronger&&further;
       })
       .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice)||b.touches-a.touches)
