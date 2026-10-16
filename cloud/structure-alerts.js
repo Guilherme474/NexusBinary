@@ -1,6 +1,6 @@
 'use strict';
 // Price-region observations only: no order, automatic signal or Gale dispatch.
-const VERSION='structure-watch-v1';
+const VERSION='touch-radar-v5';
 const duration=tf=>tf==='M5'?300000:60000;
 function ema(values,n){if(values.length<n)return null;let e=values.slice(0,n).reduce((a,b)=>a+b,0)/n;for(const v of values.slice(n))e+=(v-e)*2/(n+1);return e;}
 function valid(c){return c&&['open','high','low','close','from','to'].every(k=>typeof c[k]==='number'&&Number.isFinite(c[k]))&&c.low>0&&c.high>=Math.max(c.open,c.close)&&c.low<=Math.min(c.open,c.close)&&c.to>c.from;}
@@ -21,7 +21,7 @@ function zones(rows,atr){
   let z=found.find(z=>z.kind===kind&&Math.abs(z.price-v)<=width);
   if(!z){z={kind,price:v,touches:0,lastIndex:-99,formedAt:rows[i+2].to};found.push(z);}
   if(i-z.lastIndex<4)continue;
-  z.price=(z.price*z.touches+v)/(z.touches+1);z.touches++;z.lastIndex=i;z.formedAt=rows[i+2].to;
+  z.price=(z.price*z.touches+v)/(z.touches+1);z.touches++;z.lastIndex=i;
  }
  return found.filter(z=>z.touches>=1).map(z=>({...z,lower:z.price-width,upper:z.price+width}));
 }
@@ -102,25 +102,17 @@ function evaluate(zone,rows,live,trend,atr,t,tf){
  const buy=direction==='CALL',wrong=p=>buy?p<zone.lower:p>zone.upper;
  // A level already broken against the intended direction is not a support/rejection.
  if(!falseBreak&&wrong(last.close))return null;
- const touched=live.low<=zone.upper&&live.high>=zone.lower;
- const range=live.high-live.low,body=Math.abs(live.close-live.open);
- const adverse=buy?live.close<live.open:live.close>live.open;
- const pressure=touched&&adverse&&range>atr*.8&&body>range*.65;
- const late=expiryAt-t<=(tf==='M5'?20000:8000);
- let state=late?'EXPIRED':!falseBreak&&wrong(buy?live.low:live.high)?'CANCELLED':pressure?'PRESSURE':touched?'TOUCHED':'WATCH';
- const wick=buy?Math.min(live.open,live.close)-live.low:live.high-Math.max(live.open,live.close);
- const reacted=buy?live.close>zone.upper:live.close<zone.lower;
- if(state==='TOUCHED'&&reacted&&wick>=range*.35)state='REJECTION_OBSERVED';
- if((state==='TOUCHED'||state==='REJECTION_OBSERVED')&&Math.abs(live.close-zone.price)>atr*.65)state='MISSED';
- const lastTouched=last.low<=zone.upper&&last.high>=zone.lower;
- const lastWick=buy?Math.min(last.open,last.close)-last.low:last.high-Math.max(last.open,last.close);
- const closedReaction=(setup!=='BREAKOUT_RETEST'||!wrong(prev.close))&&lastTouched&&!wrong(last.close)&&lastWick>=(last.high-last.low)*.35&&(buy?last.close>last.open:last.close<last.open);
- const reclaimed=setup==='REJECTION'&&wrong(prev.close)&&!wrong(last.close)&&closedReaction;
- return {id:tf+':'+zone.kind+':'+zone.formedAt+':'+expiryAt,kind:role,originalKind:zone.kind,setup:reclaimed?'FALSE_BREAKOUT':setup,
-  direction,price:zone.price,lower:zone.lower,upper:zone.upper,touches:zone.touches,formedAt:zone.formedAt,
-  state,trend,anticipatory:falseBreak,expiryAt,watchUntil:expiryAt-(tf==='M5'?20000:8000),observedPrice:live.close,
-  next:closedReaction?{entryAt:last.to,expiryAt:last.to+d,state:t<=last.to+5000?'CONFIRMED':'PASSED'}:null,
-  executable:false};
+ // Candidate creation does not infer touches, rejection or expiry from wicks.
+ const pressure=(buy?live.close<live.open:live.close>live.open)&&
+  Math.abs(live.close-live.open)>atr*.65;
+ if(pressure)return null;
+ return {id:tf+':'+zone.kind+':'+zone.formedAt,
+  regionKey:tf+':'+zone.kind+':'+zone.formedAt+':'+zone.price.toPrecision(8),
+  kind:role,originalKind:zone.kind,setup,direction,price:zone.price,
+  lower:zone.lower,upper:zone.upper,touches:zone.touches,formedAt:zone.formedAt,
+  diagonal:!!zone.diagonal,slope:zone.slope||0,projectionFrom:live.from,
+  state:'WATCH',trend,expiryAt:null,observedPrice:live.close,
+  strength:zone.touches,atr,executable:false};
 }
 class StructureAlerts{
  constructor(){this.cache=new Map();this.states=new Map();}
@@ -150,4 +142,5 @@ class StructureAlerts{
   return {asset,timeframe,isOtc,status:cached.trend==='NEUTRAL'?'NO_TREND':'ANALYZING',alerts:alerts.sort((a,b)=>b.touches-a.touches||Math.abs(a.price-live.close)-Math.abs(b.price-live.close)).slice(0,2)};
  }
 }
-module.exports={StructureAlerts,VERSION,zones,diagonalZones,metrics,evaluate};
+module.exports={StructureAlerts,VERSION,zones,diagonalZones,metrics,evaluate,countRegionVisits};
+

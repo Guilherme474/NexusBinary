@@ -7,31 +7,9 @@ const { PairValidation, POLICY: PAIR_VALIDATION_POLICY, VERSION: PAIR_VALIDATION
 const https = require("https");
 const {StructureAlerts,VERSION:STRUCTURE_VERSION}=require("./structure-alerts");
 const structureAlerts=new StructureAlerts();
-const {RetracementTracker}=require('./retracement-tracker');
+const {RetracementTracker,quoteTimestamp}=require('./retracement-tracker');
 const retracementTracker=new RetracementTracker();
 const structureSnapshots=new Map();
-const fixedRetracementSlots=new Map();
-const advanceRetracementSlots=new Map();
-const retracementLevelNotices=new Map();
-function filterRepeatedRetracementNotices(key,candidates,t,period){
-  return candidates.filter(a=>{
-    const id=key+':'+a.asset+':'+a.direction+':'+a.kind+':'+String(a.formedAt||'');
-    const previous=retracementLevelNotices.get(id);
-    const price=Number(a.observedPrice),level=Number(a.price);
-    if(!Number.isFinite(price)||!Number.isFinite(level))return false;
-    if(previous){
-      const priorDistance=Math.abs(previous.observedPrice-level);
-      const distance=Math.abs(price-level);
-      const freshApproach=distance<priorDistance*0.70 &&
-        distance<=Math.abs(level)*0.0008;
-      // No rolling expiration every candle. Require an actual new approach
-      // after the last published opportunity, with a full candle of separation.
-      if(t-previous.publishedAt<period*2||!freshApproach)return false;
-    }
-    retracementLevelNotices.set(id,{publishedAt:t,observedPrice:price});
-    return true;
-  });
-}
 
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
@@ -1776,6 +1754,8 @@ function upsertCandleStore(store, asset, c, limit = 420) {
     if (duration !== c.to-c.from) continue;
     needed.add(Number(stage.entryAt)-duration);needed.add(Number(stage.entryAt));
   }
+  for(const r of retracementTracker.active(c.to-c.from===M5?'M5':'M1'))
+    if(r.asset===asset&&r.status==='TOUCHED')needed.add(r.candleFrom??r.expiryAt-(c.to-c.from));
   const recent = list.slice(-limit), cutoff = recent[0]?.from || 0;
   store[asset] = [...list.filter(x=>x.from<cutoff && needed.has(Number(x.from))),...recent];
 }
@@ -5030,10 +5010,13 @@ function handleHistory(root) {
     const c = normalizeCandle(asset, row, isM5History ? M5 : M1);
     if (!c) continue;
     c.confirmed = c.to <= now();
+    c.retracementConfirmed=c.confirmed;
     if (isM5History) upsertM5Candle(asset, c);
     else upsertCandle(asset, c);
   }
 
+  retracementTracker.reconcile(asset,isM5History?'M5':'M1',
+    (isM5History?candlesM5:candles)[asset]||[],now());
   // Resolve cada engine com sua fonte própria. O M1 nunca lê candlesM5.
   forEachEngineContext(() => {
     updateG1Preview();
@@ -5054,6 +5037,9 @@ function handleLiveCandle(msg) {
   const c = normalizeCandle(asset, msg, isM5Candle ? M5 : M1);
   if (!c) return;
 
+  const quoteReceivedAt=now();
+  retracementTracker.observe({asset,timeframe:isM5Candle?'M5':'M1',price:c.close,
+    at:quoteTimestamp(msg.at),receivedAt:quoteReceivedAt,from:c.from,to:c.to});
   lastLiveCandleAt = now();
   c.confirmed = c.to <= now();
 
@@ -5450,7 +5436,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     version:"3.27.8",
     availabilityDiagnosticsVersion:2,
     postLossGuardPolicy:{enabled:true,scope:"PROFILE",closedCandles:2,m1ScoreIncrement:0,m1EdgeIncrement:0,m5ScoreIncrement:4,m5EdgeIncrement:8,m1WindowMinutes:30,m5WindowMinutes:90,releaseOn:"WIN_DIRECT_OR_WINDOW_END"},
-    structureAlerts:{version:STRUCTURE_VERSION,source:"IQ_OPTION",advisoryOnly:true,profiles:[...structureSnapshots.values()].map(p=>({timeframe:p.timeframe,marketMode:p.marketMode,ready:p.ready,alerts:p.alerts.length,generatedAt:p.generatedAt}))},
+    structureAlerts:{version:STRUCTURE_VERSION,source:"IQ_OPTION",advisoryOnly:true,profiles:[...structureSnapshots.values()].map(p=>({timeframe:p.timeframe,marketMode:p.marketMode,ready:p.ready,alerts:retracementTracker.active(p.timeframe).length,generatedAt:p.generatedAt}))},
     m1SelectionPolicy:{version:2,ranking:"RECENT_PAPER_DIRECT_SHRUNK",minRankSamples:20,qualificationTargetIsAdmissionGate:false},
     publishedDirectGuard:{enabled:true,consecutiveLosses:3,lossesInLastFive:3,windowHours:6},
     m1Cadence:{mode:"QUALITY_DRIVEN",reevaluationMinutes:1,minimumEntrySpacingMinutes:3},
@@ -5807,160 +5793,50 @@ function operationForUser(op, prefs) {
   return op;
 }
 
+// A single autonomous allocator owns both markets. HTTP reads never admit entries.
+function refreshRetracementRadar(){
+ const t=now();
+ for(const tf of ['M1','M5']){
+  const store=tf==='M5'?candlesM5:candles;
+  for(const r of retracementTracker.active(tf)){
+   retracementTracker.reconcile(r.asset,tf,store[r.asset]||[],t);
+   if(r.status==='TOUCHED'&&t>=r.expiryAt&&connected){
+    const key='close:'+r.id;
+    if(t-(refreshRetracementRadar.requests?.get(key)||0)>=10000){
+     if(!refreshRetracementRadar.requests)refreshRetracementRadar.requests=new Map();
+     refreshRetracementRadar.requests.set(key,t);
+     const activeId=ASSET_TO_ID.get(r.asset);
+     if(Number.isFinite(Number(activeId)))send({name:'sendMessage',msg:{name:'get-candles',version:'2.0',
+      body:{active_id:Number(activeId),size:tf==='M5'?300:60,to:Math.floor(r.expiryAt/1000)+1,count:3}},
+      request_id:`${tf==='M5'?'hist5':'hist'}-${activeId}-retracement-${r.id}`});
+    }
+   }
+  }
+  const reports=[...new Set(ACTIVES.values())].map(asset=>structureAlerts.analyze({asset,timeframe:tf,
+   isOtc:Boolean(market[asset]?.isOtc),rows:store[asset]||[],now:t,
+   available:connected&&platformTradeableNow(asset,{timeframe:tf})}));
+  const candidates=reports.flatMap(r=>r.alerts).sort((a,b)=>b.strength-a.strength||
+   Math.abs(a.price-a.observedPrice)/a.atr-Math.abs(b.price-b.observedPrice)/b.atr);
+  retracementTracker.admit(candidates,t);
+  structureSnapshots.set(tf,{version:STRUCTURE_VERSION,timeframe:tf,marketMode:'BOTH',generatedAt:t,
+   source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
+   ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length});
+  if(t-(refreshRetracementRadar.logged?.get(tf)||0)>=60000){
+   if(!refreshRetracementRadar.logged)refreshRetracementRadar.logged=new Map();
+   refreshRetracementRadar.logged.set(tf,t);
+   console.log('NEXUS_RETRACEMENT_DIAGNOSTIC',JSON.stringify({version:STRUCTURE_VERSION,timeframe:tf,
+    connected,qualified:candidates.length,active:retracementTracker.active(tf).length,
+    storageHealthy:retracementTracker.storageHealthy,history:retracementTracker.history(tf).length}));
+  }
+ }
+}
 function combinedStructureForUser(prefs){
-  const regular=structureForUser({...prefs,marketMode:'REGULAR'});
-  const otc=structureForUser({...prefs,marketMode:'OTC'});
-  const alerts=[...(regular.alerts||[]),...(otc.alerts||[])]
-    .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice))
-    .slice(0,3);
-  const retracementHistory=[...(regular.retracementHistory||[]),...(otc.retracementHistory||[])]
-    .sort((a,b)=>b.expiryAt-a.expiryAt);
-  const retracementStats={};
-  for(const status of ['WIN','LOSS','DRAW'])retracementStats[status]=
-    retracementHistory.filter(r=>r.status===status).length;
-  return {...regular,marketMode:'BOTH',generatedAt:Math.min(regular.generatedAt,otc.generatedAt),
-    monitored:regular.monitored+otc.monitored,ready:regular.ready+otc.ready,
-    alerts,retracementHistory,retracementStats};
+ const tf=prefs.timeframe==='M5'?'M5':'M1';
+ return {...(structureSnapshots.get(tf)||{version:STRUCTURE_VERSION,timeframe:tf,marketMode:'BOTH',generatedAt:0,monitored:0,ready:0}),
+  ...retracementTracker.snapshot(tf)};
 }
-function structureForUser(prefs) {
-  const tf=prefs.timeframe==='M5'?'M5':'M1',mode=prefs.marketMode==='OTC'?'OTC':'REGULAR';
-  const key=tf+':'+mode,t=now(),cached=structureSnapshots.get(key);
-  if(cached && t-cached.generatedAt<1000) return cached;
-  const reports=[...new Set(ACTIVES.values())].filter(a=>Boolean(market[a]?.isOtc)===(mode==='OTC'))
-    .map(asset=>structureAlerts.analyze({asset,timeframe:tf,isOtc:mode==='OTC',
-      rows:(tf==='M5'?candlesM5:candles)[asset]||[],now:t,
-      available:connected && platformTradeableNow(asset,{timeframe:tf})}));
-  // Diagnose genuine retracement scarcity by timeframe and market, without
-  // fabricating alerts or relaxing the strong support/resistance criteria.
-  if(!structureForUser._diagnostics)structureForUser._diagnostics=new Map();
-  if(t-(structureForUser._diagnostics.get(key)||0)>=60000){
-    structureForUser._diagnostics.set(key,t);
-    const statuses={};for(const r of reports)statuses[r.status]=(statuses[r.status]||0)+1;
-    console.log('NEXUS_RETRACEMENT_DIAGNOSTIC',JSON.stringify({
-      profile:key,connected,assets:reports.length,statuses,
-      qualifiedAlerts:reports.reduce((n,r)=>n+r.alerts.length,0),
-      currentSlot:Math.floor(t/(tf==='M5'?300000:60000))
-    }));
-  }
-  // Prepare next-candle rates in the final 15 seconds, without recording
-  // a trade or touch until the target candle actually opens.
-  const period=tf==='M5'?300000:60000;
-  const nextSlot=(period-(t%period)<=15000)?Math.floor(t/period)+1:null;
-  if(nextSlot!==null){
-    const existing=advanceRetracementSlots.get(key);
-    if(!existing||existing.slot!==nextSlot){
-      const advance=reports.flatMap(r=>r.alerts)
-        .filter(a=>['CALL','PUT'].includes(a.direction)&&Number.isFinite(a.price))
-        .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice))
-        .filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i)
-        .filter(a=>filterRepeatedRetracementNotices(key,[a],t,period).length)
-        .slice(0,3).map(a=>({...a,
-          id:a.id+':ADVANCE:'+nextSlot,expiryAt:(nextSlot+1)*period,
-          displayState:'WATCH',state:'WATCH',advanceNotice:true}));
-      if(advance.length)advanceRetracementSlots.set(key,{slot:nextSlot,alerts:advance});
-    }
-  }
-  // Track only the fixed published levels, not transient analysis candidates.
-  const slot=Math.floor(t/(tf==='M5'?300000:60000));
-  let fixed=fixedRetracementSlots.get(key);
-  const upcoming=advanceRetracementSlots.get(key);
-  if((!fixed||fixed.slot!==slot)&&upcoming?.slot===slot){
-    fixed={slot,alerts:upcoming.alerts};
-    fixedRetracementSlots.set(key,fixed);
-    advanceRetracementSlots.delete(key);
-  }
-  if(!fixed||fixed.slot!==slot){
-    const restored=retracementTracker.history(tf,mode==='OTC')
-      .filter(r=>r.expiryAt>t&&Math.floor((r.expiryAt-1)/(tf==='M5'?300000:60000))===slot)
-      .slice(0,3).map(r=>({id:r.id.split(':').slice(3).join(':'),asset:r.asset,
-        timeframe:tf,isOtc:mode==='OTC',direction:r.direction,price:r.price,
-        expiryAt:r.expiryAt,state:'WATCH',displayState:'WATCH'}));
-    if(restored.length){fixed={slot,alerts:restored};fixedRetracementSlots.set(key,fixed);}
-  }
-  if(!fixed||fixed.slot!==slot){
-    // After a real LOSS, don't immediately repeat the same failed level.
-    // Require a more extreme and better-confirmed support/resistance for that asset/direction.
-    const recentLosses=retracementTracker.history(tf,mode==='OTC')
-      .filter(r=>r.status==='LOSS'&&Number.isFinite(r.resolvedAt)&&t-r.resolvedAt<=20*60000);
-    // A level that was published but NOT_REACHED remains eligible in later
-    // candles. Only a real LOSS invokes the stricter post-loss filter.
-    // Re-analyze on every new candle; never blacklist a level for a missed touch.
-    const selected=reports.flatMap(r=>r.alerts)
-      .filter(a=>a.expiryAt>t&&['CALL','PUT'].includes(a.direction))
-      .filter(a=>{
-        const previous=recentLosses.find(r=>r.asset===a.asset);
-        if(!previous)return true;
-        const minDistance=Math.abs(previous.price)*0.0002;
-        // Do not alter normal analysis. Only the asset that lost is temporarily stricter.
-        // A reversal on the same asset also needs its own confirmed zone.
-        const stronger=Number(a.touches)>=1 && ['BREAKOUT_RETEST','FALSE_BREAKOUT'].includes(a.setup);
-        const further=a.direction==='PUT'
-          ? a.price>previous.price+minDistance
-          : a.price<previous.price-minDistance;
-        return stronger&&further;
-      })
-      .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice)||b.touches-a.touches)
-      .filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i)
-      .filter(a=>filterRepeatedRetracementNotices(key,[a],t,period).length)
-      .slice(0,3)
-      .map(a=>({...a,displayState:'WATCH',state:'WATCH'}));
-    fixed={slot,alerts:selected};fixedRetracementSlots.set(key,fixed);
-  }
-  const tracked=fixed.alerts.flatMap(alert=>retracementTracker.update({
-    asset:alert.asset,timeframe:tf,isOtc:mode==='OTC',
-    alerts:[alert],
-    rows:(tf==='M5'?candlesM5:candles)[alert.asset]||[],now:t
-  }));
-  const advance=advanceRetracementSlots.get(key);
-  const displayFixed=(advance?.slot===slot+1&&advance.alerts.length)?advance.alerts:fixed.alerts;
-  const displayedAlerts=displayFixed.map(a=>{
-    const r=tracked.find(x=>x.asset===a.asset&&x.id.endsWith(':'+a.id));
-    return {...a,touchStatus:r?.touchedAt!=null?'TOUCHED':'WAITING'};
-  });
-  const result={version:STRUCTURE_VERSION,timeframe:tf,marketMode:mode,generatedAt:t,
-    source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
-    ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length,
-    retracementHistory:retracementTracker.history(tf,mode==='OTC')
-      .filter(r=>['WIN','LOSS','DRAW'].includes(r.status)),
-    retracementStats:(()=>{
-      const resolved=retracementTracker.history(tf,mode==='OTC').filter(r=>['WIN','LOSS','DRAW'].includes(r.status));
-      return {WIN:resolved.filter(r=>r.status==='WIN').length,
-        LOSS:resolved.filter(r=>r.status==='LOSS').length,
-        DRAW:resolved.filter(r=>r.status==='DRAW').length,
-        NOT_REACHED:resolved.filter(r=>r.status==='NOT_REACHED').length};
-    })(),
-    alerts:displayedAlerts};
-  structureSnapshots.set(key,result);return result;
-}
-
-// Reconcile every published retracement alert once per second independently
-// of client polling and of whether its asset remains in the analysis reports.
-setInterval(()=>{
-  const t=now();
-  for(const [key,fixed] of fixedRetracementSlots){
-    const [tf,mode]=key.split(':');
-    const period=tf==='M5'?300000:60000;
-    if(fixed.slot!==Math.floor(t/period))continue;
-    for(const alert of fixed.alerts){
-      retracementTracker.update({
-        asset:alert.asset,timeframe:tf,isOtc:mode==='OTC',alerts:[alert],
-        rows:(tf==='M5'?candlesM5:candles)[alert.asset]||[],now:t
-      });
-    }
-    structureSnapshots.delete(key);
-  }
-  // Keep resolving expired alerts even after the next candle replaces their slot.
-  // The expiry candle may be confirmed several seconds after the boundary.
-  for(const tf of ['M1','M5'])for(const mode of ['OTC','REGULAR']){
-    const pending=retracementTracker.history(tf,mode==='OTC')
-      .filter(r=>r.status==='WATCH'||r.status==='TOUCHED');
-    for(const r of pending){
-      retracementTracker.update({asset:r.asset,timeframe:tf,isOtc:mode==='OTC',
-        alerts:[],rows:(tf==='M5'?candlesM5:candles)[r.asset]||[],now:t});
-    }
-    if(pending.length)structureSnapshots.delete(tf+':'+mode);
-  }
-},1000);
+function structureForUser(prefs){return combinedStructureForUser(prefs);}
+setInterval(refreshRetracementRadar,1000);
 
 function radarForUser(scanState, prefs) {
   if (!scanState) {
@@ -6538,5 +6414,6 @@ app.listen(PORT, () => {
     scheduleReconnect();
   });
 });
+
 
 

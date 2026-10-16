@@ -1,20 +1,34 @@
 'use strict';
-const assert=require('node:assert/strict');
-const {RetracementTracker}=require('./retracement-tracker');
-function run(direction,closes,touch,expected){
- const tracker=new RetracementTracker(),t=1800000000000,price=100,expiry=t+60000;
- const alert={id:'zone',price,direction,expiryAt:expiry};
- const row=(close,confirmed=false)=>({from:t,to:expiry,close,confirmed});
- tracker.update({asset:'TEST',timeframe:'M1',isOtc:false,alerts:[alert],rows:[row(closes[0])],now:t+1000});
- if(touch)tracker.update({asset:'TEST',timeframe:'M1',isOtc:false,alerts:[],rows:[row(100)],now:t+2000});
- const result=tracker.update({asset:'TEST',timeframe:'M1',isOtc:false,alerts:[],rows:[row(closes[1],true)],now:expiry+1000});
- assert.equal(result[0].status,expected);
- assert.equal(result[0].touchedAt!==null,touch);
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path');
+const {RetracementTracker,quoteTimestamp}=require('./retracement-tracker');
+const T=1800000000000;
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-retrace-'));
+process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));let seq=0;
+function setup(tf='M1',direction='CALL'){
+ const file=path.join(dir,String(++seq)),events=[],tracker=new RetracementTracker(1,file,{log:e=>events.push(e)});
+ const candidate={asset:'AUD/USD',timeframe:tf,isOtc:false,direction,price:100,lower:99.8,upper:100.2,formedAt:T-600000,touches:1,regionKey:'region',observedPrice:101,kind:'SUPPORT'};
+ tracker.admit([candidate],T);return {tracker,file,events,candidate,r:tracker.active(tf)[0]};
 }
-run('CALL',[101,102],true,'WIN');
-run('CALL',[101,99],true,'LOSS');
-run('PUT',[99,98],true,'WIN');
-run('PUT',[99,101],true,'LOSS');
-run('CALL',[101,100],true,'DRAW');
-run('CALL',[101,102],false,'NOT_REACHED');
-console.log('PASS retracement: WIN/LOSS/DRAW/NOT_REACHED without Gale');
+function quote(s,offset,price=100,base=T){const d=s.candidate.timeframe==='M5'?300000:60000;s.tracker.observe({asset:s.r.asset,timeframe:s.r.timeframe,price,at:base+offset,receivedAt:base+offset,from:base,to:base+d});}
+function settle(s,price){s.tracker.reconcile(s.r.asset,s.r.timeframe,[{from:s.r.candleFrom,to:s.r.expiryAt,close:price,confirmed:true,retracementConfirmed:true}],s.r.expiryAt+1);}
+for(const tf of ['M1','M5'])test(tf+' global three across markets before publication/tracking',()=>{
+ const s=setup(tf);s.tracker.admit(Array.from({length:8},(_,i)=>({...s.candidate,asset:'PAIR'+i,isOtc:i%2===0,regionKey:'z'+i})),T);
+ assert.equal(s.tracker.active(tf).length,3);assert.equal(s.events.filter(e=>e.event==='published').length,3);
+ assert(s.tracker.active(tf).some(r=>r.isOtc));assert.equal(s.tracker.snapshot(tf).alerts.length,3);
+ s.tracker.admit([{...s.candidate,timeframe:tf==='M1'?'M5':'M1'}],T);assert.equal(s.tracker.active().length,4);
+});
+test('rate persists across candles, no rolling expiry or repeated opportunities',()=>{const s=setup();for(let i=1;i<9;i++){s.tracker.admit([{...s.candidate,id:'changing'+i,expiryAt:T+i*60000}],T+i*60000);quote(s,10000,101,T+i*60000);}assert.equal(s.tracker.active().length,1);assert.equal(s.r.expiryAt,null);assert.equal(s.r.id,s.tracker.active()[0].id);assert.equal(s.tracker.history('M1').length,0);});
+for(const [tf,offset,valid] of [['M1',10000,true],['M1',30000,true],['M1',30001,false],['M1',31000,false],['M5',239999,true],['M5',240000,false],['M5',270000,false]])test(tf+' touch at '+offset,()=>{const s=setup(tf);quote(s,offset);assert.equal(s.r.status,valid?'TOUCHED':'WATCH');if(valid)assert.equal(s.r.expiryAt,T+(tf==='M5'?300000:60000));else assert.equal(s.tracker.history(tf).length,0);});
+for(const direction of ['CALL','PUT'])for(const close of [99,100,101])test(direction+' result '+close,()=>{const s=setup('M1',direction);quote(s,20000);settle(s,close);const expected=close===100?'DRAW':((direction==='CALL')===(close>100)?'WIN':'LOSS');assert.equal(s.r.status,expected);assert.equal(s.tracker.history('M1')[0].status,expected);});
+test('late first touch remains watched and can enter next candle',()=>{const s=setup();quote(s,31000);quote(s,32000,101);quote(s,10000,100,T+60000);assert.equal(s.r.touchedAt,T+70000);assert.equal(s.r.expiryAt,T+120000);});
+test('confirmed breakout invalidates, absent candidate does not',()=>{const s=setup();s.tracker.admit([],T+60000);assert.equal(s.r.status,'WATCH');s.tracker.reconcile(s.r.asset,'M1',[0,1].map(i=>({from:T+i*60000,to:T+(i+1)*60000,close:99,confirmed:true})),T+120000);assert.equal(s.r.status,'INVALIDATED');assert.equal(s.tracker.history('M1').length,0);});
+test('reconnect cannot infer a touch across missing quotes',()=>{const s=setup();quote(s,1000,101);quote(s,10000,99.9);assert.equal(s.r.status,'WATCH');assert(s.events.some(e=>e.reason==='quote_gap_no_inferred_touch'));quote(s,11000,100);assert.equal(s.r.status,'TOUCHED');});
+test('contiguous quote crossing qualifies; historical wick never does',()=>{const s=setup();quote(s,10000,100.3);quote(s,11000,99.9);assert.equal(s.r.status,'TOUCHED');const z=setup();z.tracker.reconcile(z.r.asset,'M1',[{from:T,to:T+60000,high:102,low:98,close:101,confirmed:true,retracementConfirmed:true}],T+60000);assert.equal(z.r.status,'WATCH');});
+test('restart preserves waiting, touched, results and deduplication',()=>{let s=setup();quote(s,10000);s.tracker=new RetracementTracker(1,s.file,{log:()=>{}});s.r=s.tracker.active()[0];assert.equal(s.r.status,'TOUCHED');settle(s,101);const again=new RetracementTracker(1,s.file,{log:()=>{}});again.admit([s.candidate],T+60000);assert.equal(again.active().length,0);assert.equal(again.history('M1').length,1);});
+test('pending closure reserves slot and never becomes fabricated LOSS',()=>{const s=setup();quote(s,10000);s.tracker.reconcile(s.r.asset,'M1',[{from:T,to:T+60000,close:101,confirmed:true}],T+120000);assert.equal(s.r.status,'TOUCHED');assert.equal(s.tracker.history('M1').length,0);assert.equal(s.tracker.active().length,1);});
+test('legacy history immutable and not trimmed by limit',()=>{const file=path.join(dir,'legacy');const legacy=Array.from({length:5},(_,i)=>({id:'old'+i,timeframe:'M1',isOtc:false,status:'WIN',price:100,expiryAt:T-i}));const raw=JSON.stringify(legacy);fs.writeFileSync(file,raw);const tracker=new RetracementTracker(1,file,{log:()=>{}});assert.equal(tracker.history('M1').length,5);tracker.save();assert.equal(fs.readFileSync(file,'utf8'),raw);});
+test('fourth structural visit blocks entry; visits distinct from executions',()=>{const s=setup();s.r.visits=3;quote(s,10000);assert.equal(s.r.status,'INVALIDATED');assert.equal(s.r.executions,0);assert.equal(s.tracker.history('M1').length,0);});
+test('radar/history share revision and no duplicate settlement',()=>{const s=setup();quote(s,10000);const before=s.tracker.snapshot('M1');assert.equal(before.alerts[0].status,'TOUCHED');settle(s,101);settle(s,99);const after=s.tracker.snapshot('M1');assert.equal(after.alerts.length,0);assert.equal(after.retracementHistory.length,1);assert.equal(after.retracementStats.WIN,1);assert(after.revision>before.revision);});
+test('missing, stale, future and out-of-order timestamps rejected',()=>{const s=setup();for(const at of [null,T-10000,T+50000])s.tracker.observe({asset:s.r.asset,timeframe:'M1',price:100,at,receivedAt:T+10000,from:T,to:T+60000});assert.equal(s.r.status,'WATCH');quote(s,20000,101);quote(s,19000,100);assert.equal(s.r.status,'WATCH');});
+test('timestamp units seconds milliseconds microseconds nanoseconds',()=>{for(const n of [T/1000,T,T*1000,T*1e6])assert.equal(quoteTimestamp(n),T);assert.equal(quoteTimestamp(undefined),null);});
+test('corrupt state fails closed and never overwrites history',()=>{const file=path.join(dir,'broken');fs.writeFileSync(file+'.radar-v5','broken');const tr=new RetracementTracker(1,file,{log:()=>{}});assert.equal(tr.storageHealthy,false);assert.equal(fs.readFileSync(file+'.radar-v5','utf8'),'broken');});
