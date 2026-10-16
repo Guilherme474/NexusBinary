@@ -1721,34 +1721,34 @@ function renderStructureAlerts(payload){
   const p=currentStructure,t=serverNow();
   if(!p||p.timeframe!==selectedTimeframe||p.marketMode!==marketMode()||p.generatedAt>t+3000){
     container.replaceChildren();
-    status.textContent='Aguardando dados atuais deste mercado';return;
+    status.textContent='Sincronizando análise de regiões…';return;
   }
   // Keep published signals visible through their expiration even if transport pauses.
   const alerts=(Array.isArray(p.alerts)?p.alerts:[]).filter(a=>
     a.timeframe===selectedTimeframe&&Boolean(a.isOtc)===(marketMode()==='OTC')&&
     Number(a.expiryAt)>t);
   if(!alerts.length&&t-p.generatedAt>12000){
-    container.replaceChildren();status.textContent='Aguardando atualização do Cloud';return;
+    container.replaceChildren();status.textContent='Atualizando cotações em tempo real…';return;
   }
-  status.textContent=p.timeframe+' · '+alerts.length+' região(ões) em observação';
+  status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} de 3 regiões monitoradas`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
   const number=n=>Number(n).toLocaleString('pt-BR',{maximumFractionDigits:8});
   const time=n=>new Date(n).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   const historyBox=$('retracementHistory');
   if(historyBox){
     historyBox.replaceChildren();
-    const title=document.createElement('strong');title.textContent='Histórico de retração';historyBox.appendChild(title);
+    const title=document.createElement('strong');title.className='nexus-retrace-history-title';title.textContent='DESEMPENHO · RETRAÇÃO';historyBox.appendChild(title);
     const stats=p.retracementStats||{};
     const totals=document.createElement('div');
-    totals.style.cssText='margin:10px 0;display:flex;flex-wrap:wrap;gap:10px;font-size:13px';
+    totals.className='nexus-retrace-stats';
     for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW'],['NOT_REACHED','NÃO ATINGIDO']]){
-      const item=document.createElement('span');item.textContent=label+': '+(Number(stats[key])||0);totals.appendChild(item);
+      const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+(Number(stats[key])||0);totals.appendChild(item);
     }
     historyBox.appendChild(totals);
     const history=Array.isArray(p.retracementHistory)?p.retracementHistory:[];
-    if(!history.length){const empty=document.createElement('p');empty.textContent='Nenhum sinal encerrado ainda.';historyBox.appendChild(empty);}
+    if(!history.length){const empty=document.createElement('p');empty.className='nexus-retrace-empty';empty.textContent='Os resultados serão exibidos após o vencimento dos sinais monitorados.';historyBox.appendChild(empty);}
     for(const r of history.slice(0,30)){
       const item=document.createElement('div');
-      item.style.cssText='padding:10px 0;border-top:1px solid #80808033;font-size:13px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap';
+      item.className='nexus-retrace-history-row';
       const left=document.createElement('span');
       left.textContent=r.asset+' · '+r.direction+' · '+number(r.price)+' · '+time(r.expiryAt);
       const right=document.createElement('strong');
@@ -1759,22 +1759,22 @@ function renderStructureAlerts(payload){
   container.replaceChildren();
   for(const a of alerts.slice(0,3)){
     const card=document.createElement('article');
-    card.style.cssText='border:1px solid #70809055;border-radius:16px;padding:16px;display:grid;gap:12px';
+    card.className='nexus-retrace-signal';
     const header=document.createElement('div');
-    header.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px';
+    header.className='nexus-retrace-signal-head';
     const asset=document.createElement('strong');asset.textContent=a.asset;
-    asset.style.cssText='font-size:17px;font-weight:750';
+    asset.className='nexus-retrace-asset';
     const badge=document.createElement('span');badge.textContent='Retração';
-    badge.style.cssText='border-radius:20px;background:#80808025;padding:5px 10px;font-size:12px';
+    badge.className='nexus-retrace-badge';
     header.append(asset,badge);card.appendChild(header);
     const row=(label,value)=>{
-      const el=document.createElement('div');el.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px';
-      const l=document.createElement('span');l.textContent=label;l.style.opacity='.72';
-      const v=document.createElement('strong');v.textContent=value;v.style.fontSize='17px';
+      const el=document.createElement('div');el.className='nexus-retrace-data-row';
+      const l=document.createElement('span');l.textContent=label;l.className='nexus-retrace-label';
+      const v=document.createElement('strong');v.textContent=value;v.className='nexus-retrace-value';
       el.append(l,v);card.appendChild(el);
     };
     row('Direção',a.direction);
-    row('Taxa da região',number(a.price));
+    row('Taxa de entrada',number(a.price));
     row('Expiração',time(a.expiryAt));
     container.appendChild(card);
   }
