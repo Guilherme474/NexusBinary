@@ -11,7 +11,7 @@ firebase.initializeApp({
 });
 try{firebase.messaging()}catch(e){}
 
-const CACHE='nexus-structure-watch-20261015-v1';
+const CACHE='nexus-touch-radar-20261016-v5';
 const SHELL=['/','/index.html','/styles.css','/app.js','/web-shim.js','/firebase-config.js','/manifest.webmanifest','/icon.svg'];
 self.addEventListener('install',event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).catch(()=>{}));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
@@ -39,5 +39,6 @@ self.addEventListener('notificationclick',event=>{
     return clients.openWindow('/');
   }));
 });
+
 
 

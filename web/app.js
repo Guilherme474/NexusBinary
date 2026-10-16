@@ -1728,7 +1728,7 @@ function rememberRetracementShown(alerts,tf,mode){
 }
 let currentStructure=null;
 function renderStructureAlerts(payload){
-  if(payload!==undefined&&payload)currentStructure=payload;
+  if(payload!==undefined)currentStructure=payload;
   const container=$('structureCards'),status=$('structureStatus');
   if(!container||!status)return;
   const p=currentStructure,t=serverNow();
@@ -1739,13 +1739,13 @@ function renderStructureAlerts(payload){
   // Keep published signals visible through their expiration even if transport pauses.
   const alerts=(Array.isArray(p.alerts)?p.alerts:[]).filter(a=>
     a.timeframe===selectedTimeframe&&
-    Number(a.expiryAt)>t);
+    ['WATCH','TOUCHED'].includes(a.status));
   if(!alerts.length&&t-p.generatedAt>12000){
     container.replaceChildren();status.textContent='Atualizando cotações em tempo real…';return;
   }
   status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} de 3 regiões monitoradas`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
-  const number=n=>{const v=Number(n);if(!Number.isFinite(v))return '—';return v.toLocaleString('pt-BR',{minimumFractionDigits:5,maximumFractionDigits:5});};
-  const time=n=>new Date(n).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  const number=n=>{const v=Number(n);if(!Number.isFinite(v))return '—';return v.toLocaleString('pt-BR',{minimumFractionDigits:5,maximumFractionDigits:8});};
+  const time=n=>new Date(n).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',second:'2-digit'});
   const historyBox=$('retracementHistory');
   if(historyBox){
     historyBox.replaceChildren();
@@ -1757,7 +1757,7 @@ function renderStructureAlerts(payload){
       const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+(Number(stats[key])||0);totals.appendChild(item);
     }
     historyBox.appendChild(totals);
-    const shown=new Set(retracementShownIds());
+
     const history=(Array.isArray(p.retracementHistory)?p.retracementHistory:[]).filter(r=>['WIN','LOSS','DRAW'].includes(r.status));
     const visibleStats={WIN:0,LOSS:0,DRAW:0,NOT_REACHED:0};
     for(const r of history)if(Object.prototype.hasOwnProperty.call(visibleStats,r.status))visibleStats[r.status]++;
@@ -1765,7 +1765,7 @@ function renderStructureAlerts(payload){
     for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW']]){
       const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+visibleStats[key];totals.appendChild(item);
     }
-    if(!history.length){const empty=document.createElement('p');empty.className='nexus-retrace-empty';empty.textContent='Os resultados serão exibidos após o vencimento dos sinais monitorados.';historyBox.appendChild(empty);}
+    if(!history.length){const empty=document.createElement('p');empty.className='nexus-retrace-empty';empty.textContent='Resultados aparecem após toque válido e fechamento confirmado.';historyBox.appendChild(empty);}
     let previousDay='';
     for(const r of history){
       const day=new Date(r.expiryAt).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
@@ -1787,7 +1787,9 @@ function renderStructureAlerts(payload){
       direction.textContent=r.direction;
       const price=document.createElement('span');price.textContent='Taxa '+number(r.price);
       const expiry=document.createElement('span');expiry.textContent='Expiração '+time(r.expiryAt);
-      meta.append(direction,price,expiry);
+      const touch=document.createElement('span');touch.textContent='Toque '+(Number.isFinite(r.touchedAt)?time(r.touchedAt):'Sem horário no registro legado');
+      const market=document.createElement('span');market.textContent=r.isOtc?'OTC':'Mercado';
+      meta.append(direction,price,touch,expiry,market);
       if(r.touchType==='NEAR'){
         const near=document.createElement('small');near.textContent='Toque por proximidade';meta.appendChild(near);
       }
@@ -1795,8 +1797,8 @@ function renderStructureAlerts(payload){
     }
   }
   container.replaceChildren();
-  if(retracementMode())rememberRetracementShown(alerts.slice(0,3),p.timeframe,p.marketMode);
-  for(const a of alerts.slice(0,3)){
+
+  for(const a of alerts){
     const card=document.createElement('article');
     card.className='nexus-retrace-signal';
     const header=document.createElement('div');
@@ -1815,8 +1817,11 @@ function renderStructureAlerts(payload){
     row('Direção',a.direction);
     card.classList.add(a.direction==='CALL'?'nexus-retrace-call':'nexus-retrace-put');
     row('Taxa de entrada',number(a.price));
-    row('Expiração',time(a.expiryAt));
-    row('Toque na taxa',a.touchStatus==='TOUCHED'?'TOCOU NA TAXA':'AGUARDANDO TOQUE');
+    row('Região',a.kind==='SUPPORT'?'Suporte':'Resistência');
+    row('Mercado',a.isOtc?'OTC':'Mercado');
+    row('Expiração',a.status==='TOUCHED'?time(a.expiryAt):'Fechamento da vela do toque');
+    row('Status',a.status==='TOUCHED'?'TOQUE REGISTRADO · AGUARDANDO FECHAMENTO':'AGUARDANDO TOQUE');
+    row('Janela',a.timeframe==='M1'?'Até 30 segundos da vela':'Antes de 4 minutos da vela');
     container.appendChild(card);
   }
 }
@@ -2630,5 +2635,6 @@ function accessInit(){
   accessInitFirebase();
 }
 accessInit();
+
 
 
