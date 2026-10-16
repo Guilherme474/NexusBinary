@@ -473,3 +473,9 @@ body:not(.nexus-retracement-mode) #retracementHistoryPanel{display:none!importan
 .nexus-retracement-mode #structurePanel{margin-top:12px!important}
 .nexus-retracement-mode .nexus-retrace-badge{font-size:10px;padding:3px 7px;letter-spacing:.5px}
 .nexus-retracement-mode #structureCards{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+
+/* Retracement owns the entire scanner content below the active scanner header. */
+body.nexus-retracement-mode #home > .signal-card,
+body.nexus-retracement-mode #home > .auto-scanner-v36,
+body.nexus-retracement-mode #home > .filters,
+body.nexus-retracement-mode #home > .signal-time-clean{display:none!important}
