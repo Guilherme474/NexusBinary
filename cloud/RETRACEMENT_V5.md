@@ -31,3 +31,24 @@ AUD/USD 2026-10-16 02:40 America/Sao_Paulo = 05:40 UTC. Railway logs from 05:35â
 Production verification must inspect SUCCESS for the matching commits, health and runtime logs, restored legacy count/storage health, IQ connection, allocator counts and observed events. Feed cadence can omit excursions between messages: these cannot be reconstructed from final candle wicks. Restart tests are reproducible local tests; they do not prove the absence of all live broker/network failures.
 
 M1 publication batches have a minimum three-minute interval across both markets, recovered from persisted publication timestamps. No quota is filled with unqualified candidates. Existing watched rates persist during the interval. M5 selection is independent.
+
+## 2026-10-16 â€” Duration measured from touch
+
+New valid touches use `expiryMode: AFTER_TOUCH`: M1 = touchedAt + 180000 ms,
+M5 = touchedAt + 600000 ms. Existing touched entries keep their recorded expiry.
+Entry windows and capacity remain M1 <= 30s / max 2, M5 < 240s / max 3.
+New candidate distance is limited to 0.35 ATR (previously 0.70); region strength,
+visit counting, trend requirements and fixed published rates are preserved.
+
+Settlement uses the first fresh broker quote at or after expiry, at most 1000 ms
+later. closeQuoteAt, closeDelayMs and LIVE_QUOTE identify the actual evidence.
+Native candle closes cannot settle AFTER_TOUCH trades. If no qualifying quote is
+received (including during a restart/outage), the entry stays unresolved, reserves
+its slot, and logs missing_expiry_quote; it is not assigned a fabricated result.
+Live timing and broker feed continuity still require observation in production.
+
+The explicitly requested M1/M5 retracement history reset is a one-time persisted
+migration, 20261016-touch-duration. Completed entries become CLEARED tombstones
+for deduplication, legacy results are excluded, pending entries remain active,
+and a recovery copy is written before the reset. Subsequent restarts/deploys do
+not clear new results. No conventional-engine or bot history is modified.

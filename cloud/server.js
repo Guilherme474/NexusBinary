@@ -9,6 +9,7 @@ const {StructureAlerts,VERSION:STRUCTURE_VERSION}=require("./structure-alerts");
 const structureAlerts=new StructureAlerts();
 const {RetracementTracker,quoteTimestamp}=require('./retracement-tracker');
 const retracementTracker=new RetracementTracker();
+retracementTracker.resetHistoryOnce('20261016-touch-duration');
 const structureSnapshots=new Map();
 
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
@@ -5436,7 +5437,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     version:"3.27.8",
     availabilityDiagnosticsVersion:2,
     postLossGuardPolicy:{enabled:true,scope:"PROFILE",closedCandles:2,m1ScoreIncrement:0,m1EdgeIncrement:0,m5ScoreIncrement:4,m5EdgeIncrement:8,m1WindowMinutes:30,m5WindowMinutes:90,releaseOn:"WIN_DIRECT_OR_WINDOW_END"},
-    structureAlerts:{version:STRUCTURE_VERSION,expiryPolicy:{M1:'TOUCH_CANDLE_CLOSE',M5:'THIRD_M5_CANDLE_CLOSE'},source:"IQ_OPTION",advisoryOnly:true,profiles:[...structureSnapshots.values()].map(p=>({timeframe:p.timeframe,marketMode:p.marketMode,ready:p.ready,alerts:retracementTracker.active(p.timeframe).length,generatedAt:p.generatedAt}))},
+    structureAlerts:{version:STRUCTURE_VERSION,expiryPolicy:{M1:'TOUCH_PLUS_3_MINUTES',M5:'TOUCH_PLUS_10_MINUTES'},historyResetId:retracementTracker.historyResetId,historyCounts:{M1:retracementTracker.history('M1').length,M5:retracementTracker.history('M5').length},source:"IQ_OPTION",advisoryOnly:true,profiles:[...structureSnapshots.values()].map(p=>({timeframe:p.timeframe,marketMode:p.marketMode,ready:p.ready,alerts:retracementTracker.active(p.timeframe).length,generatedAt:p.generatedAt}))},
     m1SelectionPolicy:{version:2,ranking:"RECENT_PAPER_DIRECT_SHRUNK",minRankSamples:20,qualificationTargetIsAdmissionGate:false},
     publishedDirectGuard:{enabled:true,consecutiveLosses:3,lossesInLastFive:3,windowHours:6},
     m1Cadence:{mode:"QUALITY_DRIVEN",reevaluationMinutes:1,minimumEntrySpacingMinutes:3},
@@ -5800,7 +5801,7 @@ function refreshRetracementRadar(){
   const store=tf==='M5'?candlesM5:candles;
   for(const r of retracementTracker.active(tf)){
    retracementTracker.reconcile(r.asset,tf,store[r.asset]||[],t);
-   if(r.status==='TOUCHED'&&t>=r.expiryAt&&connected){
+   if(r.status==='TOUCHED'&&r.expiryMode!=='AFTER_TOUCH'&&t>=r.expiryAt&&connected){
     const key='close:'+r.id;
     if(t-(refreshRetracementRadar.requests?.get(key)||0)>=10000){
      if(!refreshRetracementRadar.requests)refreshRetracementRadar.requests=new Map();

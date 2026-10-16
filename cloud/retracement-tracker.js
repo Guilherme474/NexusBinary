@@ -13,9 +13,10 @@ class RetracementTracker {
   this.quotes=new Map();this.diagnostics=new Map();this.log=options.log||((e)=>console.log('NEXUS_RETRACEMENT',JSON.stringify(e)));
   this.storageHealthy=true;this.revision=0;
   try{const data=JSON.parse(fs.readFileSync(file,'utf8'));if(!Array.isArray(data))throw Error('invalid legacy history');this.legacy=data;}catch(e){if(e.code!=='ENOENT'){this.storageHealthy=false;this.log({event:'storage_error',reason:'legacy_read_failed',message:e.message});}}
-  try{const s=JSON.parse(fs.readFileSync(this.file,'utf8'));if(s.version!==5||!Array.isArray(s.records))throw Error('invalid radar state');for(const r of s.records)this.records.set(r.id,r);this.revision=s.revision||0;}catch(e){if(e.code!=='ENOENT'){this.storageHealthy=false;this.log({event:'storage_error',reason:'state_read_failed',message:e.message});}}
+  try{const s=JSON.parse(fs.readFileSync(this.file,'utf8'));if(s.version!==5||!Array.isArray(s.records))throw Error('invalid radar state');for(const r of s.records)this.records.set(r.id,r);this.revision=s.revision||0;this.historyResetId=s.historyResetId||null;}catch(e){if(e.code!=='ENOENT'){this.storageHealthy=false;this.log({event:'storage_error',reason:'state_read_failed',message:e.message});}}
   // Legacy results are read-only. Pending legacy entries may only settle against
   // a confirmed candle; never reconstruct their touch from historical wicks.
+  if(this.historyResetId)this.legacy=[];
   for(const r of this.legacy)if(r.status==='TOUCHED'&&Number.isFinite(r.touchedAt)&&!this.records.has(r.id))this.records.set(r.id,{...r,legacy:true});
   if(this.storageHealthy)this.save();
   this.log({event:'restored',version:5,records:this.records.size,legacyRecords:this.legacy.length,storageHealthy:this.storageHealthy});
@@ -23,9 +24,31 @@ class RetracementTracker {
  save(){
   if(!this.storageHealthy)return false;
   try{fs.mkdirSync(path.dirname(this.file),{recursive:true});const tmp=this.file+'.tmp';
-   const fd=fs.openSync(tmp,'w');try{fs.writeFileSync(fd,JSON.stringify({version:5,revision:this.revision,records:[...this.records.values()]}));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+   const fd=fs.openSync(tmp,'w');try{fs.writeFileSync(fd,JSON.stringify({version:5,revision:this.revision,historyResetId:this.historyResetId,records:[...this.records.values()]}));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
    fs.renameSync(tmp,this.file);return true;
   }catch(e){this.storageHealthy=false;this.log({event:'storage_error',reason:'write_failed',message:e.message});return false;}
+ }
+ resetHistoryOnce(id){
+  if(!this.storageHealthy||this.historyResetId===id)return false;
+  const cleared=[...this.records.values()].filter(terminal),legacyCount=this.legacy.filter(terminal).length;
+  // Keep a recovery copy; the cleared results no longer feed history or counters.
+  const backup=this.file+'.before-reset-'+id;
+  try{if(!fs.existsSync(backup)){
+   const fd=fs.openSync(backup,'wx');try{fs.writeFileSync(fd,JSON.stringify({records:[...this.records.values()],legacy:this.legacy}));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+  }}catch(e){this.storageHealthy=false;this.log({event:'storage_error',reason:'reset_backup_failed',message:e.message});return false;}
+  for(const r of cleared){r.status='CLEARED';delete r.closePrice;delete r.closeQuoteAt;}
+  this.legacy=[];this.historyResetId=id;this.revision++;
+  if(!this.save())return false;
+  this.log({event:'history_reset',resetId:id,cleared:cleared.length,legacyCleared:legacyCount,storageHealthy:true});return true;
+ }
+ settleQuote(r,price,at,receivedAt){
+  if(r.status!=='TOUCHED'||r.expiryMode!=='AFTER_TOUCH'||at<r.expiryAt)return;
+  // Never substitute an arbitrarily late quote after a feed outage.
+  if(at-r.expiryAt>1000){this.diagnostic(r,'missing_expiry_quote',receivedAt,{quoteAt:at});return;}
+  if(!this.storageHealthy)return;
+  r.closePrice=price;r.closeQuoteAt=at;r.closeSource='LIVE_QUOTE';r.closeDelayMs=at-r.expiryAt;
+  r.status=price===r.price?'DRAW':((r.direction==='CALL')===(price>r.price)?'WIN':'LOSS');r.resolvedAt=receivedAt;
+  this.revision++;this.save();this.event('resolved',r,{closePrice:price,closeQuoteAt:at,closeDelayMs:r.closeDelayMs,result:r.status});
  }
  event(event,r,extra={}){this.log({event,id:r.id,asset:r.asset,timeframe:r.timeframe,market:r.isOtc?'OTC':'REGULAR',direction:r.direction,price:r.price,publishedAt:r.publishedAt,touchedAt:r.touchedAt,expiryAt:r.expiryAt,...extra});}
  diagnostic(r,reason,at,extra={}){const key=r.id+':'+reason;if(at-(this.diagnostics.get(key)||0)<60000)return;this.diagnostics.set(key,at);this.event('limitation',r,{reason,at,...extra});}
@@ -62,12 +85,13 @@ class RetracementTracker {
  }
  invalidate(r,reason,now){if(r.status!=='WATCH')return;r.status='INVALIDATED';r.invalidatedAt=now;r.reason=reason;this.revision++;this.save();this.event('invalidated',r,{reason});}
  observe({asset,timeframe,price,at,receivedAt,from,to}){
-  const watching=this.active(timeframe).filter(r=>r.asset===asset&&r.status==='WATCH');
+  const watching=this.active(timeframe).filter(r=>r.asset===asset);
   if(!watching.length)return;
   if(!Number.isFinite(at)||!Number.isFinite(price)||price<=0||!Number.isFinite(receivedAt)||at>receivedAt+1000||receivedAt-at>2000||at<from||at>=to||to-from!==duration(timeframe)){
    for(const r of watching)this.diagnostic(r,'missing_or_stale_quote_timestamp',receivedAt,{quoteAt:at});return;
   }
   for(const r of watching){
+   if(r.status==='TOUCHED'){this.settleQuote(r,price,at,receivedAt);continue;}
    if(at<r.publishedAt)continue;
    const previous=this.quotes.get(r.id);
    if(previous&&at<=previous.at)continue;
@@ -88,13 +112,14 @@ class RetracementTracker {
    if(!valid){r.lastRejectedAt=at;this.save();this.event('touch_rejected',r,{reason:'outside_entry_window',at,quotePrice:price,offset});continue;}
    if(!this.storageHealthy)return;
    r.status='TOUCHED';r.touchedAt=at;r.entryPrice=r.price;r.touchPrice=price;r.touchType=exact?'EXACT_QUOTE':'CONTIGUOUS_QUOTE_CROSS';
-   r.expiryBars=timeframe==='M5'?3:1;r.expiryAt=from+duration(timeframe)*r.expiryBars;r.candleFrom=from;r.executions=1;this.revision++;this.save();
+   r.expiryMode='AFTER_TOUCH';r.expiryDurationMs=timeframe==='M5'?600000:180000;r.expiryAt=at+r.expiryDurationMs;r.candleFrom=from;r.executions=1;this.revision++;this.save();
    this.event('touch_valid',r,{quotePrice:price,receivedAt,touchType:r.touchType});
   }
  }
  reconcile(asset,timeframe,rows,now){
   for(const r of this.active(timeframe).filter(r=>r.asset===asset)){
    if(r.status==='TOUCHED'){
+    if(r.expiryMode==='AFTER_TOUCH'){if(now>r.expiryAt+1000)this.diagnostic(r,'missing_expiry_quote',now);continue;}
     const c=rows.find(c=>c.from===r.expiryAt-duration(timeframe)&&c.to===r.expiryAt&&c.confirmed===true&&c.retracementConfirmed===true&&c.to<=now&&Number.isFinite(c.close)&&c.close>0);
     if(!c){if(now>=r.expiryAt)this.diagnostic(r,'awaiting_confirmed_close',now);continue;}
     r.closePrice=c.close;r.status=c.close===r.price?'DRAW':((r.direction==='CALL')===(c.close>r.price)?'WIN':'LOSS');r.resolvedAt=now;

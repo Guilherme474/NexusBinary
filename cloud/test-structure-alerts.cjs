@@ -18,3 +18,15 @@ test('confirmed pivots, historical continuity and feed freshness',()=>{
  assert.equal(engine.analyze({...input,rows:input.rows.filter((_,i)=>i!==40)}).status,'WARMING');
 });
 test('structural visits are separated by exit, not candle count',()=>{const zone={...z,formedAt:0};const rows=[true,true,false,true,false,true,false,true].map((inside,i)=>({from:i,to:i+1,low:inside?100:101,high:102}));assert.equal(countRegionVisits(zone,rows),4);});
+for(const timeframe of ['M1','M5'])for(const isOtc of [false,true])test(`${timeframe} ${isOtc?'OTC':'regular'} publishes nearby strong regions, rejects distant ones`,()=>{
+ const d=timeframe==='M5'?300000:60000,engine=new StructureAlerts();
+ const history=Array.from({length:60},(_,i)=>({from:T-(60-i)*d,to:T-(59-i)*d,open:100.9,close:100.9,low:100.5,high:101,confirmed:true}));
+ const zone={kind:'SUPPORT',price:100.6,lower:100.42,upper:100.78,touches:2,formedAt:T-2*d};
+ const key=timeframe+':'+(isOtc?'OTC':'REGULAR')+':TEST';
+ engine.cache.set(key,{boundary:T,atr:1,trend:'UP',zones:[zone]});engine.states.set(key,new Map());
+ const input=price=>({asset:'TEST',timeframe,isOtc,rows:[...history,{from:T,to:T+d,open:price,close:price,low:price,high:price,receivedAt:T+1000}],now:T+1000,available:true});
+ const near=engine.analyze(input(100.94));assert.equal(near.alerts.length,1);assert.equal(near.alerts[0].price,100.6);
+ assert.equal(engine.analyze(input(100.96)).alerts.length,0);
+ assert.equal(engine.analyze(input(101.2)).alerts.length,0);
+ engine.cache.get(key).trend='NEUTRAL';assert.equal(engine.analyze(input(100.94)).alerts.length,0);
+});

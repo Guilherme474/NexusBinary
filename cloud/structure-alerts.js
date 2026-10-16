@@ -128,7 +128,8 @@ class StructureAlerts{
   if(!cached||cached.boundary!==boundary){const m=metrics(closed);cached={boundary,...m,zones:m.atr>0?[...zones(closed,m.atr),...diagonalZones(closed,m.atr)]:[]};this.cache.set(key,cached);this.states.set(key,new Map());}
   const memory=this.states.get(key);
   const alerts=cached.zones
-   .filter(z=>Math.abs(z.price-live.close)<=cached.atr*.7)
+   // Publish only nearby established levels; never move an announced rate.
+   .filter(z=>Math.abs(z.price-live.close)<=cached.atr*.35)
    .map(z=>({...z,touches:countRegionVisits(z,closed)}))
    .filter(z=>z.touches>=1&&z.touches<=3)
    .map(z=>evaluate(z,closed,live,cached.trend,cached.atr,now,timeframe))

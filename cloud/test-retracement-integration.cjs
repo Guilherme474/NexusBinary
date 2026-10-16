@@ -61,8 +61,9 @@ run(`
   forEachEngineContext=()=>{};
   handleLiveCandle({active_id:1,size:60,from:tt/1000,at:(tt+10000)*1e6,open:101,close:100,max:101,min:100});
   const touched=retracementTracker.active('M1').find(r=>r.asset==='INTEGRATION0');
-  assert.equal(touched.status,'TOUCHED');assert.equal(touched.touchedAt,tt+10000);assert.equal(touched.expiryAt,tt+60000);
-  now=()=>tt+60001;
+  assert.equal(touched.status,'TOUCHED');assert.equal(touched.touchedAt,tt+10000);assert.equal(touched.expiryAt,tt+190000);
+  now=()=>tt+190000;
+  handleLiveCandle({active_id:1,size:60,from:(tt+180000)/1000,at:(tt+190000)*1e6,open:101,close:102,max:102,min:100});
   handleHistory({request_id:'hist-1-retracement',msg:{candles:[{from:tt/1000,open:101,close:102,max:102,min:100}]}});
   const after=combinedStructureForUser({timeframe:'M1'});
   assert.equal(after.retracementHistory.length,1);assert.equal(after.retracementHistory[0].status,'WIN');
