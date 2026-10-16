@@ -1709,6 +1709,7 @@ function paintRetracementMode(){
  qsa('[data-nexus-radar-mode]').forEach(b=>b.classList.toggle('selected',active));
  qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',!active&&b.dataset.marketMode===marketMode()));
  const panel=$('retracementHistoryPanel');if(panel)panel.hidden=!active;
+ const subtitle=$('scannerSubtitle');if(subtitle){if(active){if(!subtitle.dataset.normalText)subtitle.dataset.normalText=subtitle.textContent;subtitle.textContent='REGIÕES · RETRAÇÃO · '+selectedTimeframe;}else if(subtitle.dataset.normalText){subtitle.textContent=subtitle.dataset.normalText;delete subtitle.dataset.normalText;}}
  for(const selector of ['#historyList','.history-load-wrap','#history .history-summary','#historyMarketFilter','#history .history-strategy-bar']){
   const el=document.querySelector(selector);if(el)el.classList.toggle('nexus-retracement-hide',active);
  }
