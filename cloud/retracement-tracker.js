@@ -2,14 +2,10 @@
 // Advisory tracking only. No broker orders and no Martingale.
 const fs=require('fs'),path=require('path');
 class RetracementTracker {
-  constructor(limit=300,file=process.env.NEXUS_RETRACEMENT_HISTORY_FILE||'/app/data/retracement-history-v4.json'){
+  constructor(limit=100000,file=process.env.NEXUS_RETRACEMENT_HISTORY_FILE||'/app/data/retracement-history-v4.json'){
     this.records=new Map();this.limit=limit;this.file=file;
-    // Reset the inaccurate legacy retracement records once; leave other Nexus histories untouched.
-    if(file==='/app/data/retracement-history-v4.json'){
-      for(const oldFile of ['/app/data/retracement-history.json','/app/data/retracement-history-v2.json','/app/data/retracement-history-v3.json']){
-        try{fs.unlinkSync(oldFile);}catch(e){if(e.code!=='ENOENT')console.error('Legacy retracement cleanup failed:',e.message);}
-      }
-    }
+    // Never delete or rotate retracement history on deployment.
+    // Historical resets require a separate explicit administrative action.
     try{const data=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(data))for(const r of data.slice(-limit))if(r&&r.id)this.records.set(r.id,r);}catch(_){}
   }
   save(){
