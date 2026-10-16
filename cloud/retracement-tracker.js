@@ -56,11 +56,28 @@ class RetracementTracker {
           current.low<r.baselineLow&&current.low<=p+tolerance;
         const wickReached=(a<p&&highExpanded)||(a>p&&lowExpanded);
         const reached=(a<=p&&b>=p)||(a>=p&&b<=p)||Math.abs(b-p)<=tolerance||wickReached;
-        if(reached){r.status='TOUCHED';r.touchedAt=now;
-          r.touchPrice=wickReached?p:b;r.touchTolerance=tolerance;
-          r.touchType=wickReached?'EXTREME':Math.abs(b-p)<=tolerance&&b!==p?'NEAR':'CROSS';
-          r.entryPrice=r.touchType==='NEAR'?b:p;
-          changed=true;}
+        // A touch alone is NOT an entry. Require a later fresh quote
+        // rejecting the level in the signal direction before the entry deadline.
+        if(reached&&!Number.isFinite(r.pendingTouchAt)){
+          r.pendingTouchAt=now;
+          r.pendingTouchPrice=p;
+          r.touchTolerance=tolerance;
+          r.rejectionDistance=Math.max(tolerance*2,averageRange*0.12);
+          changed=true;
+        }
+        if(Number.isFinite(r.pendingTouchAt)&&now>r.pendingTouchAt&&
+           current.receivedAt>r.pendingTouchAt){
+          const distance=Number.isFinite(r.rejectionDistance)?r.rejectionDistance:Math.max(tolerance*2,averageRange*0.12);
+          const confirmed=r.direction==='CALL'?b>=p+distance:b<=p-distance;
+          const broken=r.direction==='CALL'?b<p-Math.max(distance,averageRange*0.25):b>p+Math.max(distance,averageRange*0.25);
+          if(confirmed){
+            r.status='TOUCHED';r.touchedAt=now;r.touchPrice=p;
+            r.touchType='CONFIRMED_REJECTION';r.entryPrice=b;
+            r.confirmedAt=now;changed=true;
+          }else if(broken){
+            r.pendingTouchAt=null;r.pendingTouchPrice=null;changed=true;
+          }
+        }
         if(b!==r.lastObserved){r.lastObserved=b;r.lastObservedAt=now;changed=true;}
         if(Number.isFinite(current.high)&&current.high!==r.baselineHigh){r.baselineHigh=current.high;changed=true;}
         if(Number.isFinite(current.low)&&current.low!==r.baselineLow){r.baselineLow=current.low;changed=true;}
