@@ -1743,7 +1743,7 @@ function renderStructureAlerts(payload){
   if(!alerts.length&&t-p.generatedAt>12000){
     container.replaceChildren();status.textContent='Atualizando cotações em tempo real…';return;
   }
-  status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} de 3 regiões monitoradas`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
+  status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} de ${p.maxOpportunities||(p.timeframe==='M1'?2:3)} regiões monitoradas`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
   const number=n=>{const v=Number(n);if(!Number.isFinite(v))return '—';return v.toLocaleString('pt-BR',{minimumFractionDigits:5,maximumFractionDigits:8});};
   const time=n=>new Date(n).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',second:'2-digit'});
   const historyBox=$('retracementHistory');
@@ -1819,7 +1819,7 @@ function renderStructureAlerts(payload){
     row('Taxa de entrada',number(a.price));
     row('Região',a.kind==='SUPPORT'?'Suporte':'Resistência');
     row('Mercado',a.isOtc?'OTC':'Mercado');
-    row('Expiração',a.status==='TOUCHED'?time(a.expiryAt):'Fechamento da vela do toque');
+    row('Expiração',a.status==='TOUCHED'?time(a.expiryAt):(a.timeframe==='M5'?'15 min · fechamento da 3ª vela M5':'Fechamento da vela do toque'));
     row('Status',a.status==='TOUCHED'?'TOQUE REGISTRADO · AGUARDANDO FECHAMENTO':'AGUARDANDO TOQUE');
     row('Janela',a.timeframe==='M1'?'Até 30 segundos da vela':'Antes de 4 minutos da vela');
     container.appendChild(card);
