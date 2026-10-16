@@ -3946,6 +3946,18 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   // M1 Mercado e OTC: filtros usam a análise original; publicação e execução
   // usam a direção oposta. M5 mantém sua inversão existente.
+  if(currentEnginePrefs().marketMode==='REGULAR'&&strategyTimeframe()==='M1'&&
+     (!scan._lastRegularFinalDiagnostic||now()-scan._lastRegularFinalDiagnostic>=60000)){
+    scan._lastRegularFinalDiagnostic=now();
+    const pairAllowed=quality.candidates.filter(pairValidationAllows);
+    const postLossAllowed=pairAllowed.filter(postLossAllows);
+    console.log('NEXUS_M1_REGULAR_FINAL_GATE',JSON.stringify({
+      slotDue,scheduledEntryAt,hasOperation:Boolean(operation),
+      candidates:quality.candidates.length,pairAllowed:pairAllowed.length,
+      postLossAllowed:postLossAllowed.length,postLossActive:postLossState().active,
+      lastTimedEntryAt,entryAllowed:engineAcceptsNewSignals()
+    }));
+  }
   const validated = quality.candidates.filter(pairValidationAllows).filter(postLossAllows)
     .sort((a,b)=>{
       const rank=o=>pairValidation.selectionEvidence({...o,timeframe:strategyTimeframe()},now()).rank;
