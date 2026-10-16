@@ -3372,11 +3372,11 @@ function productTradeableNow(product, { coverRecovery = false, timeframe = strat
   return true;
 }
 
-function platformTradeableNow(asset, { coverRecovery = false } = {}) {
+function platformTradeableNow(asset, { coverRecovery = false, timeframe = null } = {}) {
   const m = market[asset];
   if (!m || !Number.isFinite(Number(m.activeId))) return false;
 
-  const tf = strategyTimeframe();
+  const tf = String(timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
   const feedFresh = tf === "M5" ? m5MarketIsFresh(asset) : marketIsFresh(asset);
   if (!feedFresh) return false;
 
@@ -5759,7 +5759,7 @@ function structureForUser(prefs) {
   const reports=[...new Set(ACTIVES.values())].filter(a=>Boolean(market[a]?.isOtc)===(mode==='OTC'))
     .map(asset=>structureAlerts.analyze({asset,timeframe:tf,isOtc:mode==='OTC',
       rows:(tf==='M5'?candlesM5:candles)[asset]||[],now:t,
-      available:connected && platformTradeableNow(asset)}));
+      available:connected && platformTradeableNow(asset,{timeframe:tf})}));
   const result={version:STRUCTURE_VERSION,timeframe:tf,marketMode:mode,generatedAt:t,
     source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
     ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length,
