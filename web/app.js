@@ -1819,7 +1819,7 @@ function renderStructureAlerts(payload){
     if(a.status==='TOUCHED')row('Expiração',time(a.expiryAt));
     else if(a.timeframe==='M1')row('Expiração','Mesma vela');
     const state=document.createElement('span');state.className='nexus-retrace-status';
-    state.textContent=a.status==='TOUCHED'?'AGUARDANDO FECHAMENTO':'AGUARDANDO TOQUE';
+    state.textContent=a.status==='TOUCHED'?'TOCOU NA TAXA':'AGUARDANDO TOQUE';
     card.appendChild(state);
     container.appendChild(card);
   }
