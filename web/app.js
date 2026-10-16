@@ -1705,32 +1705,67 @@ function renderSelectedCloudTimeframe(){
 
 let currentStructure=null;
 function renderStructureAlerts(payload){
-  if(payload!==undefined)currentStructure=payload;
+  if(payload!==undefined&&payload)currentStructure=payload;
   const container=$('structureCards'),status=$('structureStatus');
   if(!container||!status)return;
-  container.replaceChildren();
   const p=currentStructure,t=serverNow();
-  if(!p||p.timeframe!==selectedTimeframe||p.marketMode!==marketMode()||t-p.generatedAt>12000||p.generatedAt>t+3000){
-    status.textContent='Aguardando dados atuais deste mercado';return;
+  if(!p||p.timeframe!==selectedTimeframe||p.marketMode!==marketMode()||p.generatedAt>t+3000){
+    container.replaceChildren();
+    status.textContent='Sincronizando análise de regiões…';return;
   }
-  const alerts=Array.isArray(p.alerts)?p.alerts:[];
-  status.textContent=p.timeframe+' · '+p.ready+' ativos com dados · '+(alerts.length?'regiões em observação':'aguardando região e tendência');
-  const names={WATCH:'ATENÇÃO · aguardar chegada à região',TOUCHED:'REGIÃO TOCADA · observar a reação',REJECTION_OBSERVED:'REAÇÃO OBSERVADA · retração',PRESSURE:'AGUARDAR · pressão de rompimento',CANCELLED:'CANCELADO · região rompida',EXPIRED:'ENCERRADO · próximo da expiração',MISSED:'MOVIMENTO JÁ AFASTADO · não perseguir preço'};
-  const setup={REJECTION:'Rejeição',BREAKOUT_RETEST:'Rompimento + reteste',FALSE_BREAKOUT:'Falso rompimento'};
-  const number=n=>Number(n).toLocaleString('pt-BR',{maximumSignificantDigits:8});
-  const time=n=>new Date(n).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  for(const a of alerts){
-    if(a.timeframe!==selectedTimeframe||Boolean(a.isOtc)!==(marketMode()==='OTC'))continue;
-    const state=t>=a.watchUntil?'EXPIRED':a.state;
-    const card=document.createElement('article');card.style.cssText='border:1px solid #70809055;border-radius:14px;padding:14px;line-height:1.5';
-    const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;card.appendChild(el);return el;};
-    const title=add('strong',a.asset+' · possível '+(a.direction==='CALL'?'COMPRA':'VENDA'));
-    title.style.color=['EXPIRED','CANCELLED','PRESSURE','MISSED'].includes(state)?'#929ca9':a.direction==='CALL'?'#00b88a':'#ee627d';
-    add('div',names[state]||'Aguardando');
-    add('div','Taxa '+number(a.price)+' · região '+number(a.lower)+' a '+number(a.upper));
-    add('div','Expiração '+time(a.expiryAt)+' · preço observado '+number(a.observedPrice));
-    add('small',(setup[a.setup]||'Região')+' · '+a.touches+' reações anteriores · tendência de '+(a.trend==='UP'?'alta':'baixa'));
-    if(a.next)add('div','Próxima vela: '+(t>a.next.entryAt+5000?'confirmação anterior; retração independente':'reação confirmada')+' · '+time(a.next.entryAt));
+  // Keep published signals visible through their expiration even if transport pauses.
+  const alerts=(Array.isArray(p.alerts)?p.alerts:[]).filter(a=>
+    a.timeframe===selectedTimeframe&&Boolean(a.isOtc)===(marketMode()==='OTC')&&
+    Number(a.expiryAt)>t);
+  if(!alerts.length&&t-p.generatedAt>12000){
+    container.replaceChildren();status.textContent='Atualizando cotações em tempo real…';return;
+  }
+  status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} de 3 regiões monitoradas`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
+  const number=n=>Number(n).toLocaleString('pt-BR',{maximumFractionDigits:8});
+  const time=n=>new Date(n).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  const historyBox=$('retracementHistory');
+  if(historyBox){
+    historyBox.replaceChildren();
+    const title=document.createElement('strong');title.className='nexus-retrace-history-title';title.textContent='DESEMPENHO · RETRAÇÃO';historyBox.appendChild(title);
+    const stats=p.retracementStats||{};
+    const totals=document.createElement('div');
+    totals.className='nexus-retrace-stats';
+    for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW'],['NOT_REACHED','NÃO ATINGIDO']]){
+      const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+(Number(stats[key])||0);totals.appendChild(item);
+    }
+    historyBox.appendChild(totals);
+    const history=Array.isArray(p.retracementHistory)?p.retracementHistory:[];
+    if(!history.length){const empty=document.createElement('p');empty.className='nexus-retrace-empty';empty.textContent='Os resultados serão exibidos após o vencimento dos sinais monitorados.';historyBox.appendChild(empty);}
+    for(const r of history.slice(0,30)){
+      const item=document.createElement('div');
+      item.className='nexus-retrace-history-row';
+      const left=document.createElement('span');
+      left.textContent=r.asset+' · '+r.direction+' · '+number(r.price)+' · '+time(r.expiryAt);
+      const right=document.createElement('strong');
+      right.textContent=({WIN:'WIN',LOSS:'LOSS',DRAW:'DRAW',NOT_REACHED:'NÃO ATINGIDO'})[r.status]||r.status;
+      item.append(left,right);historyBox.appendChild(item);
+    }
+  }
+  container.replaceChildren();
+  for(const a of alerts.slice(0,3)){
+    const card=document.createElement('article');
+    card.className='nexus-retrace-signal';
+    const header=document.createElement('div');
+    header.className='nexus-retrace-signal-head';
+    const asset=document.createElement('strong');asset.textContent=a.asset;
+    asset.className='nexus-retrace-asset';
+    const badge=document.createElement('span');badge.textContent='Retração';
+    badge.className='nexus-retrace-badge';
+    header.append(asset,badge);card.appendChild(header);
+    const row=(label,value)=>{
+      const el=document.createElement('div');el.className='nexus-retrace-data-row';
+      const l=document.createElement('span');l.textContent=label;l.className='nexus-retrace-label';
+      const v=document.createElement('strong');v.textContent=value;v.className='nexus-retrace-value';
+      el.append(l,v);card.appendChild(el);
+    };
+    row('Direção',a.direction);
+    row('Taxa de entrada',number(a.price));
+    row('Expiração',time(a.expiryAt));
     container.appendChild(card);
   }
 }
