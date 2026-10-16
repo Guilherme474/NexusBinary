@@ -5793,6 +5793,18 @@ function structureForUser(prefs) {
     .map(asset=>structureAlerts.analyze({asset,timeframe:tf,isOtc:mode==='OTC',
       rows:(tf==='M5'?candlesM5:candles)[asset]||[],now:t,
       available:connected && platformTradeableNow(asset,{timeframe:tf})}));
+  // Diagnose genuine retracement scarcity by timeframe and market, without
+  // fabricating alerts or relaxing the strong support/resistance criteria.
+  if(!structureForUser._diagnostics)structureForUser._diagnostics=new Map();
+  if(t-(structureForUser._diagnostics.get(key)||0)>=60000){
+    structureForUser._diagnostics.set(key,t);
+    const statuses={};for(const r of reports)statuses[r.status]=(statuses[r.status]||0)+1;
+    console.log('NEXUS_RETRACEMENT_DIAGNOSTIC',JSON.stringify({
+      profile:key,connected,assets:reports.length,statuses,
+      qualifiedAlerts:reports.reduce((n,r)=>n+r.alerts.length,0),
+      currentSlot:Math.floor(t/(tf==='M5'?300000:60000))
+    }));
+  }
   // Track only the fixed published levels, not transient analysis candidates.
   const slot=Math.floor(t/(tf==='M5'?300000:60000));
   let fixed=fixedRetracementSlots.get(key);
