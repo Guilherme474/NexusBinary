@@ -486,3 +486,14 @@ body.nexus-retracement-mode #scannerSubtitle{display:none!important}
 /* Retração is an exclusive market mode, including after asynchronous refreshes. */
 body.nexus-retracement-mode [data-market-mode].selected{background:transparent!important;border-color:var(--border,rgba(120,140,170,.2))!important;color:var(--muted,#8993a8)!important;box-shadow:none!important}
 body.nexus-retracement-mode [data-recovery="G1"],body.nexus-retracement-mode [data-recovery="G2"]{pointer-events:none!important;opacity:.42!important}
+
+/* Compact retracement radar: asset, direction, rate and lifecycle only. */
+#structurePanel{padding:18px;border-radius:22px}
+#structurePanel .auto-head{margin-bottom:14px}
+#structureStatus{font-size:12px;margin:6px 0 0}
+#structurePanel .nexus-retrace-signal{padding:14px 16px;gap:12px;border-radius:16px}
+#structurePanel .nexus-retrace-asset{font-size:15px;min-width:0;overflow-wrap:anywhere}
+#structurePanel .nexus-retrace-direction{font-size:12px;flex-shrink:0}
+#structurePanel .nexus-retrace-label{font-size:12px}
+#structurePanel .nexus-retrace-value{font-size:20px;color:var(--text,#eef4ff)}
+#structurePanel .nexus-retrace-status{font-size:10px;font-weight:700;letter-spacing:.6px;color:#9ab1c6;border-top:1px solid rgba(128,153,174,.13);padding-top:10px}

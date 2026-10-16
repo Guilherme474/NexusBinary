@@ -1743,7 +1743,7 @@ function renderStructureAlerts(payload){
   if(!alerts.length&&t-p.generatedAt>12000){
     container.replaceChildren();status.textContent='Atualizando cotações em tempo real…';return;
   }
-  status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} de ${p.maxOpportunities||(p.timeframe==='M1'?2:3)} regiões monitoradas`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
+  status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} em observação`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
   const number=n=>{const v=Number(n);if(!Number.isFinite(v))return '—';return v.toLocaleString('pt-BR',{minimumFractionDigits:5,maximumFractionDigits:8});};
   const time=n=>new Date(n).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',second:'2-digit'});
   const historyBox=$('retracementHistory');
@@ -1805,8 +1805,8 @@ function renderStructureAlerts(payload){
     header.className='nexus-retrace-signal-head';
     const asset=document.createElement('strong');asset.textContent=a.asset+' - '+a.timeframe;
     asset.className='nexus-retrace-asset';
-    const badge=document.createElement('span');badge.textContent='Retração';
-    badge.className='nexus-retrace-badge';
+    const badge=document.createElement('span');badge.textContent=a.direction;
+    badge.className='nexus-retrace-direction '+(a.direction==='CALL'?'call':'put');
     header.append(asset,badge);card.appendChild(header);
     const row=(label,value)=>{
       const el=document.createElement('div');el.className='nexus-retrace-data-row';
@@ -1814,14 +1814,12 @@ function renderStructureAlerts(payload){
       const v=document.createElement('strong');v.textContent=value;v.className='nexus-retrace-value';
       el.append(l,v);card.appendChild(el);
     };
-    row('Direção',a.direction);
     card.classList.add(a.direction==='CALL'?'nexus-retrace-call':'nexus-retrace-put');
     row('Taxa de entrada',number(a.price));
-    row('Região',a.kind==='SUPPORT'?'Suporte':'Resistência');
-    row('Mercado',a.isOtc?'OTC':'Mercado');
-    row('Expiração',a.status==='TOUCHED'?time(a.expiryAt):(a.timeframe==='M5'?'15 min · fechamento da 3ª vela M5':'Fechamento da vela do toque'));
-    row('Status',a.status==='TOUCHED'?'TOQUE REGISTRADO · AGUARDANDO FECHAMENTO':'AGUARDANDO TOQUE');
-    row('Janela',a.timeframe==='M1'?'Até 30 segundos da vela':'Antes de 4 minutos da vela');
+    if(a.status==='TOUCHED')row('Expiração',time(a.expiryAt));
+    const state=document.createElement('span');state.className='nexus-retrace-status';
+    state.textContent=a.status==='TOUCHED'?'AGUARDANDO FECHAMENTO':'AGUARDANDO TOQUE';
+    card.appendChild(state);
     container.appendChild(card);
   }
 }
