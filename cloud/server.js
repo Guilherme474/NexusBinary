@@ -12,6 +12,27 @@ const retracementTracker=new RetracementTracker();
 const structureSnapshots=new Map();
 const fixedRetracementSlots=new Map();
 const advanceRetracementSlots=new Map();
+const retracementLevelNotices=new Map();
+function filterRepeatedRetracementNotices(key,candidates,t,period){
+  return candidates.filter(a=>{
+    const id=key+':'+a.asset+':'+a.direction+':'+a.kind+':'+String(a.formedAt||'');
+    const previous=retracementLevelNotices.get(id);
+    const price=Number(a.observedPrice),level=Number(a.price);
+    if(!Number.isFinite(price)||!Number.isFinite(level))return false;
+    if(previous){
+      const priorDistance=Math.abs(previous.observedPrice-level);
+      const distance=Math.abs(price-level);
+      const freshApproach=distance<priorDistance*0.70 &&
+        distance<=Math.abs(level)*0.0008;
+      // No rolling expiration every candle. Require an actual new approach
+      // after the last published opportunity, with a full candle of separation.
+      if(t-previous.publishedAt<period*2||!freshApproach)return false;
+    }
+    retracementLevelNotices.set(id,{publishedAt:t,observedPrice:price});
+    return true;
+  });
+}
+
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
 
@@ -5832,6 +5853,7 @@ function structureForUser(prefs) {
         .filter(a=>['CALL','PUT'].includes(a.direction)&&Number.isFinite(a.price))
         .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice))
         .filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i)
+        .filter(a=>filterRepeatedRetracementNotices(key,[a],t,period).length)
         .slice(0,3).map(a=>({...a,
           id:a.id+':ADVANCE:'+nextSlot,expiryAt:(nextSlot+1)*period,
           displayState:'WATCH',state:'WATCH',advanceNotice:true}));
@@ -5878,7 +5900,9 @@ function structureForUser(prefs) {
         return stronger&&further;
       })
       .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice)||b.touches-a.touches)
-      .filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i).slice(0,3)
+      .filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i)
+      .filter(a=>filterRepeatedRetracementNotices(key,[a],t,period).length)
+      .slice(0,3)
       .map(a=>({...a,displayState:'WATCH',state:'WATCH'}));
     fixed={slot,alerts:selected};fixedRetracementSlots.set(key,fixed);
   }
