@@ -56,10 +56,26 @@ function diagonalZones(rows,atr){
    if(!intact)continue;
    if(out.some(z=>z.kind===kind&&Math.abs(z.price-price)<width))continue;
    out.push({kind,price,touches:2,lower:price-width,upper:price+width,
-    formedAt:rows[b.i+2].to,diagonal:true,anchorTypes:a.type+'_'+b.type});
+    formedAt:rows[b.i+2].to,diagonal:true,slope,anchorTypes:a.type+'_'+b.type});
   }
  }
  return out.slice(-12);
+}
+// Count distinct visits to a region, not every candle within the same visit.
+// A visit ends once price leaves the region; the next return is a new touch.
+function countRegionVisits(zone,rows){
+ let visits=0,inside=false;
+ for(let i=0;i<rows.length;i++){
+  const c=rows[i];
+  if(c.to<zone.formedAt)continue;
+  const price=zone.diagonal&&Number.isFinite(zone.slope)
+    ?zone.price-zone.slope*(rows.length-i):zone.price;
+  const width=(zone.upper-zone.lower)/2;
+  const intersects=c.low<=price+width&&c.high>=price-width;
+  if(intersects&&!inside)visits++;
+  inside=intersects;
+ }
+ return visits;
 }
 function evaluate(zone,rows,live,trend,atr,t,tf){
  const last=rows.at(-1),prev=rows.at(-2),d=duration(tf),expiryAt=live.to;
@@ -119,7 +135,11 @@ class StructureAlerts{
   let cached=this.cache.get(key);
   if(!cached||cached.boundary!==boundary){const m=metrics(closed);cached={boundary,...m,zones:m.atr>0?[...zones(closed,m.atr),...diagonalZones(closed,m.atr)]:[]};this.cache.set(key,cached);this.states.set(key,new Map());}
   const memory=this.states.get(key);
-  const alerts=cached.zones.filter(z=>Math.abs(z.price-live.close)<=cached.atr*.7).map(z=>evaluate(z,closed,live,cached.trend,cached.atr,now,timeframe))
+  const alerts=cached.zones
+   .filter(z=>Math.abs(z.price-live.close)<=cached.atr*.7)
+   .map(z=>({...z,touches:countRegionVisits(z,closed)}))
+   .filter(z=>z.touches>=1&&z.touches<=3)
+   .map(z=>evaluate(z,closed,live,cached.trend,cached.atr,now,timeframe))
    .filter(a=>a&&['WATCH','TOUCHED','REJECTION_OBSERVED'].includes(a.state));
   for(const a of alerts){
    // Once invalidated, don't re-arm the same level during the same candle.
