@@ -10,6 +10,7 @@ const structureAlerts=new StructureAlerts();
 const {RetracementTracker}=require('./retracement-tracker');
 const retracementTracker=new RetracementTracker();
 const structureSnapshots=new Map();
+const fixedRetracementSlots=new Map();
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
 
@@ -5769,7 +5770,20 @@ function structureForUser(prefs) {
     source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
     ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length,
     retracementHistory:tracked.filter(r=>['WIN','LOSS','DRAW','NOT_REACHED'].includes(r.status)).slice(0,100),
-    alerts:reports.flatMap(r=>r.alerts).sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice)||b.touches-a.touches).filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i).slice(0,3)};
+    alerts:(()=>{
+      // Keep the same three published setups throughout their expiration candle.
+      const slot=Math.floor(t/(tf==='M5'?300000:60000));
+      const existing=fixedRetracementSlots.get(key);
+      if(existing&&existing.slot===slot)return existing.alerts;
+      const selected=reports.flatMap(r=>r.alerts)
+        .filter(a=>a.expiryAt>t&&['CALL','PUT'].includes(a.direction))
+        .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice)||b.touches-a.touches)
+        .filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i)
+        .slice(0,3)
+        .map(a=>({...a,displayState:'WATCH',state:'WATCH'}));
+      fixedRetracementSlots.set(key,{slot,alerts:selected});
+      return selected;
+    })()};
   structureSnapshots.set(key,result);return result;
 }
 
