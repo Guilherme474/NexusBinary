@@ -5762,28 +5762,27 @@ function structureForUser(prefs) {
     .map(asset=>structureAlerts.analyze({asset,timeframe:tf,isOtc:mode==='OTC',
       rows:(tf==='M5'?candlesM5:candles)[asset]||[],now:t,
       available:connected && platformTradeableNow(asset,{timeframe:tf})}));
+  // Track only the fixed published levels, not transient analysis candidates.
+  const slot=Math.floor(t/(tf==='M5'?300000:60000));
+  let fixed=fixedRetracementSlots.get(key);
+  if(!fixed||fixed.slot!==slot){
+    const selected=reports.flatMap(r=>r.alerts)
+      .filter(a=>a.expiryAt>t&&['CALL','PUT'].includes(a.direction))
+      .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice)||b.touches-a.touches)
+      .filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i).slice(0,3)
+      .map(a=>({...a,displayState:'WATCH',state:'WATCH'}));
+    fixed={slot,alerts:selected};fixedRetracementSlots.set(key,fixed);
+  }
   const tracked=reports.flatMap(report=>retracementTracker.update({
-    asset:report.asset,timeframe:tf,isOtc:mode==='OTC',alerts:report.alerts,
+    asset:report.asset,timeframe:tf,isOtc:mode==='OTC',
+    alerts:fixed.alerts.filter(a=>a.asset===report.asset),
     rows:(tf==='M5'?candlesM5:candles)[report.asset]||[],now:t
   }));
   const result={version:STRUCTURE_VERSION,timeframe:tf,marketMode:mode,generatedAt:t,
     source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
     ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length,
     retracementHistory:tracked.filter(r=>['WIN','LOSS','DRAW','NOT_REACHED'].includes(r.status)).slice(0,100),
-    alerts:(()=>{
-      // Keep the same three published setups throughout their expiration candle.
-      const slot=Math.floor(t/(tf==='M5'?300000:60000));
-      const existing=fixedRetracementSlots.get(key);
-      if(existing&&existing.slot===slot)return existing.alerts;
-      const selected=reports.flatMap(r=>r.alerts)
-        .filter(a=>a.expiryAt>t&&['CALL','PUT'].includes(a.direction))
-        .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice)||b.touches-a.touches)
-        .filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i)
-        .slice(0,3)
-        .map(a=>({...a,displayState:'WATCH',state:'WATCH'}));
-      fixedRetracementSlots.set(key,{slot,alerts:selected});
-      return selected;
-    })()};
+    alerts:fixed.alerts};
   structureSnapshots.set(key,result);return result;
 }
 
