@@ -5762,7 +5762,7 @@ function structureForUser(prefs) {
   const result={version:STRUCTURE_VERSION,timeframe:tf,marketMode:mode,generatedAt:t,
     source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
     ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length,
-    alerts:reports.flatMap(r=>r.alerts).sort((a,b)=>b.touches-a.touches).slice(0,8)};
+    alerts:reports.flatMap(r=>r.alerts).sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice)||b.touches-a.touches).filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i).slice(0,3)};
   structureSnapshots.set(key,result);return result;
 }
 
