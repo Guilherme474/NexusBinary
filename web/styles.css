@@ -459,3 +459,17 @@ body.nexus-booting .access-gate{transition:none!important}
 .nexus-retrace-result{font-size:12px;border-radius:10px;padding:7px 10px;background:rgba(118,144,166,.11)}
 .nexus-retrace-result.nexus-retrace-win{color:#37e9ae}.nexus-retrace-result.nexus-retrace-loss{color:#ff668b}
 .nexus-retrace-result.nexus-retrace-draw{color:#d4bfff}.nexus-retrace-result.nexus-retrace-not_reached{color:#f1c76b}
+
+/* Separate Nexus Retracao mode: same radar tab and history tab, no mixing */
+.nexus-retracement-hide{display:none!important}
+.nexus-retracement-mode #structurePanel{display:block!important}
+body:not(.nexus-retracement-mode) #structurePanel{display:none!important}
+body:not(.nexus-retracement-mode) #retracementHistoryPanel{display:none!important}
+.nexus-retracement-mode #retracementHistoryPanel{display:block!important}
+.nexus-retracement-mode #scannerGrid,
+.nexus-retracement-mode .auto-scanner-v36,
+.nexus-retracement-mode .signal-card,
+.nexus-retracement-mode .radar-card{display:none!important}
+.nexus-retracement-mode #structurePanel{margin-top:12px!important}
+.nexus-retracement-mode .nexus-retrace-badge{font-size:10px;padding:3px 7px;letter-spacing:.5px}
+.nexus-retracement-mode #structureCards{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
