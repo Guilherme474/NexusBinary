@@ -1736,14 +1736,23 @@ function renderStructureAlerts(payload){
     historyBox.appendChild(totals);
     const history=Array.isArray(p.retracementHistory)?p.retracementHistory:[];
     if(!history.length){const empty=document.createElement('p');empty.className='nexus-retrace-empty';empty.textContent='Os resultados serão exibidos após o vencimento dos sinais monitorados.';historyBox.appendChild(empty);}
-    for(const r of history.slice(0,30)){
-      const item=document.createElement('div');
-      item.className='nexus-retrace-history-row';
-      const left=document.createElement('span');
-      left.textContent=r.asset+' · '+r.direction+' · '+number(r.price)+' · '+time(r.expiryAt);
-      const right=document.createElement('strong');
-      right.textContent=({WIN:'WIN',LOSS:'LOSS',DRAW:'DRAW',NOT_REACHED:'NÃO ATINGIDO'})[r.status]||r.status;
-      item.append(left,right);historyBox.appendChild(item);
+    for(const r of history.slice(0,50)){
+      const item=document.createElement('article');item.className='nexus-retrace-history-card';
+      const header=document.createElement('div');header.className='nexus-retrace-history-card-head';
+      const asset=document.createElement('strong');asset.textContent=r.asset;
+      const result=document.createElement('strong');result.className='nexus-retrace-result nexus-retrace-'+r.status.toLowerCase();
+      result.textContent=({WIN:'WIN',LOSS:'LOSS',DRAW:'DRAW',NOT_REACHED:'NÃO ATINGIDO'})[r.status]||r.status;
+      header.append(asset,result);
+      const meta=document.createElement('div');meta.className='nexus-retrace-history-card-meta';
+      const direction=document.createElement('span');direction.className='nexus-retrace-direction '+(r.direction==='CALL'?'call':'put');
+      direction.textContent=r.direction;
+      const price=document.createElement('span');price.textContent='Taxa '+number(r.price);
+      const expiry=document.createElement('span');expiry.textContent='Expiração '+time(r.expiryAt);
+      meta.append(direction,price,expiry);
+      if(r.touchType==='NEAR'){
+        const near=document.createElement('small');near.textContent='Toque por proximidade';meta.appendChild(near);
+      }
+      item.append(header,meta);historyBox.appendChild(item);
     }
   }
   container.replaceChildren();
@@ -1764,6 +1773,7 @@ function renderStructureAlerts(payload){
       el.append(l,v);card.appendChild(el);
     };
     row('Direção',a.direction);
+    card.classList.add(a.direction==='CALL'?'nexus-retrace-call':'nexus-retrace-put');
     row('Taxa de entrada',number(a.price));
     row('Expiração',time(a.expiryAt));
     container.appendChild(card);
