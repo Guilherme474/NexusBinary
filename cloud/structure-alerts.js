@@ -66,17 +66,32 @@ function evaluate(zone,rows,live,trend,atr,t,tf){
  let role=zone.kind,setup='REJECTION';
  if(role==='SUPPORT'&&last.close<zone.lower&&trend==='DOWN'&&prev.close<zone.lower){role='RESISTANCE';setup='BREAKOUT_RETEST';}
  if(role==='RESISTANCE'&&last.close>zone.upper&&trend==='UP'&&prev.close>zone.upper){role='SUPPORT';setup='BREAKOUT_RETEST';}
+ // M1: anticipate a failed break from the PREVIOUS CLOSED candle.
+ // Only a shallow, low-momentum break of an established zone is eligible;
+ // the new candle is not used to decide the direction.
+ const previousRange=Math.max(last.high-last.low,atr*0.01);
+ const body=Math.abs(last.close-last.open);
+ const weakBreak=body/previousRange<=0.48 && Math.abs(last.close-last.open)<=atr*0.65;
+ const recent=rows.slice(-8,-1);
+ const priorRespected=zone.kind==='SUPPORT'
+   ? recent.filter(c=>c.close>=zone.lower).length>=5
+   : recent.filter(c=>c.close<=zone.upper).length>=5;
+ const shallow=zone.kind==='SUPPORT'
+   ? last.close<zone.lower&&last.close>=zone.lower-atr*0.42&&prev.close>=zone.lower
+   : last.close>zone.upper&&last.close<=zone.upper+atr*0.42&&prev.close<=zone.upper;
+ const falseBreak=tf==='M1'&&priorRespected&&shallow&&weakBreak;
+ if(falseBreak){role=zone.kind;setup='ANTICIPATED_FALSE_BREAKOUT';}
  const direction=role==='SUPPORT'?'CALL':'PUT';
- if((direction==='CALL'&&trend!=='UP')||(direction==='PUT'&&trend!=='DOWN'))return null;
+ if(!falseBreak&&((direction==='CALL'&&trend!=='UP')||(direction==='PUT'&&trend!=='DOWN')))return null;
  const buy=direction==='CALL',wrong=p=>buy?p<zone.lower:p>zone.upper;
  // A level already broken against the intended direction is not a support/rejection.
- if(wrong(last.close))return null;
+ if(!falseBreak&&wrong(last.close))return null;
  const touched=live.low<=zone.upper&&live.high>=zone.lower;
  const range=live.high-live.low,body=Math.abs(live.close-live.open);
  const adverse=buy?live.close<live.open:live.close>live.open;
  const pressure=touched&&adverse&&range>atr*.8&&body>range*.65;
  const late=expiryAt-t<=(tf==='M5'?20000:8000);
- let state=late?'EXPIRED':wrong(buy?live.low:live.high)?'CANCELLED':pressure?'PRESSURE':touched?'TOUCHED':'WATCH';
+ let state=late?'EXPIRED':!falseBreak&&wrong(buy?live.low:live.high)?'CANCELLED':pressure?'PRESSURE':touched?'TOUCHED':'WATCH';
  const wick=buy?Math.min(live.open,live.close)-live.low:live.high-Math.max(live.open,live.close);
  const reacted=buy?live.close>zone.upper:live.close<zone.lower;
  if(state==='TOUCHED'&&reacted&&wick>=range*.35)state='REJECTION_OBSERVED';
@@ -87,7 +102,7 @@ function evaluate(zone,rows,live,trend,atr,t,tf){
  const reclaimed=setup==='REJECTION'&&wrong(prev.close)&&!wrong(last.close)&&closedReaction;
  return {id:tf+':'+zone.kind+':'+zone.formedAt+':'+expiryAt,kind:role,originalKind:zone.kind,setup:reclaimed?'FALSE_BREAKOUT':setup,
   direction,price:zone.price,lower:zone.lower,upper:zone.upper,touches:zone.touches,formedAt:zone.formedAt,
-  state,trend,expiryAt,watchUntil:expiryAt-(tf==='M5'?20000:8000),observedPrice:live.close,
+  state,trend,anticipatory:falseBreak,expiryAt,watchUntil:expiryAt-(tf==='M5'?20000:8000),observedPrice:live.close,
   next:closedReaction?{entryAt:last.to,expiryAt:last.to+d,state:t<=last.to+5000?'CONFIRMED':'PASSED'}:null,
   executable:false};
 }
@@ -104,7 +119,7 @@ class StructureAlerts{
   let cached=this.cache.get(key);
   if(!cached||cached.boundary!==boundary){const m=metrics(closed);cached={boundary,...m,zones:m.atr>0?[...zones(closed,m.atr),...diagonalZones(closed,m.atr)]:[]};this.cache.set(key,cached);this.states.set(key,new Map());}
   const memory=this.states.get(key);
-  const alerts=cached.zones.filter(z=>Math.abs(z.price-live.close)<=cached.atr*.5).map(z=>evaluate(z,closed,live,cached.trend,cached.atr,now,timeframe))
+  const alerts=cached.zones.filter(z=>Math.abs(z.price-live.close)<=cached.atr*.7).map(z=>evaluate(z,closed,live,cached.trend,cached.atr,now,timeframe))
    .filter(a=>a&&['WATCH','TOUCHED','REJECTION_OBSERVED'].includes(a.state));
   for(const a of alerts){
    // Once invalidated, don't re-arm the same level during the same candle.
