@@ -1766,7 +1766,16 @@ function renderStructureAlerts(payload){
       const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+visibleStats[key];totals.appendChild(item);
     }
     if(!history.length){const empty=document.createElement('p');empty.className='nexus-retrace-empty';empty.textContent='Os resultados serão exibidos após o vencimento dos sinais monitorados.';historyBox.appendChild(empty);}
-    for(const r of history.slice(0,50)){
+    let previousDay='';
+    for(const r of history){
+      const day=new Date(r.expiryAt).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
+      if(day!==previousDay){
+        const heading=document.createElement('div');
+        heading.className='nexus-retrace-history-day';
+        heading.style.cssText='font-weight:700;margin:16px 0 8px;opacity:.85';
+        heading.textContent='DIA '+day;
+        historyBox.appendChild(heading);previousDay=day;
+      }
       const item=document.createElement('article');item.className='nexus-retrace-history-card';
       const header=document.createElement('div');header.className='nexus-retrace-history-card-head';
       const asset=document.createElement('strong');asset.textContent=r.asset+(r.isOtc?' · OTC':' · MERCADO');
