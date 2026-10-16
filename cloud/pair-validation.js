@@ -57,7 +57,7 @@ class PairValidation {
       // signals. Do not silently turn the 70% qualification target into a global
       // warmup gate as pairs reach 20 samples. Missing data still blocks.
       entryAllowed=!['missing_results','unresolved_evidence'].includes(report.reason) &&
-        Number.isFinite(candidate.payout) && candidate.payout>0 && candidate.payout<=100;
+        (candidate.isOtc===false || (Number.isFinite(candidate.payout) && candidate.payout>0 && candidate.payout<=100));
       entryReason=report.qualified?'qualified_paper_evidence':entryAllowed?'technical_filters_with_evidence_ranking':report.reason;
     }
     // Poor observed performance blocks only the affected pair/profile.
