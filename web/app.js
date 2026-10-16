@@ -308,7 +308,7 @@ function otcEnabled(){return marketMode()==='OTC';}
 function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
   const mode=marketMode();
-  qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.marketMode===mode));
+  qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',!retracementMode()&&b.dataset.marketMode===mode));
 }
 function marketThresholds(o,scoreMin=MIN_SCORE_REAL,edgeMin=MIN_EDGE_REAL){return o?.isOtc?{score:Math.max(scoreMin,MIN_SCORE_OTC),edge:Math.max(edgeMin,MIN_EDGE_OTC)}:{score:scoreMin,edge:edgeMin};}
 function marketOpportunityEligible(o,scoreMin=MIN_SCORE_REAL,edgeMin=MIN_EDGE_REAL){
@@ -1955,7 +1955,8 @@ function applyCloudSnapshot(s){
     }
     paintMarketMode();
     qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===selectedTimeframe));
-    qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===selectedRecovery));
+    qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===(retracementMode()?'NONE':selectedRecovery)));
+    paintRetracementMode();
     refreshStrategyLabels();
   }
 
