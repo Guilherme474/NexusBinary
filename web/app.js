@@ -1703,6 +1703,19 @@ function renderSelectedCloudTimeframe(){
   applyCloudLiveView(strictSnapshot,true);
 }
 
+function retracementMode(){return localStorage.getItem('nexusRadarMode')==='RETRACEMENT';}
+function paintRetracementMode(){
+ const active=retracementMode();document.body.classList.toggle('nexus-retracement-mode',active);
+ qsa('[data-nexus-radar-mode]').forEach(b=>b.classList.toggle('selected',active));
+ qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',!active&&b.dataset.marketMode===marketMode()));
+ const panel=$('retracementHistoryPanel');if(panel)panel.hidden=!active;
+ for(const selector of ['#historyList','.history-load-wrap','#history .history-summary','#historyMarketFilter','#history .history-strategy-bar']){
+  const el=document.querySelector(selector);if(el)el.classList.toggle('nexus-retracement-hide',active);
+ }
+}
+qsa('[data-nexus-radar-mode]').forEach(b=>b.onclick=()=>{localStorage.setItem('nexusRadarMode','RETRACEMENT');paintRetracementMode();renderStructureAlerts();});
+document.addEventListener('click',e=>{if(e.target.closest('[data-market-mode]')){localStorage.setItem('nexusRadarMode','NORMAL');setTimeout(paintRetracementMode,0);}});
+paintRetracementMode();
 let currentStructure=null;
 function renderStructureAlerts(payload){
   if(payload!==undefined&&payload)currentStructure=payload;
