@@ -28,7 +28,17 @@ class RetracementTracker {
       if(r.status==='WATCH'&&current&&now<r.expiryAt&&Number.isFinite(current.close)&&
          Number.isFinite(current.receivedAt)&&current.receivedAt>=r.publishedAt&&now-current.receivedAt<=10000){
         const a=r.lastObserved,b=current.close,p=r.price;
-        if((a<=p&&b>=p)||(a>=p&&b<=p)){r.status='TOUCHED';r.touchedAt=now;changed=true;}
+        // Small, volatility-scaled tolerance for a near touch, not an arbitrary WIN.
+        // Quote must be fresh and observed after publication.
+        const completed=rows.filter(c=>c.confirmed===true&&c.to<=r.expiryAt&&
+          Number.isFinite(c.high)&&Number.isFinite(c.low)).slice(-15);
+        const averageRange=completed.length?
+          completed.reduce((sum,c)=>sum+(c.high-c.low),0)/completed.length:0;
+        const tolerance=Math.max(0,Math.min(averageRange*0.05,Math.abs(p)*0.0002));
+        const reached=(a<=p&&b>=p)||(a>=p&&b<=p)||Math.abs(b-p)<=tolerance;
+        if(reached){r.status='TOUCHED';r.touchedAt=now;
+          r.touchPrice=b;r.touchTolerance=tolerance;r.touchType=Math.abs(b-p)<=tolerance&&b!==p?'NEAR':'CROSS';
+          changed=true;}
         if(b!==r.lastObserved){r.lastObserved=b;r.lastObservedAt=now;changed=true;}
       }
       if(now>=r.expiryAt){
