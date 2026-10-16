@@ -5822,6 +5822,24 @@ function structureForUser(prefs) {
   structureSnapshots.set(key,result);return result;
 }
 
+// Reconcile every published retracement alert once per second independently
+// of client polling and of whether its asset remains in the analysis reports.
+setInterval(()=>{
+  const t=now();
+  for(const [key,fixed] of fixedRetracementSlots){
+    const [tf,mode]=key.split(':');
+    const period=tf==='M5'?300000:60000;
+    if(fixed.slot!==Math.floor(t/period))continue;
+    for(const alert of fixed.alerts){
+      retracementTracker.update({
+        asset:alert.asset,timeframe:tf,isOtc:mode==='OTC',alerts:[alert],
+        rows:(tf==='M5'?candlesM5:candles)[alert.asset]||[],now:t
+      });
+    }
+    structureSnapshots.delete(key);
+  }
+},1000);
+
 function radarForUser(scanState, prefs) {
   if (!scanState) {
     const state=engineData(prefs.timeframe,prefs);
