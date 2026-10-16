@@ -23,7 +23,10 @@ class RetracementTracker {
       const id=prefix+a.id;
       if(this.records.has(id)||now>=a.expiryAt||!live||!Number.isFinite(live.close))continue;
       this.records.set(id,{id,asset,timeframe,isOtc,direction:a.direction,price:a.price,expiryAt:a.expiryAt,
-        publishedAt:now,lastObserved:live.close,lastObservedAt:now,touchedAt:null,status:'WATCH'});changed=true;
+        publishedAt:now,lastObserved:live.close,lastObservedAt:now,
+        baselineHigh:Number.isFinite(live.high)?live.high:null,
+        baselineLow:Number.isFinite(live.low)?live.low:null,
+        touchedAt:null,status:'WATCH'});changed=true;
     }
     for(const r of this.records.values()){
       if(!r.id.startsWith(prefix)||!['WATCH','TOUCHED'].includes(r.status))continue;
@@ -39,12 +42,22 @@ class RetracementTracker {
         const averageRange=completed.length?
           completed.reduce((sum,c)=>sum+(c.high-c.low),0)/completed.length:0;
         const tolerance=Math.max(0,Math.min(averageRange*0.05,Math.abs(p)*0.0002));
-        const reached=(a<=p&&b>=p)||(a>=p&&b<=p)||Math.abs(b-p)<=tolerance;
+        // A new candle extreme observed after publication is evidence of a touch.
+        // Do not count highs/lows already present when the alert was published.
+        const highExpanded=Number.isFinite(current.high)&&Number.isFinite(r.baselineHigh)&&
+          current.high>r.baselineHigh&&current.high>=p-tolerance;
+        const lowExpanded=Number.isFinite(current.low)&&Number.isFinite(r.baselineLow)&&
+          current.low<r.baselineLow&&current.low<=p+tolerance;
+        const wickReached=(a<p&&highExpanded)||(a>p&&lowExpanded);
+        const reached=(a<=p&&b>=p)||(a>=p&&b<=p)||Math.abs(b-p)<=tolerance||wickReached;
         if(reached){r.status='TOUCHED';r.touchedAt=now;
-          r.touchPrice=b;r.touchTolerance=tolerance;r.touchType=Math.abs(b-p)<=tolerance&&b!==p?'NEAR':'CROSS';
+          r.touchPrice=wickReached?p:b;r.touchTolerance=tolerance;
+          r.touchType=wickReached?'EXTREME':Math.abs(b-p)<=tolerance&&b!==p?'NEAR':'CROSS';
           r.entryPrice=r.touchType==='NEAR'?b:p;
           changed=true;}
         if(b!==r.lastObserved){r.lastObserved=b;r.lastObservedAt=now;changed=true;}
+        if(Number.isFinite(current.high)&&current.high!==r.baselineHigh){r.baselineHigh=current.high;changed=true;}
+        if(Number.isFinite(current.low)&&current.low!==r.baselineLow){r.baselineLow=current.low;changed=true;}
       }
       if(now>=r.expiryAt){
         const closed=rows.find(c=>c.to===r.expiryAt&&c.confirmed===true&&Number.isFinite(c.close));
