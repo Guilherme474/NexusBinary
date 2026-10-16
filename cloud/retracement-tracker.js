@@ -29,6 +29,7 @@ class RetracementTracker {
       if(this.records.has(id)||now>=a.expiryAt||!live||!Number.isFinite(live.close))continue;
       this.records.set(id,{id,asset,timeframe,isOtc,direction:a.direction,price:a.price,expiryAt:a.expiryAt,
         publishedAt:now,lastObserved:live.close,lastObservedAt:now,
+        setup:a.setup||'REJECTION',anticipatory:a.setup==='ANTICIPATED_FALSE_BREAKOUT',
         baselineHigh:Number.isFinite(live.high)?live.high:null,
         baselineLow:Number.isFinite(live.low)?live.low:null,
         touchedAt:null,status:'WATCH'});changed=true;
@@ -56,16 +57,23 @@ class RetracementTracker {
           current.low<r.baselineLow&&current.low<=p+tolerance;
         const wickReached=(a<p&&highExpanded)||(a>p&&lowExpanded);
         const reached=(a<=p&&b>=p)||(a>=p&&b<=p)||Math.abs(b-p)<=tolerance||wickReached;
+        // Anticipated false breakout: decision comes from closed candles;
+        // require only a fresh live touch in the M1 entry window.
+        if(reached&&r.anticipatory){
+          r.status='TOUCHED';r.touchedAt=now;r.touchPrice=p;
+          r.touchType='ANTICIPATED_FALSE_BREAKOUT';r.entryPrice=b;
+          r.confirmedAt=now;changed=true;
+        }
         // A touch alone is NOT an entry. Require a later fresh quote
         // rejecting the level in the signal direction before the entry deadline.
-        if(reached&&!Number.isFinite(r.pendingTouchAt)){
+        if(reached&&!r.anticipatory&&!Number.isFinite(r.pendingTouchAt)){
           r.pendingTouchAt=now;
           r.pendingTouchPrice=p;
           r.touchTolerance=tolerance;
           r.rejectionDistance=Math.max(tolerance*2,averageRange*0.12);
           changed=true;
         }
-        if(Number.isFinite(r.pendingTouchAt)&&now>r.pendingTouchAt&&
+        if(!r.anticipatory&&Number.isFinite(r.pendingTouchAt)&&now>r.pendingTouchAt&&
            current.receivedAt>r.pendingTouchAt){
           const distance=Number.isFinite(r.rejectionDistance)?r.rejectionDistance:Math.max(tolerance*2,averageRange*0.12);
           const confirmed=r.direction==='CALL'?b>=p+distance:b<=p-distance;
