@@ -1733,6 +1733,29 @@ function renderStructureAlerts(payload){
   status.textContent=p.timeframe+' · '+alerts.length+' região(ões) em observação';
   const number=n=>Number(n).toLocaleString('pt-BR',{maximumFractionDigits:8});
   const time=n=>new Date(n).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  const historyBox=$('retracementHistory');
+  if(historyBox){
+    historyBox.replaceChildren();
+    const title=document.createElement('strong');title.textContent='Histórico de retração';historyBox.appendChild(title);
+    const stats=p.retracementStats||{};
+    const totals=document.createElement('div');
+    totals.style.cssText='margin:10px 0;display:flex;flex-wrap:wrap;gap:10px;font-size:13px';
+    for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW'],['NOT_REACHED','NÃO ATINGIDO']]){
+      const item=document.createElement('span');item.textContent=label+': '+(Number(stats[key])||0);totals.appendChild(item);
+    }
+    historyBox.appendChild(totals);
+    const history=Array.isArray(p.retracementHistory)?p.retracementHistory:[];
+    if(!history.length){const empty=document.createElement('p');empty.textContent='Nenhum sinal encerrado ainda.';historyBox.appendChild(empty);}
+    for(const r of history.slice(0,30)){
+      const item=document.createElement('div');
+      item.style.cssText='padding:10px 0;border-top:1px solid #80808033;font-size:13px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap';
+      const left=document.createElement('span');
+      left.textContent=r.asset+' · '+r.direction+' · '+number(r.price)+' · '+time(r.expiryAt);
+      const right=document.createElement('strong');
+      right.textContent=({WIN:'WIN',LOSS:'LOSS',DRAW:'DRAW',NOT_REACHED:'NÃO ATINGIDO'})[r.status]||r.status;
+      item.append(left,right);historyBox.appendChild(item);
+    }
+  }
   container.replaceChildren();
   for(const a of alerts.slice(0,3)){
     const card=document.createElement('article');
