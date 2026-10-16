@@ -70,8 +70,8 @@ function evaluate(zone,rows,live,trend,atr,t,tf){
  // Only a shallow, low-momentum break of an established zone is eligible;
  // the new candle is not used to decide the direction.
  const previousRange=Math.max(last.high-last.low,atr*0.01);
- const body=Math.abs(last.close-last.open);
- const weakBreak=body/previousRange<=0.48 && Math.abs(last.close-last.open)<=atr*0.65;
+ const previousBody=Math.abs(last.close-last.open);
+ const weakBreak=previousBody/previousRange<=0.48 && Math.abs(last.close-last.open)<=atr*0.65;
  const recent=rows.slice(-8,-1);
  const priorRespected=zone.kind==='SUPPORT'
    ? recent.filter(c=>c.close>=zone.lower).length>=5
