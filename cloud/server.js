@@ -5829,7 +5829,7 @@ function structureForUser(prefs) {
         const minDistance=Math.abs(previous.price)*0.0002;
         // Do not alter normal analysis. Only the asset that lost is temporarily stricter.
         // A reversal on the same asset also needs its own confirmed zone.
-        const stronger=Number(a.touches)>=3;
+        const stronger=Number(a.touches)>=1 && ['BREAKOUT_RETEST','FALSE_BREAKOUT'].includes(a.setup);
         const further=a.direction==='PUT'
           ? a.price>previous.price+minDistance
           : a.price<previous.price-minDistance;
