@@ -3760,6 +3760,25 @@ function scan(boundary, { allowEntry = true } = {}) {
   // janela M5. O M1 continua usando seu minuto de preparação original.
   const slotDue = scheduledEntryAt === Number(boundary) + scanLead;
 
+  // Periodic diagnostic for regular M1 starvation: counts only, never changes
+  // market availability or signal eligibility.
+  if(currentEnginePrefs().marketMode==='REGULAR'&&strategyTimeframe()==='M1'&&
+     (!scan._lastRegularDiagnostic||now()-scan._lastRegularDiagnostic>=60000)){
+    scan._lastRegularDiagnostic=now();
+    const regularAssets=[...new Set(ACTIVES.values())].filter(a=>market[a]&&!market[a].isOtc);
+    const reasons={noFreshM1:0,noTradeableProduct:0,eligibleNoSetup:0,setupFiltered:0};
+    for(const a of regularAssets){
+      if(!marketIsFresh(a))reasons.noFreshM1++;
+      else if(!marketUsable(a))reasons.noTradeableProduct++;
+      else if(!allCandidates.some(o=>o.asset===a))reasons.eligibleNoSetup++;
+      else if(!selectable.some(o=>o.asset===a))reasons.setupFiltered++;
+    }
+    console.log('NEXUS_M1_REGULAR_DIAGNOSTIC',JSON.stringify({
+      mapped:regularAssets.length,eligible:assets.length,
+      candidates:allCandidates.length,selectable:selectable.length,reasons
+    }));
+  }
+
   const regularMonitored = assets.filter(a => !market[a]?.isOtc).length;
   const otcMonitored = assets.filter(a => Boolean(market[a]?.isOtc)).length;
 
