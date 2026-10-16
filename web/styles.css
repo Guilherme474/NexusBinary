@@ -444,3 +444,18 @@ body.nexus-booting .access-gate{transition:none!important}
 .nexus-retrace-history-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 0;border-top:1px solid rgba(128,153,174,.17);font-size:12px}
 .nexus-retrace-empty{font-size:13px;color:#94a9bd;line-height:1.5}
 @media(min-width:600px){.nexus-retrace-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* Retracement history in the History view, matching Nexus operation cards */
+.nexus-retrace-history-panel{margin:18px 0;padding:18px;border:1px solid rgba(54,192,214,.19);border-radius:24px;background:linear-gradient(135deg,rgba(14,22,39,.98),rgba(8,31,39,.9))}
+.nexus-retrace-history-subtitle{font-size:12px;color:#91a6bb;margin:0 0 18px}
+.nexus-retrace-history-card{border:1px solid rgba(104,137,164,.23);border-radius:16px;background:linear-gradient(125deg,rgba(19,29,47,.95),rgba(10,34,43,.84));padding:14px;margin-top:10px}
+.nexus-retrace-history-card-head{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px}
+.nexus-retrace-history-card-meta{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:12px;color:#a8bcd1;font-size:12px}
+.nexus-retrace-direction{border-radius:9px;padding:5px 10px;font-weight:850;letter-spacing:.6px}
+.nexus-retrace-direction.call,.nexus-retrace-call .nexus-retrace-data-row:nth-child(2) .nexus-retrace-value{color:#37e9ae}
+.nexus-retrace-direction.put,.nexus-retrace-put .nexus-retrace-data-row:nth-child(2) .nexus-retrace-value{color:#ff668b}
+.nexus-retrace-direction.call{background:rgba(30,213,158,.12);border:1px solid rgba(30,213,158,.3)}
+.nexus-retrace-direction.put{background:rgba(242,81,126,.12);border:1px solid rgba(242,81,126,.3)}
+.nexus-retrace-result{font-size:12px;border-radius:10px;padding:7px 10px;background:rgba(118,144,166,.11)}
+.nexus-retrace-result.nexus-retrace-win{color:#37e9ae}.nexus-retrace-result.nexus-retrace-loss{color:#ff668b}
+.nexus-retrace-result.nexus-retrace-draw{color:#d4bfff}.nexus-retrace-result.nexus-retrace-not_reached{color:#f1c76b}
