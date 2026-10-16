@@ -5,6 +5,9 @@ const path = require("path");
 const crypto = require("crypto");
 const { PairValidation, POLICY: PAIR_VALIDATION_POLICY, VERSION: PAIR_VALIDATION_VERSION } = require("./pair-validation");
 const https = require("https");
+const {StructureAlerts,VERSION:STRUCTURE_VERSION}=require("./structure-alerts");
+const structureAlerts=new StructureAlerts();
+const structureSnapshots=new Map();
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
 
@@ -1729,6 +1732,7 @@ saveState();
 try { archiveHistoryRecordsBatch(history); } catch (e) { console.error("NEXUS history migration:", e.message); }
 
 function upsertCandleStore(store, asset, c, limit = 420) {
+  c={...c,receivedAt:now()};
   const list = store[asset];
   if (!list) return;
 
@@ -5391,6 +5395,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     version:"3.27.8",
     availabilityDiagnosticsVersion:2,
     postLossGuardPolicy:{enabled:true,scope:"PROFILE",closedCandles:2,m1ScoreIncrement:0,m1EdgeIncrement:0,m5ScoreIncrement:4,m5EdgeIncrement:8,m1WindowMinutes:30,m5WindowMinutes:90,releaseOn:"WIN_DIRECT_OR_WINDOW_END"},
+    structureAlerts:{version:STRUCTURE_VERSION,source:"IQ_OPTION",advisoryOnly:true,profiles:[...structureSnapshots.values()].map(p=>({timeframe:p.timeframe,marketMode:p.marketMode,ready:p.ready,alerts:p.alerts.length,generatedAt:p.generatedAt}))},
     m1SelectionPolicy:{version:2,ranking:"RECENT_PAPER_DIRECT_SHRUNK",minRankSamples:20,qualificationTargetIsAdmissionGate:false},
     publishedDirectGuard:{enabled:true,consecutiveLosses:3,lossesInLastFive:3,windowHours:6},
     m1Cadence:{mode:"QUALITY_DRIVEN",reevaluationMinutes:1,minimumEntrySpacingMinutes:3},
@@ -5747,6 +5752,21 @@ function operationForUser(op, prefs) {
   return op;
 }
 
+function structureForUser(prefs) {
+  const tf=prefs.timeframe==='M5'?'M5':'M1',mode=prefs.marketMode==='OTC'?'OTC':'REGULAR';
+  const key=tf+':'+mode,t=now(),cached=structureSnapshots.get(key);
+  if(cached && t-cached.generatedAt<1000) return cached;
+  const reports=[...new Set(ACTIVES.values())].filter(a=>Boolean(market[a]?.isOtc)===(mode==='OTC'))
+    .map(asset=>structureAlerts.analyze({asset,timeframe:tf,isOtc:mode==='OTC',
+      rows:(tf==='M5'?candlesM5:candles)[asset]||[],now:t,
+      available:connected && platformTradeableNow(asset)}));
+  const result={version:STRUCTURE_VERSION,timeframe:tf,marketMode:mode,generatedAt:t,
+    source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
+    ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length,
+    alerts:reports.flatMap(r=>r.alerts).sort((a,b)=>b.touches-a.touches).slice(0,8)};
+  structureSnapshots.set(key,result);return result;
+}
+
 function radarForUser(scanState, prefs) {
   if (!scanState) {
     const state=engineData(prefs.timeframe,prefs);
@@ -5782,6 +5802,7 @@ function radarForUser(scanState, prefs) {
 
   return {
     ...scanState,
+    structure:structureForUser(prefs),
     monitored: monitoredAssets.length,
     regularMonitored: monitoredAssets.filter(a => !isOtcAsset(a)).length,
     otcMonitored: monitoredAssets.filter(a => isOtcAsset(a)).length,

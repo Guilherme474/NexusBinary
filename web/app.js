@@ -1713,6 +1713,39 @@ function renderSelectedCloudTimeframe(){
   applyCloudLiveView(strictSnapshot,true);
 }
 
+let currentStructure=null;
+function renderStructureAlerts(payload){
+  if(payload!==undefined)currentStructure=payload;
+  const container=$('structureCards'),status=$('structureStatus');
+  if(!container||!status)return;
+  container.replaceChildren();
+  const p=currentStructure,t=serverNow();
+  if(!p||p.timeframe!==selectedTimeframe||p.marketMode!==marketMode()||t-p.generatedAt>12000||p.generatedAt>t+3000){
+    status.textContent='Aguardando dados atuais deste mercado';return;
+  }
+  const alerts=Array.isArray(p.alerts)?p.alerts:[];
+  status.textContent=p.timeframe+' · '+p.ready+' ativos com dados · '+(alerts.length?'regiões em observação':'aguardando região e tendência');
+  const names={WATCH:'ATENÇÃO · aguardar chegada à região',TOUCHED:'REGIÃO TOCADA · observar a reação',REJECTION_OBSERVED:'REAÇÃO OBSERVADA · retração',PRESSURE:'AGUARDAR · pressão de rompimento',CANCELLED:'CANCELADO · região rompida',EXPIRED:'ENCERRADO · próximo da expiração',MISSED:'MOVIMENTO JÁ AFASTADO · não perseguir preço'};
+  const setup={REJECTION:'Rejeição',BREAKOUT_RETEST:'Rompimento + reteste',FALSE_BREAKOUT:'Falso rompimento'};
+  const number=n=>Number(n).toLocaleString('pt-BR',{maximumSignificantDigits:8});
+  const time=n=>new Date(n).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  for(const a of alerts){
+    if(a.timeframe!==selectedTimeframe||Boolean(a.isOtc)!==(marketMode()==='OTC'))continue;
+    const state=t>=a.watchUntil?'EXPIRED':a.state;
+    const card=document.createElement('article');card.style.cssText='border:1px solid #70809055;border-radius:14px;padding:14px;line-height:1.5';
+    const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;card.appendChild(el);return el;};
+    const title=add('strong',a.asset+' · possível '+(a.direction==='CALL'?'COMPRA':'VENDA'));
+    title.style.color=['EXPIRED','CANCELLED','PRESSURE','MISSED'].includes(state)?'#929ca9':a.direction==='CALL'?'#00b88a':'#ee627d';
+    add('div',names[state]||'Aguardando');
+    add('div','Taxa '+number(a.price)+' · região '+number(a.lower)+' a '+number(a.upper));
+    add('div','Expiração '+time(a.expiryAt)+' · preço observado '+number(a.observedPrice));
+    add('small',(setup[a.setup]||'Região')+' · '+a.touches+' reações anteriores · tendência de '+(a.trend==='UP'?'alta':'baixa'));
+    if(a.next)add('div','Próxima vela: '+(t>a.next.entryAt+5000?'confirmação anterior; retração independente':'reação confirmada')+' · '+time(a.next.entryAt));
+    container.appendChild(card);
+  }
+}
+setInterval(()=>renderStructureAlerts(),1000);
+
 function applyCloudLiveView(s,strictTf=false){
   if(!s||s.nexus!=='online')return;
   if(!strictTf)cacheCloudTimeframes(s);
@@ -1723,6 +1756,7 @@ function applyCloudLiveView(s,strictTf=false){
   const selectedOperationRaw=strictTf
     ? ((s.operations&&Object.prototype.hasOwnProperty.call(s.operations,selectedTimeframe))?s.operations[selectedTimeframe]:null)
     : tfState.operation;
+  renderStructureAlerts(selectedRadarRaw?.structure||null);
   const radar=cloudScan(selectedRadarRaw);
   const rawOp=cloudOperation(selectedOperationRaw,radar);
   const opIsOtc=Boolean(rawOp?.isOtc)||String(rawOp?.asset||rawOp?.direct?.asset||'').toUpperCase().endsWith('-OTC');
@@ -1878,6 +1912,7 @@ function applyCloudSnapshot(s){
 }
 
 function paintCloudSyncIssue(message='NEXUS Cloud online • sincronizando dados'){
+  renderStructureAlerts(null);
   // O transporte do Cloud está vivo, mas sem snapshot recente não exibimos
   // um sinal antigo como se ainda estivesse em andamento.
   activeSignal=null;
@@ -2505,4 +2540,5 @@ function accessInit(){
   accessInitFirebase();
 }
 accessInit();
+
 
