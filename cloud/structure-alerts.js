@@ -25,6 +25,42 @@ function zones(rows,atr){
  }
  return found.filter(z=>z.touches>=1).map(z=>({...z,lower:z.price-width,upper:z.price+width}));
 }
+// Project confirmed pivot-to-pivot trend lines into the current candle.
+// Accept high-high, low-low and alternating high-low pivots only when the
+// projected level is supported by a directional reaction and is not too steep.
+function diagonalZones(rows,atr){
+ const pivots=[];
+ for(let i=2;i<rows.length-2;i++){
+  const c=rows[i],near=[rows[i-2],rows[i-1],rows[i+1],rows[i+2]];
+  if(near.every(x=>x.high<c.high))pivots.push({i,price:c.high,type:'HIGH'});
+  if(near.every(x=>x.low>c.low))pivots.push({i,price:c.low,type:'LOW'});
+ }
+ const out=[],n=rows.length,width=atr*.18;
+ for(let j=1;j<pivots.length;j++){
+  const b=pivots[j];
+  if(b.i<n-65)continue;
+  for(let k=Math.max(0,j-12);k<j;k++){
+   const a=pivots[k],gap=b.i-a.i;
+   if(gap<5||gap>65)continue;
+   const slope=(b.price-a.price)/gap;
+   if(Math.abs(slope)>atr*.24)continue;
+   const price=b.price+slope*(n-b.i);
+   if(!(price>0)||Math.abs(price-rows[n-1].close)>atr*1.3)continue;
+   const kind=price<=rows[n-1].close?'SUPPORT':'RESISTANCE';
+   // Reject lines already crossed decisively by recent candle closes.
+   const recent=rows.slice(-3);
+   const intact=recent.every((c,i)=>{
+    const projected=price-slope*(3-i);
+    return kind==='SUPPORT'?c.close>=projected-atr*.22:c.close<=projected+atr*.22;
+   });
+   if(!intact)continue;
+   if(out.some(z=>z.kind===kind&&Math.abs(z.price-price)<width))continue;
+   out.push({kind,price,touches:2,lower:price-width,upper:price+width,
+    formedAt:rows[b.i+2].to,diagonal:true,anchorTypes:a.type+'_'+b.type});
+  }
+ }
+ return out.slice(-12);
+}
 function evaluate(zone,rows,live,trend,atr,t,tf){
  const last=rows.at(-1),prev=rows.at(-2),d=duration(tf),expiryAt=live.to;
  let role=zone.kind,setup='REJECTION';
@@ -66,7 +102,7 @@ class StructureAlerts{
   const closed=rows.filter(c=>valid(c)&&c.confirmed===true&&c.to<=boundary&&c.to-c.from===d).slice(-160);
   if(closed.length<60||closed.at(-1).to!==boundary||closed.slice(-60).some((c,i,a)=>i&&a[i-1].to!==c.from))return {asset,timeframe,isOtc,status:'WARMING',alerts:[]};
   let cached=this.cache.get(key);
-  if(!cached||cached.boundary!==boundary){const m=metrics(closed);cached={boundary,...m,zones:m.atr>0?zones(closed,m.atr):[]};this.cache.set(key,cached);this.states.set(key,new Map());}
+  if(!cached||cached.boundary!==boundary){const m=metrics(closed);cached={boundary,...m,zones:m.atr>0?[...zones(closed,m.atr),...diagonalZones(closed,m.atr)]:[]};this.cache.set(key,cached);this.states.set(key,new Map());}
   const memory=this.states.get(key);
   const alerts=cached.zones.filter(z=>Math.abs(z.price-live.close)<=cached.atr*.5).map(z=>evaluate(z,closed,live,cached.trend,cached.atr,now,timeframe))
    .filter(a=>a&&['WATCH','TOUCHED','REJECTION_OBSERVED'].includes(a.state));
@@ -79,4 +115,4 @@ class StructureAlerts{
   return {asset,timeframe,isOtc,status:cached.trend==='NEUTRAL'?'NO_TREND':'ANALYZING',alerts:alerts.sort((a,b)=>b.touches-a.touches||Math.abs(a.price-live.close)-Math.abs(b.price-live.close)).slice(0,2)};
  }
 }
-module.exports={StructureAlerts,VERSION,zones,metrics,evaluate};
+module.exports={StructureAlerts,VERSION,zones,diagonalZones,metrics,evaluate};
