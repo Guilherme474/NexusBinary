@@ -5766,6 +5766,14 @@ function structureForUser(prefs) {
   const slot=Math.floor(t/(tf==='M5'?300000:60000));
   let fixed=fixedRetracementSlots.get(key);
   if(!fixed||fixed.slot!==slot){
+    const restored=retracementTracker.history(tf,mode==='OTC')
+      .filter(r=>r.expiryAt>t&&Math.floor((r.expiryAt-1)/(tf==='M5'?300000:60000))===slot)
+      .slice(0,3).map(r=>({id:r.id.split(':').slice(4).join(':'),asset:r.asset,
+        timeframe:tf,isOtc:mode==='OTC',direction:r.direction,price:r.price,
+        expiryAt:r.expiryAt,state:'WATCH',displayState:'WATCH'}));
+    if(restored.length){fixed={slot,alerts:restored};fixedRetracementSlots.set(key,fixed);}
+  }
+  if(!fixed||fixed.slot!==slot){
     const selected=reports.flatMap(r=>r.alerts)
       .filter(a=>a.expiryAt>t&&['CALL','PUT'].includes(a.direction))
       .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice)||b.touches-a.touches)
