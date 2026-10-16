@@ -5838,6 +5838,17 @@ setInterval(()=>{
     }
     structureSnapshots.delete(key);
   }
+  // Keep resolving expired alerts even after the next candle replaces their slot.
+  // The expiry candle may be confirmed several seconds after the boundary.
+  for(const tf of ['M1','M5'])for(const mode of ['OTC','REGULAR']){
+    const pending=retracementTracker.history(tf,mode==='OTC')
+      .filter(r=>r.status==='WATCH'||r.status==='TOUCHED');
+    for(const r of pending){
+      retracementTracker.update({asset:r.asset,timeframe:tf,isOtc:mode==='OTC',
+        alerts:[],rows:(tf==='M5'?candlesM5:candles)[r.asset]||[],now:t});
+    }
+    if(pending.length)structureSnapshots.delete(tf+':'+mode);
+  }
 },1000);
 
 function radarForUser(scanState, prefs) {
