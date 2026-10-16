@@ -5768,7 +5768,7 @@ function structureForUser(prefs) {
   if(!fixed||fixed.slot!==slot){
     const restored=retracementTracker.history(tf,mode==='OTC')
       .filter(r=>r.expiryAt>t&&Math.floor((r.expiryAt-1)/(tf==='M5'?300000:60000))===slot)
-      .slice(0,3).map(r=>({id:r.id.split(':').slice(4).join(':'),asset:r.asset,
+      .slice(0,3).map(r=>({id:r.id.split(':').slice(3).join(':'),asset:r.asset,
         timeframe:tf,isOtc:mode==='OTC',direction:r.direction,price:r.price,
         expiryAt:r.expiryAt,state:'WATCH',displayState:'WATCH'}));
     if(restored.length){fixed={slot,alerts:restored};fixedRetracementSlots.set(key,fixed);}
