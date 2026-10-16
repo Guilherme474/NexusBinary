@@ -1716,6 +1716,14 @@ function paintRetracementMode(){
 qsa('[data-nexus-radar-mode]').forEach(b=>b.onclick=()=>{localStorage.setItem('nexusRadarMode','RETRACEMENT');paintRetracementMode();renderStructureAlerts();});
 document.addEventListener('click',e=>{if(e.target.closest('[data-market-mode]')){localStorage.setItem('nexusRadarMode','NORMAL');setTimeout(paintRetracementMode,0);}});
 paintRetracementMode();
+const RETRACEMENT_SHOWN_KEY='nexusRetracementShownV2';
+function retracementShownIds(){try{return JSON.parse(localStorage.getItem(RETRACEMENT_SHOWN_KEY)||'[]')}catch(_){return []}}
+function rememberRetracementShown(alerts,tf,mode){
+ if(!retracementMode()||!alerts.length)return;
+ const ids=new Set(retracementShownIds());
+ for(const a of alerts){if(a.asset&&a.id)ids.add(tf+':'+mode+':'+a.asset+':'+a.id);}
+ localStorage.setItem(RETRACEMENT_SHOWN_KEY,JSON.stringify([...ids].slice(-300)));
+}
 let currentStructure=null;
 function renderStructureAlerts(payload){
   if(payload!==undefined&&payload)currentStructure=payload;
@@ -1747,7 +1755,14 @@ function renderStructureAlerts(payload){
       const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+(Number(stats[key])||0);totals.appendChild(item);
     }
     historyBox.appendChild(totals);
-    const history=Array.isArray(p.retracementHistory)?p.retracementHistory:[];
+    const shown=new Set(retracementShownIds());
+    const history=(Array.isArray(p.retracementHistory)?p.retracementHistory:[]).filter(r=>shown.has(r.id));
+    const visibleStats={WIN:0,LOSS:0,DRAW:0,NOT_REACHED:0};
+    for(const r of history)if(Object.prototype.hasOwnProperty.call(visibleStats,r.status))visibleStats[r.status]++;
+    totals.replaceChildren();
+    for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW'],['NOT_REACHED','NÃO ATINGIDO']]){
+      const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+visibleStats[key];totals.appendChild(item);
+    }
     if(!history.length){const empty=document.createElement('p');empty.className='nexus-retrace-empty';empty.textContent='Os resultados serão exibidos após o vencimento dos sinais monitorados.';historyBox.appendChild(empty);}
     for(const r of history.slice(0,50)){
       const item=document.createElement('article');item.className='nexus-retrace-history-card';
@@ -1769,6 +1784,7 @@ function renderStructureAlerts(payload){
     }
   }
   container.replaceChildren();
+  if(retracementMode())rememberRetracementShown(alerts.slice(0,3),p.timeframe,p.marketMode);
   for(const a of alerts.slice(0,3)){
     const card=document.createElement('article');
     card.className='nexus-retrace-signal';
