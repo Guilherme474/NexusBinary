@@ -11,6 +11,7 @@ const {RetracementTracker}=require('./retracement-tracker');
 const retracementTracker=new RetracementTracker();
 const structureSnapshots=new Map();
 const fixedRetracementSlots=new Map();
+const advanceRetracementSlots=new Map();
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
 
@@ -5820,9 +5821,32 @@ function structureForUser(prefs) {
       currentSlot:Math.floor(t/(tf==='M5'?300000:60000))
     }));
   }
+  // Prepare next-candle rates in the final 15 seconds, without recording
+  // a trade or touch until the target candle actually opens.
+  const period=tf==='M5'?300000:60000;
+  const nextSlot=(period-(t%period)<=15000)?Math.floor(t/period)+1:null;
+  if(nextSlot!==null){
+    const existing=advanceRetracementSlots.get(key);
+    if(!existing||existing.slot!==nextSlot){
+      const advance=reports.flatMap(r=>r.alerts)
+        .filter(a=>['CALL','PUT'].includes(a.direction)&&Number.isFinite(a.price))
+        .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice))
+        .filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i)
+        .slice(0,3).map(a=>({...a,
+          id:a.id+':ADVANCE:'+nextSlot,expiryAt:(nextSlot+1)*period,
+          displayState:'WATCH',state:'WATCH',advanceNotice:true}));
+      if(advance.length)advanceRetracementSlots.set(key,{slot:nextSlot,alerts:advance});
+    }
+  }
   // Track only the fixed published levels, not transient analysis candidates.
   const slot=Math.floor(t/(tf==='M5'?300000:60000));
   let fixed=fixedRetracementSlots.get(key);
+  const upcoming=advanceRetracementSlots.get(key);
+  if((!fixed||fixed.slot!==slot)&&upcoming?.slot===slot){
+    fixed={slot,alerts:upcoming.alerts};
+    fixedRetracementSlots.set(key,fixed);
+    advanceRetracementSlots.delete(key);
+  }
   if(!fixed||fixed.slot!==slot){
     const restored=retracementTracker.history(tf,mode==='OTC')
       .filter(r=>r.expiryAt>t&&Math.floor((r.expiryAt-1)/(tf==='M5'?300000:60000))===slot)
@@ -5860,7 +5884,9 @@ function structureForUser(prefs) {
     alerts:[alert],
     rows:(tf==='M5'?candlesM5:candles)[alert.asset]||[],now:t
   }));
-  const displayedAlerts=fixed.alerts.map(a=>{
+  const advance=advanceRetracementSlots.get(key);
+  const displayFixed=(advance?.slot===slot+1&&advance.alerts.length)?advance.alerts:fixed.alerts;
+  const displayedAlerts=displayFixed.map(a=>{
     const r=tracked.find(x=>x.asset===a.asset&&x.id.endsWith(':'+a.id));
     return {...a,touchStatus:r?.touchedAt!=null?'TOUCHED':'WAITING'};
   });
