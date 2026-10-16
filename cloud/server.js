@@ -5797,11 +5797,15 @@ function structureForUser(prefs) {
       .map(a=>({...a,displayState:'WATCH',state:'WATCH'}));
     fixed={slot,alerts:selected};fixedRetracementSlots.set(key,fixed);
   }
-  const tracked=reports.flatMap(report=>retracementTracker.update({
-    asset:report.asset,timeframe:tf,isOtc:mode==='OTC',
-    alerts:fixed.alerts.filter(a=>a.asset===report.asset),
-    rows:(tf==='M5'?candlesM5:candles)[report.asset]||[],now:t
+  const tracked=fixed.alerts.flatMap(alert=>retracementTracker.update({
+    asset:alert.asset,timeframe:tf,isOtc:mode==='OTC',
+    alerts:[alert],
+    rows:(tf==='M5'?candlesM5:candles)[alert.asset]||[],now:t
   }));
+  const displayedAlerts=fixed.alerts.map(a=>{
+    const r=tracked.find(x=>x.asset===a.asset&&x.id.endsWith(':'+a.id));
+    return {...a,touchStatus:r?.touchedAt!=null?'TOUCHED':'WAITING'};
+  });
   const result={version:STRUCTURE_VERSION,timeframe:tf,marketMode:mode,generatedAt:t,
     source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
     ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length,
@@ -5814,7 +5818,7 @@ function structureForUser(prefs) {
         DRAW:resolved.filter(r=>r.status==='DRAW').length,
         NOT_REACHED:resolved.filter(r=>r.status==='NOT_REACHED').length};
     })(),
-    alerts:fixed.alerts};
+    alerts:displayedAlerts};
   structureSnapshots.set(key,result);return result;
 }
 
