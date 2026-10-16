@@ -1742,7 +1742,7 @@ function renderStructureAlerts(payload){
     container.replaceChildren();status.textContent='Atualizando cotações em tempo real…';return;
   }
   status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} de 3 regiões monitoradas`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
-  const number=n=>Number(n).toLocaleString('pt-BR',{maximumFractionDigits:8});
+  const number=n=>Number(n).toLocaleString('pt-BR',{minimumFractionDigits:5,maximumFractionDigits:5});
   const time=n=>new Date(n).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   const historyBox=$('retracementHistory');
   if(historyBox){
@@ -1760,7 +1760,7 @@ function renderStructureAlerts(payload){
     const visibleStats={WIN:0,LOSS:0,DRAW:0,NOT_REACHED:0};
     for(const r of history)if(Object.prototype.hasOwnProperty.call(visibleStats,r.status))visibleStats[r.status]++;
     totals.replaceChildren();
-    for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW'],['NOT_REACHED','NÃO ATINGIDO']]){
+    for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW']]){
       const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+visibleStats[key];totals.appendChild(item);
     }
     if(!history.length){const empty=document.createElement('p');empty.className='nexus-retrace-empty';empty.textContent='Os resultados serão exibidos após o vencimento dos sinais monitorados.';historyBox.appendChild(empty);}
