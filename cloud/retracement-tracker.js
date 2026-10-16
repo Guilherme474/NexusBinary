@@ -33,10 +33,20 @@ class RetracementTracker {
  admit(candidates,now){
   if(!this.storageHealthy)return [];
   const added=[];
+  // One M1 selection batch every three minutes, persisted via publication records.
+  const lastM1Publication=Math.max(0,...[...this.records.values()].filter(r=>r.timeframe==='M1').map(r=>r.publishedAt||0));
+  const m1Cooling=lastM1Publication>0&&now-lastM1Publication<180000;
+  // Withdraw excess waiting rates when applying the reduced capacity; never
+  // cancel an already touched trade or rewrite its outcome.
+  while(this.active('M1').length>2){
+   const waiting=this.active('M1').filter(r=>r.status==='WATCH').sort((a,b)=>(a.strength||0)-(b.strength||0)||b.publishedAt-a.publishedAt);
+   if(!waiting.length)break;
+   this.invalidate(waiting[0],'m1_capacity_reduced',now);
+  }
   for(const a of candidates){
    if(!['M1','M5'].includes(a.timeframe)||!['CALL','PUT'].includes(a.direction)||![a.price,a.lower,a.upper,a.formedAt,a.touches].every(Number.isFinite)||a.price<=0||a.lower>a.price||a.upper<a.price||a.touches>3)continue;
    const active=this.active(a.timeframe);
-   if(active.length>=3||active.some(r=>r.asset===a.asset))continue;
+   if(active.length>=(a.timeframe==='M1'?2:3)||active.some(r=>r.asset===a.asset)||(a.timeframe==='M1'&&m1Cooling))continue;
    // Neither a moving expiry nor a rolling pivot window can republish a used zone.
    if([...this.records.values()].some(r=>r.timeframe===a.timeframe&&r.asset===a.asset&&r.direction===a.direction&&
      (r.regionKey===a.regionKey||(Math.abs(r.price-a.price)<=Math.min(r.upper-r.lower,a.upper-a.lower)/2&&
@@ -101,7 +111,7 @@ class RetracementTracker {
  }
  snapshot(timeframe,isOtc){
   const history=this.history(timeframe,isOtc),active=this.active(timeframe).filter(r=>isOtc===undefined||r.isOtc===isOtc);
-  return {revision:this.revision,storageHealthy:this.storageHealthy,alerts:active.map(r=>({...r,displayState:r.status,touchStatus:r.status==='TOUCHED'?'TOUCHED':'WAITING'})),
+  return {maxOpportunities:timeframe==='M1'?2:3,publicationIntervalMs:timeframe==='M1'?180000:0,revision:this.revision,storageHealthy:this.storageHealthy,alerts:active.map(r=>({...r,displayState:r.status,touchStatus:r.status==='TOUCHED'?'TOUCHED':'WAITING'})),
    retracementHistory:history,retracementStats:Object.fromEntries(['WIN','LOSS','DRAW'].map(s=>[s,history.filter(r=>r.status===s).length]))};
  }
  history(timeframe,isOtc){

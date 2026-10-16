@@ -50,13 +50,13 @@ run(`
   for(let i=0;i<8;i++){const asset='INTEGRATION'+i;ACTIVES.set(i+1,asset);ASSET_TO_ID.set(asset,i+1);market[asset]={isOtc:i%2===0};candles[asset]=[];candlesM5[asset]=[];}
   structureAlerts.analyze=({asset,timeframe,isOtc})=>({status:'ANALYZING',alerts:[{asset,timeframe,isOtc,direction:'CALL',price:100,lower:99.8,upper:100.2,touches:1,formedAt:tt-600000,regionKey:asset+timeframe,observedPrice:101,atr:1,strength:2}]});
   refreshRetracementRadar();
-  assert.equal(retracementTracker.active('M1').length,3);
+  assert.equal(retracementTracker.active('M1').length,2);
   assert.equal(retracementTracker.active('M5').length,3);
-  assert.equal(events.filter(e=>e.event==='published').length,6);
+  assert.equal(events.filter(e=>e.event==='published').length,5);
   const before=combinedStructureForUser({timeframe:'M1'});
-  assert.equal(before.alerts.length,3);
+  assert.equal(before.alerts.length,2);
   assert(before.alerts.some(a=>a.isOtc)&&before.alerts.some(a=>!a.isOtc));
-  combinedStructureForUser({timeframe:'M1'});assert.equal(retracementTracker.active().length,6);
+  combinedStructureForUser({timeframe:'M1'});assert.equal(retracementTracker.active().length,5);
   // Isolate conventional calculations while driving the actual broker handler.
   forEachEngineContext=()=>{};
   handleLiveCandle({active_id:1,size:60,from:tt/1000,at:(tt+10000)*1e6,open:101,close:100,max:101,min:100});
@@ -66,7 +66,7 @@ run(`
   handleHistory({request_id:'hist-1-retracement',msg:{candles:[{from:tt/1000,open:101,close:102,max:102,min:100}]}});
   const after=combinedStructureForUser({timeframe:'M1'});
   assert.equal(after.retracementHistory.length,1);assert.equal(after.retracementHistory[0].status,'WIN');
-  assert.equal(after.alerts.length,2);assert(after.revision>before.revision);
+  assert.equal(after.alerts.length,1);assert(after.revision>before.revision);
   handleHistory({request_id:'hist-1-retracement',msg:{candles:[{from:tt/1000,open:101,close:99,max:102,min:99}]}});
   assert.equal(combinedStructureForUser({timeframe:'M1'}).retracementHistory[0].status,'WIN');
 `);

@@ -11,11 +11,11 @@ function setup(tf='M1',direction='CALL'){
 }
 function quote(s,offset,price=100,base=T){const d=s.candidate.timeframe==='M5'?300000:60000;s.tracker.observe({asset:s.r.asset,timeframe:s.r.timeframe,price,at:base+offset,receivedAt:base+offset,from:base,to:base+d});}
 function settle(s,price){s.tracker.reconcile(s.r.asset,s.r.timeframe,[{from:s.r.expiryAt-(s.r.timeframe==='M5'?300000:60000),to:s.r.expiryAt,close:price,confirmed:true,retracementConfirmed:true}],s.r.expiryAt+1);}
-for(const tf of ['M1','M5'])test(tf+' global three across markets before publication/tracking',()=>{
- const s=setup(tf);s.tracker.admit(Array.from({length:8},(_,i)=>({...s.candidate,asset:'PAIR'+i,isOtc:i%2===0,regionKey:'z'+i})),T);
- assert.equal(s.tracker.active(tf).length,3);assert.equal(s.events.filter(e=>e.event==='published').length,3);
- assert(s.tracker.active(tf).some(r=>r.isOtc));assert.equal(s.tracker.snapshot(tf).alerts.length,3);
- s.tracker.admit([{...s.candidate,timeframe:tf==='M1'?'M5':'M1'}],T);assert.equal(s.tracker.active().length,4);
+for(const tf of ['M1','M5'])test(tf+' global capacity across markets before publication/tracking',()=>{
+ const s=setup(tf);const cap=tf==='M1'?2:3;s.tracker.records.clear();s.events.length=0;s.tracker.admit([s.candidate,...Array.from({length:8},(_,i)=>({...s.candidate,asset:'PAIR'+i,isOtc:i%2===0,regionKey:'z'+i}))],T);
+ assert.equal(s.tracker.active(tf).length,cap);assert.equal(s.events.filter(e=>e.event==='published').length,cap);
+ assert(s.tracker.active(tf).some(r=>r.isOtc));assert.equal(s.tracker.snapshot(tf).alerts.length,cap);
+ s.tracker.admit([{...s.candidate,timeframe:tf==='M1'?'M5':'M1'}],T);assert.equal(s.tracker.active().length,cap+1);
 });
 test('rate persists across candles, no rolling expiry or repeated opportunities',()=>{const s=setup();for(let i=1;i<9;i++){s.tracker.admit([{...s.candidate,id:'changing'+i,expiryAt:T+i*60000}],T+i*60000);quote(s,10000,101,T+i*60000);}assert.equal(s.tracker.active().length,1);assert.equal(s.r.expiryAt,null);assert.equal(s.r.id,s.tracker.active()[0].id);assert.equal(s.tracker.history('M1').length,0);});
 for(const [tf,offset,valid] of [['M1',10000,true],['M1',30000,true],['M1',30001,false],['M1',31000,false],['M5',239999,true],['M5',240000,false],['M5',270000,false]])test(tf+' touch at '+offset,()=>{const s=setup(tf);quote(s,offset);assert.equal(s.r.status,valid?'TOUCHED':'WATCH');if(valid)assert.equal(s.r.expiryAt,T+(tf==='M5'?900000:60000));else assert.equal(s.tracker.history(tf).length,0);});
@@ -44,3 +44,16 @@ test('existing M5 pending records keep five-minute expiry and settlement',()=>{
  s.tracker=new RetracementTracker(1,s.file,{log:()=>{}});s.r=s.tracker.active()[0];assert.equal(s.r.expiryAt,T+300000);settle(s,99);assert.equal(s.r.status,'LOSS');
 });
 for(const direction of ['CALL','PUT'])for(const close of [99,100,101])test('15-minute M5 '+direction+' close '+close,()=>{const s=setup('M5',direction);quote(s,10000);settle(s,close);assert.equal(s.r.status,close===100?'DRAW':((direction==='CALL')===(close>100)?'WIN':'LOSS'));});
+
+test('M1 spacing persists across restart and permits zero or one qualified pair',()=>{
+ const s=setup();assert.equal(s.tracker.active('M1').length,1);quote(s,10000);settle(s,101);
+ const next={...s.candidate,asset:'SECOND',regionKey:'new'};
+ s.tracker.admit([next],T+60000);assert.equal(s.tracker.active('M1').length,0);
+ const tr=new RetracementTracker(1,s.file,{log:()=>{}});tr.admit([next],T+179999);assert.equal(tr.active('M1').length,0);
+ tr.admit([next],T+180000);assert.equal(tr.active('M1').length,1);assert.equal(tr.snapshot('M1').maxOpportunities,2);
+});
+test('M1 waiting rates survive cooldown; M5 has independent selection',()=>{
+ const s=setup();const id=s.r.id;
+ s.tracker.admit([{...s.candidate,asset:'SECOND',regionKey:'second'},{...s.candidate,timeframe:'M5'}],T+1000);
+ assert.equal(s.tracker.active('M1').length,1);assert.equal(s.tracker.active('M1')[0].id,id);assert.equal(s.tracker.active('M5').length,1);
+});

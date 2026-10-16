@@ -1730,7 +1730,7 @@ function renderStructureAlerts(payload){
   if(!alerts.length&&t-p.generatedAt>12000){
     container.replaceChildren();status.textContent='Atualizando cotações em tempo real…';return;
   }
-  status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} de 3 regiões monitoradas`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
+  status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} de ${p.maxOpportunities||(p.timeframe==='M1'?2:3)} regiões monitoradas`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
   const number=n=>{const v=Number(n);if(!Number.isFinite(v))return '—';return v.toLocaleString('pt-BR',{minimumFractionDigits:5,maximumFractionDigits:8});};
   const time=n=>new Date(n).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',second:'2-digit'});
   const historyBox=$('retracementHistory');
