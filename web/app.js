@@ -1751,12 +1751,12 @@ function renderStructureAlerts(payload){
     const stats=p.retracementStats||{};
     const totals=document.createElement('div');
     totals.className='nexus-retrace-stats';
-    for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW'],['NOT_REACHED','NÃO ATINGIDO']]){
+    for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS']]){
       const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+(Number(stats[key])||0);totals.appendChild(item);
     }
     historyBox.appendChild(totals);
     const shown=new Set(retracementShownIds());
-    const history=(Array.isArray(p.retracementHistory)?p.retracementHistory:[]).filter(r=>shown.has(r.id));
+    const history=(Array.isArray(p.retracementHistory)?p.retracementHistory:[]).filter(r=>shown.has(r.id)&&['WIN','LOSS'].includes(r.status));
     const visibleStats={WIN:0,LOSS:0,DRAW:0,NOT_REACHED:0};
     for(const r of history)if(Object.prototype.hasOwnProperty.call(visibleStats,r.status))visibleStats[r.status]++;
     totals.replaceChildren();
