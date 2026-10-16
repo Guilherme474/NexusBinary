@@ -1817,6 +1817,7 @@ function renderStructureAlerts(payload){
     card.classList.add(a.direction==='CALL'?'nexus-retrace-call':'nexus-retrace-put');
     row('Taxa de entrada',number(a.price));
     if(a.status==='TOUCHED')row('Expiração',time(a.expiryAt));
+    else if(a.timeframe==='M1')row('Expiração','Mesma vela');
     const state=document.createElement('span');state.className='nexus-retrace-status';
     state.textContent=a.status==='TOUCHED'?'AGUARDANDO FECHAMENTO':'AGUARDANDO TOQUE';
     card.appendChild(state);
@@ -2633,6 +2634,7 @@ function accessInit(){
   accessInitFirebase();
 }
 accessInit();
+
 
 
 
