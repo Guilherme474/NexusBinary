@@ -5785,6 +5785,21 @@ function operationForUser(op, prefs) {
   return op;
 }
 
+function combinedStructureForUser(prefs){
+  const regular=structureForUser({...prefs,marketMode:'REGULAR'});
+  const otc=structureForUser({...prefs,marketMode:'OTC'});
+  const alerts=[...(regular.alerts||[]),...(otc.alerts||[])]
+    .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice))
+    .slice(0,3);
+  const retracementHistory=[...(regular.retracementHistory||[]),...(otc.retracementHistory||[])]
+    .sort((a,b)=>b.expiryAt-a.expiryAt).slice(0,100);
+  const retracementStats={};
+  for(const status of ['WIN','LOSS','DRAW'])retracementStats[status]=
+    retracementHistory.filter(r=>r.status===status).length;
+  return {...regular,marketMode:'BOTH',generatedAt:Math.min(regular.generatedAt,otc.generatedAt),
+    monitored:regular.monitored+otc.monitored,ready:regular.ready+otc.ready,
+    alerts,retracementHistory,retracementStats};
+}
 function structureForUser(prefs) {
   const tf=prefs.timeframe==='M5'?'M5':'M1',mode=prefs.marketMode==='OTC'?'OTC':'REGULAR';
   const key=tf+':'+mode,t=now(),cached=structureSnapshots.get(key);
@@ -5929,7 +5944,7 @@ function radarForUser(scanState, prefs) {
 
   return {
     ...scanState,
-    structure:structureForUser(prefs),
+    structure:combinedStructureForUser(prefs),
     monitored: monitoredAssets.length,
     regularMonitored: monitoredAssets.filter(a => !isOtcAsset(a)).length,
     otcMonitored: monitoredAssets.filter(a => isOtcAsset(a)).length,
