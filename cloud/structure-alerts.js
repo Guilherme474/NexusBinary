@@ -23,13 +23,13 @@ function zones(rows,atr){
   if(i-z.lastIndex<4)continue;
   z.price=(z.price*z.touches+v)/(z.touches+1);z.touches++;z.lastIndex=i;z.formedAt=rows[i+2].to;
  }
- return found.filter(z=>z.touches>=3).map(z=>({...z,lower:z.price-width,upper:z.price+width}));
+ return found.filter(z=>z.touches>=1).map(z=>({...z,lower:z.price-width,upper:z.price+width}));
 }
 function evaluate(zone,rows,live,trend,atr,t,tf){
  const last=rows.at(-1),prev=rows.at(-2),d=duration(tf),expiryAt=live.to;
  let role=zone.kind,setup='REJECTION';
- if(role==='SUPPORT'&&last.close<zone.lower&&trend==='DOWN'){role='RESISTANCE';setup='BREAKOUT_RETEST';}
- if(role==='RESISTANCE'&&last.close>zone.upper&&trend==='UP'){role='SUPPORT';setup='BREAKOUT_RETEST';}
+ if(role==='SUPPORT'&&last.close<zone.lower&&trend==='DOWN'&&prev.close<zone.lower){role='RESISTANCE';setup='BREAKOUT_RETEST';}
+ if(role==='RESISTANCE'&&last.close>zone.upper&&trend==='UP'&&prev.close>zone.upper){role='SUPPORT';setup='BREAKOUT_RETEST';}
  const direction=role==='SUPPORT'?'CALL':'PUT';
  if((direction==='CALL'&&trend!=='UP')||(direction==='PUT'&&trend!=='DOWN'))return null;
  const buy=direction==='CALL',wrong=p=>buy?p<zone.lower:p>zone.upper;
