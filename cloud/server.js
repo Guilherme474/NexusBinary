@@ -5860,6 +5860,9 @@ function structureForUser(prefs) {
     // Require a more extreme and better-confirmed support/resistance for that asset/direction.
     const recentLosses=retracementTracker.history(tf,mode==='OTC')
       .filter(r=>r.status==='LOSS'&&Number.isFinite(r.resolvedAt)&&t-r.resolvedAt<=20*60000);
+    // A level that was published but NOT_REACHED remains eligible in later
+    // candles. Only a real LOSS invokes the stricter post-loss filter.
+    // Re-analyze on every new candle; never blacklist a level for a missed touch.
     const selected=reports.flatMap(r=>r.alerts)
       .filter(a=>a.expiryAt>t&&['CALL','PUT'].includes(a.direction))
       .filter(a=>{
