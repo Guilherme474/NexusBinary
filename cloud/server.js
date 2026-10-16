@@ -5774,8 +5774,20 @@ function structureForUser(prefs) {
     if(restored.length){fixed={slot,alerts:restored};fixedRetracementSlots.set(key,fixed);}
   }
   if(!fixed||fixed.slot!==slot){
+    // After a real LOSS, don't immediately repeat the same failed level.
+    // Require a more extreme and better-confirmed support/resistance for that asset/direction.
+    const recentLosses=retracementTracker.history(tf,mode==='OTC')
+      .filter(r=>r.status==='LOSS'&&Number.isFinite(r.resolvedAt)&&t-r.resolvedAt<=60*60000);
     const selected=reports.flatMap(r=>r.alerts)
       .filter(a=>a.expiryAt>t&&['CALL','PUT'].includes(a.direction))
+      .filter(a=>{
+        const previous=recentLosses.find(r=>r.asset===a.asset&&r.direction===a.direction);
+        if(!previous)return true;
+        const minDistance=Math.abs(previous.price)*0.0002;
+        const stronger=Number(a.touches)>=3;
+        const further=a.direction==='PUT'?a.price>previous.price+minDistance:a.price<previous.price-minDistance;
+        return stronger&&further;
+      })
       .sort((a,b)=>Math.abs(a.price-a.observedPrice)-Math.abs(b.price-b.observedPrice)||b.touches-a.touches)
       .filter((a,i,all)=>all.findIndex(x=>x.asset===a.asset)===i).slice(0,3)
       .map(a=>({...a,displayState:'WATCH',state:'WATCH'}));
