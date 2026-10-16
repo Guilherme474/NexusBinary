@@ -482,3 +482,7 @@ body.nexus-retracement-mode #home > .signal-time-clean{display:none!important}
 
 /* Conventional signal summary belongs to normal scanner, never retracement. */
 body.nexus-retracement-mode #scannerSubtitle{display:none!important}
+
+/* Retração is an exclusive market mode, including after asynchronous refreshes. */
+body.nexus-retracement-mode [data-market-mode].selected{background:transparent!important;border-color:var(--border,rgba(120,140,170,.2))!important;color:var(--muted,#8993a8)!important;box-shadow:none!important}
+body.nexus-retracement-mode [data-recovery="G1"],body.nexus-retracement-mode [data-recovery="G2"]{pointer-events:none!important;opacity:.42!important}
