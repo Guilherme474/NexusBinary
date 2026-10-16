@@ -1755,7 +1755,7 @@ function upsertCandleStore(store, asset, c, limit = 420) {
     needed.add(Number(stage.entryAt)-duration);needed.add(Number(stage.entryAt));
   }
   for(const r of retracementTracker.active(c.to-c.from===M5?'M5':'M1'))
-    if(r.asset===asset&&r.status==='TOUCHED')needed.add(r.candleFrom??r.expiryAt-(c.to-c.from));
+    if(r.asset===asset&&r.status==='TOUCHED')needed.add(r.expiryAt-(c.to-c.from));
   const recent = list.slice(-limit), cutoff = recent[0]?.from || 0;
   store[asset] = [...list.filter(x=>x.from<cutoff && needed.has(Number(x.from))),...recent];
 }
@@ -5436,7 +5436,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     version:"3.27.8",
     availabilityDiagnosticsVersion:2,
     postLossGuardPolicy:{enabled:true,scope:"PROFILE",closedCandles:2,m1ScoreIncrement:0,m1EdgeIncrement:0,m5ScoreIncrement:4,m5EdgeIncrement:8,m1WindowMinutes:30,m5WindowMinutes:90,releaseOn:"WIN_DIRECT_OR_WINDOW_END"},
-    structureAlerts:{version:STRUCTURE_VERSION,source:"IQ_OPTION",advisoryOnly:true,profiles:[...structureSnapshots.values()].map(p=>({timeframe:p.timeframe,marketMode:p.marketMode,ready:p.ready,alerts:retracementTracker.active(p.timeframe).length,generatedAt:p.generatedAt}))},
+    structureAlerts:{version:STRUCTURE_VERSION,expiryPolicy:{M1:'TOUCH_CANDLE_CLOSE',M5:'THIRD_M5_CANDLE_CLOSE'},source:"IQ_OPTION",advisoryOnly:true,profiles:[...structureSnapshots.values()].map(p=>({timeframe:p.timeframe,marketMode:p.marketMode,ready:p.ready,alerts:retracementTracker.active(p.timeframe).length,generatedAt:p.generatedAt}))},
     m1SelectionPolicy:{version:2,ranking:"RECENT_PAPER_DIRECT_SHRUNK",minRankSamples:20,qualificationTargetIsAdmissionGate:false},
     publishedDirectGuard:{enabled:true,consecutiveLosses:3,lossesInLastFive:3,windowHours:6},
     m1Cadence:{mode:"QUALITY_DRIVEN",reevaluationMinutes:1,minimumEntrySpacingMinutes:3},

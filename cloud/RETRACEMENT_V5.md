@@ -2,7 +2,7 @@
 
 ## Ownership and lifecycle
 
-One autonomous server allocator owns three reservations per timeframe across REGULAR + OTC. Requests only read snapshots. WATCH has no expiry; TOUCHED reserves its position until a confirmed historical candle settles it. No broker order or Bot relay is emitted. Expiry is the native candle end, never touch + duration.
+One autonomous server allocator owns three reservations per timeframe across REGULAR + OTC. Requests only read snapshots. WATCH has no expiry; TOUCHED reserves its position until a confirmed historical candle settles it. No broker order or Bot relay is emitted. M1 expiry is the touch candle end. New M5 touches expire at the end of the third M5 candle (touch candle start + 15 minutes). Already touched records retain their original expiry. Settlement reads the final M5 candle, never the first or second; analysis and entry windows remain M5.
 
 M1 accepts observed quote timestamps with offset <= 30000 ms; M5 requires offset < 240000 ms. Quotes use IQ `at` (seconds/ms/us/ns normalized), not handler wall time or OHLC extrema. Exact quotes and contiguous crossing quotes (same candle, <= 2s gap) are evidence; the latter timestamp is the first observed quote beyond the rate, not an interpolated time. No proximity tolerance. Delayed/missing quotes cannot establish retrospective touches. Outside-window touches leave the opportunity in WATCH.
 
@@ -16,7 +16,7 @@ Missing confirmed closes remain pending with diagnostic logs and targeted histor
 
 ## Reproduce
 
-- `npm run test:retracement --prefix cloud`: 32 unit cases + server integration harness.
+- `npm run test:retracement --prefix cloud`: 40 unit cases + server integration harness.
 - `node --test web/test-retracement-ui.cjs`: renderer lifecycle, price precision, date/market/touch fields.
 - `node cloud/test-bot-relay.cjs` and `node cloud/test-pair-validation.cjs`: pass unchanged.
 - General `node cloud/test-server.cjs` fails its imported `test-direct-quality.cjs` assertion “weak M1 slot is skipped”; reproduced on baseline 4fc0c879.

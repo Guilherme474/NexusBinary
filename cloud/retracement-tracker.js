@@ -78,14 +78,14 @@ class RetracementTracker {
    if(!valid){r.lastRejectedAt=at;this.save();this.event('touch_rejected',r,{reason:'outside_entry_window',at,quotePrice:price,offset});continue;}
    if(!this.storageHealthy)return;
    r.status='TOUCHED';r.touchedAt=at;r.entryPrice=r.price;r.touchPrice=price;r.touchType=exact?'EXACT_QUOTE':'CONTIGUOUS_QUOTE_CROSS';
-   r.expiryAt=to;r.candleFrom=from;r.executions=1;this.revision++;this.save();
+   r.expiryBars=timeframe==='M5'?3:1;r.expiryAt=from+duration(timeframe)*r.expiryBars;r.candleFrom=from;r.executions=1;this.revision++;this.save();
    this.event('touch_valid',r,{quotePrice:price,receivedAt,touchType:r.touchType});
   }
  }
  reconcile(asset,timeframe,rows,now){
   for(const r of this.active(timeframe).filter(r=>r.asset===asset)){
    if(r.status==='TOUCHED'){
-    const c=rows.find(c=>c.from===(r.candleFrom??r.expiryAt-duration(timeframe))&&c.to===r.expiryAt&&c.confirmed===true&&c.retracementConfirmed===true&&c.to<=now&&Number.isFinite(c.close)&&c.close>0);
+    const c=rows.find(c=>c.from===r.expiryAt-duration(timeframe)&&c.to===r.expiryAt&&c.confirmed===true&&c.retracementConfirmed===true&&c.to<=now&&Number.isFinite(c.close)&&c.close>0);
     if(!c){if(now>=r.expiryAt)this.diagnostic(r,'awaiting_confirmed_close',now);continue;}
     r.closePrice=c.close;r.status=c.close===r.price?'DRAW':((r.direction==='CALL')===(c.close>r.price)?'WIN':'LOSS');r.resolvedAt=now;
     this.revision++;this.save();this.event('resolved',r,{closePrice:c.close,result:r.status});continue;

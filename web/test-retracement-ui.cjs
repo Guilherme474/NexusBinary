@@ -11,4 +11,5 @@ test('watch rate visible without expiry; history includes market/touch/date and 
  vm.runInContext('renderStructureAlerts(payload)',h.ctx);let text=h.text(h.nodes.get('structureCards'));assert(text.includes('AGUARDANDO TOQUE'));assert(text.includes('Fechamento da vela do toque'));assert(text.includes('0,650001'));const hist=h.text(h.nodes.get('retracementHistory'));assert(hist.includes('Toque'));assert(hist.includes('Mercado'));assert(hist.includes('DIA'));
  vm.runInContext('renderStructureAlerts()',h.ctx);assert.equal(h.nodes.get('structureCards').children.length,1);
  h.ctx.payload.alerts[0].status='TOUCHED';h.ctx.payload.alerts[0].expiryAt=1800000060000;vm.runInContext('renderStructureAlerts(payload)',h.ctx);assert(h.text(h.nodes.get('structureCards')).includes('AGUARDANDO FECHAMENTO'));
+ h.ctx.selectedTimeframe='M5';h.ctx.payload.timeframe='M5';h.ctx.payload.alerts[0].timeframe='M5';h.ctx.payload.alerts[0].status='WATCH';vm.runInContext('renderStructureAlerts(payload)',h.ctx);assert(h.text(h.nodes.get('structureCards')).includes('15 min · fechamento da 3ª vela M5')); 
 });

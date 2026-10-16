@@ -1806,7 +1806,7 @@ function renderStructureAlerts(payload){
     row('Taxa de entrada',number(a.price));
     row('Região',a.kind==='SUPPORT'?'Suporte':'Resistência');
     row('Mercado',a.isOtc?'OTC':'Mercado');
-    row('Expiração',a.status==='TOUCHED'?time(a.expiryAt):'Fechamento da vela do toque');
+    row('Expiração',a.status==='TOUCHED'?time(a.expiryAt):(a.timeframe==='M5'?'15 min · fechamento da 3ª vela M5':'Fechamento da vela do toque'));
     row('Status',a.status==='TOUCHED'?'TOQUE REGISTRADO · AGUARDANDO FECHAMENTO':'AGUARDANDO TOQUE');
     row('Janela',a.timeframe==='M1'?'Até 30 segundos da vela':'Antes de 4 minutos da vela');
     container.appendChild(card);
