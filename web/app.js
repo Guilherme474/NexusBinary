@@ -1708,6 +1708,7 @@ function paintRetracementMode(){
  const active=retracementMode();document.body.classList.toggle('nexus-retracement-mode',active);
  qsa('[data-nexus-radar-mode]').forEach(b=>b.classList.toggle('selected',active));
  qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',!active&&b.dataset.marketMode===marketMode()));
+ qsa('[data-recovery]').forEach(b=>{if(active){b.classList.toggle('selected',b.dataset.recovery==='NONE');b.disabled=b.dataset.recovery!=='NONE';}else{b.disabled=false;b.classList.toggle('selected',b.dataset.recovery===selectedRecovery);}});
  const panel=$('retracementHistoryPanel');if(panel)panel.hidden=!active;
  const subtitle=$('scannerSubtitle');if(subtitle){if(active){if(!subtitle.dataset.normalText)subtitle.dataset.normalText=subtitle.textContent;subtitle.textContent='REGIÕES · RETRAÇÃO · '+selectedTimeframe;}else if(subtitle.dataset.normalText){subtitle.textContent=subtitle.dataset.normalText;delete subtitle.dataset.normalText;}}
  for(const selector of ['#historyList','.history-load-wrap','#history .history-summary','#historyMarketFilter','#history .history-strategy-bar']){
