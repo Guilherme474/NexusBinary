@@ -1529,6 +1529,7 @@ let reconnectTimer = null;
 let metaTimer = null;
 let reconnectAttempt = 0;
 let scanWatchdog = null;
+let settlementTimer = null;
 let lastLiveCandleAt = 0;
 let lastForcedReconnectAt = 0;
 let lastOperationHistoryRequestAt = 0;
@@ -4074,11 +4075,15 @@ function m5FreshResolveOperation() {
   const rows = candlesM5[stage.asset] || [];
   const reference = rows.find(c => Number(c.from) === entryAt - M5);
   const result = rows.find(c => Number(c.from) === entryAt);
-  if (!reference || !result) return false;
-  if (now() < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
-
+  if (now() < expiryAt) return false;
   const confirmed = confirmedStagePrices(stage);
-  if (!confirmed) return false;
+  if (!confirmed) {
+    if (now() - lastOperationHistoryRequestAt >= 1000) {
+      lastOperationHistoryRequestAt = now();
+      requestOperationHistory(stage.asset);
+    }
+    return false;
+  }
   const {entry,exit} = confirmed;
   operation.awaitingData = false;
 
@@ -4454,8 +4459,19 @@ function scanWatchdogTick() {
   }
   leaveEngine();
 }
+function tickM5Settlement() {
+  if (!connected) return;
+  forEachEngineContext(tf => {
+    if (tf !== 'M5' || !operation) return;
+    const stage=operation.status==='MG2'?operation.g2:operation.status==='MG1'?operation.g1:operation.direct;
+    if (!stage || now()<Number(stage.expiryAt)) return;
+    m5FreshResolveOperation();
+  });
+}
 function startScanWatchdog() {
   clearInterval(scanWatchdog);
+  clearInterval(settlementTimer);
+  settlementTimer=setInterval(()=>{try{tickM5Settlement();}catch(e){console.error("NEXUS M5 settlement:",e.message);}},500);
   scanWatchdog = setInterval(scanWatchdogTick, SCAN_WATCHDOG_INTERVAL_MS);
   setTimeout(scanWatchdogTick, 700);
 }
@@ -5249,6 +5265,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     version:"3.27.8",
     marketMetadataRevision:"20261019-null-enabled-diagnostics",
     m1DirectionPolicy:"INVERSE_AFTER_SELECTION_20261019",
+    m5SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     iq:Boolean(connected),
     time:now(),
     engines:Object.fromEntries([...requestedEngineKeys()].map(key=>{

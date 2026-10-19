@@ -1,0 +1,36 @@
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const path=require('node:path');
+const app={use(){},disable(){},get(){},post(){},listen(){}};
+const express=()=>app;express.json=()=>()=>{};
+class WebSocket {static OPEN=1;}
+const fakeFs={existsSync:()=>false,mkdirSync(){},readFileSync(){throw Error('ENOENT')},writeFileSync(){},renameSync(){},readdirSync:()=>[],unlinkSync(){}};
+const context={assert,process:{env:{DATA_DIR:'/test'},on(){},exit(){}},__dirname:'/test',Buffer,URL,URLSearchParams,
+  setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},console:{log(){},warn(){},error(){}},
+  require:n=>n==='express'?express:n==='ws'?WebSocket:n==='fs'?fakeFs:require(n)};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'server.js'),'utf8'),context);
+vm.runInContext(`
+let clock=1800000000000;now=()=>clock;connected=true;
+let requests=0;requestOperationHistory=()=>{requests++;return true;};
+sendNexusPush=async()=>false;sendNexusWebPush=async()=>false;
+for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(const win of [true,false]){
+ const asset=mode==='OTC'?'EUR/USD-OTC':'EUR/USD';
+ enterEngine('M5:'+mode);operation=null;queuedDirect=null;history=[];
+ const expiry=clock,entry=expiry-M5;
+ operation=buildDirectOperation({generatedAt:entry-M5,entryAt:entry},{asset,isOtc:mode==='OTC',direction,payout:85,confidence:99,edge:40});
+ const close=(direction==='CALL')===win?1.1:0.9;
+ candlesM5[asset]=[{from:entry-M5,to:entry,close:1,confirmed:true},{from:entry,to:expiry,close,confirmed:false}];
+ lastOperationHistoryRequestAt=0;const before=requests;
+ assert.equal(m5FreshResolveOperation(),false);assert.equal(requests,before+1);
+ m5FreshResolveOperation();assert.equal(requests,before+1,'throttle requests');
+ assert.equal(operation.direct.result,'PENDING','never use unconfirmed close');
+ candlesM5[asset][1].confirmed=true;
+ assert.equal(m5FreshResolveOperation(),true,'settle at exact expiry without fixed delay');
+ if(win){assert.equal(operation,null);assert.equal(history[0].result,'WIN_DIRECT');}
+ else {assert.equal(operation.status,'MG1');assert.equal(operation.g1.entryAt,expiry);assert.equal(operation.g1.direction,direction);}
+ clock+=M5;leaveEngine();
+}
+`,context);
+console.log('PASS: immediate confirmed M5 settlement, G1 at expiry, both markets/directions, pending unconfirmed and throttled fetch');
