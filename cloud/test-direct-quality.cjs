@@ -29,6 +29,20 @@ ACTIVES.clear();ACTIVES.set(1,'TEST');ACTIVES.set(2,'TEST-OTC');
 market.TEST={asset:'TEST',isOtc:false,payout:90};market['TEST-OTC']={asset:'TEST-OTC',isOtc:true,payout:90};
 eligibleAssets=()=>['TEST','TEST-OTC'].filter(asset=>executionMarketAllowed(makeCandidate(asset)));
 
+for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT']){
+ resetProfile('M1',mode);const asset=mode==='OTC'?'TEST-OTC':'TEST';
+ timedCandidate=a=>({...makeCandidate(a,100,50),direction});
+ clock=Math.ceil((clock+M1)/(3*M1))*(3*M1)-M1;
+ scan(clock);
+ const expected=direction==='CALL'?'PUT':'CALL';
+ assert.equal(operation?.direction,expected,mode+' entry inversion');
+ assert.equal(operation?.direct?.direction,expected);
+ const id=operation.id;scan(clock);assert.equal(operation.id,id);assert.equal(operation.direction,expected,'no double inversion');
+ operation.status='WAIT_G1';operation.waitG1Since=operation.direct.expiryAt;
+ startG1({generatedAt:clock},makeCandidate(asset));assert.equal(operation.g1.direction,expected);
+ operation.status='WAIT_G2';operation.waitG2Since=operation.g1.expiryAt;
+ startG2({generatedAt:clock},makeCandidate(asset));assert.equal(operation.g2.direction,expected);
+}
 for(const mode of ['REGULAR','OTC']){
   const otc=mode==='OTC',asset=otc?'TEST-OTC':'TEST';
   const limits=timedDirectThresholds(otc);
@@ -104,3 +118,4 @@ for(const mode of ['REGULAR','OTC']){
 }
 `,context);
 console.log('PASS: real M1 slot rejection/resumption; M1/M5 bounded fallback including startup; strict preference; separate markets; no reserved rejected slot; no operation overlap; actual M5 scoring; stale/invalid/unavailable candidates stay blocked.');
+

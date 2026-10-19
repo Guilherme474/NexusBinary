@@ -3771,10 +3771,9 @@ function scan(boundary, { allowEntry = true } = {}) {
   scanState.qualityFallbackUsed = quality.fallbackUsed;
   scanState.qualityCandidateCount = quality.candidates.length;
 
-  // Mantém a inversão exclusiva do M5 e a direção original do M1.
-  const best = strategyTimeframe() === "M5"
-    ? directInverseCandidate(quality.candidates[0])
-    : (quality.candidates[0] || null);
+  // Inverte a nova entrada M1 após os filtros, uma única vez.
+  // O caminho legado M5 conserva sua inversão já existente.
+  const best = directInverseCandidate(quality.candidates[0]);
   if (!best) {
     latestScan = {
       ...scanState,
@@ -5249,6 +5248,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     nexus:"online",
     version:"3.27.8",
     marketMetadataRevision:"20261019-null-enabled-diagnostics",
+    m1DirectionPolicy:"INVERSE_AFTER_SELECTION_20261019",
     iq:Boolean(connected),
     time:now(),
     engines:Object.fromEntries([...requestedEngineKeys()].map(key=>{
