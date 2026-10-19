@@ -872,6 +872,7 @@ const iqRawDiagnostics = {
   digital:null,
   blitz:null,
   commissions:{},
+  catalogueAudit:{},
   lastMessages:[]
 };
 
@@ -902,6 +903,28 @@ function recordIqRawDiagnostic(kind, rootOrMsg, requestId="") {
   } else if (Object.hasOwn(iqRawDiagnostics,kind)) {
     iqRawDiagnostics[kind]=rec;
   }
+}
+
+function recordCatalogueAudit(root) {
+  const requestId=String(root.request_id||'');
+  const payload=root.msg||{};
+  const rows=[];
+  const add=(type,id,a)=>{
+    const rawName=String(a?.name||a?.underlying||a?.ticker||'');
+    const asset=iqCodeToAsset(rawName);
+    if(!asset && !/-op$/i.test(rawName))return;
+    rows.push({type,activeId:Number(id),name:rawName,asset,
+      suspended:a?.is_suspended===true,enabled:a?.enabled!==false&&a?.is_enabled!==false,
+      scheduleOpen:scheduleWindowOpen({schedule:a?.schedule}),
+      payout:type==='digital-option'?parseReportedPayout(a?.payout??a?.profit??a?.profit_percent):payoutFromCommission(a?.option?.profit?.commission)});
+  };
+  if(requestId==='nexus-audit-sdk'){
+    for(const [section,type] of [['turbo','turbo-option'],['binary','binary-option'],['blitz','blitz-option']])
+      for(const [id,a] of Object.entries(payload?.[section]?.actives||{}))add(type,id,a);
+  } else {
+    for(const a of payload?.underlying||[])add('digital-option',a.active_id,a);
+  }
+  iqRawDiagnostics.catalogueAudit[requestId]={at:now(),messageName:String(root.name||''),rows};
 }
 
 function recordIqMessageEnvelope(root) {
@@ -4463,6 +4486,10 @@ function requestMarketMeta() {
     request_id: "nexus-market-meta"
   });
 
+  // Read-only comparison against the SDK catalogue; never changes execution state.
+  send({name:'sendMessage',msg:{name:'binary-options.get-initialization-data',version:'3.0',body:{}},request_id:'nexus-audit-sdk'});
+  send({name:'sendMessage',msg:{name:'digital-option-instruments.get-underlying-list',version:'3.0',body:{filter_suspended:false}},request_id:'nexus-audit-digital'});
+
   // Digital uses its own catalogue endpoint.
   send({
     name: "sendMessage",
@@ -4883,6 +4910,11 @@ function handleSocketMessage(raw) {
     startScanWatchdog();
 
     console.log("NEXUS Cloud • IQ Option conectada");
+  }
+
+  if (['nexus-audit-sdk','nexus-audit-digital'].includes(String(root.request_id||''))) {
+    recordCatalogueAudit(root);
+    return;
   }
 
   if (name === "initialization-data") {
