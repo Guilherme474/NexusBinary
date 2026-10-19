@@ -2790,21 +2790,15 @@ function resolveOperation() {
     }
   }
 
-  // Para a entrada direta com G1 habilitado, não esperamos os 4 s tradicionais:
-  // assim que a próxima vela aparece no websocket, a vela anterior está fechada
-  // e podemos decidir o G1 com latência muito menor.
-  if (!referenceCandle || !resultCandle) return false;
+  if (now() < expiryAt) return false;
   const confirmed = confirmedStagePrices(stage);
-  if (!confirmed) return false;
-
-  const nextCandleStarted = rows.some(c => Number(c.from) >= expiryAt);
-  const fastDirectSettlement =
-    operation.status === "DIRECT" &&
-    recoveryAllows(1) &&
-    now() >= expiryAt &&
-    nextCandleStarted;
-
-  if (!fastDirectSettlement && now() < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
+  if (!confirmed) {
+    if (now() - lastOperationHistoryRequestAt >= 1000) {
+      lastOperationHistoryRequestAt = now();
+      requestOperationHistory(stage.asset);
+    }
+    return false;
+  }
 
   // Para decidir WIN/LOSS, lê novamente os closes dos candles corretos.
   // Não reutiliza referência antiga/salva se o histórico foi atualizado.
@@ -4459,19 +4453,20 @@ function scanWatchdogTick() {
   }
   leaveEngine();
 }
-function tickM5Settlement() {
+function tickConfirmedSettlement() {
   if (!connected) return;
   forEachEngineContext(tf => {
-    if (tf !== 'M5' || !operation) return;
+    if (!operation) return;
     const stage=operation.status==='MG2'?operation.g2:operation.status==='MG1'?operation.g1:operation.direct;
     if (!stage || now()<Number(stage.expiryAt)) return;
-    m5FreshResolveOperation();
+    if (tf === "M5") m5FreshResolveOperation();
+    else resolveOperation();
   });
 }
 function startScanWatchdog() {
   clearInterval(scanWatchdog);
   clearInterval(settlementTimer);
-  settlementTimer=setInterval(()=>{try{tickM5Settlement();}catch(e){console.error("NEXUS M5 settlement:",e.message);}},500);
+  settlementTimer=setInterval(()=>{try{tickConfirmedSettlement();}catch(e){console.error("NEXUS settlement:",e.message);}},500);
   scanWatchdog = setInterval(scanWatchdogTick, SCAN_WATCHDOG_INTERVAL_MS);
   setTimeout(scanWatchdogTick, 700);
 }
@@ -5265,6 +5260,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     version:"3.27.8",
     marketMetadataRevision:"20261019-null-enabled-diagnostics",
     m1DirectionPolicy:"INVERSE_AFTER_SELECTION_20261019",
+    m1SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     m5SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     iq:Boolean(connected),
     time:now(),
