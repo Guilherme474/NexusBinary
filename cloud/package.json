@@ -4,9 +4,8 @@
   "private": true,
   "main": "server.js",
   "scripts": {
-    "start": "node -r ./admin-accounts.js -r ./trial-guard.js -r ./ws-error-guard.js server.js",
-    "test": "node test-server.cjs",
-    "test:retracement": "node --test test-retracement-tracker.cjs test-structure-alerts.cjs && node test-retracement-integration.cjs"
+    "start": "node -r ./rollback-preserve.js -r ./admin-accounts.js -r ./trial-guard.js -r ./ws-error-guard.js server.js",
+    "test": "node test-server.cjs"
   },
   "engines": {
     "node": ">=20"
@@ -17,3 +16,4 @@
   },
   "nexusDeployRevision": "2026-10-01-commercial-four-engines-repair"
 }
+

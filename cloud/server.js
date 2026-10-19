@@ -3,15 +3,7 @@ const WebSocket = require("ws");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { PairValidation, POLICY: PAIR_VALIDATION_POLICY, VERSION: PAIR_VALIDATION_VERSION } = require("./pair-validation");
 const https = require("https");
-const {StructureAlerts,VERSION:STRUCTURE_VERSION}=require("./structure-alerts");
-const structureAlerts=new StructureAlerts();
-const {RetracementTracker,quoteTimestamp}=require('./retracement-tracker');
-const retracementTracker=new RetracementTracker();
-retracementTracker.resetHistoryOnce('20261016-touch-duration');
-const structureSnapshots=new Map();
-
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
 
@@ -434,54 +426,6 @@ const API_KEY = String(process.env.NEXUS_API_KEY || "").trim();
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const STATE_FILE = path.join(DATA_DIR, "nexus-state.json");
 const HISTORY_DIR = path.join(DATA_DIR, "history-daily");
-const PAIR_VALIDATION_FILE = path.join(DATA_DIR, "pair-validation.json");
-let pairValidationRaw = null;
-try {
-  if (fs.existsSync(PAIR_VALIDATION_FILE)) pairValidationRaw = JSON.parse(fs.readFileSync(PAIR_VALIDATION_FILE, "utf8"));
-} catch (err) { console.error("NEXUS PAIR VALIDATION load; new signals fail closed:", err.message); }
-const pairValidation = new PairValidation(pairValidationRaw);
-let pairValidationStorageOk = true;
-const pairValidationBoundaries = Object.create(null);
-function savePairValidation() {
-  try {
-    const tmp = PAIR_VALIDATION_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(pairValidation.snapshot()));
-    fs.renameSync(tmp, PAIR_VALIDATION_FILE);
-    pairValidationStorageOk = true;
-  } catch (err) {
-    pairValidationStorageOk = false;
-    console.error('NEXUS PAIR VALIDATION save; evidence unavailable:', err.message);
-  }
-}
-function pairValidationReport(o) {
-  const report = pairValidation.entryDecision({...o, timeframe:strategyTimeframe()}, now());
-  return pairValidationStorageOk ? report : {...report, qualified:false, storageWarning:'evidence_storage_unavailable'};
-}
-function pairValidationAllows(o) { return pairValidationReport(o).entryAllowed; }
-function pairValidationTick() {
-  // Runs even during an active sequence or quarantine. Never sends a signal/order.
-  const t=now(), tf=strategyTimeframe(), duration=tf==='M5'?M5:M1;
-  let changed=pairValidation.settle(t, confirmedStagePrices);
-  const boundary=Math.floor(t/duration)*duration;
-  const profile=tf+':'+currentEnginePrefs().marketMode;
-  const entryAt=boundary+duration;
-  if(pairValidationBoundaries[profile]!==boundary && t<entryAt-4000) {
-    // A boundary gets one prospective observation pass, never a hindsight replay.
-    pairValidationBoundaries[profile]=boundary;
-    { // Every M1 boundary is eligible; sample spacing remains enforced per pair.
-      let candidates=[...new Set(ACTIVES.values())]
-        .map(asset=>tf==='M5'?m5FreshCandidate(asset,boundary):timedCandidate(asset,boundary))
-        .filter(Boolean).filter(executionMarketAllowed).filter(entryMarketAvailable);
-      if(tf==='M1') candidates=selectTimedDirectCandidates(candidates,boundary,0,currentEnginePrefs().marketMode==='OTC').candidates;
-      for(const raw of candidates) {
-        const candidate=directInverseCandidate(raw);
-        if(candidate) changed=pairValidation.schedule({...candidate,timeframe:tf},entryAt,t)||changed;
-      }
-    }
-  }
-  if(changed || !pairValidationStorageOk) savePairValidation();
-}
-
 const WEB_PUSH_TOKENS_FILE = path.join(DATA_DIR, "nexus-web-push-tokens.json");
 const WEB_PUSH_VAPID_KEY = String(process.env.NEXUS_WEB_VAPID_KEY || "").trim();
 let webPushTokens = {};
@@ -1459,7 +1403,6 @@ function enterEngine(tf) {
   lastTimedEntryAt = Number(e.lastTimedEntryAt) || 0;
   lastOperationHistoryRequestAt = Number(e.lastOperationHistoryRequestAt) || 0;
   pairRecovery = e.pairRecovery && typeof e.pairRecovery === "object" ? e.pairRecovery : {};
-  migratePairRecoveryQuality(pairRecovery, activeEngineTf);
   lastFinalizedAt = Number(e.lastFinalizedAt) || 0;
   lastSequenceEndAt = Number(e.lastSequenceEndAt) || 0;
   repeatGuard = e.repeatGuard && typeof e.repeatGuard === "object" ? e.repeatGuard : null;
@@ -1736,7 +1679,6 @@ saveState();
 try { archiveHistoryRecordsBatch(history); } catch (e) { console.error("NEXUS history migration:", e.message); }
 
 function upsertCandleStore(store, asset, c, limit = 420) {
-  c={...c,receivedAt:now()};
   const list = store[asset];
   if (!list) return;
 
@@ -1755,8 +1697,6 @@ function upsertCandleStore(store, asset, c, limit = 420) {
     if (duration !== c.to-c.from) continue;
     needed.add(Number(stage.entryAt)-duration);needed.add(Number(stage.entryAt));
   }
-  for(const r of retracementTracker.active(c.to-c.from===M5?'M5':'M1'))
-    if(r.asset===asset&&r.status==='TOUCHED')needed.add(r.expiryAt-(c.to-c.from));
   const recent = list.slice(-limit), cutoff = recent[0]?.from || 0;
   store[asset] = [...list.filter(x=>x.from<cutoff && needed.has(Number(x.from))),...recent];
 }
@@ -2476,10 +2416,9 @@ function directInverseCandidate(o) {
     // A execução direta usa o lado oposto, conforme a estratégia Direct Inverse.
     trend: o.trend === "Alta" ? "Contra alta" : o.trend === "Baixa" ? "Contra baixa" : "Contrária",
     confirm: "INVERSÃO DIRETA",
-    analysisDirection: o.direction,
-    analysisConfidence: o.confidence,
-    confidenceAppliesTo: "ORIGINAL_SETUP",
-    trendAligned: false,
+    reversalGuard: null,
+    reversalRisk: 0,
+    reversalBlocked: false,
     executionMode: "DIRECT_INVERSE"
   };
 }
@@ -2596,20 +2535,6 @@ function buildDirectOperation(scan, o) {
       momentum: o.momentum,
       confirm: o.confirm,
       reversalGuard: o.reversalGuard || null,
-      qualityAudit: {
-        version: 3,
-        pairValidation: pairValidationReport(o),
-        analysisDirection: o.analysisDirection || o.direction,
-        executionDirection: o.direction,
-        score: o.analysisConfidence ?? o.confidence,
-        scoreMeaning: 'SETUP_POINTS_NOT_WIN_PROBABILITY',
-        edge: o.edge,
-        regimeOk: o.regimeOk === true,
-        volatilityOk: o.volatilityOk === true,
-        dataFresh: o.dataFresh === true,
-        reversalRisk: o.reversalRisk ?? null,
-        fallbackUsed: scan.qualityFallbackUsed === true
-      },
       isOtc: Boolean(o.isOtc),
       generatedAt: scan.generatedAt,
       entryAt: scan.entryAt,
@@ -2631,7 +2556,6 @@ function startDirect(scan, o) {
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
-  if (!pairValidationAllows(o) || !postLossAllows(o)) return false;
   if (!repeatGuardAllows(o, Number(scan.generatedAt || now()))) return false;
 
   const expectedId = operationId(scan.entryAt);
@@ -2651,7 +2575,6 @@ function queueNextDirect(scan, o) {
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
-  if (!pairValidationAllows(o) || !postLossAllows(o)) return false;
   if (!repeatGuardAllows(o, Number(scan.generatedAt || now()))) return false;
   if (strategyTimeframe() !== "M5") return false;
   const id = operationId(scan.entryAt);
@@ -2741,85 +2664,6 @@ function startG2(scan, o, decisionMeta = {}) {
   console.log("NEXUS G2", operation.asset, selectedDirection, new Date(g2EntryAt).toISOString());
 }
 
-function qualityOutcome(op) {
-  const d = op.direct || {};
-  const settled = ['WIN','LOSS','DRAW'].includes(d.result);
-  const opposite = settled ? (d.result === 'WIN' ? 'LOSS' : d.result === 'LOSS' ? 'WIN' : 'DRAW') : null;
-  return {
-    id: op.id, timeframe: d.timeframe, market: op.market, asset: op.asset,
-    entryAt: d.entryAt, direction: d.direction,
-    directResult: settled ? d.result : null,
-    oppositeDirectResult: opposite,
-    comparison: 'SAME_PRICES_SAME_ENTRY_NOT_AN_EXECUTED_ORDER',
-    cycleResult: op.finalResult,
-    quality: d.qualityAudit || null
-  };
-}
-
-// Profile-wide protection also follows losses across different assets.
-// Derived from persisted finalized history; recovered Gales do not reset it.
-function postLossState() {
-  const t=now(), tf=strategyTimeframe(), mode=currentEnginePrefs().marketMode;
-  const duration=tf==='M5'?M5:M1, windowMs=tf==='M5'?90*M1:30*M1;
-  const rows=history.filter(r=>r.profileKey===activeEngineKey &&
-    (r.timeframe||r.direct?.timeframe)===tf && r.market===mode &&
-    Number(r.finalizedAt)>0 && Number(r.finalizedAt)<=t &&
-    ['LOSS','WIN_DIRECT'].includes(r.result))
-    .sort((a,b)=>Number(b.finalizedAt)-Number(a.finalizedAt));
-  const last=rows[0];
-  if(!last || last.result!=='LOSS' || t>=Number(last.finalizedAt)+windowMs) return {active:false};
-  const lossAt=Number(last.finalizedAt);
-  return {active:true,profile:activeEngineKey,lossAt,until:lossAt+windowMs,
-    duration,requiredClosedCandles:2,scoreIncrement:tf==='M1'?0:4,edgeIncrement:tf==='M1'?0:8};
-}
-function postLossAllows(o) {
-  const state=postLossState();
-  if(!state.active) return true;
-  if(!o || o.dataFresh!==true || o.regimeOk!==true || o.volatilityOk!==true ||
-    o.reversalBlocked===true || o.reversalGuard?.blocked===true) return false;
-  const otc=currentEnginePrefs().marketMode==='OTC';
-  const base=strategyTimeframe()==='M5'
-    ? {score:otc?M5_MIN_SCORE_OTC:M5_MIN_SCORE_REGULAR,edge:otc?M5_MIN_EDGE_OTC:M5_MIN_EDGE_REGULAR}
-    : timedDirectThresholds(otc);
-  const score=o.analysisConfidence??o.confidence;
-  if(score==null || o.edge==null || !Number.isFinite(Number(score)) || !Number.isFinite(Number(o.edge)) ||
-    Number(score)<base.score+state.scoreIncrement || Number(o.edge)<base.edge+state.edgeIncrement) return false;
-  const end=Math.floor(now()/state.duration)*state.duration;
-  const rows=(strategyTimeframe()==='M5'?candlesM5:candles)[o.asset]||[];
-  // Both complete candles must begin after the loss was confirmed. Waiting
-  // alone cannot release an asset with missing/unconfirmed market data.
-  for(let i=0;i<state.requiredClosedCandles;i++) {
-    const to=end-i*state.duration,from=to-state.duration;
-    if(from<state.lossAt || !rows.some(c=>Number(c.from)===from && Number(c.to)===to &&
-      c.confirmed===true && Number.isFinite(Number(c.close)) && Number(c.close)>0)) return false;
-  }
-  return true;
-}
-
-function publishedDirectPerformance(asset) {
-  // Published signal outcomes, never broker fills or recovered cycle WINs.
-  // Keep pair, timeframe and market isolated; DRAW breaks a loss streak.
-  const t=now(), tf=strategyTimeframe(), mode=currentEnginePrefs().marketMode;
-  const unique=new Map();
-  for(const row of history) {
-    const entry=Number(row?.direct?.entryAt);
-    if(row?.asset!==asset || row?.profileKey!==activeEngineKey ||
-       (row.timeframe || row.direct?.timeframe)!==tf || row.market!==mode ||
-       !['WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(row.result) ||
-       !['WIN','LOSS','DRAW'].includes(row.direct?.result) ||
-       !Number.isFinite(entry) || entry>t || entry<t-6*60*60*1000 || !row.id) continue;
-    unique.set(row.id,row);
-  }
-  const rows=[...unique.values()].sort((a,b)=>Number(a.direct.entryAt)-Number(b.direct.entryAt)).slice(-5);
-  const losses=rows.filter(r=>r.direct.result==='LOSS').length;
-  const lastThree=rows.slice(-3);
-  const repeated=lastThree.length===3 && lastThree.every(r=>r.direct.result==='LOSS');
-  const weakWindow=rows.length===5 && losses>=3;
-  return {basis:'PUBLISHED_SIGNALS_DIRECT',windowHours:6,samples:rows.length,losses,
-    quarantine:repeated||weakWindow,
-    reason:repeated?'three_published_direct_losses':weakWindow?'three_of_five_published_direct_losses':null};
-}
-
 function finalize(result, reason = null) {
   if (!operation) return;
   if (result === "DRAW") {
@@ -2856,7 +2700,6 @@ function finalize(result, reason = null) {
     result: String(result || "")
   };
   console.log("NEXUS RESULT", finishedAsset, result);
-  console.log('NEXUS_QUALITY_RESULT', JSON.stringify(qualityOutcome(operation)));
   void botRelay.result({asset:finishedAsset,timeframe:finishedTf,entryAt:finishedEntryAt,result,marketMode:String(currentEnginePrefs().marketMode||"REGULAR").toUpperCase(),profileKey:String(activeEngineKey||"")});
   void sendNexusWebPush(
     "RESULT",
@@ -2869,14 +2712,6 @@ function finalize(result, reason = null) {
     String(activeEngineKey || "")
   );
   if (result === "LOSS") quarantinePair(finishedAsset, reason || "final_loss");
-  else if (operation.direct?.result === 'LOSS') {
-    const directPerformance=publishedDirectPerformance(finishedAsset);
-    if(directPerformance.quarantine) {
-      quarantinePair(finishedAsset,directPerformance.reason);
-      pairRecovery[finishedAsset].publishedDirectPerformance=directPerformance;
-      console.log('NEXUS_DIRECT_PERFORMANCE_BLOCK',JSON.stringify({profile:activeEngineKey,asset:finishedAsset,...directPerformance}));
-    }
-  }
 
   operation = null;
   lastG1PreviewAt = 0;
@@ -3052,22 +2887,6 @@ function resolveOperation() {
 }
 
 
-function migratePairRecoveryQuality(states, timeframe) {
-  if (timeframe !== "M1") return false;
-  let changed = false;
-  for (const state of Object.values(states || {})) {
-    if (!state?.blocked || state.qualityVersion === 2) continue;
-    // Old virtual wins used the opposite strategy. Keep the quarantine,
-    // but restart only its virtual evidence; never touch actual operations.
-    state.winStreak = 0;
-    state.pending = null;
-    state.lastVirtualResult = null;
-    state.qualityVersion = 2;
-    changed = true;
-  }
-  return changed;
-}
-
 function pairIsQuarantined(asset) {
   const state = pairRecovery?.[asset];
   if (!state?.blocked) return false;
@@ -3102,7 +2921,6 @@ function quarantinePair(asset, reason = "loss") {
 
   pairRecovery[asset] = {
     blocked: true,
-    qualityVersion: 2,
     timeframe: isM5 ? "M5" : "M1",
     since,
     blockedUntil: isM5 ? since + M5_LOSS_COOLDOWN_MS : 0,
@@ -3145,13 +2963,14 @@ function candidateDirectionFallback(asset, boundary) {
 function timedCandidate(asset, boundary) {
   const raw = scoreAsset(asset, boundary);
   if (!raw) return null;
-  const direction = String(raw.direction || "").toUpperCase();
-  if (!["CALL", "PUT"].includes(direction)) return null;
+  const direction = ["CALL", "PUT"].includes(String(raw.direction || "").toUpperCase())
+    ? String(raw.direction).toUpperCase()
+    : candidateDirectionFallback(asset, boundary);
   return {
     ...raw,
     direction,
     trend: direction === "CALL" ? "Alta" : "Baixa",
-    executionMode: strategyTimeframe() === "M5" ? "M5_DYNAMIC_CYCLE" : "M1_QUALITY_DRIVEN"
+    executionMode: strategyTimeframe() === "M5" ? "M5_DYNAMIC_CYCLE" : "TIMED_3_MIN"
   };
 }
 
@@ -3190,9 +3009,7 @@ function timedDirectThresholds(isOtc, relaxed = false) {
 
 function selectTimedDirectCandidates(candidates, boundary, previousWaitSince, isOtc) {
   const accepts = (o, limits) => o && ['CALL','PUT'].includes(o.direction) &&
-    o.dataFresh === true && o.regimeOk === true && o.volatilityOk === true &&
-    o.reversalBlocked !== true && o.reversalGuard?.blocked !== true &&
-    o.confidence != null && o.edge != null && Number.isFinite(Number(o.confidence)) &&
+    o.dataFresh !== false && Number.isFinite(Number(o.confidence)) &&
     Number.isFinite(Number(o.edge)) && Number(o.confidence) >= limits.score &&
     Number(o.edge) >= limits.edge;
   const strictLimits = timedDirectThresholds(isOtc);
@@ -3203,8 +3020,9 @@ function selectTimedDirectCandidates(candidates, boundary, previousWaitSince, is
   if (Number(boundary) - waitSince < DIRECT_QUALITY_WAIT_MS) {
     return { candidates: [], limits: strictLimits, waitSince, fallbackUsed: false };
   }
-  // A lack of signals must not lower the acceptance floor.
-  return { candidates: [], limits: strictLimits, waitSince, fallbackUsed: false };
+  const limits = timedDirectThresholds(isOtc, true);
+  const fallback = candidates.filter(o => accepts(o, limits));
+  return { candidates: fallback, limits, waitSince, fallbackUsed: fallback.length > 0 };
 }
 
 function nextTimedEntryAt(boundary) {
@@ -3233,10 +3051,7 @@ function nextTimedEntryAt(boundary) {
     return Math.ceil(earliest / M5) * M5;
   }
 
-  // Minimum separation is relative to the last actual entry, not a wall-clock grid.
-  // If quality is absent, the next minute is evaluated without waiting another 3 minutes.
-  const previousEntry = Number(lastTimedEntryAt) || 0;
-  return Math.max(earliest, previousEntry > 0 ? previousEntry + SIGNAL_INTERVAL_MS : earliest);
+  return Math.ceil(earliest / SIGNAL_INTERVAL_MS) * SIGNAL_INTERVAL_MS;
 }
 
 function virtualResultForEntry(asset, direction, entryAt) {
@@ -3283,8 +3098,18 @@ function resolveRecoveryTests() {
         continue;
       }
 
-      // Re-admission measures direct entries. A virtual Gale must not hide
-      // the direct loss when the goal is to improve first-entry quality.
+      if (direct === "LOSS" && config.mg1) {
+        state.pending = {
+          stage: "MG1",
+          direction: test.direction,
+          entryAt: Number(test.entryAt) + M1,
+          expiryAt: Number(test.entryAt) + 2 * M1,
+          parentEntryAt: test.entryAt
+        };
+        saveState();
+        continue;
+      }
+
       finishRecoveryVirtualSignal(asset, direct === "DRAW" ? "DRAW" : "LOSS");
       continue;
     }
@@ -3308,10 +3133,7 @@ function scheduleRecoveryTests(boundary, entryAt) {
     const m = market[asset];
     if (!m || !marketUsable(asset)) continue;
 
-    const raw = timedCandidate(asset, boundary);
-    if (!raw) continue;
-    const quality = selectTimedDirectCandidates([raw], boundary, 0, Boolean(raw.isOtc));
-    const c = directInverseCandidate(quality.candidates[0]);
+    const c = timedCandidate(asset, boundary);
     if (!c) continue;
 
     state.pending = {
@@ -3378,11 +3200,11 @@ function productTradeableNow(product, { coverRecovery = false, timeframe = strat
   return true;
 }
 
-function platformTradeableNow(asset, { coverRecovery = false, timeframe = null } = {}) {
+function platformTradeableNow(asset, { coverRecovery = false } = {}) {
   const m = market[asset];
   if (!m || !Number.isFinite(Number(m.activeId))) return false;
 
-  const tf = String(timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
+  const tf = strategyTimeframe();
   const feedFresh = tf === "M5" ? m5MarketIsFresh(asset) : marketIsFresh(asset);
   if (!feedFresh) return false;
 
@@ -3432,14 +3254,6 @@ function productTradeabilityDiagnostic(product, { coverRecovery = false, timefra
     out.reason = "missing_product";
     return out;
   }
-  const metaAge = now() - Number(product.metaUpdatedAt || 0);
-  out.metaFresh = Number.isFinite(metaAge) && metaAge >= 0 && metaAge <= MARKET_META_MAX_AGE_MS;
-  out.metaAgeMs = Number.isFinite(metaAge) ? metaAge : null;
-  out.payoutOk = out.payout !== null && out.payout >= MIN_PAYOUT;
-  out.scheduleOpen = scheduleWindowOpen({ schedule: product.schedule }, now());
-  out.availabilitySource = product.availabilitySource || null;
-  out.brokerEnabled = product.brokerEnabled ?? null;
-  out.brokerSuspended = product.brokerSuspended ?? null;
   if (!out.listedNow) {
     out.reason = "not_listed_now";
     return out;
@@ -3449,6 +3263,9 @@ function productTradeabilityDiagnostic(product, { coverRecovery = false, timefra
     return out;
   }
 
+  const metaAge = now() - Number(product.metaUpdatedAt || 0);
+  out.metaFresh = Number.isFinite(metaAge) && metaAge >= 0 && metaAge <= MARKET_META_MAX_AGE_MS;
+  out.metaAgeMs = Number.isFinite(metaAge) ? metaAge : null;
   if (!out.metaFresh) {
     out.reason = "metadata_stale";
     return out;
@@ -3597,10 +3414,6 @@ function marketDiagnosticsSnapshot(timeframe = "M1", marketMode = "REGULAR") {
           listedNow: p.listedNow,
           open: p.open,
           metaFresh: p.metaFresh,
-          metaAgeMs:p.metaAgeMs,
-          brokerEnabled:p.brokerEnabled,
-          brokerSuspended:p.brokerSuspended,
-          availabilitySource:p.availabilitySource,
           payout: p.payout,
           payoutOk: p.payoutOk,
           scheduleOpen: p.scheduleOpen,
@@ -3724,7 +3537,7 @@ function repeatGuardAllows(candidate, boundary = now()) {
 
 function actualCandidateForRepeatGuard(candidate) {
   if (!candidate) return null;
-  return directInverseCandidate(candidate);
+  return strategyTimeframe() === "M5" ? directInverseCandidate(candidate) : candidate;
 }
 
 function scan(boundary, { allowEntry = true } = {}) {
@@ -3763,25 +3576,6 @@ function scan(boundary, { allowEntry = true } = {}) {
   // janela M5. O M1 continua usando seu minuto de preparação original.
   const slotDue = scheduledEntryAt === Number(boundary) + scanLead;
 
-  // Periodic diagnostic for regular M1 starvation: counts only, never changes
-  // market availability or signal eligibility.
-  if(currentEnginePrefs().marketMode==='REGULAR'&&strategyTimeframe()==='M1'&&
-     (!scan._lastRegularDiagnostic||now()-scan._lastRegularDiagnostic>=60000)){
-    scan._lastRegularDiagnostic=now();
-    const regularAssets=[...new Set(ACTIVES.values())].filter(a=>market[a]&&!market[a].isOtc);
-    const reasons={noFreshM1:0,noTradeableProduct:0,eligibleNoSetup:0,setupFiltered:0};
-    for(const a of regularAssets){
-      if(!marketIsFresh(a))reasons.noFreshM1++;
-      else if(!marketUsable(a))reasons.noTradeableProduct++;
-      else if(!allCandidates.some(o=>o.asset===a))reasons.eligibleNoSetup++;
-      else if(!selectable.some(o=>o.asset===a))reasons.setupFiltered++;
-    }
-    console.log('NEXUS_M1_REGULAR_DIAGNOSTIC',JSON.stringify({
-      mapped:regularAssets.length,eligible:assets.length,
-      candidates:allCandidates.length,selectable:selectable.length,reasons
-    }));
-  }
-
   const regularMonitored = assets.filter(a => !market[a]?.isOtc).length;
   const otcMonitored = assets.filter(a => Boolean(market[a]?.isOtc)).length;
 
@@ -3798,7 +3592,7 @@ function scan(boundary, { allowEntry = true } = {}) {
     regularMonitored,
     otcMonitored,
     candidateCount: analysisCandidates.length,
-    opportunities: analysisCandidates.filter(pairValidationAllows).map(directInverseCandidate).filter(Boolean),
+    opportunities: analysisCandidates,
     minScore: 0,
     minEdge: 0,
     qualityWaitSince: previousQualityWaitSince,
@@ -3809,14 +3603,12 @@ function scan(boundary, { allowEntry = true } = {}) {
       watchedCount: analysisCandidates.filter(o => o.reversalGuard?.level === "WATCH").length
     },
     signalIntervalMinutes: strategyTimeframe()==="M5"?5:3,
-    cadenceMode: strategyTimeframe()==="M5"?'M5_CYCLE':'M1_QUALITY_DRIVEN',
-    reevaluationMinutes: strategyTimeframe()==="M5"?5:1,
     quarantinedPairs: Object.keys(pairRecovery).filter(pairIsQuarantined),
     signalAccepted: false,
     signalRejectedReason: null,
     analysisCandidateCount: analysisCandidates.length,
     executableCandidateCount: selectable.length,
-    best: directInverseCandidate(selectable.find(pairValidationAllows))
+    best: selectable[0] || analysisCandidates[0] || null
   };
 
   latestScan = scanState;
@@ -3919,7 +3711,7 @@ function scan(boundary, { allowEntry = true } = {}) {
   if (!slotDue) {
     latestScan = {
       ...scanState,
-      signalRejectedReason: strategyTimeframe()==="M5" ? "waiting_m5_cycle" : "waiting_minimum_entry_spacing"
+      signalRejectedReason: strategyTimeframe()==="M5" ? "waiting_m5_cycle" : "waiting_3_minute_slot"
     };
     return;
   }
@@ -3938,43 +3730,25 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   // Este piso é aplicado somente a uma nova entrada direta M1, depois dos
   // gates de operação/slot. G1/G2 continuam seguindo sua sequência existente.
-  // Restore pre-2026-10-07 M1 admission: rank available candidates without
-  // rejecting a timed slot solely for score/edge. Keep all other safety gates.
-  const quality = { candidates: selectable, limits: {score:0,edge:0}, waitSince:0, fallbackUsed:false };
+  const quality = strategyTimeframe() === 'M1'
+    ? selectTimedDirectCandidates(selectable, boundary, previousQualityWaitSince,
+        currentEnginePrefs().marketMode === 'OTC')
+    : { candidates: selectable, limits: {score:0,edge:0}, waitSince:0, fallbackUsed:false };
   scanState.minScore = quality.limits.score;
   scanState.minEdge = quality.limits.edge;
   scanState.qualityWaitSince = quality.waitSince;
   scanState.qualityFallbackUsed = quality.fallbackUsed;
   scanState.qualityCandidateCount = quality.candidates.length;
 
-  // M1 Mercado e OTC: filtros usam a análise original; publicação e execução
-  // usam a direção oposta. M5 mantém sua inversão existente.
-  if(currentEnginePrefs().marketMode==='REGULAR'&&strategyTimeframe()==='M1'&&
-     (!scan._lastRegularFinalDiagnostic||now()-scan._lastRegularFinalDiagnostic>=60000)){
-    scan._lastRegularFinalDiagnostic=now();
-    const pairAllowed=quality.candidates.filter(pairValidationAllows);
-    const postLossAllowed=pairAllowed.filter(postLossAllows);
-    console.log('NEXUS_M1_REGULAR_FINAL_GATE',JSON.stringify({
-      slotDue,scheduledEntryAt,hasOperation:Boolean(operation),
-      candidates:quality.candidates.length,pairAllowed:pairAllowed.length,
-      postLossAllowed:postLossAllowed.length,postLossActive:postLossState().active,
-      lastTimedEntryAt,entryAllowed:engineAcceptsNewSignals()
-    }));
-  }
-  const validated = quality.candidates.filter(pairValidationAllows).filter(postLossAllows)
-    .sort((a,b)=>{
-      const rank=o=>pairValidation.selectionEvidence({...o,timeframe:strategyTimeframe()},now()).rank;
-      return rank(b)-rank(a) || sortTimedCandidates(a,b);
-    });
-  scanState.postLossGuard = postLossState();
-  scanState.pairValidation = quality.candidates.map(o=>({asset:o.asset,...pairValidationReport(o)}));
-  scanState.opportunities = validated.map(directInverseCandidate).filter(Boolean);
-  const best = directInverseCandidate(validated[0]);
+  // Mantém a inversão exclusiva do M5 e a direção original do M1.
+  const best = strategyTimeframe() === "M5"
+    ? directInverseCandidate(quality.candidates[0])
+    : (quality.candidates[0] || null);
   if (!best) {
     latestScan = {
       ...scanState,
       best: null,
-      signalRejectedReason: quality.candidates.some(pairValidationAllows) && postLossState().active ? "post_loss_quality_guard" : quality.candidates.length ? "pair_validation_blocked" : selectable.length ? "below_direct_quality_floor" :
+      signalRejectedReason: selectable.length ? "below_direct_quality_floor" :
         analysisCandidates.length ? "no_executable_candidate_in_selected_market" : "no_analysis_candidate"
     };
     return;
@@ -4000,7 +3774,7 @@ function scan(boundary, { allowEntry = true } = {}) {
     signalAccepted: true,
     qualityWaitSince: 0,
     best,
-    selectionMode: strategyTimeframe()==="M5"?"M5_DYNAMIC_CYCLE_BEST_PAIR":"M1_QUALITY_DRIVEN_BEST_PAIR",
+    selectionMode: strategyTimeframe()==="M5"?"M5_DYNAMIC_CYCLE_BEST_PAIR":"TIMED_3_MIN_BEST_PAIR",
     signalRejectedReason: null
   };
 }
@@ -4374,8 +4148,18 @@ function m5FreshScan(boundary) {
   // Também conta a espera quando o perfil ainda não concluiu a primeira operação.
   const qualityWaitSince = opportunities.length ? 0 :
     directQualityWaitSince(boundary, latestScan?.qualityWaitSince);
-  const fallbackUsed = false;
-  // No timeout-based downgrade: only the strict sampled strategy is eligible.
+  const silentFor = qualityWaitSince ? Number(boundary) - qualityWaitSince : 0;
+  let fallbackUsed = false;
+  if (!opportunities.length && silentFor >= DIRECT_QUALITY_WAIT_MS) {
+    opportunities = liveAssets
+      .map(asset => m5FreshCandidate(asset, boundary, {relaxed:true}))
+      .filter(Boolean)
+      .filter(executionMarketAllowed)
+      .filter(entryMarketAvailable)
+      .filter(o => !pairIsQuarantined(o.asset))
+      .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
+    fallbackUsed = opportunities.length > 0;
+  }
 
   // v3.20.43 — inversão EXCLUSIVA do M5.
   // A seleção continua sendo feita com a análise original, mas a direção
@@ -4384,9 +4168,7 @@ function m5FreshScan(boundary) {
   const invertedOpportunities = opportunities
     .map(directInverseCandidate)
     .filter(Boolean)
-    .filter(o => repeatGuardAllows(o, boundary))
-    .filter(pairValidationAllows)
-    .filter(postLossAllows);
+    .filter(o => repeatGuardAllows(o, boundary));
   const best = invertedOpportunities[0] || null;
   latestScan = {
     event:'scan', scannerId:'NEXUS-CLOUD-v3.20.45-M5-INVERSE', timeframe:'M5',
@@ -4396,9 +4178,7 @@ function m5FreshScan(boundary) {
     signalAccepted:false,
     qualityWaitSince,
     qualityFallbackUsed:fallbackUsed,
-    pairValidation:opportunities.map(o=>({asset:o.asset,...pairValidationReport(o)})),
-    postLossGuard:postLossState(),
-    signalRejectedReason: best ? null : opportunities.some(pairValidationAllows) && postLossState().active ? 'post_loss_quality_guard' : opportunities.length ? 'pair_validation_blocked' : 'no_m5_fresh_candidate',
+    signalRejectedReason: best ? null : 'no_m5_fresh_candidate',
     selectionMode:fallbackUsed?'M5_FRESH_NATIVE_300_M15_FALLBACK':'M5_FRESH_NATIVE_300_M15'
   };
 
@@ -4422,7 +4202,6 @@ function m5FreshScan(boundary) {
 
 function m5FreshTick() {
   if (!connected) return;
-  pairValidationTick();
   restorePendingOperationForActiveProfile();
   // v3.20.40: limpa operação M5 já encerrada que tenha sobrevivido no estado.
   if (String(operation?.status || "").toUpperCase() === "FINALIZED") {
@@ -4464,7 +4243,6 @@ function m5FreshTick() {
 
 function scanEngineTick() {
   if (!connected) return;
-  pairValidationTick();
 
   restorePendingOperationForActiveProfile();
   updateG1Preview();
@@ -4785,8 +4563,9 @@ function emitInitialization(msg) {
 
   if (!sources.length) return;
 
-  // A partial snapshot must not erase products supplied by another catalogue.
-  for (const [instrumentType] of sources) resetProductListing(instrumentType);
+  resetProductListing("binary-option");
+  resetProductListing("turbo-option");
+  resetProductListing("blitz-option");
 
   for (const [instrumentType, source] of sources) {
     for (const [idRaw, a] of Object.entries(source)) {
@@ -4800,7 +4579,7 @@ function emitInitialization(msg) {
       const product = ensureProductState(asset, instrumentType);
       if (!product) continue;
 
-      const enabled = a?.enabled !== false && a?.is_enabled !== false;
+      const enabled = a?.enabled !== false;
       const suspended = a?.is_suspended === true;
       const commission = a?.option?.profit?.commission;
       const payout = payoutFromCommission(commission);
@@ -4812,9 +4591,6 @@ function emitInitialization(msg) {
         listedNow:true,
         listedAt:now(),
         open:officiallyOpen,
-        brokerEnabled:enabled,
-        brokerSuspended:suspended,
-        availabilitySource:'initialization-data',
         schedule,
         metaUpdatedAt:now()
       });
@@ -4837,13 +4613,11 @@ function emitInitialization(msg) {
 
 function emitDigitalUnderlyings(msg) {
   recordIqRawDiagnostic("digital",msg,"nexus-digital-underlyings");
+  resetProductListing("digital-option");
   const rows = Array.isArray(msg?.underlying) ? msg.underlying
     : Array.isArray(msg?.underlyings) ? msg.underlyings
     : Array.isArray(msg?.data) ? msg.data
-    : null;
-  // An error or malformed response is not an authoritative empty catalogue.
-  if (!rows) return;
-  resetProductListing("digital-option");
+    : [];
 
   for (const row of rows) {
     const activeId = Number(row?.active_id ?? row?.activeId ?? row?.id);
@@ -4860,14 +4634,11 @@ function emitDigitalUnderlyings(msg) {
     const product = ensureProductState(asset,"digital-option");
     const schedule = Array.isArray(row?.schedule) ? row.schedule : [];
     const scheduleOpen = scheduleWindowOpen({schedule});
-    const enabled = row?.enabled !== false && row?.is_enabled !== false && row?.is_suspended !== true;
+    const enabled = row?.enabled !== false && row?.is_suspended !== true;
     Object.assign(product,{
       listedNow:true,
       listedAt:now(),
       open:enabled && (scheduleOpen === null ? true : scheduleOpen),
-      brokerEnabled:row?.enabled !== false && row?.is_enabled !== false,
-      brokerSuspended:row?.is_suspended === true,
-      availabilitySource:'digital-underlyings',
       schedule,
       metaUpdatedAt:now()
     });
@@ -5011,13 +4782,10 @@ function handleHistory(root) {
     const c = normalizeCandle(asset, row, isM5History ? M5 : M1);
     if (!c) continue;
     c.confirmed = c.to <= now();
-    c.retracementConfirmed=c.confirmed;
     if (isM5History) upsertM5Candle(asset, c);
     else upsertCandle(asset, c);
   }
 
-  retracementTracker.reconcile(asset,isM5History?'M5':'M1',
-    (isM5History?candlesM5:candles)[asset]||[],now());
   // Resolve cada engine com sua fonte própria. O M1 nunca lê candlesM5.
   forEachEngineContext(() => {
     updateG1Preview();
@@ -5038,9 +4806,6 @@ function handleLiveCandle(msg) {
   const c = normalizeCandle(asset, msg, isM5Candle ? M5 : M1);
   if (!c) return;
 
-  const quoteReceivedAt=now();
-  retracementTracker.observe({asset,timeframe:isM5Candle?'M5':'M1',price:c.close,
-    at:quoteTimestamp(msg.at),receivedAt:quoteReceivedAt,from:c.from,to:c.to});
   lastLiveCandleAt = now();
   c.confirmed = c.to <= now();
 
@@ -5435,19 +5200,6 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     ok:true,
     nexus:"online",
     version:"3.27.8",
-    availabilityDiagnosticsVersion:2,
-    postLossGuardPolicy:{enabled:true,scope:"PROFILE",closedCandles:2,m1ScoreIncrement:0,m1EdgeIncrement:0,m5ScoreIncrement:4,m5EdgeIncrement:8,m1WindowMinutes:30,m5WindowMinutes:90,releaseOn:"WIN_DIRECT_OR_WINDOW_END"},
-    structureAlerts:{version:STRUCTURE_VERSION,expiryPolicy:{M1:'TOUCH_PLUS_3_MINUTES',M5:'TOUCH_PLUS_10_MINUTES'},historyResetId:retracementTracker.historyResetId,historyCounts:{M1:retracementTracker.history('M1').length,M5:retracementTracker.history('M5').length},source:"IQ_OPTION",advisoryOnly:true,profiles:[...structureSnapshots.values()].map(p=>({timeframe:p.timeframe,marketMode:p.marketMode,ready:p.ready,alerts:retracementTracker.active(p.timeframe).length,generatedAt:p.generatedAt}))},
-    m1SelectionPolicy:{version:2,ranking:"RECENT_PAPER_DIRECT_SHRUNK",minRankSamples:20,qualificationTargetIsAdmissionGate:false},
-    publishedDirectGuard:{enabled:true,consecutiveLosses:3,lossesInLastFive:3,windowHours:6},
-    m1Cadence:{mode:"QUALITY_DRIVEN",reevaluationMinutes:1,minimumEntrySpacingMinutes:3},
-    pairValidation:{version:PAIR_VALIDATION_VERSION,mode:'TECHNICAL_WITH_PARALLEL_VALIDATION',policy:PAIR_VALIDATION_POLICY,
-      storageOk:pairValidationStorageOk,profiles:Object.fromEntries(
-        ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC'].map(profile=>{
-          const entries=Object.entries(pairValidation.records).filter(([key])=>key.startsWith(profile+':'));
-          return [profile,{pairs:entries.length,settled:entries.reduce((n,[,rows])=>n+rows.filter(s=>s.result!=='PENDING').length,0),
-            pending:entries.reduce((n,[,rows])=>n+rows.filter(s=>s.result==='PENDING').length,0)}];
-        }))},
     iq:Boolean(connected),
     time:now(),
     engines:Object.fromEntries([...requestedEngineKeys()].map(key=>{
@@ -5794,51 +5546,6 @@ function operationForUser(op, prefs) {
   return op;
 }
 
-// A single autonomous allocator owns both markets. HTTP reads never admit entries.
-function refreshRetracementRadar(){
- const t=now();
- for(const tf of ['M1','M5']){
-  const store=tf==='M5'?candlesM5:candles;
-  for(const r of retracementTracker.active(tf)){
-   retracementTracker.reconcile(r.asset,tf,store[r.asset]||[],t);
-   if(r.status==='TOUCHED'&&r.expiryMode!=='AFTER_TOUCH'&&t>=r.expiryAt&&connected){
-    const key='close:'+r.id;
-    if(t-(refreshRetracementRadar.requests?.get(key)||0)>=10000){
-     if(!refreshRetracementRadar.requests)refreshRetracementRadar.requests=new Map();
-     refreshRetracementRadar.requests.set(key,t);
-     const activeId=ASSET_TO_ID.get(r.asset);
-     if(Number.isFinite(Number(activeId)))send({name:'sendMessage',msg:{name:'get-candles',version:'2.0',
-      body:{active_id:Number(activeId),size:tf==='M5'?300:60,to:Math.floor(r.expiryAt/1000)+1,count:3}},
-      request_id:`${tf==='M5'?'hist5':'hist'}-${activeId}-retracement-${r.id}`});
-    }
-   }
-  }
-  const reports=[...new Set(ACTIVES.values())].map(asset=>structureAlerts.analyze({asset,timeframe:tf,
-   isOtc:Boolean(market[asset]?.isOtc),rows:store[asset]||[],now:t,
-   available:connected&&platformTradeableNow(asset,{timeframe:tf})}));
-  const candidates=reports.flatMap(r=>r.alerts).sort((a,b)=>b.strength-a.strength||
-   Math.abs(a.price-a.observedPrice)/a.atr-Math.abs(b.price-b.observedPrice)/b.atr);
-  retracementTracker.admit(candidates,t);
-  structureSnapshots.set(tf,{version:STRUCTURE_VERSION,timeframe:tf,marketMode:'BOTH',generatedAt:t,
-   source:'IQ_OPTION',advisoryOnly:true,monitored:reports.length,
-   ready:reports.filter(r=>['ANALYZING','NO_TREND'].includes(r.status)).length});
-  if(t-(refreshRetracementRadar.logged?.get(tf)||0)>=60000){
-   if(!refreshRetracementRadar.logged)refreshRetracementRadar.logged=new Map();
-   refreshRetracementRadar.logged.set(tf,t);
-   console.log('NEXUS_RETRACEMENT_DIAGNOSTIC',JSON.stringify({version:STRUCTURE_VERSION,timeframe:tf,
-    connected,qualified:candidates.length,active:retracementTracker.active(tf).length,
-    storageHealthy:retracementTracker.storageHealthy,history:retracementTracker.history(tf).length}));
-  }
- }
-}
-function combinedStructureForUser(prefs){
- const tf=prefs.timeframe==='M5'?'M5':'M1';
- return {...(structureSnapshots.get(tf)||{version:STRUCTURE_VERSION,timeframe:tf,marketMode:'BOTH',generatedAt:0,monitored:0,ready:0}),
-  ...retracementTracker.snapshot(tf)};
-}
-function structureForUser(prefs){return combinedStructureForUser(prefs);}
-setInterval(refreshRetracementRadar,1000);
-
 function radarForUser(scanState, prefs) {
   if (!scanState) {
     const state=engineData(prefs.timeframe,prefs);
@@ -5874,7 +5581,6 @@ function radarForUser(scanState, prefs) {
 
   return {
     ...scanState,
-    structure:combinedStructureForUser(prefs),
     monitored: monitoredAssets.length,
     regularMonitored: monitoredAssets.filter(a => !isOtcAsset(a)).length,
     otcMonitored: monitoredAssets.filter(a => isOtcAsset(a)).length,
@@ -6415,6 +6121,4 @@ app.listen(PORT, () => {
     scheduleReconnect();
   });
 });
-
-
 

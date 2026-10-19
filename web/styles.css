@@ -426,21 +426,3 @@ body.nexus-booting .access-gate{transition:none!important}
 /* Use the original .nav-item icon sizing, stroke and active/inactive colors in both modes. */
 #binaryBottomNav .nav-item>span{font-size:inherit!important;min-height:0!important;display:inline!important;line-height:normal!important}
 #binaryBottomNav .nav-item>b{font-size:8px!important;font-weight:700!important;line-height:1.1!important}
-
-/* Nexus Retracement — native radar design */
-#structurePanel{border:1px solid rgba(53,207,227,.17);background:linear-gradient(145deg,rgba(17,24,43,.97),rgba(8,28,37,.93));border-radius:28px}
-#structurePanel .auto-head{margin-bottom:10px}
-#structureStatus{color:#aabed1;font-size:14px;line-height:1.5;font-weight:500}
-.nexus-retrace-signal{border:1px solid rgba(39,210,211,.28);border-radius:18px;padding:16px;display:grid;gap:14px;background:linear-gradient(120deg,rgba(13,28,45,.96),rgba(13,36,44,.8));box-shadow:inset 3px 0 0 rgba(30,221,195,.85)}
-.nexus-retrace-signal-head,.nexus-retrace-data-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.nexus-retrace-asset{font-size:16px;font-weight:800;letter-spacing:.2px}
-.nexus-retrace-badge{border:1px solid rgba(38,219,211,.28);background:rgba(38,219,211,.1);color:#5ae5dd;padding:5px 11px;border-radius:999px;font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:.5px}
-.nexus-retrace-label{font-size:13px;opacity:.72}
-.nexus-retrace-value{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums}
-.nexus-retrace-history-title{display:block;font-size:12px;letter-spacing:2px;font-weight:800;color:#a6b7cf;margin-bottom:12px}
-.nexus-retrace-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:10px 0 16px}
-.nexus-retrace-stat{border:1px solid rgba(110,140,166,.25);border-radius:12px;padding:11px;font-size:12px;font-weight:750;background:rgba(13,24,40,.55)}
-.nexus-retrace-win{color:#35e5a9}.nexus-retrace-loss{color:#ff718c}.nexus-retrace-draw{color:#d4bfff}.nexus-retrace-not_reached{color:#f1c76b}
-.nexus-retrace-history-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 0;border-top:1px solid rgba(128,153,174,.17);font-size:12px}
-.nexus-retrace-empty{font-size:13px;color:#94a9bd;line-height:1.5}
-@media(min-width:600px){.nexus-retrace-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}

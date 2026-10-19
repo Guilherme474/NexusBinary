@@ -1,5 +1,7 @@
 (function(){
-  const CLOUD='https://nexusbinary.up.railway.app';
+  // Use a mesma origem do site/PWA. O server.cjs encaminha /web-api/* ao Cloud,
+  // evitando CORS/origem cruzada e mantendo a autenticação no mesmo domínio.
+  const CLOUD='';
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmt=t=>{const n=Number(t||0);return n?new Date(n).toLocaleDateString('pt-BR'):'—'};
   const parsePayload=v=>{if(v&&typeof v==='object')return v;if(typeof v==='string'){try{return JSON.parse(v)}catch(e){return null}}return null};
@@ -101,6 +103,7 @@
     if(busy||!panel||panel.hidden)return;
     if(!force&&Date.now()-lastLoad<30000)return;
     busy=true;
+    lastLoad=Date.now();
     const btn=panel.querySelector('.nexus-admin-refresh');
     if(btn)btn.disabled=true;
     summary.textContent='Atualizando acessos…';

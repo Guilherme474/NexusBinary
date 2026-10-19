@@ -106,12 +106,11 @@ const qsa=q=>[...document.querySelectorAll(q)];
 const pad=n=>String(n).padStart(2,'0');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
-function serverNow(){return Date.now()+serverClockOffset;}
-function syncServerClock(ts){
-  const n=Number(ts); if(!Number.isFinite(n))return;
-  const delta=n-Date.now();
-  serverClockOffset=Math.abs(delta-serverClockOffset)>1500?delta:(serverClockOffset*.7+delta*.3);
-  $('clockSkew').textContent=`${serverClockOffset>=0?'+':''}${Math.round(serverClockOffset)} ms`;
+// Relógio visual e contagens regressivas seguem diretamente o relógio do aparelho.
+function serverNow(){return Date.now();}
+function syncServerClock(){
+  serverClockOffset=0;
+  if($('clockSkew'))$('clockSkew').textContent='0 ms';
 }
 function timeNow(ts=Date.now()){
   const d=new Date(Number(ts));
@@ -530,15 +529,10 @@ const REMOVED_HISTORY_M5_OTC_1450=Date.parse('2026-09-16T14:50:00-03:00');
 const REMOVED_HISTORY_M1_REGULAR_CUTOFF=Date.parse('2026-09-16T12:06:59.999-03:00');
 const REMOVED_HISTORY_REGULAR_1800_START=Date.parse('2026-09-18T18:00:00-03:00');
 const REMOVED_HISTORY_REGULAR_1800_END=Date.parse('2026-09-18T23:59:59.999-03:00');
-const REMOVED_HISTORY_20260930_1742=Date.parse('2026-09-30T17:42:00-03:00');
-const REMOVED_HISTORY_20260930_1745=Date.parse('2026-09-30T17:45:00-03:00');
 function isRemovedHistoryRow(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
   const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
-
-  // Limpeza pontual 30/09: remove também cópias locais/cache dos sinais 17:42 e 17:45.
-  if(Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_20260930_1742/60000)||Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_20260930_1745/60000))return true;
 
   // Limpeza pontual: M5 OTC das 14:50.
   if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
@@ -685,21 +679,17 @@ function refreshStrategyLabels(){
   if($('activeStrategyRecovery'))$('activeStrategyRecovery').textContent=recoveryLabel(selectedRecovery);
 }
 function currentCloudStats(){
-  // O placar do Histórico deve ter exatamente a mesma fonte da lista visível.
-  // Nunca use statsByStrategy do snapshot aqui: esse agregado pode conter
-  // histórico legado que não pertence ao conjunto reconciliado exibido.
-  return cloudHistoryStats||null;
+  if(cloudHistoryStats)return cloudHistoryStats;
+  if(historySelectedDate&&cloudTodayKey&&historySelectedDate!==cloudTodayKey)return null;
+  if(cloudStatsScope?.timeframe!==selectedTimeframe||cloudStatsScope?.market!==marketMode()||cloudStatsScope?.date!==cloudTodayKey)return null;
+  try{return cloudStatsMatrix?.[selectedTimeframe]?.[selectedRecovery]?.[historyMarketFilter]||null}catch(e){return null}
 }
 function mergedRealHistory(){
   // Consolida primeiro por ID e depois por slot real de execução.
   // Isso remove duplicatas históricas deixadas pelo antigo perfil BOTH
   // (ex.: M1:OTC e M1:BOTH no mesmo horário) sem misturar Mercado com OTC.
   const byId=new Map();
-  // Quando a página do Cloud já foi carregada, ela é a fonte autoritativa.
-  // Não misture novamente o cache local do aparelho: ele pode guardar sinais
-  // antigos/removidos e era justamente o que inflava o placar.
-  const sourceRows=cloudHistoryPageLoadedOnce?cloudPagedHistory:[...cloudPagedHistory,...getRealHistory()];
-  for(const rawRow of sourceRows){
+  for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
     if(isRemovedHistoryRow(rawRow))continue;
     const id=String(rawRow?.id||'');
     if(!id)continue;
@@ -816,7 +806,7 @@ function renderHistory(){
   const settled=visible.filter(x=>finals.includes(String(x.result||'').toUpperCase()));
   const localWinDirect=settled.filter(x=>['WIN','WIN_DIRECT'].includes(String(x.result).toUpperCase())).length,localWinG1=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G1').length,localWinG2=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G2').length;
   const localWins=localWinDirect+localWinG1+localWinG2,localLosses=settled.filter(x=>String(x.result).toUpperCase()==='LOSS').length,localResolved=localWins+localLosses;
-  // O placar usa o agregado autoritativo do Cloud para o mesmo dia/timeframe/recuperação/filtro.\n  // A lista local continua apenas para renderização; ela pode conter páginas/cache e não deve definir o total oficial.\n  const serverStats=!demoMode?currentCloudStats():null;
+  const serverStats=!demoMode?currentCloudStats():null;
   const winDirect=serverStats?Number(serverStats.winDirect||0):localWinDirect,winG1=serverStats?Number(serverStats.winG1||0):localWinG1,winG2=serverStats?Number(serverStats.winG2||0):localWinG2;
   const wins=winDirect+winG1+winG2;
   const losses=serverStats?Number(serverStats.losses||0):localLosses;
@@ -1713,107 +1703,6 @@ function renderSelectedCloudTimeframe(){
   applyCloudLiveView(strictSnapshot,true);
 }
 
-let currentStructure=null;
-function renderStructureAlerts(payload){
-  if(payload!==undefined)currentStructure=payload;
-  const container=$('structureCards'),status=$('structureStatus');
-  if(!container||!status)return;
-  const p=currentStructure,t=serverNow();
-  if(!p||p.timeframe!==selectedTimeframe||p.marketMode!=='BOTH'||p.generatedAt>t+3000){
-    container.replaceChildren();
-    status.textContent='Sincronizando análise de regiões…';return;
-  }
-  // Keep published signals visible through their expiration even if transport pauses.
-  const alerts=(Array.isArray(p.alerts)?p.alerts:[]).filter(a=>
-    a.timeframe===selectedTimeframe&&
-    ['WATCH','TOUCHED'].includes(a.status));
-  if(!alerts.length&&t-p.generatedAt>12000){
-    container.replaceChildren();status.textContent='Atualizando cotações em tempo real…';return;
-  }
-  status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} de ${p.maxOpportunities||(p.timeframe==='M1'?2:3)} regiões monitoradas`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
-  const number=n=>{const v=Number(n);if(!Number.isFinite(v))return '—';return v.toLocaleString('pt-BR',{minimumFractionDigits:5,maximumFractionDigits:8});};
-  const time=n=>new Date(n).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  const historyBox=$('retracementHistory');
-  if(historyBox){
-    historyBox.replaceChildren();
-    const title=document.createElement('strong');title.className='nexus-retrace-history-title';title.textContent='DESEMPENHO · RETRAÇÃO';historyBox.appendChild(title);
-    const stats=p.retracementStats||{};
-    const totals=document.createElement('div');
-    totals.className='nexus-retrace-stats';
-    for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW']]){
-      const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+(Number(stats[key])||0);totals.appendChild(item);
-    }
-    historyBox.appendChild(totals);
-
-    const history=(Array.isArray(p.retracementHistory)?p.retracementHistory:[]).filter(r=>['WIN','LOSS','DRAW'].includes(r.status));
-    const visibleStats={WIN:0,LOSS:0,DRAW:0,NOT_REACHED:0};
-    for(const r of history)if(Object.prototype.hasOwnProperty.call(visibleStats,r.status))visibleStats[r.status]++;
-    totals.replaceChildren();
-    for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW']]){
-      const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+visibleStats[key];totals.appendChild(item);
-    }
-    if(!history.length){const empty=document.createElement('p');empty.className='nexus-retrace-empty';empty.textContent='Resultados aparecem após toque válido e fechamento confirmado.';historyBox.appendChild(empty);}
-    let previousDay='';
-    for(const r of history){
-      const day=new Date(r.expiryAt).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
-      if(day!==previousDay){
-        const heading=document.createElement('div');
-        heading.className='nexus-retrace-history-day';
-        heading.style.cssText='font-weight:700;margin:16px 0 8px;opacity:.85';
-        heading.textContent='DIA '+day;
-        historyBox.appendChild(heading);previousDay=day;
-      }
-      const item=document.createElement('article');item.className='nexus-retrace-history-card';
-      const header=document.createElement('div');header.className='nexus-retrace-history-card-head';
-      const asset=document.createElement('strong');asset.textContent=r.asset+' - '+r.timeframe;
-      const result=document.createElement('strong');result.className='nexus-retrace-result nexus-retrace-'+r.status.toLowerCase();
-      result.textContent=({WIN:'WIN',LOSS:'LOSS',DRAW:'DRAW',NOT_REACHED:'NÃO ATINGIDO'})[r.status]||r.status;
-      header.append(asset,result);
-      const meta=document.createElement('div');meta.className='nexus-retrace-history-card-meta';
-      const direction=document.createElement('span');direction.className='nexus-retrace-direction '+(r.direction==='CALL'?'call':'put');
-      direction.textContent=r.direction;
-      const price=document.createElement('span');price.textContent='Taxa '+number(r.price);
-      const expiry=document.createElement('span');expiry.textContent='Expiração '+time(r.expiryAt);
-      const touch=document.createElement('span');touch.textContent='Toque '+(Number.isFinite(r.touchedAt)?time(r.touchedAt):'Sem horário no registro legado');
-      const market=document.createElement('span');market.textContent=r.isOtc?'OTC':'Mercado';
-      meta.append(direction,price,touch,expiry,market);
-      if(r.touchType==='NEAR'){
-        const near=document.createElement('small');near.textContent='Toque por proximidade';meta.appendChild(near);
-      }
-      item.append(header,meta);historyBox.appendChild(item);
-    }
-  }
-  container.replaceChildren();
-
-  for(const a of alerts){
-    const card=document.createElement('article');
-    card.className='nexus-retrace-signal';
-    const header=document.createElement('div');
-    header.className='nexus-retrace-signal-head';
-    const asset=document.createElement('strong');asset.textContent=a.asset+' - '+a.timeframe;
-    asset.className='nexus-retrace-asset';
-    const badge=document.createElement('span');badge.textContent='Retração';
-    badge.className='nexus-retrace-badge';
-    header.append(asset,badge);card.appendChild(header);
-    const row=(label,value)=>{
-      const el=document.createElement('div');el.className='nexus-retrace-data-row';
-      const l=document.createElement('span');l.textContent=label;l.className='nexus-retrace-label';
-      const v=document.createElement('strong');v.textContent=value;v.className='nexus-retrace-value';
-      el.append(l,v);card.appendChild(el);
-    };
-    row('Direção',a.direction);
-    card.classList.add(a.direction==='CALL'?'nexus-retrace-call':'nexus-retrace-put');
-    row('Taxa de entrada',number(a.price));
-    row('Região',a.kind==='SUPPORT'?'Suporte':'Resistência');
-    row('Mercado',a.isOtc?'OTC':'Mercado');
-    row('Expiração',a.status==='TOUCHED'?time(a.expiryAt):(a.timeframe==='M5'?'15 min · fechamento da 3ª vela M5':'Fechamento da vela do toque'));
-    row('Status',a.status==='TOUCHED'?'TOQUE REGISTRADO · AGUARDANDO FECHAMENTO':'AGUARDANDO TOQUE');
-    row('Janela',a.timeframe==='M1'?'Até 30 segundos da vela':'Antes de 4 minutos da vela');
-    container.appendChild(card);
-  }
-}
-setInterval(()=>renderStructureAlerts(),1000);
-
 function applyCloudLiveView(s,strictTf=false){
   if(!s||s.nexus!=='online')return;
   if(!strictTf)cacheCloudTimeframes(s);
@@ -1824,8 +1713,7 @@ function applyCloudLiveView(s,strictTf=false){
   const selectedOperationRaw=strictTf
     ? ((s.operations&&Object.prototype.hasOwnProperty.call(s.operations,selectedTimeframe))?s.operations[selectedTimeframe]:null)
     : tfState.operation;
-  renderStructureAlerts(selectedRadarRaw?.structure||null);
-  const radar=cloudScan(selectedRadarRaw);
+  let radar=cloudScan(selectedRadarRaw);
   const rawOp=cloudOperation(selectedOperationRaw,radar);
   const opIsOtc=Boolean(rawOp?.isOtc)||String(rawOp?.asset||rawOp?.direct?.asset||'').toUpperCase().endsWith('-OTC');
   const currentMarketMode=marketMode();
@@ -1834,6 +1722,20 @@ function applyCloudLiveView(s,strictTf=false){
   // O recovery do sinal ativo é imutável desde o nascimento da operação.
   // Trocar Sem Gale/G1/G2 altera somente a próxima sequência.
   const op=opMarketAllowed?rawOp:null;
+  // A operação nasce do Radar no Cloud. Se ela já existe, o card principal
+  // nunca pode cair para "SEM OPORTUNIDADES" só porque o snapshot de radar
+  // chegou vazio/desatualizado. Reconstrói o estado visual a partir da própria
+  // operação ativa, sem usar o Histórico como fonte do Radar.
+  if(op && !radar){
+    const stage=op.status==='MG2'?op.g2:op.status==='MG1'?op.g1:op.direct;
+    if(stage){
+      radar=cloudScan({
+        timeframe:String(stage.timeframe||op.timeframe||selectedTimeframe).toUpperCase(),
+        opportunities:[stage],
+        best:stage
+      });
+    }
+  }
   nexusOperation=op;
   if(op){
     localStorage.setItem(OPERATION_KEY,JSON.stringify(op));
@@ -1895,7 +1797,7 @@ function paintEngineStatuses(status){
     const el=$('engineStatus'+tf);if(!el)continue;
     const s=status?.[tf]||{};
     const state=String(s.state||'OFFLINE').toUpperCase();
-    el.textContent=`${tf} ${state==='SCANNING'||state==='DIRECT'||state==='MG1'||state==='MG2'||state==='WAIT_G1'||state==='WAIT_G2'?'ATIVO':state==='RECOVERING'?'RECUPERANDO':'OFF'}`;
+    el.textContent=`${tf} ${state==='RECOVERING'?'RECUPERANDO':s.active===true?'ATIVO':'OFF'}`;
     el.classList.remove('active','recovering','offline');
     el.classList.add(state==='RECOVERING'?'recovering':s.active?'active':'offline');
   }
@@ -1908,7 +1810,7 @@ function applyCloudSnapshot(s){
   lastCloudRawSnapshot=s;
   cloudSnapshotReceived=true;
   cloudLastSnapshotAt=Date.now();
-  syncServerClock(Number(s.time)||Date.now());
+  syncServerClock(Number(s.sync?.serverTime||s.time)||Date.now(),Number(s.__requestStartedAt||0),Date.now());
   cloudSetOnline(true,Boolean(s.connected));
   cacheCloudTimeframes(s);
   paintEngineStatuses(s.engineStatus);
@@ -1980,7 +1882,6 @@ function applyCloudSnapshot(s){
 }
 
 function paintCloudSyncIssue(message='NEXUS Cloud online • sincronizando dados'){
-  renderStructureAlerts(null);
   // O transporte do Cloud está vivo, mas sem snapshot recente não exibimos
   // um sinal antigo como se ainda estivesse em andamento.
   activeSignal=null;
@@ -2072,7 +1973,7 @@ window.NexusCloud={
       cloudHistoryHasMore=Boolean(payload?.hasMore);
       if(payload?.todayKey)cloudTodayKey=String(payload.todayKey);
       if(Array.isArray(payload?.availableDays))cloudHistoryDays=payload.availableDays.map(String);
-      // A resposta de /history já vem filtrada pelo mesmo dia/timeframe/recuperação/mercado da lista.\n      // Use exatamente o stats dessa resposta no placar; não reutilize statsByStrategy do snapshot,\n      // que é global e pode conter registros fora da página/visão exibida.\n      if(payload?.date&&String(payload.date)===String(historySelectedDate))cloudHistoryStats=payload?.stats?{...payload.stats}:null;
+      if(payload?.date&&String(payload.date)===String(historySelectedDate))cloudHistoryStats={...(payload.stats||{}),total:Number(payload?.stats?.total??cloudHistoryPageTotal)};
       syncHistoryDateUi();
       saveHistoryViewCache();
       const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
@@ -2137,21 +2038,20 @@ function nexusForegroundRefresh(){
     if(window.NexusAndroid&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
     if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
   }catch(e){}
-  // O histórico é paginado separadamente do snapshot. Ao voltar do segundo
-  // plano, recarrega a página atual para refletir WIN/LOSS já resolvido no Cloud.
-  setTimeout(()=>{
-    try{
-      cloudHistoryStats=null;
-      if(typeof resetHistoryPaging==='function')resetHistoryPaging();
-      if(typeof requestMoreHistory==='function')requestMoreHistory();
-      if(typeof renderHistory==='function')renderHistory();
-    }catch(e){}
-  },180);
-  setTimeout(()=>{
-    try{if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();}catch(e){}
-  },550);
+  // Snapshot e histórico são atualizados já no primeiro frame de retorno.
+  // Nada de aguardar 180/550 ms para repintar estado, resultado ou placar.
+  try{
+    cloudHistoryStats=null;
+    if(typeof resetHistoryPaging==='function')resetHistoryPaging();
+    if(typeof requestMoreHistory==='function')requestMoreHistory();
+    if(typeof renderHistory==='function')renderHistory();
+  }catch(e){}
 }
 window.NexusAppResume=nexusForegroundRefresh;
+
+// Radar recebe os snapshots normais da ponte Cloud. Não força requestCloudSync
+// em loop: essa chamada também percorre a ponte/autorização e pode reabrir
+// "Verificando acesso..." durante uma sessão válida.
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)nexusForegroundRefresh();});
 window.addEventListener('focus',nexusForegroundRefresh);
@@ -2608,6 +2508,4 @@ function accessInit(){
   accessInitFirebase();
 }
 accessInit();
-
-
 

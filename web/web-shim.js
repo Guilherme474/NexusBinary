@@ -1,8 +1,12 @@
 // Browser bridge for the original NEXUS APK interface.
 (function(){
   if(window.NexusAndroid)return;
+  // This script loads before app.js, so Firebase must exist before auth().
+  if(window.firebase?.apps&&!firebase.apps.length&&window.NEXUS_FIREBASE_CONFIG){
+    firebase.initializeApp(window.NEXUS_FIREBASE_CONFIG);
+  }
   const CLOUD=location.origin;
-  const WEB_VERSION='6.9.9';
+  const WEB_VERSION='6.9.14';
   let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
   let historySequence=0,historyController=null,configPromise=null,pendingConfig=null;
   let lastRescanAt=0,rescanBusy=false;
@@ -70,8 +74,16 @@
   async function poll(){
     if(!running||polling)return;polling=true;
     try{
-      const raw=await request('/web-api/snapshot?t='+Date.now());
-      const p=releaseStaleLiveOperation(raw);void maybeRescan(p);failures=0;lastGoodSnapshot=p;try{localStorage.setItem('nexusLastCloudSnapshotV1',JSON.stringify({savedAt:Date.now(),snapshot:p}))}catch(e){};
+      const requestStartedAt=Date.now();
+      const requestedMode=marketMode,requestedTf=timeframe,requestedUser=window.firebase?.auth?.().currentUser?.uid;
+      const raw=await request('/web-api/snapshot?t='+requestStartedAt);
+      if(!running||requestedUser!==window.firebase?.auth?.().currentUser?.uid||requestedMode!==marketMode||requestedTf!==timeframe)return;
+      if(raw?.config?.marketMode!==marketMode)return;
+      if(raw&&typeof raw==='object')raw.__requestStartedAt=requestStartedAt;
+      // Abrir/navegar no site deve ser somente leitura. O Cloud já mantém os
+      // engines M1/M5 vivos em background; um navegador não pode disparar scan
+      // nem alterar a sequência operacional apenas por estar aberto.
+      const p=releaseStaleLiveOperation(raw);failures=0;lastGoodSnapshot=p;try{localStorage.setItem('nexusLastCloudSnapshotV1',JSON.stringify({uid:requestedUser,savedAt:Date.now(),snapshot:p}))}catch(e){};
       window.NexusCloud?.onStatus?.({online:true,iq:!!p.connected,snapshotReady:true,http:200,message:'NEXUS Cloud sincronizado'});
       window.NexusCloud?.onSnapshot?.(p);
     }catch(e){
@@ -84,7 +96,14 @@
       failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'});
     }finally{polling=false}
   }
-  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.snapshot&&Date.now()-Number(cached.savedAt||0)<6*60*60*1000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,500)}
+  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,1000)}
+  // Timers are throttled/suspended by Android while the PWA is in background.
+  // Force an immediate fresh snapshot when the user returns instead of waiting
+  // for the old 500 ms interval to wake up on the browser's schedule.
+  function refreshOnResume(){if(!running)return;void poll();}
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshOnResume();});
+  window.addEventListener('pageshow',refreshOnResume);
+  window.addEventListener('focus',refreshOnResume);
   function pause(){running=false;if(timer){clearInterval(timer);timer=null}}
   function syncConfig(){
     pendingConfig={marketMode,timeframe,recovery,notifications};
@@ -92,10 +111,10 @@
     configPromise=(async()=>{
       while(pendingConfig){
         const config=pendingConfig;pendingConfig=null;
-        try{await request('/web-api/config','POST',config);}catch(e){}
+        try{await request('/web-api/config','POST',config);}catch(e){pendingConfig=pendingConfig||config;setTimeout(()=>{if(pendingConfig)void syncConfig()},5000);break;}
       }
       void poll();
-    })().finally(()=>{configPromise=null;if(pendingConfig)return syncConfig();});
+    })().finally(()=>{configPromise=null;});
     return configPromise;
   }
 
@@ -282,4 +301,31 @@
   document.documentElement.dataset.nexusWebVersion=WEB_VERSION;
   console.info('NEXUS Web v'+WEB_VERSION);
   if('serviceWorker'in navigator){navigator.serviceWorker.register('/sw.js?v='+WEB_VERSION,{updateViaCache:'none'}).then(reg=>{reg.update().catch(()=>{});setInterval(()=>reg.update().catch(()=>{}),60000)}).catch(()=>{});navigator.serviceWorker.addEventListener('controllerchange',()=>{if(sessionStorage.getItem('nexusSwReloaded')==='1')return;sessionStorage.setItem('nexusSwReloaded','1');location.reload()})}
+})();
+
+// Auth bridge is independent of the native snapshot adapter above.
+(function(){
+  const BOT_ORIGIN='https://nexus-bot-production-6b40.up.railway.app';
+  if(location.origin!=='https://nexusbinary.up.railway.app')return;
+  const pending=new Set();
+  window.addEventListener('message',async function(event){
+    const frame=document.getElementById('nexusBotFrame'),data=event.data;
+    if(event.origin!==BOT_ORIGIN||!frame||event.source!==frame.contentWindow)return;
+    if(data?.type!=='NEXUS_BOT_AUTH_REQUEST'||typeof data.requestId!=='string'||!/^[a-zA-Z0-9-]{16,80}$/.test(data.requestId))return;
+    if(pending.has(data.requestId))return;
+    pending.add(data.requestId);
+    const reply=payload=>event.source.postMessage({type:'NEXUS_BOT_AUTH_RESPONSE',requestId:data.requestId,...payload},BOT_ORIGIN);
+    try{
+      const user=window.firebase?.auth?.().currentUser;
+      if(!user||typeof nexusCloudSessionAuthorized!=='function'||!nexusCloudSessionAuthorized())throw new Error('login_required');
+      const token=await user.getIdToken();
+      if(window.firebase?.auth?.().currentUser!==user||!nexusCloudSessionAuthorized()||document.getElementById('nexusBotFrame')?.contentWindow!==event.source)throw new Error('account_changed');
+      if(data.cloudSession===true){
+        const refreshToken=user.refreshToken;
+        if(typeof refreshToken!=="string"||refreshToken.length<20)throw new Error("cloud_session_missing");
+        reply({uid:user.uid,token,refreshToken});
+      }else reply({uid:user.uid,token});
+    }catch(_){reply({error:'login_required'});}
+    finally{pending.delete(data.requestId);}
+  });
 })();
