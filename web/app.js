@@ -308,7 +308,7 @@ function otcEnabled(){return marketMode()==='OTC';}
 function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
   const mode=marketMode();
-  qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',!retracementMode()&&b.dataset.marketMode===mode));
+  qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.marketMode===mode));
 }
 function marketThresholds(o,scoreMin=MIN_SCORE_REAL,edgeMin=MIN_EDGE_REAL){return o?.isOtc?{score:Math.max(scoreMin,MIN_SCORE_OTC),edge:Math.max(edgeMin,MIN_EDGE_OTC)}:{score:scoreMin,edge:edgeMin};}
 function marketOpportunityEligible(o,scoreMin=MIN_SCORE_REAL,edgeMin=MIN_EDGE_REAL){
@@ -1703,129 +1703,6 @@ function renderSelectedCloudTimeframe(){
   applyCloudLiveView(strictSnapshot,true);
 }
 
-function retracementMode(){return localStorage.getItem('nexusRadarMode')==='RETRACEMENT';}
-function paintRetracementMode(){
- const active=retracementMode();document.body.classList.toggle('nexus-retracement-mode',active);
- qsa('[data-nexus-radar-mode]').forEach(b=>b.classList.toggle('selected',active));
- qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',!active&&b.dataset.marketMode===marketMode()));
- qsa('[data-recovery]').forEach(b=>{if(active){b.classList.toggle('selected',b.dataset.recovery==='NONE');b.disabled=b.dataset.recovery!=='NONE';}else{b.disabled=false;b.classList.toggle('selected',b.dataset.recovery===selectedRecovery);}});
- const panel=$('retracementHistoryPanel');if(panel)panel.hidden=!active;
- const subtitle=$('scannerSubtitle');if(subtitle){if(active){if(!subtitle.dataset.normalText)subtitle.dataset.normalText=subtitle.textContent;subtitle.textContent='REGIÕES · RETRAÇÃO · '+selectedTimeframe;}else if(subtitle.dataset.normalText){subtitle.textContent=subtitle.dataset.normalText;delete subtitle.dataset.normalText;}}
- for(const selector of ['#historyList','.history-load-wrap','#history .history-summary','#historyMarketFilter','#history .history-strategy-bar']){
-  const el=document.querySelector(selector);if(el)el.classList.toggle('nexus-retracement-hide',active);
- }
-}
-qsa('[data-nexus-radar-mode]').forEach(b=>b.onclick=()=>{localStorage.setItem('nexusRadarMode','RETRACEMENT');paintRetracementMode();renderStructureAlerts();});
-document.addEventListener('click',e=>{if(e.target.closest('[data-market-mode]')){localStorage.setItem('nexusRadarMode','NORMAL');setTimeout(paintRetracementMode,0);}});
-paintRetracementMode();
-const RETRACEMENT_SHOWN_KEY='nexusRetracementShownV2';
-function retracementShownIds(){try{return JSON.parse(localStorage.getItem(RETRACEMENT_SHOWN_KEY)||'[]')}catch(_){return []}}
-function rememberRetracementShown(alerts,tf,mode){
- if(!retracementMode()||!alerts.length)return;
- const ids=new Set(retracementShownIds());
- for(const a of alerts){if(a.asset&&a.id)ids.add(tf+':'+mode+':'+a.asset+':'+a.id);}
- localStorage.setItem(RETRACEMENT_SHOWN_KEY,JSON.stringify([...ids].slice(-300)));
-}
-let currentStructure=null;
-function renderStructureAlerts(payload){
-  if(payload!==undefined)currentStructure=payload;
-  const container=$('structureCards'),status=$('structureStatus');
-  if(!container||!status)return;
-  const p=currentStructure,t=serverNow();
-  if(!p||p.timeframe!==selectedTimeframe||p.marketMode!=='BOTH'||p.generatedAt>t+3000){
-    container.replaceChildren();
-    status.textContent='Sincronizando análise de regiões…';return;
-  }
-  // Keep published signals visible through their expiration even if transport pauses.
-  const alerts=(Array.isArray(p.alerts)?p.alerts:[]).filter(a=>
-    a.timeframe===selectedTimeframe&&
-    ['WATCH','TOUCHED'].includes(a.status));
-  if(!alerts.length&&t-p.generatedAt>12000){
-    container.replaceChildren();status.textContent='Atualizando cotações em tempo real…';return;
-  }
-  status.textContent=alerts.length?`${p.timeframe} · ${alerts.length} em observação`:`${p.timeframe} · Analisando regiões de suporte e resistência`;
-  const number=n=>{const v=Number(n);if(!Number.isFinite(v))return '—';return v.toLocaleString('pt-BR',{minimumFractionDigits:5,maximumFractionDigits:8});};
-  const time=n=>new Date(n).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  const historyBox=$('retracementHistory');
-  if(historyBox){
-    historyBox.replaceChildren();
-    const title=document.createElement('strong');title.className='nexus-retrace-history-title';title.textContent='DESEMPENHO · RETRAÇÃO';historyBox.appendChild(title);
-    const stats=p.retracementStats||{};
-    const totals=document.createElement('div');
-    totals.className='nexus-retrace-stats';
-    for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW']]){
-      const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+(Number(stats[key])||0);totals.appendChild(item);
-    }
-    historyBox.appendChild(totals);
-
-    const history=(Array.isArray(p.retracementHistory)?p.retracementHistory:[]).filter(r=>['WIN','LOSS','DRAW'].includes(r.status));
-    const visibleStats={WIN:0,LOSS:0,DRAW:0,NOT_REACHED:0};
-    for(const r of history)if(Object.prototype.hasOwnProperty.call(visibleStats,r.status))visibleStats[r.status]++;
-    totals.replaceChildren();
-    for(const [key,label] of [['WIN','WIN'],['LOSS','LOSS'],['DRAW','DRAW']]){
-      const item=document.createElement('span');item.className='nexus-retrace-stat nexus-retrace-'+key.toLowerCase();item.textContent=label+'  '+visibleStats[key];totals.appendChild(item);
-    }
-    if(!history.length){const empty=document.createElement('p');empty.className='nexus-retrace-empty';empty.textContent='Resultados aparecem após toque válido e fechamento confirmado.';historyBox.appendChild(empty);}
-    let previousDay='';
-    for(const r of history){
-      const day=new Date(r.expiryAt).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
-      if(day!==previousDay){
-        const heading=document.createElement('div');
-        heading.className='nexus-retrace-history-day';
-        heading.style.cssText='font-weight:700;margin:16px 0 8px;opacity:.85';
-        heading.textContent='DIA '+day;
-        historyBox.appendChild(heading);previousDay=day;
-      }
-      const item=document.createElement('article');item.className='nexus-retrace-history-card';
-      const header=document.createElement('div');header.className='nexus-retrace-history-card-head';
-      const asset=document.createElement('strong');asset.textContent=r.asset+' - '+r.timeframe;
-      const result=document.createElement('strong');result.className='nexus-retrace-result nexus-retrace-'+r.status.toLowerCase();
-      result.textContent=({WIN:'WIN',LOSS:'LOSS',DRAW:'DRAW',NOT_REACHED:'NÃO ATINGIDO'})[r.status]||r.status;
-      header.append(asset,result);
-      const meta=document.createElement('div');meta.className='nexus-retrace-history-card-meta';
-      const direction=document.createElement('span');direction.className='nexus-retrace-direction '+(r.direction==='CALL'?'call':'put');
-      direction.textContent=r.direction;
-      const price=document.createElement('span');price.textContent='Taxa '+number(r.price);
-      const expiry=document.createElement('span');expiry.textContent='Expiração '+time(r.expiryAt);
-      const touch=document.createElement('span');touch.textContent='Toque '+(Number.isFinite(r.touchedAt)?time(r.touchedAt):'Sem horário no registro legado');
-      const market=document.createElement('span');market.textContent=r.isOtc?'OTC':'Mercado';
-      meta.append(direction,price,touch,expiry,market);
-      if(r.touchType==='NEAR'){
-        const near=document.createElement('small');near.textContent='Toque por proximidade';meta.appendChild(near);
-      }
-      item.append(header,meta);historyBox.appendChild(item);
-    }
-  }
-  container.replaceChildren();
-
-  for(const a of alerts){
-    const card=document.createElement('article');
-    card.className='nexus-retrace-signal';
-    const header=document.createElement('div');
-    header.className='nexus-retrace-signal-head';
-    const asset=document.createElement('strong');asset.textContent=a.asset+' - '+a.timeframe;
-    asset.className='nexus-retrace-asset';
-    const badge=document.createElement('span');badge.textContent=a.direction;
-    badge.className='nexus-retrace-direction '+(a.direction==='CALL'?'call':'put');
-    header.append(asset,badge);card.appendChild(header);
-    const row=(label,value)=>{
-      const el=document.createElement('div');el.className='nexus-retrace-data-row';
-      const l=document.createElement('span');l.textContent=label;l.className='nexus-retrace-label';
-      const v=document.createElement('strong');v.textContent=value;v.className='nexus-retrace-value';
-      el.append(l,v);card.appendChild(el);
-    };
-    card.classList.add(a.direction==='CALL'?'nexus-retrace-call':'nexus-retrace-put');
-    row('Taxa de entrada',number(a.price));
-    if(a.status==='TOUCHED')row('Expiração',time(a.expiryAt));
-    else row('Expiração',a.timeframe==='M5'?'10 min após o toque':'3 min após o toque');
-    const state=document.createElement('span');state.className='nexus-retrace-status';
-    state.textContent=a.status==='TOUCHED'?'TOCOU NA TAXA':'AGUARDANDO TOQUE';
-    card.appendChild(state);
-    container.appendChild(card);
-  }
-}
-setInterval(()=>renderStructureAlerts(),1000);
-
 function applyCloudLiveView(s,strictTf=false){
   if(!s||s.nexus!=='online')return;
   if(!strictTf)cacheCloudTimeframes(s);
@@ -1836,7 +1713,6 @@ function applyCloudLiveView(s,strictTf=false){
   const selectedOperationRaw=strictTf
     ? ((s.operations&&Object.prototype.hasOwnProperty.call(s.operations,selectedTimeframe))?s.operations[selectedTimeframe]:null)
     : tfState.operation;
-  renderStructureAlerts(selectedRadarRaw?.structure||null);
   let radar=cloudScan(selectedRadarRaw);
   const rawOp=cloudOperation(selectedOperationRaw,radar);
   const opIsOtc=Boolean(rawOp?.isOtc)||String(rawOp?.asset||rawOp?.direct?.asset||'').toUpperCase().endsWith('-OTC');
@@ -1968,8 +1844,7 @@ function applyCloudSnapshot(s){
     }
     paintMarketMode();
     qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===selectedTimeframe));
-    qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===(retracementMode()?'NONE':selectedRecovery)));
-    paintRetracementMode();
+    qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===selectedRecovery));
     refreshStrategyLabels();
   }
 
@@ -2007,7 +1882,6 @@ function applyCloudSnapshot(s){
 }
 
 function paintCloudSyncIssue(message='NEXUS Cloud online • sincronizando dados'){
-  renderStructureAlerts(null);
   // O transporte do Cloud está vivo, mas sem snapshot recente não exibimos
   // um sinal antigo como se ainda estivesse em andamento.
   activeSignal=null;
@@ -2634,7 +2508,4 @@ function accessInit(){
   accessInitFirebase();
 }
 accessInit();
-
-
-
 

@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <meta name="apple-mobile-web-app-title" content="NEXUS">
 
-<link href="styles.css?v=20261016-retracement-exclusive-v17" rel="stylesheet"/>
+<link href="styles.css?v=20260924.nav-icons-original" rel="stylesheet"/>
 <script id="nexus-theme-init">
 (function(){var theme='dark';try{if(localStorage.getItem('nexus.ui.theme')==='light')theme='light';}catch(e){}document.documentElement.dataset.theme=theme;document.querySelector('meta[name="theme-color"]').content=theme==='light'?'#f0f2f5':'#05070d';})();
 </script>
@@ -145,7 +145,6 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 .theme-picker button:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 
 </style>
-<style id="nexus-light-embed-fix">html[data-theme="light"] :is(#nexusBot,.nexus-bot-shell,.nexus-bot-frame){background:var(--bg)!important}</style>
 </head>
 <body class="nexus-booting access-locked">
 <div class="ambient ambient-a"></div>
@@ -452,12 +451,6 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </div>
 <div class="scanner-grid" id="scannerGrid"></div>
 </section>
-<section class="auto-scanner glass" id="structurePanel" style="margin-top:14px;padding:18px">
-<div class="auto-head"><div><span class="kicker">REGIÕES · RETRAÇÃO</span><p id="structureStatus">Analisando regiões de suporte e resistência</p></div></div>
-
-<div id="structureCards" style="display:grid;gap:12px"></div>
-
-</section>
 <div hidden="" id="assetRow"></div>
 <button hidden="" id="scanBtn"></button>
 </section>
@@ -493,11 +486,6 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div id="histWinG2Card"><b id="histWinG2">0</b></div>
 <b id="histLoss">0</b>
 </div>
-<section id="retracementHistoryPanel" class="glass nexus-retrace-history-panel">
-<div class="section-heading"><div><p class="mini-title">REGIÕES · RETRAÇÃO</p><h2>Histórico de retração</h2></div></div>
-<p class="nexus-retrace-history-subtitle">Resultados dos sinais por região · sem Martingale</p>
-<div id="retracementHistory"></div>
-</section>
 <div class="history-list" id="historyList"></div>
 <div class="history-load-wrap"><button class="ghost-btn" id="loadMoreHistory" type="button">Carregar mais</button><span id="historyLoadMeta"></span></div>
 </section>
@@ -517,7 +505,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </section>
 <section class="view nexus-bot-view" id="nexusBot">
 <div class="nexus-bot-shell">
-<iframe id="nexusBotFrame" class="nexus-bot-frame" src="https://nexus-bot-production-6b40.up.railway.app/?v=20261007.theme-sync1" title="NEXUS BOT" loading="eager" allow="clipboard-read; clipboard-write"></iframe>
+<iframe id="nexusBotFrame" class="nexus-bot-frame" src="https://nexus-bot-production-6b40.up.railway.app/?v=20261005.bot-auth2" title="NEXUS BOT" loading="eager" allow="clipboard-read; clipboard-write"></iframe>
 </div>
 </section>
 <section class="view" id="settings">
@@ -531,7 +519,6 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="segmented market-mode" id="marketModePicker">
 <button class="selected" data-market-mode="REGULAR" type="button">Mercado</button>
 <button data-market-mode="OTC" type="button">OTC</button>
-<button data-nexus-radar-mode="RETRACEMENT" type="button">Retração</button>
 </div>
 </div>
 <div class="strategy-picker">
@@ -595,22 +582,16 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <script src="firebase-config.js"></script>
 <script src="web-shim.js?v=20261005.bot-auth1"></script>
 <script src="history-backfill.js?v=20260925.refresh"></script>
-<script src="app.js?v=20261016-retracement-labels-v19"></script>
+<script src="app.js?v=20260930.clock-sync1"></script>
 <script src="admin-accounts.js?v=6763"></script>
 <script id="nexus-theme-controls">
 (function(){
   var buttons=document.querySelectorAll('[data-nexus-theme]');
-  var botFrame=document.getElementById('nexusBotFrame');
-  var botOrigin=botFrame?new URL(botFrame.src,window.location.href).origin:null;
-  function syncBot(){if(botFrame&&botFrame.contentWindow)botFrame.contentWindow.postMessage({type:'NEXUS_THEME',theme:document.documentElement.dataset.theme},botOrigin);}
-  if(botFrame)botFrame.addEventListener('load',syncBot);
-  window.addEventListener('message',function(e){if(botFrame&&e.source===botFrame.contentWindow&&e.origin===botOrigin&&e.data&&e.data.type==='NEXUS_THEME_READY')syncBot();});
   function apply(theme){
     theme=theme==='light'?'light':'dark';
     document.documentElement.dataset.theme=theme;
     document.querySelector('meta[name="theme-color"]').content=theme==='light'?'#f0f2f5':'#05070d';
     buttons.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.nexusTheme===theme));});
-    syncBot();
   }
   buttons.forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.nexusTheme);try{localStorage.setItem('nexus.ui.theme',b.dataset.nexusTheme);}catch(e){}});});
   window.addEventListener('storage',function(e){if(e.key==='nexus.ui.theme')apply(e.newValue);});
@@ -619,9 +600,6 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </script>
 </body>
 </html>
-
-
-
 
 
 
