@@ -1306,6 +1306,10 @@ async function commercialAccessStatus(user){
     };
   }
 }
+async function adminDevicePolicy(user){
+  const access=await commercialAccessStatus(user);
+  return {exemptDeviceLimit:access?.allowed===true && access?.type==='ADMIN' && !access?.degraded};
+}
 async function requireCommercialAccess(req,res,next){
   const user=await requireFirebaseUser(req,res);if(!user)return;
   const access=await commercialAccessStatus(user);
@@ -5866,7 +5870,8 @@ async function webAccountBind(req,res){
     return res.status(409).json({ok:false,error:"secondary_account_not_allowed"});
   }
   const otherDevices=Object.values(accountBindings).filter(x=>x?.uid===user.uid&&String(x?.deviceFingerprint||"")!==fp);
-  if(!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT){
+  const policy=await adminDevicePolicy(user);
+  if(!policy.exemptDeviceLimit&&!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT){
     securityLog("account_device_limit",req,{count:otherDevices.length,max:MAX_DEVICES_PER_ACCOUNT});
     return res.status(409).json({ok:false,error:"account_device_limit_reached",maxDevices:MAX_DEVICES_PER_ACCOUNT});
   }
@@ -5995,7 +6000,7 @@ try {
   if(fs.existsSync(ACCOUNT_LEDGER_FILE))accountBindings=JSON.parse(fs.readFileSync(ACCOUNT_LEDGER_FILE,"utf8"));
 } catch(e){console.error("NEXUS ACCOUNT BIND load:",e.message);}
 
-function persistAccountDeviceBinding(uidValue,deviceIdValue,publicKeyValue){
+function persistAccountDeviceBinding(uidValue,deviceIdValue,publicKeyValue,policy={}){
   const uid=String(uidValue||"").trim();
   const deviceId=String(deviceIdValue||"").trim();
   const publicKey=cleanB64(publicKeyValue);
@@ -6003,7 +6008,7 @@ function persistAccountDeviceBinding(uidValue,deviceIdValue,publicKeyValue){
   const fp=deviceHash(deviceId),existing=accountBindings[fp];
   if(existing?.uid&&existing.uid!==uid)throw deviceProofError("secondary_account_not_allowed",409);
   const otherDevices=Object.values(accountBindings).filter(x=>x?.uid===uid&&String(x?.deviceFingerprint||"")!==fp);
-  if(!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT)throw deviceProofError("account_device_limit_reached",409,{maxDevices:MAX_DEVICES_PER_ACCOUNT});
+  if(!policy.exemptDeviceLimit&&!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT)throw deviceProofError("account_device_limit_reached",409,{maxDevices:MAX_DEVICES_PER_ACCOUNT});
   const rec={uid,deviceFingerprint:fp,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
     firstBoundAt:Number(existing?.firstBoundAt||now()),lastSeenAt:now()};
   const next={...accountBindings,[fp]:rec},tmp=ACCOUNT_LEDGER_FILE+".tmp";
@@ -6014,7 +6019,7 @@ function persistAccountDeviceBinding(uidValue,deviceIdValue,publicKeyValue){
 app.post("/api/account/device/bind",async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   try{
-    const rec=persistAccountDeviceBinding(user.uid,req.body?.deviceId,req.body?.publicKey);
+    const rec=persistAccountDeviceBinding(user.uid,req.body?.deviceId,req.body?.publicKey,await adminDevicePolicy(user));
     res.set("Cache-Control","no-store").json({ok:true,deviceFingerprint:rec.deviceFingerprint});
   }catch(err){
     const status=Math.max(400,Math.min(500,Number(err?.status)||500));
@@ -6111,15 +6116,15 @@ app.use("/mobile-api",apiAuth);
 app.post("/mobile-api/device-proof/challenge",rateLimit("mobile_proof_challenge",12,600000),async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   try{
-    const result=deviceProofAuthority.createChallenge(user.uid,req.body?.deviceId,req.body?.publicKey);
+    const result=deviceProofAuthority.createChallenge(user.uid,req.body?.deviceId,req.body?.publicKey,await adminDevicePolicy(user));
     res.set("Cache-Control","no-store").json(result);
   }catch(err){return sendMobileProofError(req,res,err);}
 });
 app.post("/mobile-api/device-proof/activate",rateLimit("mobile_proof_activate",12,600000),async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   try{
-    const result=deviceProofAuthority.activate(user.uid,req.body?.deviceId,req.body?.publicKey,req.body?.challenge,req.body?.signature);
-    const rec=persistAccountDeviceBinding(user.uid,req.body?.deviceId,req.body?.publicKey);
+    const result=deviceProofAuthority.activate(user.uid,req.body?.deviceId,req.body?.publicKey,req.body?.challenge,req.body?.signature,await adminDevicePolicy(user));
+    const rec=persistAccountDeviceBinding(user.uid,req.body?.deviceId,req.body?.publicKey,await adminDevicePolicy(user));
     if(rec.deviceFingerprint!==result.deviceFingerprint)throw deviceProofError("device_fingerprint_mismatch",500);
     res.set("Cache-Control","no-store").json(result);
   }catch(err){return sendMobileProofError(req,res,err);}

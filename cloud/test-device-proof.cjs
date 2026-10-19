@@ -82,3 +82,16 @@ assert.notStrictEqual(activated2.keyId, activated.keyId);
 
 console.log("device-proof tests passed");
 
+
+const limitDir=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-admin-limit-'));
+try {
+ const a=new DeviceProofAuthority({dataDir:limitDir,salt:'limit-test',maxDevices:1});
+ const enroll=(id,policy={})=>{const c=a.createChallenge(uid,id,publicKey,policy);return a.activate(uid,id,publicKey,c.challenge,sign(pair.privateKey,c.challenge),policy);};
+ enroll('normal-device-0001');
+ assert.throws(()=>enroll('normal-device-0002'),e=>e.code==='account_device_limit_reached');
+ assert.equal(enroll('admin-device-0002',{exemptDeviceLimit:true}).ok,true);
+ const c=a.createChallenge(uid,'admin-device-0003',publicKey,{exemptDeviceLimit:true});
+ assert.throws(()=>a.activate(uid,'admin-device-0003',publicKey,c.challenge,sign(pair.privateKey,c.challenge)),e=>e.code==='account_device_limit_reached');
+ assert.throws(()=>a.createChallenge('another-uid','admin-device-0002',publicKey,{exemptDeviceLimit:true}),e=>e.code==='secondary_account_not_allowed');
+ console.log('PASS: admin exemption, ordinary user limit, activation recheck and ownership');
+}finally{fs.rmSync(limitDir,{recursive:true,force:true});}

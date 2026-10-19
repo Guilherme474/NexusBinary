@@ -234,7 +234,7 @@ class DeviceProofAuthority {
     return out;
   }
 
-  createChallenge(uidValue, deviceId, publicKeyB64) {
+  createChallenge(uidValue, deviceId, publicKeyB64, policy = {}) {
     const uid = String(uidValue || "").trim();
     if (!uid) throw proofError("invalid_user", 401);
     const publicKey = cleanB64(publicKeyB64);
@@ -243,7 +243,7 @@ class DeviceProofAuthority {
     this._assertOwnership(uid, fingerprint, publicKey, keyId);
 
     const known = this._knownFingerprintsForUid(uid);
-    if (!known.has(fingerprint) && known.size >= this.maxDevices) {
+    if (policy.exemptDeviceLimit !== true && !known.has(fingerprint) && known.size >= this.maxDevices) {
       throw proofError("account_device_limit_reached", 409, { maxDevices: this.maxDevices });
     }
 
@@ -266,7 +266,7 @@ class DeviceProofAuthority {
     };
   }
 
-  activate(uidValue, deviceId, publicKeyB64, challengeValue, signatureB64) {
+  activate(uidValue, deviceId, publicKeyB64, challengeValue, signatureB64, policy = {}) {
     const uid = String(uidValue || "").trim();
     if (!uid) throw proofError("invalid_user", 401);
     const publicKey = cleanB64(publicKeyB64);
@@ -287,7 +287,7 @@ class DeviceProofAuthority {
 
     this._assertOwnership(uid, fingerprint, publicKey, keyId);
     const known = this._knownFingerprintsForUid(uid);
-    if (!known.has(fingerprint) && known.size >= this.maxDevices) {
+    if (policy.exemptDeviceLimit !== true && !known.has(fingerprint) && known.size >= this.maxDevices) {
       throw proofError("account_device_limit_reached", 409, { maxDevices: this.maxDevices });
     }
 
@@ -414,5 +414,6 @@ module.exports = {
   verifySignature,
   proofError
 };
+
 
 
