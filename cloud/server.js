@@ -3360,9 +3360,11 @@ function assetTradeabilityDiagnostic(asset, timeframe = "M1", { coverRecovery = 
     "metadata_stale",
     "payout_missing",
     "payout_below_min",
+    "suspended",
+    "disabled",
     "open_false",
-    "not_listed_now",
     "schedule_closed",
+    "not_listed_now",
     "recovery_window_closed"
   ];
   result.reason = priority.find(r => reasons.includes(r)) || reasons[0] || "no_usable_product";
