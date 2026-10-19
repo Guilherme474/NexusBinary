@@ -941,7 +941,7 @@ function refreshMarketAggregate(asset) {
   const listed = products.filter(p => p?.listedNow === true);
   const open = listed.filter(p => p?.open === true);
   const best = open
-    .filter(p => Number.isFinite(Number(p?.payout)))
+    .filter(p => knownPayout(p) !== null)
     .sort((a,b)=>(Number(b.payout)||0)-(Number(a.payout)||0))[0] || null;
 
   m.listedNow = listed.length > 0;
@@ -2567,7 +2567,7 @@ function startDirect(scan, o) {
   operation = buildDirectOperation(scan, o);
   recordOperation();
   void sendNexusPush("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe);
-  console.log("NEXUS SIGNAL", operation.asset, operation.direction, operation.payout + "%");
+  console.log("NEXUS SIGNAL", operation.asset, operation.direction, knownPayout(operation) === null ? "payout indisponível" : operation.payout + "%");
   return true;
 }
 
@@ -3239,6 +3239,7 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
 function productTradeabilityDiagnostic(product, { coverRecovery = false, timeframe = "M1" } = {}) {
   const out = {
     instrumentType: String(product?.instrumentType || ""),
+    availabilitySource: product?.availabilitySource || null,
     listedNow: product?.listedNow === true,
     open: product?.open === true,
     metaFresh: false,
@@ -3259,7 +3260,7 @@ function productTradeabilityDiagnostic(product, { coverRecovery = false, timefra
     return out;
   }
   if (!out.open) {
-    out.reason = "open_false";
+    out.reason = product?.availabilitySource?.suspended === true ? "suspended" : product?.availabilitySource?.enabled === false ? "disabled" : product?.availabilitySource?.scheduleOpen === false ? "schedule_closed" : "open_false";
     return out;
   }
 
@@ -3410,6 +3411,7 @@ function marketDiagnosticsSnapshot(timeframe = "M1", marketMode = "REGULAR") {
         feedFresh: r.feedFresh,
         products: r.products.map(p => ({
           instrumentType: p.instrumentType,
+          availabilitySource:p.availabilitySource,
           reason: p.reason,
           listedNow: p.listedNow,
           open: p.open,
@@ -4430,9 +4432,17 @@ function startScanWatchdog() {
   setTimeout(scanWatchdogTick, 700);
 }
 
+function parseReportedPayout(value) {
+  if (value === null || value === undefined || typeof value === "boolean" || String(value).trim() === "") return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0 || n > 100) return null;
+  return n <= 1 ? Math.round(n * 100) : Math.round(n);
+}
+
 function payoutFromCommission(value) {
+  if (value === null || value === undefined || typeof value === "boolean" || String(value).trim() === "") return null;
   let c = Number(value);
-  if (!Number.isFinite(c)) return null;
+  if (!Number.isFinite(c) || c < 0 || c > 100) return null;
   if (c >= 0 && c <= 1) c *= 100;
   return Math.round(Math.max(0, Math.min(100, 100 - c)));
 }
@@ -4563,9 +4573,7 @@ function emitInitialization(msg) {
 
   if (!sources.length) return;
 
-  resetProductListing("binary-option");
-  resetProductListing("turbo-option");
-  resetProductListing("blitz-option");
+  for (const [instrumentType] of sources) resetProductListing(instrumentType);
 
   for (const [instrumentType, source] of sources) {
     for (const [idRaw, a] of Object.entries(source)) {
@@ -4579,7 +4587,7 @@ function emitInitialization(msg) {
       const product = ensureProductState(asset, instrumentType);
       if (!product) continue;
 
-      const enabled = a?.enabled !== false;
+      const enabled = a?.enabled !== false && a?.is_enabled !== false;
       const suspended = a?.is_suspended === true;
       const commission = a?.option?.profit?.commission;
       const payout = payoutFromCommission(commission);
@@ -4591,6 +4599,7 @@ function emitInitialization(msg) {
         listedNow:true,
         listedAt:now(),
         open:officiallyOpen,
+        availabilitySource:{enabled,suspended,scheduleOpen,commission:commission ?? null},
         schedule,
         metaUpdatedAt:now()
       });
@@ -4634,18 +4643,19 @@ function emitDigitalUnderlyings(msg) {
     const product = ensureProductState(asset,"digital-option");
     const schedule = Array.isArray(row?.schedule) ? row.schedule : [];
     const scheduleOpen = scheduleWindowOpen({schedule});
-    const enabled = row?.enabled !== false && row?.is_suspended !== true;
+    const enabled = row?.enabled !== false && row?.is_enabled !== false && row?.is_suspended !== true;
     Object.assign(product,{
       listedNow:true,
       listedAt:now(),
       open:enabled && (scheduleOpen === null ? true : scheduleOpen),
+      availabilitySource:{enabled,suspended:row?.is_suspended === true,scheduleOpen},
       schedule,
       metaUpdatedAt:now()
     });
     const rawPayout = row?.payout ?? row?.profit ?? row?.profit_percent;
-    const payout = Number(rawPayout);
-    if (Number.isFinite(payout)) {
-      product.payout = payout <= 1 ? Math.round(payout*100) : Math.round(payout);
+    const payout = parseReportedPayout(rawPayout);
+    if (payout !== null) {
+      product.payout = payout;
       product.payoutUpdatedAt=now();
     }
     refreshMarketAggregate(asset);
@@ -4668,8 +4678,7 @@ function emitTradingGroupParams(msg, requestId="") {
 
     let payout=null;
     if(type==="digital-option"){
-      const raw=Number(row?.profit);
-      if(Number.isFinite(raw)) payout=raw<=1?Math.round(raw*100):Math.round(raw);
+      payout=parseReportedPayout(row?.profit);
     } else {
       payout=payoutFromCommission(row?.value);
     }
@@ -4704,18 +4713,19 @@ function emitBlitzInstruments(msg) {
     const product=ensureProductState(asset,"blitz-option");
     const schedule=Array.isArray(row?.schedule)?row.schedule:[];
     const scheduleOpen=scheduleWindowOpen({schedule});
-    const enabled=row?.enabled !== false && row?.is_suspended !== true;
+    const enabled=row?.enabled !== false && row?.is_enabled !== false && row?.is_suspended !== true;
     Object.assign(product,{
       listedNow:true,
       listedAt:now(),
       open:enabled && (scheduleOpen === null ? true : scheduleOpen),
+      availabilitySource:{enabled,suspended:row?.is_suspended === true,scheduleOpen},
       schedule,
       metaUpdatedAt:now()
     });
     const rawPayout=row?.payout ?? row?.profit ?? row?.profit_percent;
-    const payout=Number(rawPayout);
-    if(Number.isFinite(payout)){
-      product.payout=payout<=1?Math.round(payout*100):Math.round(payout);
+    const payout=parseReportedPayout(rawPayout);
+    if(payout!==null){
+      product.payout=payout;
       product.payoutUpdatedAt=now();
     }
     refreshMarketAggregate(asset);
@@ -5200,6 +5210,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     ok:true,
     nexus:"online",
     version:"3.27.8",
+    marketMetadataRevision:"20261019-null-enabled-diagnostics",
     iq:Boolean(connected),
     time:now(),
     engines:Object.fromEntries([...requestedEngineKeys()].map(key=>{
@@ -6121,4 +6132,5 @@ app.listen(PORT, () => {
     scheduleReconnect();
   });
 });
+
 
