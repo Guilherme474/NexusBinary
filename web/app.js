@@ -13,7 +13,7 @@ let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
 // Regular/OTC default to G2; Price Action must not overwrite their preference.
 let selectedRecovery=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'
-  ? (localStorage.getItem('nexusRecoveryMode')==='NONE'?'NONE':'G1')
+  ? (localStorage.getItem('nexusH1RecoveryPreference')||'G2').toUpperCase()
   : (localStorage.getItem('nexusRegularRecoveryPreference')||'G2').toUpperCase();
 let points=[];
 let demoMode=true;
@@ -313,7 +313,7 @@ function paintMarketMode(){
   const pa=marketMode()==='PRICE_ACTION';
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
   qsa('[data-strategy-tf]').forEach(b=>b.disabled=pa&&b.dataset.strategyTf!=='M1');
-  qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery==='G2');
+  qsa('[data-recovery]').forEach(b=>b.disabled=false);
   const mode=marketMode();
   qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.marketMode===mode));
 }
@@ -597,7 +597,7 @@ function projectHistoryForRecovery(row,recovery=selectedRecovery){
   const d=String(row?.direct?.result||'').toUpperCase();
   const g1=String(row?.g1?.result||'').toUpperCase();
   const g2=String(row?.g2?.result||'').toUpperCase();
-  const original=String(row?.result||row?.finalResult||'PENDING').toUpperCase();
+  const original=String(row?.canonicalResult||row?.finalResult||row?.result||'PENDING').toUpperCase();
   let result='PENDING';
 
   // O motor sempre executa até G2. Este seletor muda somente a forma como a
@@ -627,6 +627,7 @@ function projectHistoryForRecovery(row,recovery=selectedRecovery){
   const finalized=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(result);
   return {
     ...row,
+    canonicalResult:original,
     result,
     finalResult:finalized?result:'PENDING',
     recoveryMode:rec,
@@ -690,10 +691,12 @@ function refreshStrategyLabels(){
   if($('activeStrategyRecovery'))$('activeStrategyRecovery').textContent=recoveryLabel(selectedRecovery);
 }
 function currentCloudStats(){
-  if(cloudHistoryStats)return cloudHistoryStats;
-  if(historySelectedDate&&cloudTodayKey&&historySelectedDate!==cloudTodayKey)return null;
-  if(cloudStatsScope?.timeframe!==selectedTimeframe||cloudStatsScope?.market!==marketMode()||cloudStatsScope?.date!==cloudTodayKey)return null;
-  try{return cloudStatsMatrix?.[selectedTimeframe]?.[selectedRecovery]?.[historyMarketFilter]||null}catch(e){return null}
+  const today=!historySelectedDate||historySelectedDate===cloudTodayKey;
+  const sameScope=cloudStatsScope?.timeframe===selectedTimeframe&&cloudStatsScope?.market===marketMode()&&cloudStatsScope?.date===cloudTodayKey;
+  const live=today&&sameScope?cloudStatsMatrix?.[selectedTimeframe]?.[selectedRecovery]?.[historyMarketFilter]:null;
+  // An older asynchronous page must not overwrite a newer live scoreboard.
+  if(live&&(!cloudHistoryStats||Number(cloudStatsScope.asOf)>=Number(cloudHistoryStats.asOf||0)))return live;
+  return cloudHistoryStats||live||null;
 }
 function mergedRealHistory(){
   // Consolida primeiro por ID e depois por slot real de execução.
@@ -842,7 +845,7 @@ function renderHistory(){
   const histLossVisible=$('histLossVisible');if(histLossVisible)histLossVisible.textContent=losses;
   const histScore=$('histScore');if(histScore)histScore.textContent=`${wins} x ${losses}`;$('todaySignals').textContent=resolved;$('todayWins').textContent=`${wins} WIN • ${losses} LOSS`;$('accuracy').textContent=resolved?`${(wins/resolved*100).toFixed(1)}%`:'--';
   const scored=settled.filter(x=>Number.isFinite(Number(x.confidence)));$('avgScore').textContent=scored.length?Math.round(scored.reduce((a,x)=>a+Number(x.confidence),0)/scored.length):'--';
-  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',market=x.isOtc||x.market==='OTC'?' • OTC':'',rec=` • ${recoveryLabel(x.recoveryMode||'NONE')}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${x.engine==='PRICE_ACTION'?`PRICE ACTION - ${Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'5':'3'}min - ${x.entryAt?timeShort(x.entryAt):'--:--'}`:`${x.timeframe||'M1'}${rec}${market} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
+  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',market=x.isOtc||x.market==='OTC'?' • OTC':'',rec=` • ${recoveryLabel(x.recoveryMode||'NONE')}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${x.engine==='PRICE_ACTION'?`H1 Reteste - ${Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'5':'3'}min - ${x.entryAt?timeShort(x.entryAt):'--:--'}`:`${x.timeframe||'M1'}${rec}${market} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
   if($('historyList').innerHTML!==historyHtml)$('historyList').innerHTML=historyHtml;
   updateHistoryLoadUi(visible.length);
   refreshStrategyLabels();
@@ -1115,12 +1118,12 @@ function setStrategyTf(tf,showToast=false){
 }
 function setRecoveryMode(mode,showToast=false){
   const next=String(mode||'NONE').toUpperCase();
-  if(marketMode()==='PRICE_ACTION' && next==='G2')return;
   if(!['NONE','G1','G2'].includes(next))return;
   saveHistoryViewCache();
   selectedRecovery=next;
   localStorage.setItem('nexusRecoveryMode',next);
   if(marketMode()!=='PRICE_ACTION')localStorage.setItem('nexusRegularRecoveryPreference',next);
+  else localStorage.setItem('nexusH1RecoveryPreference',next);
   localStorage.setItem('nexusMG1',next==='NONE'?'0':'1');
   qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===next));
   refreshStrategyLabels();
@@ -1157,7 +1160,7 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   localStorage.setItem('nexusMarketMode',mode);
   if(mode==='PRICE_ACTION'){
     selectedTimeframe='M1';
-    selectedRecovery=selectedRecovery==='NONE'?'NONE':'G1';
+    selectedRecovery=(localStorage.getItem('nexusH1RecoveryPreference')||'G2').toUpperCase();
     localStorage.setItem('nexusStrategyTf','M1');
   }else{
     selectedRecovery='G2';
@@ -1185,7 +1188,7 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
     try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}
   }
 
-  toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'PRICE ACTION • H1 → M1 • 3 minutos • G1');
+  toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'H1 Reteste • 2º/3º toque • 3 minutos • até G2');
 });
 $('notifToggle').checked=localStorage.getItem('nexusNotif')!=='0';
 function syncPushPreference(showToast=false){
@@ -1899,7 +1902,7 @@ function applyCloudSnapshot(s){
   saveRealHistory(merged);
   if(s.statsByStrategy){
     cloudStatsMatrix=s.statsByStrategy;
-    cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey};
+    cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey,asOf:Number(s.time)||0};
     if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
   }
   if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
@@ -2547,5 +2550,6 @@ function accessInit(){
   accessInitFirebase();
 }
 accessInit();
+
 
 
