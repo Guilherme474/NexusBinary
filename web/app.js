@@ -11,7 +11,10 @@ const defaultAssets = [
 let assets=[...defaultAssets];
 let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
-let selectedRecovery=(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
+// Regular/OTC default to G2; Price Action must not overwrite their preference.
+let selectedRecovery=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'
+  ? (localStorage.getItem('nexusRecoveryMode')==='NONE'?'NONE':'G1')
+  : (localStorage.getItem('nexusRegularRecoveryPreference')||'G2').toUpperCase();
 let points=[];
 let demoMode=true;
 let lastServerEventAt=0;
@@ -1117,6 +1120,7 @@ function setRecoveryMode(mode,showToast=false){
   saveHistoryViewCache();
   selectedRecovery=next;
   localStorage.setItem('nexusRecoveryMode',next);
+  if(marketMode()!=='PRICE_ACTION')localStorage.setItem('nexusRegularRecoveryPreference',next);
   localStorage.setItem('nexusMG1',next==='NONE'?'0':'1');
   qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===next));
   refreshStrategyLabels();
@@ -1151,7 +1155,16 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   if(!['REGULAR','OTC','PRICE_ACTION'].includes(mode))return;
   saveHistoryViewCache();
   localStorage.setItem('nexusMarketMode',mode);
-  if(mode==='PRICE_ACTION'){selectedTimeframe='M1';selectedRecovery=selectedRecovery==='NONE'?'NONE':'G1';localStorage.setItem('nexusStrategyTf','M1');localStorage.setItem('nexusRecoveryMode',selectedRecovery);}
+  if(mode==='PRICE_ACTION'){
+    selectedTimeframe='M1';
+    selectedRecovery=selectedRecovery==='NONE'?'NONE':'G1';
+    localStorage.setItem('nexusStrategyTf','M1');
+  }else{
+    selectedRecovery='G2';
+    localStorage.setItem('nexusRegularRecoveryPreference','G2');
+  }
+  localStorage.setItem('nexusRecoveryMode',selectedRecovery);
+  localStorage.setItem('nexusMG1',selectedRecovery==='NONE'?'0':'1');
   latestScan=null;lastCloudRawSnapshot=null;cloudLiveByTf.M1={operation:null,radar:null,chart:null};cloudLiveByTf.M5={operation:null,radar:null,chart:null};scansByTf={};nexusOperation=null;activeSignal=null;
   resetLiveVisualForTimeframe(selectedTimeframe);paintIdleCard();refreshStrategyLabels();
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===selectedTimeframe));
