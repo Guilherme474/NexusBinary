@@ -6029,7 +6029,15 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
-  const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
+  // PRICE_ACTION is M1-only. An M5 history request must never be routed
+  // into its isolated M1 history merely because it is the saved engine mode.
+  // With "Todos", show both M5 REGULAR and OTC without modifying stored rows.
+  const priceActionView=engineMode==="PRICE_ACTION"&&viewTf==="M1";
+  const profileRows=priceActionView
+    ?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date)
+    :engineMode==="PRICE_ACTION"&&viewTf==="M5"
+      ?rowsForDate(date).filter(r=>String(r?.timeframe||r?.direct?.timeframe||'M1').toUpperCase()==='M5'&&r?.engine!=='PRICE_ACTION')
+      :historyForProfile(rowsForDate(date),scopedPrefs);
   const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
