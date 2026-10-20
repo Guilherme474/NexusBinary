@@ -1158,7 +1158,7 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
     try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}
   }
 
-  toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'PRICE ACTION • H1 → M1 • 5 minutos • G1');
+  toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'PRICE ACTION • H1 → M1 • 3 minutos • G1');
 });
 $('notifToggle').checked=localStorage.getItem('nexusNotif')!=='0';
 function syncPushPreference(showToast=false){
