@@ -88,6 +88,30 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
     // Do not rewrite a live, in-flight operation; its entry was already issued.
     const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);
   }
+  // One-time counterfactual recalculation for settled PRICE ACTION history
+  // recorded before this direction change. Never alter future records.
+  if(!state.priceActionReverseHistoryV2){
+    for(const op of state.history){
+      if(op?.engine!=='PRICE_ACTION'||op.status!=='FINALIZED')continue;
+      const d=op.direct;
+      if(!d || !['CALL','PUT'].includes(op.direction))continue;
+      const entry=Number(d.entryPrice),exit=Number(d.exitPrice??d.closePrice);
+      if(!Number.isFinite(entry)||!Number.isFinite(exit)||!d.result||d.result==='PENDING')continue;
+      const direction=op.direction==='CALL'?'PUT':'CALL';
+      const directResult=entry===exit?'DRAW':((direction==='CALL'?exit>entry:exit<entry)?'WIN':'LOSS');
+      op.direction=direction;d.direction=direction;d.result=directResult;
+      // A historical first-entry LOSS becomes WIN_DIRECT after inversion.
+      // No counterfactual G1 is invented if the original direct entry won.
+      op.finalResult=directResult==='WIN'?'WIN_DIRECT':directResult;
+      op.result=op.finalResult;
+      op.expiryAt=d.expiryAt;
+      op.g1=null;op.g2=null;
+      op.historyRecalculated=true;
+      op.historyRecalculationType='INVERTED_DIRECTION_COUNTERFACTUAL';
+    }
+    state.priceActionReverseHistoryV2=true;
+    const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);
+  }
   function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
   function row(op){return {...op,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:(op.g1||op.direct).expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
   function record(op){if(isExcludedSignal(op))return;const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;state.history=state.history.slice(0,10000);save();}
@@ -127,7 +151,7 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
     }
     candidates.sort((a,b)=>b.z.touches-a.z.touches||b.z.lastTouch-a.z.lastTouch||a.asset.localeCompare(b.asset));
     if(!candidates.length)return;
-    const {asset,z,c}=candidates[0],direction=z.type==='support'?'CALL':'PUT',id=`PA:${asset}:${boundary}`;
+    const {asset,z,c}=candidates[0],direction=z.type==='support'?'PUT':'CALL',id=`PA:${asset}:${boundary}`;
     const direct=stage(asset,direction,boundary,'DIRECT',id,z);direct.price=c.close;
     state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'G1',timeframe:'M1',status:'DIRECT',direct,g1:null,g2:null};
     record(state.operation);
