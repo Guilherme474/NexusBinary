@@ -110,7 +110,7 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
     // Never backfill signals which a person could no longer enter on time.
     if(at-boundary>5000)return;
     const candidates=[];
-    for(const asset of available()) {
+    for(const asset of available().filter(a=>a.endsWith('-OTC'))) {
       if(state.seen[asset]>=boundary)continue;
       const c=(minute[asset]||[]).find(c=>c.to===boundary && c.confirmed);
       if(!c)continue;
@@ -126,7 +126,7 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
     state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'G1',timeframe:'M1',status:'DIRECT',direct,g1:null,g2:null};
     record(state.operation);
   }
-  function snapshot(){const op=state.operation,s=op?.status==='MG1'?op.g1:op?.direct;return {operation:op,radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'Gráfico Blitz',monitored:available().filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history.filter(op=>!isExcludedSignal(op))};}
+  function snapshot(){const op=state.operation,s=op?.status==='MG1'?op.g1:op?.direct;return {operation:op,radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'Gráfico Blitz',monitored:available().filter(a=>a.endsWith('-OTC')).filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history.filter(op=>!isExcludedSignal(op))};}
   return {tick,snapshot,get operation(){return state.operation;}};
 }
 module.exports={zones,rejection,createPriceAction};
