@@ -121,7 +121,7 @@ function timeShort(ts=Date.now()){
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 function tfSeconds(tf){return tf==='M1'?60:tf==='M15'?900:300;}
-function expiryLabelForTf(tf){if(marketMode()==='PRICE_ACTION')return '5 minutos';const t=String(tf||'M1').toUpperCase();return t==='M1'?'1 minuto':t==='M5'?'5 minutos':t==='M15'?'15 minutos':'1 minuto';}
+function expiryLabelForTf(tf){if(marketMode()==='PRICE_ACTION')return '3 minutos';const t=String(tf||'M1').toUpperCase();return t==='M1'?'1 minuto':t==='M5'?'5 minutos':t==='M15'?'15 minutos':'1 minuto';}
 function originalSignalSummary(){
   const d=nexusOperation?.direct;
   if(!d?.asset||!Number.isFinite(Number(d.entryAt)))return '';
@@ -696,6 +696,7 @@ function mergedRealHistory(){
   // (ex.: M1:OTC e M1:BOTH no mesmo horário) sem misturar Mercado com OTC.
   const byId=new Map();
   for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
+    if((rawRow?.engine==='PRICE_ACTION'||rawRow?.profileKey==='M1:PRICE_ACTION') && historyRowDateKey(rawRow)==='2026-10-19')continue;
     if(isRemovedHistoryRow(rawRow))continue;
     const id=String(rawRow?.id||'');
     if(!id)continue;
