@@ -310,7 +310,7 @@ function paintMarketMode(){
   const pa=marketMode()==='PRICE_ACTION';
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
   qsa('[data-strategy-tf]').forEach(b=>b.disabled=pa&&b.dataset.strategyTf!=='M1');
-  qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='G1');
+  qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery==='G2');
   const mode=marketMode();
   qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.marketMode===mode));
 }
