@@ -30,9 +30,20 @@ function rejection(c,z) {
 function createPriceAction({file,clock,minute,hour,available,metadata,onChange=()=>{}}) {
   let state={operation:null,history:[],seen:{}};
   try {const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(saved.history)){state={...state,...saved};if(state.operation?.status==='FINALIZED')state.operation=null;}}catch(e){if(e.code!=='ENOENT')console.error('PRICE ACTION restore:',e.message);}
+  // Exclude the specifically requested 2026-10-19 22:38 (São Paulo) EURJPY-OTC signal.
+  // Keep the exclusion on reload so persisted snapshots cannot restore it.
+  function isExcludedSignal(op){
+    if(op?.asset!=='EURJPY-OTC')return false;
+    const at=Number(op.entryAt??op.direct?.entryAt);
+    if(!Number.isFinite(at))return false;
+    const local=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at));
+    return /2026-10-19/.test(local)&&/22:38/.test(local);
+  }
+  state.history=state.history.filter(op=>!isExcludedSignal(op));
+  if(isExcludedSignal(state.operation))state.operation=null;
   function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
   function row(op){return {...op,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:(op.g1||op.direct).expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
-  function record(op){const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;state.history=state.history.slice(0,10000);save();}
+  function record(op){if(isExcludedSignal(op))return;const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;state.history=state.history.slice(0,10000);save();}
   function stage(asset,direction,entryAt,kind,id,zone) {return {id:id+':'+kind,asset,direction,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',stage:kind,entryAt,expiryAt:entryAt+5*M,generatedAt:clock(),recoveryMode:'G1',durationMs:5*M,zone,confirm:`Rejeição M1 • H1 ${zone.low.toPrecision(6)}–${zone.high.toPrecision(6)}`,momentum:'Rejeição confirmada',trend:zone.type==='support'?'Suporte H1':'Resistência H1',...metadata(asset)};}
   function settle(){
     const op=state.operation;if(!op)return;
