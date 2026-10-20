@@ -2,6 +2,14 @@
 // Before any restored preloader writes state, preserve current JSON files.
 const fs=require('fs'),path=require('path');
 const root=process.env.DATA_DIR||path.join(__dirname,'data');
+// Storage inventory: filenames and sizes only, never file contents.
+try {
+ const files=[];
+ function walk(dir,depth=0){if(depth>5)return;for(const e of fs.readdirSync(dir,{withFileTypes:true})){const f=path.join(dir,e.name);if(e.isDirectory())walk(f,depth+1);else if(e.isFile())files.push({path:path.relative(root,f),bytes:fs.statSync(f).size});}}
+ walk(root);
+ const disk=fs.statfsSync(root);
+ console.log('NEXUS_STORAGE_AUDIT',JSON.stringify({freeBytes:disk.bavail*disk.bsize,totalBytes:disk.blocks*disk.bsize,files:files.sort((a,b)=>b.bytes-a.bytes).slice(0,35)}));
+}catch(e){console.error('NEXUS_STORAGE_AUDIT_ERROR',e.code);}
 const backup=path.join(root,'restore-light-20261007-before-20261019');
 fs.mkdirSync(root,{recursive:true});
 fs.mkdirSync(backup,{recursive:true,mode:0o700});
