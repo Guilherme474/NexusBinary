@@ -85,7 +85,7 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
   function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
   function row(op){return {...op,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:(op.g1||op.direct).expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
   function record(op){if(isExcludedSignal(op))return;const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;state.history=state.history.slice(0,10000);save();}
-  function stage(asset,direction,entryAt,kind,id,zone) {return {id:id+':'+kind,asset,direction,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',stage:kind,entryAt,expiryAt:entryAt+5*M,generatedAt:clock(),recoveryMode:'G1',durationMs:5*M,zone,confirm:`Rejeição M1 • H1 ${zone.low.toPrecision(6)}–${zone.high.toPrecision(6)}`,momentum:'Rejeição confirmada',trend:zone.type==='support'?'Suporte H1':'Resistência H1',...metadata(asset)};}
+  function stage(asset,direction,entryAt,kind,id,zone) {return {id:id+':'+kind,asset,direction,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',stage:kind,entryAt,expiryAt:entryAt+3*M,generatedAt:clock(),recoveryMode:'G1',durationMs:3*M,zone,confirm:`Rejeição M1 • H1 ${zone.low.toPrecision(6)}–${zone.high.toPrecision(6)}`,momentum:'Rejeição confirmada',trend:zone.type==='support'?'Suporte H1':'Resistência H1',...metadata(asset)};}
   function settle(){
     const op=state.operation;if(!op)return;
     for(let i=0;i<2;i++) {
