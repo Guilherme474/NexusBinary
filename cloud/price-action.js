@@ -34,7 +34,26 @@ function rejection(c,z) {
     c.close<z.low && c.close>=z.low-near && c.high<=z.high;
   return false;
 }
-function createPriceAction({file,clock,minute,hour,available,metadata,onChange=()=>{}}) {
+// H1 pivot(s) form the initial contacts. Count subsequent distinct M1 returns.
+// Gaps in the candle evidence cannot establish a second/third touch safely.
+function zoneRetest(rows,z,boundary) {
+  const from=Number(z.lastTouch)+H;
+  const candles=rows.filter(c=>c.confirmed && c.from>=from && c.to<=boundary)
+    .sort((a,b)=>a.from-b.from);
+  if(!candles.length || candles[0].from!==from || candles.at(-1).to!==boundary)return null;
+  let count=Number(z.touches)||1,contact=true,startedAt=null,expected=from;
+  for(const c of candles){
+    if(c.from!==expected || c.to!==c.from+M)return null;
+    expected=c.to;
+    if(![c.low,c.high,c.close].every(Number.isFinite))return null;
+    if(z.type==='support'?c.close<z.low:c.close>z.high)return null;
+    const touching=c.low<=z.high && c.high>=z.low;
+    if(touching && !contact){count++;startedAt=c.from;}
+    contact=touching;
+  }
+  return contact && startedAt!==null ? {number:count,startedAt} : null;
+}
+function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>null,onChange=()=>{}}) {
   let state={operation:null,history:[],seen:{}};
   try {const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(saved.history)){state={...state,...saved};if(state.operation?.status==='FINALIZED')state.operation=null;}}catch(e){if(e.code!=='ENOENT')console.error('PRICE ACTION restore:',e.message);}
   // Exclude the specifically requested 2026-10-19 22:38 (São Paulo) EURJPY-OTC signal.
@@ -145,24 +164,36 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
     const at=clock(),boundary=Math.floor(at/M)*M;
     // Never backfill signals which a person could no longer enter on time.
     if(at-boundary>5000)return;
+    // One grid for new direct entries; an active recovery keeps its own expiry.
+    if(boundary % (3*M)!==0)return;
+    const lastEntry=state.history.reduce((v,r)=>Math.max(v,Number(r.direct?.entryAt)||0),0);
+    if(lastEntry && boundary-lastEntry<3*M)return;
     const candidates=[];
     for(const asset of available().filter(a=>a.endsWith('-OTC'))) {
       if(state.seen[asset]>=boundary)continue;
       const c=(minute[asset]||[]).find(c=>c.to===boundary && c.confirmed);
       if(!c)continue;
       state.seen[asset]=boundary;
-      const hits=zones(hour[asset]||[],c.from).filter(z=>rejection(c,z));
+      const analysis=trend(asset,boundary);
+      if(!analysis || analysis.trendAligned!==true || !['CALL','PUT'].includes(analysis.direction))continue;
+      const hits=zones(hour[asset]||[],c.from).filter(z=>rejection(c,z) &&
+        (z.type==='support'?'CALL':'PUT')===analysis.direction).map(z=>{
+          const touch=zoneRetest(minute[asset]||[],z,boundary);
+          return touch && [2,3].includes(touch.number) ? {...z,touchNumber:touch.number,touchStartedAt:touch.startedAt} : null;
+        }).filter(Boolean).filter(z=>!state.history.some(r=>r.asset===asset &&
+          r.direct?.zone?.type===z.type && r.direct?.zone?.touchStartedAt===z.touchStartedAt));
       if(new Set(hits.map(z=>z.type)).size!==1)continue;
-      if(hits.length)candidates.push({asset,z:hits[0],c});
+      if(hits.length)candidates.push({asset,z:hits[0],c,analysis});
     }
     candidates.sort((a,b)=>b.z.touches-a.z.touches||b.z.lastTouch-a.z.lastTouch||a.asset.localeCompare(b.asset));
     if(!candidates.length)return;
-    const {asset,z,c}=candidates[0],direction=z.type==='support'?'PUT':'CALL',id=`PA:${asset}:${boundary}`;
-    const direct=stage(asset,direction,boundary,'DIRECT',id,z);direct.price=c.close;
+    const {asset,z,c,analysis}=candidates[0],direction=analysis.direction,id=`PA:${asset}:${boundary}`;
+    const direct=stage(asset,direction,boundary,'DIRECT',id,z);direct.price=c.close;direct.trend=analysis.trend;direct.executionMode="TREND_FOLLOWING";direct.trendAligned=true;direct.touchNumber=z.touchNumber;direct.reversalGuard=analysis.reversalGuard;
     state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'G1',timeframe:'M1',status:'DIRECT',direct,g1:null,g2:null};
     record(state.operation);
   }
   function snapshot(){const op=state.operation,s=op?.status==='MG1'?op.g1:op?.direct;return {operation:op,radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'Gráfico Blitz',monitored:available().filter(a=>a.endsWith('-OTC')).filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history.filter(op=>!isExcludedSignal(op))};}
   return {tick,snapshot,get operation(){return state.operation;}};
 }
-module.exports={zones,rejection,createPriceAction};
+module.exports={zones,rejection,zoneRetest,createPriceAction};
+

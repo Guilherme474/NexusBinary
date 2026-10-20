@@ -543,9 +543,7 @@ const G1_EDGE_REAL = 24;
 const G1_SCORE_OTC = 92;
 const G1_EDGE_OTC = 24;
 
-// Precision Mode da entrada direta. Como a execução direta é inversa,
-// só liberamos a reversão quando o setup original está muito bem definido
-// e, ao mesmo tempo, há evidência objetiva de exaustão/rejeição.
+// Precision mode: trend alignment with limited reversal risk.
 const PRECISION_MIN_RANK_REAL = 78;
 const PRECISION_MIN_RANK_OTC = 82;
 const PRECISION_MIN_REGIME_STRENGTH = 0.18;
@@ -563,9 +561,8 @@ const G1_PREVIEW_MAX_AGE_MS = 12000;
 const COOLDOWN_MS = 0; // v3.11: sem cooldown global; a cadência continua fixa por tempo.
 const RESULT_SETTLE_DELAY_MS = 4000;
 const SIGNAL_INTERVAL_MS = 3 * M1;
-// M5 analisa candles de 5 minutos, mas as ENTRADAS seguem a grade estratégica
-// de 15 minutos: :00, :15, :30 e :45. A expiração continua sendo M5 (5 min).
-const M5_SIGNAL_INTERVAL_MS = M15;
+// M5: at least ten minutes between DIRECT entries; never overlap a sequence.
+const M5_SIGNAL_INTERVAL_MS = 10 * M1;
 const RECOVERY_WINS_REQUIRED = 3;
 const HISTORY_RETENTION = 20000;
 const SNAPSHOT_HISTORY_LIMIT = 250;
@@ -2150,15 +2147,12 @@ function precisionDirectEligible(o) {
   if (o.trendAligned !== true) return false;
   if (rank < (o.isOtc ? PRECISION_MIN_RANK_OTC : PRECISION_MIN_RANK_REAL)) return false;
   if (regime < PRECISION_MIN_REGIME_STRENGTH) return false;
-  if (risk <= 0 || risk > PRECISION_MAX_REVERSAL_RISK) return false;
-  if (!reasons.some(r => PRECISION_REVERSAL_CLUES.has(String(r)))) return false;
+  if (risk > PRECISION_MAX_REVERSAL_RISK) return false;
 
-  // Como a entrada direta será invertida, exigimos que o movimento original
-  // já esteja esticado o suficiente para justificar uma reversão, mas sem
-  // chegar em uma condição caótica/bloqueada pelo Reversal Guard.
+  // Avoid exhausted trends; do not require reversal clues for continuation.
   if (Number.isFinite(rsi)) {
-    if (o.direction === "CALL" && !(rsi >= 64 && rsi <= 72)) return false;
-    if (o.direction === "PUT" && !(rsi >= 28 && rsi <= 36)) return false;
+    if (o.direction === "CALL" && !(rsi >= 52 && rsi <= 68)) return false;
+    if (o.direction === "PUT" && !(rsi >= 32 && rsi <= 48)) return false;
   } else {
     return false;
   }
@@ -2434,30 +2428,18 @@ function recordOperation() {
   recordOperationObject(operation, { honorHistoryReset: true });
 }
 
-function invertDirection(direction) {
-  const d = String(direction || "").toUpperCase();
-  if (d === "CALL") return "PUT";
-  if (d === "PUT") return "CALL";
-  return d;
+// Preserve the analyzed direction and its risk evidence; never invert a setup.
+function trendCandidate(o) {
+  if (!o || !["CALL", "PUT"].includes(o.direction) || o.trendAligned !== true ||
+      o.dataFresh === false || o.regimeOk === false || o.volatilityOk === false ||
+      o.reversalBlocked === true || o.reversalGuard?.blocked === true) return null;
+  return {...o, trend:o.direction === "CALL" ? "Alta" : "Baixa", executionMode:"TREND_FOLLOWING"};
 }
 
-function directInverseCandidate(o) {
-  if (!o) return null;
-  const direction = invertDirection(o.direction);
-  if (!["CALL", "PUT"].includes(direction)) return null;
-
-  return {
-    ...o,
-    direction,
-    // O score continua sendo a força do setup que passou pelos filtros.
-    // A execução direta usa o lado oposto, conforme a estratégia Direct Inverse.
-    trend: o.trend === "Alta" ? "Contra alta" : o.trend === "Baixa" ? "Contra baixa" : "Contrária",
-    confirm: "INVERSÃO DIRETA",
-    reversalGuard: null,
-    reversalRisk: 0,
-    reversalBlocked: false,
-    executionMode: "DIRECT_INVERSE"
-  };
+function directSpacingAllows(entryAt) {
+  const latest = history.filter(r => r?.profileKey === activeEngineKey)
+    .reduce((at,r)=>Math.max(at,Number(r.direct?.entryAt || r.entryAt)||0),Number(lastTimedEntryAt)||0);
+  return Number.isFinite(Number(entryAt)) && (!latest || Number(entryAt)-latest >= (strategyTimeframe() === "M5" ? M5_SIGNAL_INTERVAL_MS : SIGNAL_INTERVAL_MS));
 }
 
 function recentPendingRowsForActiveProfile() {
@@ -2592,6 +2574,7 @@ function startDirect(scan, o) {
   // perfil em vez de sobrescrevê-lo com um novo sinal.
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
+  if (!trendCandidate(o) || !directSpacingAllows(scan.entryAt)) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
   if (!repeatGuardAllows(o, Number(scan.generatedAt || now()))) return false;
 
@@ -2611,6 +2594,7 @@ function startDirect(scan, o) {
 function queueNextDirect(scan, o) {
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
+  if (!trendCandidate(o) || !directSpacingAllows(scan.entryAt)) return false;
   if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
   if (!repeatGuardAllows(o, Number(scan.generatedAt || now()))) return false;
   if (strategyTimeframe() !== "M5") return false;
@@ -2993,10 +2977,8 @@ function candidateDirectionFallback(asset, boundary) {
 
 function timedCandidate(asset, boundary) {
   const raw = scoreAsset(asset, boundary);
-  if (!raw) return null;
-  const direction = ["CALL", "PUT"].includes(String(raw.direction || "").toUpperCase())
-    ? String(raw.direction).toUpperCase()
-    : candidateDirectionFallback(asset, boundary);
+  if (!trendCandidate(raw)) return null;
+  const direction = raw.direction;
   return {
     ...raw,
     direction,
@@ -3039,7 +3021,7 @@ function timedDirectThresholds(isOtc, relaxed = false) {
 }
 
 function selectTimedDirectCandidates(candidates, boundary, previousWaitSince, isOtc) {
-  const accepts = (o, limits) => o && ['CALL','PUT'].includes(o.direction) &&
+  const accepts = (o, limits) => trendCandidate(o) && ['CALL','PUT'].includes(o.direction) &&
     o.dataFresh !== false && Number.isFinite(Number(o.confidence)) &&
     Number.isFinite(Number(o.edge)) && Number(o.confidence) >= limits.score &&
     Number(o.edge) >= limits.edge;
@@ -3071,7 +3053,7 @@ function nextTimedEntryAt(boundary) {
       // o valor persistido para impedir que milissegundos/estado legado façam
       // slotDue nunca coincidir com boundary + 1 minuto.
       const endedAt = Math.floor(Number(lastSequenceEndAt) / M1) * M1;
-      const target = endedAt + M5;
+      const target = Math.ceil(Math.max(endedAt + M5, (Number(lastTimedEntryAt)||0) + M5_SIGNAL_INTERVAL_MS) / M5) * M5;
       if (target >= earliest) return target;
       // Se o servidor ficou offline e perdeu o horário exato, não emite atrasado:
       // retoma na próxima fronteira M5 disponível.
@@ -3572,7 +3554,7 @@ function repeatGuardAllows(candidate, boundary = now()) {
 
 function actualCandidateForRepeatGuard(candidate) {
   if (!candidate) return null;
-  return strategyTimeframe() === "M5" ? directInverseCandidate(candidate) : candidate;
+  return trendCandidate(candidate);
 }
 
 function scan(boundary, { allowEntry = true } = {}) {
@@ -3616,7 +3598,7 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   const scanState = {
     event: "scan",
-    scannerId: "NEXUS-CLOUD-v3.20.45-M5-INVERSE-DIRECTION",
+    scannerId: "NEXUS-CLOUD-TREND-20261020",
     timeframe: strategyTimeframe(),
     generatedAt: boundary,
     entryAt: scheduledEntryAt,
@@ -3775,9 +3757,8 @@ function scan(boundary, { allowEntry = true } = {}) {
   scanState.qualityFallbackUsed = quality.fallbackUsed;
   scanState.qualityCandidateCount = quality.candidates.length;
 
-  // Inverte a nova entrada M1 após os filtros, uma única vez.
-  // O caminho legado M5 conserva sua inversão já existente.
-  const best = directInverseCandidate(quality.candidates[0]);
+  // Publish the trend-aligned direction selected by the analysis.
+  const best = trendCandidate(quality.candidates[0]);
   if (!best) {
     latestScan = {
       ...scanState,
@@ -4037,8 +4018,8 @@ function m5FreshNextEntryAt(boundary) {
   // Primeira sequencia: analisa a fronteira M5 atual e reserva a proxima vela.
   if (!Number(lastSequenceEndAt)) return Number(boundary) + M5;
 
-  // Depois disso: 5 minutos apos o fechamento REAL da ultima etapa executada.
-  const target = Number(lastSequenceEndAt) + M5;
+  // Enforce ten minutes between DIRECT entries and finish every recovery first.
+  const target = Math.ceil(Math.max(Number(lastSequenceEndAt) + M5, (Number(lastTimedEntryAt)||0) + M5_SIGNAL_INTERVAL_MS) / M5) * M5;
   if (target <= Number(boundary)) {
     // Se houve restart/atraso, nunca cria entrada retroativa: alinha para a
     // proxima fronteira M5 futura.
@@ -4154,7 +4135,7 @@ function m5FreshScan(boundary) {
   }
   if (operation) {
     latestScan = {
-      ...(latestScan || {}), event:'scan', scannerId:'NEXUS-CLOUD-v3.20.45-M5-INVERSE',
+      ...(latestScan || {}), event:'scan', scannerId:'NEXUS-CLOUD-M5-TREND-20261020',
       timeframe:'M5', generatedAt:now(), boundary, signalAccepted:false,
       signalRejectedReason:'active_operation', best: operation.g2 || operation.g1 || operation.direct || null
     };
@@ -4165,7 +4146,7 @@ function m5FreshScan(boundary) {
   const isPrepBoundary = Number(scheduledEntryAt) === Number(boundary) + M5;
   if (!isPrepBoundary) {
     latestScan = {
-      event:'scan', scannerId:'NEXUS-CLOUD-v3.20.45-M5-INVERSE', timeframe:'M5',
+      event:'scan', scannerId:'NEXUS-CLOUD-M5-TREND-20261020', timeframe:'M5',
       generatedAt:now(), boundary, entryAt:scheduledEntryAt, signalAccepted:false,
       signalRejectedReason:'waiting_m5_fresh_cycle', opportunities:[]
     };
@@ -4199,20 +4180,17 @@ function m5FreshScan(boundary) {
     fallbackUsed = opportunities.length > 0;
   }
 
-  // v3.20.43 — inversão EXCLUSIVA do M5.
-  // A seleção continua sendo feita com a análise original, mas a direção
-  // apresentada/executada no M5 é invertida: CALL -> PUT e PUT -> CALL.
-  // O M1 não passa por este motor e permanece intocado.
-  const invertedOpportunities = opportunities
-    .map(directInverseCandidate)
+  // M5 follows its native-candle trend and preserves all analysis guards.
+  const trendOpportunities = opportunities
+    .map(trendCandidate)
     .filter(Boolean)
     .filter(o => repeatGuardAllows(o, boundary));
-  const best = invertedOpportunities[0] || null;
+  const best = trendOpportunities[0] || null;
   latestScan = {
-    event:'scan', scannerId:'NEXUS-CLOUD-v3.20.45-M5-INVERSE', timeframe:'M5',
+    event:'scan', scannerId:'NEXUS-CLOUD-M5-TREND-20261020', timeframe:'M5',
     generatedAt:boundary, receivedAt:now(), boundary, entryAt:scheduledEntryAt,
     deadlineAt:scheduledEntryAt - 4000, expiryBars:1,
-    monitored:liveAssets.length, opportunities:invertedOpportunities, best,
+    monitored:liveAssets.length, opportunities:trendOpportunities, best,
     signalAccepted:false,
     qualityWaitSince,
     qualityFallbackUsed:fallbackUsed,
@@ -4259,7 +4237,7 @@ function m5FreshTick() {
   const ready = liveAssets.some(a => (candlesM5[a] || []).filter(c => Number(c.to) <= boundary).length >= 80);
   if (!ready) {
     latestScan = {
-      event:'scan', scannerId:'NEXUS-CLOUD-v3.20.45-M5-INVERSE', timeframe:'M5',
+      event:'scan', scannerId:'NEXUS-CLOUD-M5-TREND-20261020', timeframe:'M5',
       generatedAt:now(), boundary, signalAccepted:false, signalRejectedReason:'warming_m5_native_history', opportunities:[]
     };
     return;
@@ -4824,6 +4802,7 @@ const candlesH1 = {};
 const priceAction = require('./price-action').createPriceAction({
   file:path.join(DATA_DIR,'price-action-state.json'),clock:now,minute:candles,hour:candlesH1,
   available:()=>[...new Set(ACTIVES.values())].filter(a=>marketIsFresh(a)&&platformTradeableNow(a)),
+  trend:(asset,boundary)=>trendCandidate(scoreAsset(asset,boundary,{timeframe:"M1"})),
   metadata:a=>({isOtc:!!market[a]?.isOtc,open:true,payout:market[a]?.payout??null})
 });
 function requestPaCandles(activeId,size,to,count) {
@@ -5313,8 +5292,10 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     nexus:"online",
     version:"3.27.8",
     marketMetadataRevision:"20261019-null-enabled-diagnostics",
-    m1DirectionPolicy:"INVERSE_AFTER_SELECTION_20261019",
-    priceActionPolicy:"H1_REJECTION_M1_5MIN_G1",
+    m1DirectionPolicy:"TREND_FOLLOWING_20261020",
+    m5DirectionPolicy:"TREND_FOLLOWING_20261020",
+    newSignalMinIntervalMs:{M1:SIGNAL_INTERVAL_MS,M5:M5_SIGNAL_INTERVAL_MS,PRICE_ACTION:SIGNAL_INTERVAL_MS},
+    priceActionPolicy:"H1_TOUCH_2_OR_3_WITH_M1_TREND_3MIN_G1",
     priceActionDiagnostics:{h1Assets:Object.values(candlesH1).filter(rows=>rows.filter(c=>c.confirmed).length>=24).length,active:!!priceAction.operation,retainedSignals:priceAction.snapshot().history.length},m1SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     m5SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     iq:Boolean(connected),
@@ -6252,6 +6233,7 @@ app.listen(PORT, () => {
     scheduleReconnect();
   });
 });
+
 
 
 
