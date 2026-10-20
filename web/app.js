@@ -356,7 +356,7 @@ function paintUpcomingOpportunity(scan,o){
   $('trendValue').textContent=o.trend||(dir==='CALL'?'Alta':'Baixa');
   $('momentumValue').textContent=o.momentum||'--';
   $('rsiValue').textContent=Number.isFinite(Number(o.rsi))?Number(o.rsi).toFixed(1):'--';
-  $('confirmValue').textContent=o.confirm||'--';
+  $('confirmValue').textContent=o.engine==='PRICE_ACTION'?'Rejeição - H1':o.confirm||'--';
   $('signalTime').textContent=Number(scan.entryAt)?`Entrada prevista às ${timeShort(Number(scan.entryAt))}`:'Aguardando entrada';
   $('bestNow').textContent=`Próximo sinal • ${asset} • ${dir}`;
   return true;
@@ -492,7 +492,7 @@ function updateSignalStaticMetrics(s){
   if(Number.isFinite(Number(s.rsi)))setTextStable('rsiValue',Number(s.rsi).toFixed(1));
   if(s.trend)setTextStable('trendValue',s.trend);
   if(s.momentum)setTextStable('momentumValue',s.momentum);
-  if(s.confirm)setTextStable('confirmValue',s.confirm);
+  if(s.confirm)setTextStable('confirmValue',s.engine==='PRICE_ACTION'?'Rejeição - H1':s.confirm);
   if(Number.isFinite(Number(s.confidence)))setTextStable('confidence',Number(s.confidence));
 }
 
@@ -506,7 +506,7 @@ function paintSignalState(s,{real=true,restored=false}={}){
   const a=currentAsset();if(Number.isFinite(Number(s.price))){a.price=Number(s.price);$('priceText').textContent=fmtPrice(a.price,a.name);}refreshAssetHeader();updateSignalStaticMetrics(s);
   const card=$('signalCard'),badge=$('directionBadge'),ring=$('scoreRing'),stage=String(s.stage||'').toUpperCase(),gale=stage==='MG2'?'G2':stage==='MG1'?'G1':'';card.className=`signal-card glass signal-card-v36 ${dir.toLowerCase()}`;badge.className=gale?'direction-badge wait':`direction-badge ${dir.toLowerCase()}`;badge.querySelector('span').textContent=gale||dir;
   const confidence=clamp(Number(s.confidence)||0,0,100);$('confidence').textContent=s.confidence??'--';ring.style.setProperty('--score',confidence);ring.style.setProperty('--scoreColor',dir==='CALL'?'var(--green)':'var(--red)');
-  $('expiryText').textContent=expiryLabelForTf(s.timeframe||selectedTimeframe);$('trendValue').textContent=s.trend||(dir==='CALL'?'Alta':'Baixa');$('momentumValue').textContent=s.momentum||'Forte';$('rsiValue').textContent=Number.isFinite(Number(s.rsi))?Number(s.rsi).toFixed(1):(s.rsi||'--');$('confirmValue').textContent=s.confirm||'--';
+  $('expiryText').textContent=expiryLabelForTf(s.timeframe||selectedTimeframe);$('trendValue').textContent=s.trend||(dir==='CALL'?'Alta':'Baixa');$('momentumValue').textContent=s.momentum||'Forte';$('rsiValue').textContent=Number.isFinite(Number(s.rsi))?Number(s.rsi).toFixed(1):(s.rsi||'--');$('confirmValue').textContent=s.engine==='PRICE_ACTION'?'Rejeição - H1':s.confirm||'--';
   const mg=gale?`${gale} • `:'';$('signalTime').textContent=`Sinal gerado às ${timeShort(Number(s.generatedAt||s.timestamp)||entryAt)}`;$('scannerTitle').textContent='SCANNER ATIVO';$('scannerSubtitle').textContent=originalSignalSummary();$('bestNow').textContent=`${mg}Sinal atual • ${s.asset} • ${dir}`;
   if(real){rebuildRealChart();drawChart();updatePriceChange();}updateClock();return true;
 }
@@ -1507,7 +1507,7 @@ function cloudStageSignal(stage,op,radar){
     stage:String(stage.stage||'DIRECT').toUpperCase(),
     trend:stage.trend||candidate?.trend||(direction==='CALL'?'Alta':'Baixa'),
     momentum:stage.momentum||candidate?.momentum||(Number(stage.confidence)>=90?'Muito forte':'Forte'),
-    confirm:stage.confirm||candidate?.confirm||'M5 OK'
+    confirm:op?.engine==='PRICE_ACTION'||stage.engine==='PRICE_ACTION'?'Rejeição - H1':stage.confirm||candidate?.confirm||'M5 OK'
   };
 }
 
