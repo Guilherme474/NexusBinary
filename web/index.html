@@ -404,6 +404,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="status-copy"><b id="scannerTitle">SCANNER ATIVO</b><span id="scannerSubtitle"></span></div>
 <b class="feed-off" id="feedLabel">IQ OPTION</b>
 </div>
+<div id="priceActionNotice" class="glass" hidden style="padding:14px 18px;margin-bottom:12px;border:1px solid var(--blue,#28b6e8)"><b>PRICE ACTION · Gráfico Blitz</b><div style="margin-top:5px;font-size:12px">Regiões H1 · Confirmação M1 · Expiração 5 minutos · Até G1</div></div>
 <section class="signal-card glass wait signal-card-v36" id="signalCard">
 <div class="signal-top signal-top-v36">
 <div>
@@ -516,9 +517,10 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="toggle-row"><div><b>Notificações</b><span>Entrada, G1, G2 e resultado mesmo fora da tela</span></div><label class="switch"><input checked="" id="notifToggle" type="checkbox"/><span></span></label></div>
 <div class="strategy-picker market-picker">
 <div class="strategy-picker-head"><b>Tipo de mercado</b><span>Escolha onde o NEXUS pode operar</span></div>
-<div class="segmented market-mode" id="marketModePicker">
+<div class="segmented market-mode" id="marketModePicker" style="grid-template-columns:repeat(3,minmax(0,1fr))">
 <button class="selected" data-market-mode="REGULAR" type="button">Mercado</button>
 <button data-market-mode="OTC" type="button">OTC</button>
+<button data-market-mode="PRICE_ACTION" type="button">PRICE ACTION</button>
 </div>
 </div>
 <div class="strategy-picker">
@@ -580,9 +582,9 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="web-shim.js?v=20261005.bot-auth1"></script>
+<script src="web-shim.js?v=20261020.price-action"></script>
 <script src="history-backfill.js?v=20260925.refresh"></script>
-<script src="app.js?v=20260930.clock-sync1"></script>
+<script src="app.js?v=20261020.price-action"></script>
 <script src="admin-accounts.js?v=6763"></script>
 <script id="nexus-theme-controls">
 (function(){
@@ -600,6 +602,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </script>
 </body>
 </html>
+
 
 
 

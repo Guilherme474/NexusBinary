@@ -1082,9 +1082,10 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   const mode = String(input.marketMode || "").toUpperCase();
   if (["M1","M5"].includes(tf)) out.timeframe = tf;
   if (["NONE","G1","G2"].includes(rec)) out.recovery = rec;
-  if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;
+  if (["REGULAR","OTC","PRICE_ACTION"].includes(mode)) out.marketMode = mode;
   else if (mode === "BOTH") out.marketMode = "REGULAR";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
+  if(out.marketMode==="PRICE_ACTION"){out.timeframe="M1";out.recovery="G1";}
   return out;
 }
 
@@ -4811,7 +4812,52 @@ function emitCommission(msg, requestId = "") {
   refreshMarketAggregate(asset);
 }
 
+const candlesH1 = {};
+const priceAction = require('./price-action').createPriceAction({
+  file:path.join(DATA_DIR,'price-action-state.json'),clock:now,minute:candles,hour:candlesH1,
+  available:()=>[...new Set(ACTIVES.values())].filter(a=>marketIsFresh(a)&&platformTradeableNow(a)),
+  metadata:a=>({isOtc:!!market[a]?.isOtc,open:true,payout:market[a]?.payout??null})
+});
+function requestPaCandles(activeId,size,to,count) {
+  send({name:'sendMessage',msg:{name:'get-candles',version:'2.0',body:{active_id:activeId,size,to:Math.floor(to/1000),count}},request_id:`pa-${size}-${activeId}-${to}`});
+}
+let paLastMinute=0,paLastHour=0,paLastRetry=0;
+function tickPriceActionFeed(){
+  if(!connected)return;
+  const t=now(),minuteBoundary=Math.floor(t/M1)*M1,hourBoundary=Math.floor(t/3600000)*3600000;
+  if(paLastHour!==hourBoundary){paLastHour=hourBoundary;for(const [id] of ACTIVES)requestPaCandles(id,3600,hourBoundary,160);}
+  // Request the exact closed M1 candle at rollover; retry briefly if delayed.
+  if(paLastMinute!==minuteBoundary || (t-minuteBoundary<4500 && t-paLastRetry>=1000)){
+    paLastMinute=minuteBoundary;paLastRetry=t;
+    for(const [id,a] of ACTIVES)if(marketIsFresh(a)&&!(candles[a]||[]).some(c=>c.to===minuteBoundary&&c.confirmed))requestPaCandles(id,60,minuteBoundary,3);
+  }
+  const op=priceAction.operation;
+  if(op && t-paLastRetry>=1000){
+    const stage=op.status==='MG1'?op.g1:op.direct;
+    if(t>=stage.expiryAt){const id=[...ACTIVES].find(([,a])=>a===op.asset)?.[0];if(id){requestPaCandles(id,60,stage.expiryAt,6);paLastRetry=t;}}
+  }
+  priceAction.tick();
+}
+function handlePaHistory(root){
+  const m=String(root.request_id||'').match(/^pa-(60|3600)-(\d+)-/);if(!m)return false;
+  const asset=ACTIVES.get(Number(m[2]));if(!asset)return true;
+  const size=Number(m[1]),store=size===3600?candlesH1:candles;
+  if(!store[asset])store[asset]=[];
+  for(const row of (Array.isArray(root.msg?.candles)?root.msg.candles:Array.isArray(root.msg?.data)?root.msg.data:Array.isArray(root.msg)?root.msg:[])){
+    const c=normalizeCandle(asset,row,size*1000);if(!c)continue;c.confirmed=c.to<=now();
+    upsertCandleStore(store,asset,c,size===3600?180:420);
+  }
+  priceAction.tick();return true;
+}
+function priceActionSnapshot(uid){
+  const p=priceAction.snapshot(),today=saoPauloDateKey();
+  const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,'M1','PRICE_ACTION');
+  const op=p.operation,chart={asset:op?.asset,candles:op?(candles[op.asset]||[]).slice(-60):[]};
+  return {nexus:'online',connected,time:now(),version:'PRICE_ACTION_H1_V1',config:{timeframe:'M1',recovery:'G1',marketMode:'PRICE_ACTION',mg1:true},operation:op,operations:{M1:op,M5:null},radar:p.radar,radars:{M1:p.radar,M5:null},chart,charts:{M1:chart,M5:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0};
+}
+
 function handleHistory(root) {
+  if(handlePaHistory(root))return;
   const requestId = String(root.request_id || "");
   const m5Match = requestId.match(/^hist5-(\d+)-/);
   const m1Match = requestId.match(/^hist-(\d+)-/);
@@ -5260,7 +5306,8 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     version:"3.27.8",
     marketMetadataRevision:"20261019-null-enabled-diagnostics",
     m1DirectionPolicy:"INVERSE_AFTER_SELECTION_20261019",
-    m1SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
+    priceActionPolicy:"H1_REJECTION_M1_5MIN_G1",
+    priceActionDiagnostics:{h1Assets:Object.values(candlesH1).filter(rows=>rows.filter(c=>c.confirmed).length>=24).length,active:!!priceAction.operation,retainedSignals:priceAction.snapshot().history.length},m1SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     m5SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     iq:Boolean(connected),
     time:now(),
@@ -5654,6 +5701,7 @@ function radarForUser(scanState, prefs) {
 }
 
 function userSnapshot(prefs,uid=null) {
+  if(prefs.marketMode==="PRICE_ACTION")return priceActionSnapshot(uid);
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
   const today=saoPauloDateKey();
   const profileRows=historyForProfile(rowsForDate(today),prefs);
@@ -5757,7 +5805,7 @@ async function saveUserConfig(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
   const body = req.body || {};
-  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR"],recovery:["NONE","G1","G2"]})) {
+  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR","PRICE_ACTION"],recovery:["NONE","G1","G2"]})) {
     if (body[field] !== undefined && !allowed.includes(String(body[field]).toUpperCase())) return res.status(400).json({ok:false,error:"invalid_config"});
   }
   res.set("Cache-Control","no-store").json({ok:true,config:setUserPrefs(user.uid,body)});
@@ -5768,6 +5816,7 @@ async function rescanForUser(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
   const prefs = getUserPrefs(user.uid);
+  if(prefs.marketMode==="PRICE_ACTION"){priceAction.tick();return res.json({ok:true,...priceActionSnapshot(user.uid)});}
   ensureProfileEngine(prefs);
   try {
     enterEngine(profileKey(prefs));
@@ -5977,10 +6026,10 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
   const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
-  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC"],prefs.marketMode);
+  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
-  const profileRows=historyForProfile(rowsForDate(date),scopedPrefs);
+  const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
   const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
@@ -5994,13 +6043,14 @@ app.post("/web-api/history/clear",async(req,res)=>{
   const prefs=getUserPrefs(user.uid);
   const date=validDateKey(req.body?.date)||saoPauloDateKey();
   const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
-  const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC"],prefs.marketMode);
+  const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
   const scopedPrefs={...prefs,timeframe,marketMode};
-  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
-  const state=engineData(timeframe,scopedPrefs);
+  const getRows=()=>marketMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
+  const before=applyUserHistoryClear(getRows(),user.uid,date,timeframe,marketMode);
+  const state=marketMode==="PRICE_ACTION"?{operation:priceAction.operation}:engineData(timeframe,scopedPrefs);
   const preservedIds=[state?.operation?.id,state?.queuedDirect?.id].filter(Boolean).map(String);
   setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode);
-  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  const after=applyUserHistoryClear(getRows(),user.uid,date,timeframe,marketMode);
   const afterIds=new Set(after.map(x=>String(x?.id||"")));
   const removed=before.filter(x=>!afterIds.has(String(x?.id||""))).length;
   res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,marketMode,operationPreserved:preservedIds.length>0,preservedIds});
@@ -6114,10 +6164,10 @@ async function serveMobileHistory(req,res){
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
   const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
-  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC"],prefs.marketMode);
+  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
-  const profileRows=historyForProfile(rowsForDate(date),scopedPrefs);
+  const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
   const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
@@ -6156,13 +6206,14 @@ app.post("/mobile-api/history/clear",requireMobileDeviceProof,async(req,res)=>{
   if(String(req.body?.confirm||"")!=="CLEAR_HISTORY")return res.status(400).json({ok:false,error:"confirmation_required"});
   const prefs=getUserPrefs(user.uid),date=validDateKey(req.body?.date)||saoPauloDateKey();
   const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
-  const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC"],prefs.marketMode);
+  const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
   const scopedPrefs={...prefs,timeframe,marketMode};
-  const before=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
-  const state=engineData(timeframe,scopedPrefs);
+  const getRows=()=>marketMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
+  const before=applyUserHistoryClear(getRows(),user.uid,date,timeframe,marketMode);
+  const state=marketMode==="PRICE_ACTION"?{operation:priceAction.operation}:engineData(timeframe,scopedPrefs);
   const preservedIds=[state?.operation?.id,state?.queuedDirect?.id].filter(Boolean).map(String);
   setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode);
-  const after=applyUserHistoryClear(historyForProfile(rowsForDate(date),scopedPrefs),user.uid,date,timeframe,marketMode);
+  const after=applyUserHistoryClear(getRows(),user.uid,date,timeframe,marketMode);
   const afterIds=new Set(after.map(x=>String(x?.id||"")));
   const removed=before.filter(x=>!afterIds.has(String(x?.id||""))).length;
   res.set("Cache-Control","no-store").json({ok:true,removed,date,timeframe,marketMode,operationPreserved:preservedIds.length>0,preservedIds});
@@ -6177,6 +6228,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
+  setInterval(()=>{try{tickPriceActionFeed();}catch(e){console.error("PRICE ACTION:",e.message);}},500);
   console.log(`NEXUS Cloud v3.27.1 — regular live-feed authority fallback ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
@@ -6184,5 +6236,6 @@ app.listen(PORT, () => {
     scheduleReconnect();
   });
 });
+
 
 
