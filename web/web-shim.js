@@ -186,7 +186,7 @@
       else if(sequence===historySequence&&userId===window.firebase?.auth?.().currentUser?.uid)window.NexusCloud?.onHistoryPage?.({error:'network',rows:[],viewKey});
     }
   }
-  function refreshExplicitMode(){const saved=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();if(saved==='BOTH'){marketMode='REGULAR';localStorage.setItem('nexusMarketMode','REGULAR');return;}if(['REGULAR','OTC'].includes(saved))marketMode=saved;}
+  function refreshExplicitMode(){const saved=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();if(saved==='BOTH'){marketMode='REGULAR';localStorage.setItem('nexusMarketMode','REGULAR');return;}if(['REGULAR','OTC','PRICE_ACTION'].includes(saved))marketMode=saved;}
   const DEVICE_ID_KEY='nexusWebDeviceIdV1';
   const SECURITY_DB='nexus-security-v1';
   const SECURITY_STORE='deviceKeys';
@@ -232,7 +232,7 @@
     setCloudAuthToken(v){authToken=String(v||'').trim();if(!authToken)pause()},
     setCloudConfig(otc,mg1){refreshExplicitMode();const saved=String(localStorage.getItem('nexusRecoveryMode')||'').toUpperCase();recovery=['NONE','G1','G2'].includes(saved)?saved:(mg1?'G1':'NONE');syncConfig()},
     setCloudStrategy(otc,tf,rec){refreshExplicitMode();timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();return syncConfig()},
-    setCloudStrategyMode(mode,tf,rec){const explicit=String(mode||'REGULAR').toUpperCase();marketMode=['REGULAR','OTC'].includes(explicit)?explicit:'REGULAR';localStorage.setItem('nexusMarketMode',marketMode);timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();return syncConfig()},
+    setCloudStrategyMode(mode,tf,rec){const explicit=String(mode||'REGULAR').toUpperCase();marketMode=['REGULAR','OTC','PRICE_ACTION'].includes(explicit)?explicit:'REGULAR';localStorage.setItem('nexusMarketMode',marketMode);timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();return syncConfig()},
     setPushEnabled(v,requestPermission=false){notifications=Boolean(v);syncConfig();if(notifications)void ensureWebPush(Boolean(requestPermission));else void disableWebPush()},startCloud:start,pauseCloud:pause,requestCloudSync:poll,
     notifySignal(title,body){try{if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
     connectIqOption(){},forgetIqOptionSession(){},
@@ -329,3 +329,4 @@
     finally{pending.delete(data.requestId);}
   });
 })();
+
