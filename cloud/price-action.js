@@ -33,14 +33,23 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
   // Exclude the specifically requested 2026-10-19 22:38 (São Paulo) EURJPY-OTC signal.
   // Keep the exclusion on reload so persisted snapshots cannot restore it.
   function isExcludedSignal(op){
-    if(op?.asset!=='EURJPY-OTC')return false;
-    const at=Number(op.entryAt??op.direct?.entryAt);
-    if(!Number.isFinite(at))return false;
-    const local=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at));
-    return /2026-10-19/.test(local)&&/22:38/.test(local);
+    if(String(op?.asset||op?.direct?.asset||'').toUpperCase()!=='EURJPY-OTC')return false;
+    const fmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const timestamps=[op.entryAt,op.direct?.entryAt,op.direct?.generatedAt,op.generatedAt];
+    const idEpoch=String(op.id||'').match(/^PA:[^:]+:(\\d{13})$/);
+    if(idEpoch)timestamps.push(Number(idEpoch[1]));
+    return timestamps.some(raw=>{
+      const at=Number(raw);if(!Number.isFinite(at)||at<1e12)return false;
+      const parts=Object.fromEntries(fmt.formatToParts(new Date(at)).map(p=>[p.type,p.value]));
+      return parts.year==='2026'&&parts.month==='10'&&parts.day==='19'&&parts.hour==='22'&&parts.minute==='38';
+    });
   }
+  const beforeExcluded=state.history.length;
   state.history=state.history.filter(op=>!isExcludedSignal(op));
   if(isExcludedSignal(state.operation))state.operation=null;
+  if(state.history.length!==beforeExcluded){
+    const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);
+  }
   // One-time migration of previously settled PRICE ACTION signals to inverted direction.
   // A prior direct LOSS becomes WIN_DIRECT; a prior direct WIN becomes a direct
   // LOSS (there was no G1 actually executed, so never fabricate its outcome).
@@ -117,7 +126,7 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
     state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'G1',timeframe:'M1',status:'DIRECT',direct,g1:null,g2:null};
     record(state.operation);
   }
-  function snapshot(){const op=state.operation,s=op?.status==='MG1'?op.g1:op?.direct;return {operation:op,radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'Gráfico Blitz',monitored:available().filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history};}
+  function snapshot(){const op=state.operation,s=op?.status==='MG1'?op.g1:op?.direct;return {operation:op,radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'Gráfico Blitz',monitored:available().filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history.filter(op=>!isExcludedSignal(op))};}
   return {tick,snapshot,get operation(){return state.operation;}};
 }
 module.exports={zones,rejection,createPriceAction};
