@@ -32,11 +32,6 @@ for(const file of manifest.files){
   }catch(e){console.log('HISTORY_RECOVERY_READ_ERROR '+JSON.stringify({path:file.path,error:e.message}));}
 }
 module.exports={tag,manifest,count,report(api){
-  for(const name of ['history-daily/2026-10-20.json','price-action-state.json']) {
-    const saved=JSON.parse(fs.readFileSync(path.join(target,name),'utf8'));
-    for(const row of (Array.isArray(saved)?saved:saved.history||[]))if(day(row)===date)console.log('HISTORY_RECOVERY_RECORD '+JSON.stringify(row));
-  }
-
   const rows=api.rowsForDate(date);console.log('HISTORY_RECOVERY_LOADED '+JSON.stringify(count(rows)));
   for(const timeframe of ['M1','M5'])for(const marketMode of ['REGULAR','OTC'])for(const recovery of ['NONE','G1','G2']){
     const filtered=api.filterHistoryRows(api.historyForProfile(rows,{timeframe,marketMode}),{timeframe,market:marketMode,recovery});
