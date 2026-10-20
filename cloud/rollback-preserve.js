@@ -2,14 +2,31 @@
 // Before any restored preloader writes state, preserve current JSON files.
 const fs=require('fs'),path=require('path');
 const root=process.env.DATA_DIR||path.join(__dirname,'data');
-// Storage inventory: filenames and sizes only, never file contents.
+// Deduplicate only immutable rollback snapshots; never link live state/history.
 try {
- const files=[];
- function walk(dir,depth=0){if(depth>5)return;for(const e of fs.readdirSync(dir,{withFileTypes:true})){const f=path.join(dir,e.name);if(e.isDirectory())walk(f,depth+1);else if(e.isFile())files.push({path:path.relative(root,f),bytes:fs.statSync(f).size});}}
- walk(root);
+ const crypto=require('crypto');
+ const groups=new Map();let reclaimed=0,linked=0;
+ const roots=['history-recovery-20261020-v1','restore-light-20261007-before-20261019','rollback-20260928-before-20261016'];
+ function visit(dir){if(!fs.existsSync(dir))return;for(const e of fs.readdirSync(dir,{withFileTypes:true})){
+  const file=path.join(dir,e.name);
+  if(e.isDirectory()){visit(file);continue;}
+  if(!e.isFile())continue;
+  const stat=fs.statSync(file);if(stat.size<65536)continue;
+  const hash=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const key=stat.size+':'+hash,original=groups.get(key);
+  if(!original){groups.set(key,file);continue;}
+  const sourceStat=fs.statSync(original);if(sourceStat.ino===stat.ino)continue;
+  // Exact bytes verified before replacing this duplicate pathname atomically.
+  const temp=file+'.dedup-link';
+  if(fs.existsSync(temp))fs.unlinkSync(temp);
+  fs.linkSync(original,temp);
+  fs.renameSync(temp,file);
+  reclaimed+=stat.size;linked++;
+ }}
+ for(const dir of roots)visit(path.join(root,dir));
  const disk=fs.statfsSync(root);
- console.log('NEXUS_STORAGE_AUDIT',JSON.stringify({freeBytes:disk.bavail*disk.bsize,totalBytes:disk.blocks*disk.bsize,files:files.sort((a,b)=>b.bytes-a.bytes).slice(0,35)}));
-}catch(e){console.error('NEXUS_STORAGE_AUDIT_ERROR',e.code);}
+ console.log('NEXUS_STORAGE_RECOVERED',JSON.stringify({linked,reclaimedBytes:reclaimed,freeBytes:disk.bavail*disk.bsize}));
+}catch(e){console.error('NEXUS_STORAGE_RECOVERY_ERROR',e.code||e.message);}
 const backup=path.join(root,'restore-light-20261007-before-20261019');
 fs.mkdirSync(root,{recursive:true});
 fs.mkdirSync(backup,{recursive:true,mode:0o700});

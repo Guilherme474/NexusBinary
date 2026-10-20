@@ -1688,8 +1688,16 @@ function saveState() {
     savedAt: now()
   };
   const tmp = STATE_FILE + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify(payload, null, 2));
-  fs.renameSync(tmp, STATE_FILE);
+  try {
+    // Compact JSON preserves every field while reducing disk and temporary space.
+    fs.writeFileSync(tmp, JSON.stringify(payload));
+    fs.renameSync(tmp, STATE_FILE);
+    return true;
+  } catch (e) {
+    // Keep the last complete state intact if the volume cannot accept a write.
+    console.error("NEXUS_STATE_SAVE_FAILED", e.code || e.message);
+    return false;
+  }
 }
 
 loadState();
