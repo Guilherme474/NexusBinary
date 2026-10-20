@@ -127,7 +127,7 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
     }
     candidates.sort((a,b)=>b.z.touches-a.z.touches||b.z.lastTouch-a.z.lastTouch||a.asset.localeCompare(b.asset));
     if(!candidates.length)return;
-    const {asset,z,c}=candidates[0],direction=z.type==='support'?'PUT':'CALL',id=`PA:${asset}:${boundary}`;
+    const {asset,z,c}=candidates[0],direction=z.type==='support'?'CALL':'PUT',id=`PA:${asset}:${boundary}`;
     const direct=stage(asset,direction,boundary,'DIRECT',id,z);direct.price=c.close;
     state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'G1',timeframe:'M1',status:'DIRECT',direct,g1:null,g2:null};
     record(state.operation);
