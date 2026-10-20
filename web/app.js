@@ -1098,7 +1098,8 @@ function setStrategyTf(tf,showToast=false){
   if(showToast)toast(`Timeframe ${next} selecionado`);
 }
 function setRecoveryMode(mode,showToast=false){
-  const next=marketMode()==='PRICE_ACTION'?'G1':String(mode||'NONE').toUpperCase();
+  const next=String(mode||'NONE').toUpperCase();
+  if(marketMode()==='PRICE_ACTION' && next==='G2')return;
   if(!['NONE','G1','G2'].includes(next))return;
   saveHistoryViewCache();
   selectedRecovery=next;
@@ -1137,7 +1138,7 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   if(!['REGULAR','OTC','PRICE_ACTION'].includes(mode))return;
   saveHistoryViewCache();
   localStorage.setItem('nexusMarketMode',mode);
-  if(mode==='PRICE_ACTION'){selectedTimeframe='M1';selectedRecovery='G1';localStorage.setItem('nexusStrategyTf','M1');localStorage.setItem('nexusRecoveryMode','G1');}
+  if(mode==='PRICE_ACTION'){selectedTimeframe='M1';selectedRecovery=selectedRecovery==='NONE'?'NONE':'G1';localStorage.setItem('nexusStrategyTf','M1');localStorage.setItem('nexusRecoveryMode',selectedRecovery);}
   latestScan=null;lastCloudRawSnapshot=null;cloudLiveByTf.M1={operation:null,radar:null,chart:null};cloudLiveByTf.M5={operation:null,radar:null,chart:null};scansByTf={};nexusOperation=null;activeSignal=null;
   resetLiveVisualForTimeframe(selectedTimeframe);paintIdleCard();refreshStrategyLabels();
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===selectedTimeframe));
