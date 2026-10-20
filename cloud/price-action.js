@@ -22,10 +22,17 @@ function zones(rows, at) {
   return out.sort((a,b)=>b.touches-a.touches||b.lastTouch-a.lastTouch);
 }
 function rejection(c,z) {
-  if(!c.confirmed)return false;
-  return z.type==='support'
-    ? c.open>z.high && c.low<=z.high && c.high>=z.low && c.close>z.high
-    : c.open<z.low && c.high>=z.low && c.low<=z.high && c.close<z.low;
+  if(!c.confirmed || ![c.open,c.high,c.low,c.close,z.low,z.high].every(Number.isFinite))return false;
+  // The CLOSED M1 candle must physically touch the H1 zone and reject it.
+  // Its close must stay near the zone; a distant wick is not an entry.
+  const width=z.high-z.low;
+  if(!(width>0))return false;
+  const near=width*3;
+  if(z.type==='support')return c.low<=z.high && c.high>=z.low &&
+    c.close>z.high && c.close<=z.high+near && c.low>=z.low;
+  if(z.type==='resistance')return c.high>=z.low && c.low<=z.high &&
+    c.close<z.low && c.close>=z.low-near && c.high<=z.high;
+  return false;
 }
 function createPriceAction({file,clock,minute,hour,available,metadata,onChange=()=>{}}) {
   let state={operation:null,history:[],seen:{}};
