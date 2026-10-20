@@ -121,7 +121,7 @@ function timeShort(ts=Date.now()){
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 function tfSeconds(tf){return tf==='M1'?60:tf==='M15'?900:300;}
-function expiryLabelForTf(tf){if(marketMode()==='PRICE_ACTION')return '5 minutos';const t=String(tf||'M1').toUpperCase();return t==='M1'?'1 minuto':t==='M5'?'5 minutos':t==='M15'?'15 minutos':'1 minuto';}
+function expiryLabelForTf(tf){if(marketMode()==='PRICE_ACTION')return '3 minutos';const t=String(tf||'M1').toUpperCase();return t==='M1'?'1 minuto':t==='M5'?'5 minutos':t==='M15'?'15 minutos':'1 minuto';}
 function originalSignalSummary(){
   const d=nexusOperation?.direct;
   if(!d?.asset||!Number.isFinite(Number(d.entryAt)))return '';
@@ -696,6 +696,8 @@ function mergedRealHistory(){
   // (ex.: M1:OTC e M1:BOTH no mesmo horário) sem misturar Mercado com OTC.
   const byId=new Map();
   for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
+    // Previously deleted PRICE ACTION history (19 Oct 2026) must not reappear from local caches.
+    if((rawRow?.engine==='PRICE_ACTION'||rawRow?.profileKey==='M1:PRICE_ACTION') && historyRowDateKey(rawRow)==='2026-10-19')continue;
     if(isRemovedHistoryRow(rawRow))continue;
     const id=String(rawRow?.id||'');
     if(!id)continue;
@@ -825,7 +827,7 @@ function renderHistory(){
   const histLossVisible=$('histLossVisible');if(histLossVisible)histLossVisible.textContent=losses;
   const histScore=$('histScore');if(histScore)histScore.textContent=`${wins} x ${losses}`;$('todaySignals').textContent=resolved;$('todayWins').textContent=`${wins} WIN • ${losses} LOSS`;$('accuracy').textContent=resolved?`${(wins/resolved*100).toFixed(1)}%`:'--';
   const scored=settled.filter(x=>Number.isFinite(Number(x.confidence)));$('avgScore').textContent=scored.length?Math.round(scored.reduce((a,x)=>a+Number(x.confidence),0)/scored.length):'--';
-  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',market=x.isOtc||x.market==='OTC'?' • OTC':'',rec=` • ${recoveryLabel(x.recoveryMode||'NONE')}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${x.engine==='PRICE_ACTION'?'PRICE ACTION • 5 min':x.timeframe||'M1'}${rec}${market} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
+  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',market=x.isOtc||x.market==='OTC'?' • OTC':'',rec=` • ${recoveryLabel(x.recoveryMode||'NONE')}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${x.engine==='PRICE_ACTION'?'PRICE ACTION • '+(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'5':'3')+' min':x.timeframe||'M1'}${rec}${market} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
   if($('historyList').innerHTML!==historyHtml)$('historyList').innerHTML=historyHtml;
   updateHistoryLoadUi(visible.length);
   refreshStrategyLabels();
