@@ -696,7 +696,18 @@ function mergedRealHistory(){
   // (ex.: M1:OTC e M1:BOTH no mesmo horário) sem misturar Mercado com OTC.
   const byId=new Map();
   for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
-    if((rawRow?.engine==='PRICE_ACTION'||rawRow?.profileKey==='M1:PRICE_ACTION') && historyRowDateKey(rawRow)==='2026-10-19')continue;
+    if(rawRow?.engine==='PRICE_ACTION'||rawRow?.profileKey==='M1:PRICE_ACTION'){
+      const date=historyRowDateKey(rawRow);
+      if(date==='2026-10-19')continue;
+      if(date==='2026-10-20'){
+        const hhmm=timeShort(Number(rawRow?.entryAt||rawRow?.direct?.entryAt||0));
+        const asset=String(rawRow?.asset||rawRow?.direct?.asset||'').toUpperCase().replace(/\\//g,'');
+        if((hhmm==='00:07'&&asset==='EURTHB-OTC')||
+           (hhmm==='00:15'&&asset==='USDPHP-OTC')||
+           (hhmm==='00:24'&&asset==='USDNGN-OTC')||
+           (hhmm==='00:30'&&asset==='USDPHP-OTC'))continue;
+      }
+    }
     if(isRemovedHistoryRow(rawRow))continue;
     const id=String(rawRow?.id||'');
     if(!id)continue;
