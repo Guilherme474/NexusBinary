@@ -65,7 +65,7 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
     const at=Number(raw);
     if(!Number.isFinite(at)||at<1e12)return false;
     const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{
-      timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'
+      timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
     }).formatToParts(new Date(at)).map(p=>[p.type,p.value]));
     if(parts.year==='2026'&&parts.month==='10'&&parts.day==='19')return true;
     if(parts.year!=='2026'||parts.month!=='10'||parts.day!=='20')return false;
@@ -75,12 +75,7 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
       (parts.hour==='00'&&parts.minute==='24'&&asset==='USDNGN-OTC')||
       (parts.hour==='00'&&parts.minute==='30'&&asset==='USDPHP-OTC');
   }
-  const beforeExcluded=state.history.length;
-  state.history=state.history.filter(op=>!isExcludedSignal(op));
-  if(isExcludedSignal(state.operation))state.operation=null;
-  if(state.history.length!==beforeExcluded){
-    const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);
-  }
+  // Legacy exclusions are applied to snapshot views; retain stored evidence.
   // One-time migration of previously settled PRICE ACTION signals to inverted direction.
   // A prior direct LOSS becomes WIN_DIRECT; a prior direct WIN becomes a direct
   // LOSS (there was no G1 actually executed, so never fabricate its outcome).
@@ -138,13 +133,13 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
     const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);
   }
   function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
-  function row(op){return {...op,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:(op.g1||op.direct).expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
+  function row(op){return {...op,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:(op.g2||op.g1||op.direct).expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
   function record(op){if(isExcludedSignal(op))return;const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;state.history=state.history.slice(0,10000);save();}
-  function stage(asset,direction,entryAt,kind,id,zone) {return {id:id+':'+kind,asset,direction,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',stage:kind,entryAt,expiryAt:entryAt+3*M,generatedAt:clock(),recoveryMode:'G1',durationMs:3*M,zone,confirm:`Rejeição M1 • H1 ${zone.low.toPrecision(6)}–${zone.high.toPrecision(6)}`,momentum:'Rejeição confirmada',trend:zone.type==='support'?'Suporte H1':'Resistência H1',...metadata(asset)};}
+  function stage(asset,direction,entryAt,kind,id,zone,recoveryMode='G2') {return {id:id+':'+kind,asset,direction,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',stage:kind,entryAt,expiryAt:entryAt+3*M,generatedAt:clock(),recoveryMode,durationMs:3*M,zone,confirm:`Rejeição M1 • H1 ${zone.low.toPrecision(6)}–${zone.high.toPrecision(6)}`,momentum:'Rejeição confirmada',trend:zone.type==='support'?'Suporte H1':'Resistência H1',...metadata(asset)};}
   function settle(){
     const op=state.operation;if(!op)return;
-    for(let i=0;i<2;i++) {
-      const s=op.status==='MG1'?op.g1:op.direct;
+    for(let i=0;i<3;i++) {
+      const s=op.status==='MG2'?op.g2:op.status==='MG1'?op.g1:op.direct;
       if(clock()<s.expiryAt)return;
       const rows=minute[op.asset]||[];
       const first=rows.find(c=>c.from===s.entryAt && c.confirmed);
@@ -152,10 +147,15 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
       if(!first||!last){op.awaitingData=true;return;}
       op.awaitingData=false;s.entryPrice=first.open;s.closePrice=last.close;s.exitPrice=last.close;s.resultTimestamp=s.expiryAt;
       s.result=first.open===last.close?'DRAW':((op.direction==='CALL'?last.close>first.open:last.close<first.open)?'WIN':'LOSS');
-      if(s.result==='LOSS' && op.status==='DIRECT') {
-        op.g1=stage(op.asset,op.direction,s.expiryAt,'MG1',op.id,op.direct.zone);op.status='MG1';record(op);continue;
+      const maxRecovery=op.recoveryMode==='G2'?2:op.recoveryMode==='NONE'?0:1;
+      const currentStage=op.status==='MG2'?2:op.status==='MG1'?1:0;
+      if(s.result==='LOSS' && currentStage<maxRecovery) {
+        const next=currentStage+1,key=next===1?'g1':'g2';
+        op[key]=stage(op.asset,op.direction,s.expiryAt,'MG'+next,op.id,op.direct.zone,op.recoveryMode);
+        op[key].trend=op.direct.trend;op[key].executionMode=op.direct.executionMode;
+        op.status='MG'+next;record(op);continue;
       }
-      op.finalResult=s.result==='WIN'?(op.status==='MG1'?'WIN_G1':'WIN_DIRECT'):s.result;
+      op.finalResult=s.result==='WIN'?(currentStage===2?'WIN_G2':currentStage===1?'WIN_G1':'WIN_DIRECT'):s.result;
       op.status='FINALIZED';op.finalizedAt=clock();record(op);state.operation=null;save();return;
     }
   }
@@ -189,10 +189,10 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
     if(!candidates.length)return;
     const {asset,z,c,analysis}=candidates[0],direction=analysis.direction,id=`PA:${asset}:${boundary}`;
     const direct=stage(asset,direction,boundary,'DIRECT',id,z);direct.price=c.close;direct.trend=analysis.trend;direct.executionMode="TREND_FOLLOWING";direct.trendAligned=true;direct.touchNumber=z.touchNumber;direct.reversalGuard=analysis.reversalGuard;
-    state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'G1',timeframe:'M1',status:'DIRECT',direct,g1:null,g2:null};
+    state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'G2',timeframe:'M1',status:'DIRECT',direct,g1:null,g2:null};
     record(state.operation);
   }
-  function snapshot(){const op=state.operation,s=op?.status==='MG1'?op.g1:op?.direct;return {operation:op,radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'Gráfico Blitz',monitored:available().filter(a=>a.endsWith('-OTC')).filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history.filter(op=>!isExcludedSignal(op))};}
+  function snapshot(){const op=state.operation,s=op?.status==='MG2'?op.g2:op?.status==='MG1'?op.g1:op?.direct;return {operation:op,radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'H1 Reteste • 2º ou 3º toque',monitored:available().filter(a=>a.endsWith('-OTC')).filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history.filter(op=>!isExcludedSignal(op))};}
   return {tick,snapshot,get operation(){return state.operation;}};
 }
 module.exports={zones,rejection,zoneRetest,createPriceAction};

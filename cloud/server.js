@@ -1082,7 +1082,7 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   if (["REGULAR","OTC","PRICE_ACTION"].includes(mode)) out.marketMode = mode;
   else if (mode === "BOTH") out.marketMode = "REGULAR";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
-  if(out.marketMode==="PRICE_ACTION"){out.timeframe="M1";out.recovery="G1";}
+  if(out.marketMode==="PRICE_ACTION")out.timeframe="M1";
   return out;
 }
 
@@ -4820,7 +4820,7 @@ function tickPriceActionFeed(){
   }
   const op=priceAction.operation;
   if(op && t-paLastRetry>=1000){
-    const stage=op.status==='MG1'?op.g1:op.direct;
+    const stage=op.status==='MG2'?op.g2:op.status==='MG1'?op.g1:op.direct;
     if(t>=stage.expiryAt){const id=[...ACTIVES].find(([,a])=>a===op.asset)?.[0];if(id){requestPaCandles(id,60,stage.expiryAt,6);paLastRetry=t;}}
   }
   priceAction.tick();
@@ -4836,11 +4836,11 @@ function handlePaHistory(root){
   }
   priceAction.tick();return true;
 }
-function priceActionSnapshot(uid){
+function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{recovery:"G2"}){
   const p=priceAction.snapshot(),today=saoPauloDateKey();
   const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,'M1','PRICE_ACTION');
   const op=p.operation,chart={asset:op?.asset,candles:op?(candles[op.asset]||[]).slice(-60):[]};
-  return {nexus:'online',connected,time:now(),version:'PRICE_ACTION_H1_V1',config:{timeframe:'M1',recovery:'G1',marketMode:'PRICE_ACTION',mg1:true},operation:op,operations:{M1:op,M5:null},radar:p.radar,radars:{M1:p.radar,M5:null},chart,charts:{M1:chart,M5:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0};
+  return {nexus:'online',connected,time:now(),version:'PRICE_ACTION_H1_V1',config:{timeframe:'M1',recovery:prefs.recovery||'G2',marketMode:'PRICE_ACTION',engineLabel:'H1 Reteste',mg1:prefs.recovery!=='NONE'},operation:op,operations:{M1:op,M5:null},radar:p.radar,radars:{M1:p.radar,M5:null},chart,charts:{M1:chart,M5:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0};
 }
 
 function handleHistory(root) {
@@ -5098,10 +5098,10 @@ async function startIq() {
 
 function buildStats(rows = history) {
   const finalized = rows.filter(x =>
-    ["WIN_DIRECT", "WIN_G1", "WIN_G2", "LOSS", "DRAW"].includes(String(x.result))
+    ["WIN", "WIN_DIRECT", "WIN_G1", "WIN_G2", "LOSS", "DRAW"].includes(String(x.result))
   );
 
-  const direct = finalized.filter(x => x.result === "WIN_DIRECT").length;
+  const direct = finalized.filter(x => x.result === "WIN_DIRECT" || x.result === "WIN").length;
   const g1 = finalized.filter(x => x.result === "WIN_G1").length;
   const g2 = finalized.filter(x => x.result === "WIN_G2").length;
   const losses = finalized.filter(x => x.result === "LOSS").length;
@@ -5110,6 +5110,7 @@ function buildStats(rows = history) {
 
 
   return {
+    total:finalized.length,
     winDirect: direct,
     winG1: g1,
     winG2: g2,
@@ -5133,7 +5134,7 @@ function projectHistoryRow(row, recovery = "G2") {
   const d = String(row?.direct?.result || "").toUpperCase();
   const g1 = String(row?.g1?.result || "").toUpperCase();
   const g2 = String(row?.g2?.result || "").toUpperCase();
-  const original = String(row?.result || "PENDING").toUpperCase();
+  const original = String(row?.canonicalResult || row?.finalResult || row?.result || "PENDING").toUpperCase();
   let result = "PENDING";
 
   if (d === "WIN") result = "WIN_DIRECT";
@@ -5155,7 +5156,12 @@ function projectHistoryRow(row, recovery = "G2") {
     else result = original;
   }
 
-  return { ...row, recoveryMode: rec, strategyRecovery: rec, result };
+  if(result === "PENDING" && ["WIN","WIN_DIRECT","WIN_G1","WIN_G2","LOSS","DRAW"].includes(original)){
+    if(rec === "NONE") result = ["WIN","WIN_DIRECT"].includes(original) ? "WIN_DIRECT" : original === "DRAW" ? "DRAW" : "LOSS";
+    else if(rec === "G1") result = original === "WIN_G2" ? "LOSS" : original;
+    else result = original;
+  }
+  return { ...row, canonicalResult:original, recoveryMode: rec, strategyRecovery: rec, result };
 }
 
 function normalizedProfileKeyFromRow(row) {
@@ -5295,7 +5301,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     m1DirectionPolicy:"TREND_FOLLOWING_20261020",
     m5DirectionPolicy:"TREND_FOLLOWING_20261020",
     newSignalMinIntervalMs:{M1:SIGNAL_INTERVAL_MS,M5:M5_SIGNAL_INTERVAL_MS,PRICE_ACTION:SIGNAL_INTERVAL_MS},
-    priceActionPolicy:"H1_TOUCH_2_OR_3_WITH_M1_TREND_3MIN_G1",
+    priceActionPolicy:"H1_RETEST_TREND_TOUCH_2_OR_3_3MIN_G2",
     priceActionDiagnostics:{h1Assets:Object.values(candlesH1).filter(rows=>rows.filter(c=>c.confirmed).length>=24).length,active:!!priceAction.operation,retainedSignals:priceAction.snapshot().history.length},m1SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     m5SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     iq:Boolean(connected),
@@ -5690,7 +5696,7 @@ function radarForUser(scanState, prefs) {
 }
 
 function userSnapshot(prefs,uid=null) {
-  if(prefs.marketMode==="PRICE_ACTION")return priceActionSnapshot(uid);
+  if(prefs.marketMode==="PRICE_ACTION")return priceActionSnapshot(uid,prefs);
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
   const today=saoPauloDateKey();
   const profileRows=historyForProfile(rowsForDate(today),prefs);
@@ -6031,7 +6037,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
-    hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
+    hasMore:offset+limit<rows.length,stats:{...buildStats(rows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
 });
 
 app.post("/web-api/history/clear",async(req,res)=>{
@@ -6169,7 +6175,7 @@ async function serveMobileHistory(req,res){
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
-    hasMore:offset+limit<rows.length,stats:buildStats(rows),date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
+    hasMore:offset+limit<rows.length,stats:{...buildStats(rows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
 }
 
 app.use("/mobile-api",apiAuth);
