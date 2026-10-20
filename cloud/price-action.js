@@ -32,17 +32,16 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
   try {const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(saved.history)){state={...state,...saved};if(state.operation?.status==='FINALIZED')state.operation=null;}}catch(e){if(e.code!=='ENOENT')console.error('PRICE ACTION restore:',e.message);}
   // Exclude the specifically requested 2026-10-19 22:38 (São Paulo) EURJPY-OTC signal.
   // Keep the exclusion on reload so persisted snapshots cannot restore it.
+  // Remove all PRICE ACTION entries from 2026-10-19, São Paulo local time.
+  // Preserve records from other dates and do not alter other engines.
   function isExcludedSignal(op){
-    if(String(op?.asset||op?.direct?.asset||'').toUpperCase()!=='EURJPY-OTC')return false;
-    const fmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-    const timestamps=[op.entryAt,op.direct?.entryAt,op.direct?.generatedAt,op.generatedAt];
-    const idEpoch=String(op.id||'').match(/^PA:[^:]+:(\\d{13})$/);
-    if(idEpoch)timestamps.push(Number(idEpoch[1]));
-    return timestamps.some(raw=>{
-      const at=Number(raw);if(!Number.isFinite(at)||at<1e12)return false;
-      const parts=Object.fromEntries(fmt.formatToParts(new Date(at)).map(p=>[p.type,p.value]));
-      return parts.year==='2026'&&parts.month==='10'&&parts.day==='19'&&parts.hour==='22'&&parts.minute==='38';
-    });
+    const raw=op?.entryAt??op?.direct?.entryAt;
+    const at=Number(raw);
+    if(!Number.isFinite(at)||at<1e12)return false;
+    const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{
+      timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'
+    }).formatToParts(new Date(at)).map(p=>[p.type,p.value]));
+    return parts.year==='2026'&&parts.month==='10'&&parts.day==='19';
   }
   const beforeExcluded=state.history.length;
   state.history=state.history.filter(op=>!isExcludedSignal(op));
