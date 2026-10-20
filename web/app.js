@@ -661,7 +661,9 @@ function historyMatchesStrategy(x){
 }
 function historyMatchesEngineProfile(x){
   const mode=marketMode();
-  if(mode==='PRICE_ACTION'||x?.engine==='PRICE_ACTION'||x?.profileKey==='M1:PRICE_ACTION')return mode==='PRICE_ACTION'&&(x?.engine==='PRICE_ACTION'||x?.profileKey==='M1:PRICE_ACTION');
+  const isPriceAction=x?.engine==='PRICE_ACTION'||x?.profileKey==='M1:PRICE_ACTION';
+  if(mode==='PRICE_ACTION' && selectedTimeframe==='M5')return !isPriceAction&&String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase()==='M5';
+  if(mode==='PRICE_ACTION'||isPriceAction)return mode==='PRICE_ACTION'&&isPriceAction;
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const rawKey=String(x?.profileKey||'').toUpperCase();
   const m=rawKey.match(/^(M1|M5):(REGULAR|OTC|BOTH)(?::(?:NONE|G1|G2))?$/);
@@ -701,7 +703,7 @@ function mergedRealHistory(){
       if(date==='2026-10-19')continue;
       if(date==='2026-10-20'){
         const hhmm=timeShort(Number(rawRow?.entryAt||rawRow?.direct?.entryAt||0));
-        const asset=String(rawRow?.asset||rawRow?.direct?.asset||'').toUpperCase().replace(/\\//g,'');
+        const asset=String(rawRow?.asset||rawRow?.direct?.asset||'').toUpperCase().split('/').join('');
         if((hhmm==='00:07'&&asset==='EURTHB-OTC')||
            (hhmm==='00:15'&&asset==='USDPHP-OTC')||
            (hhmm==='00:24'&&asset==='USDNGN-OTC')||
