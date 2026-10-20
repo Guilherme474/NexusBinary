@@ -48,7 +48,13 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
     const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{
       timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'
     }).formatToParts(new Date(at)).map(p=>[p.type,p.value]));
-    return parts.year==='2026'&&parts.month==='10'&&parts.day==='19';
+    if(parts.year==='2026'&&parts.month==='10'&&parts.day==='19')return true;
+    if(parts.year!=='2026'||parts.month!=='10'||parts.day!=='20')return false;
+    const asset=String(op?.asset||op?.direct?.asset||'').toUpperCase().replace(/\//g,'');
+    return (parts.hour==='00'&&parts.minute==='07'&&asset==='EURTHB-OTC')||
+      (parts.hour==='00'&&parts.minute==='15'&&asset==='USDPHP-OTC')||
+      (parts.hour==='00'&&parts.minute==='24'&&asset==='USDNGN-OTC')||
+      (parts.hour==='00'&&parts.minute==='30'&&asset==='USDPHP-OTC');
   }
   const beforeExcluded=state.history.length;
   state.history=state.history.filter(op=>!isExcludedSignal(op));
