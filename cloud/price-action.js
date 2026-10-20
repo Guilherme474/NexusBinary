@@ -41,6 +41,38 @@ function createPriceAction({file,clock,minute,hour,available,metadata,onChange=(
   }
   state.history=state.history.filter(op=>!isExcludedSignal(op));
   if(isExcludedSignal(state.operation))state.operation=null;
+  // One-time migration of previously settled PRICE ACTION signals to inverted direction.
+  // A prior direct LOSS becomes WIN_DIRECT; a prior direct WIN becomes a direct
+  // LOSS (there was no G1 actually executed, so never fabricate its outcome).
+  // DRAW remains DRAW. Preserve the original entry/exit prices for audit.
+  if(!state.priceActionHistoryInvertedV1){
+    for(const op of state.history){
+      const direct=op?.direct;
+      if(!direct || !['WIN','LOSS','DRAW'].includes(direct.result))continue;
+      const oldDirection=op.direction;
+      if(!['CALL','PUT'].includes(oldDirection))continue;
+      const newDirection=oldDirection==='CALL'?'PUT':'CALL';
+      op.direction=newDirection;
+      direct.direction=newDirection;
+      if(op.g1)op.g1.direction=newDirection;
+      if(direct.result==='LOSS'){
+        direct.result='WIN';
+        op.finalResult='WIN_DIRECT';op.result='WIN_DIRECT';
+        op.status='FINALIZED';op.phase='FINALIZED';
+        op.expiryAt=direct.expiryAt;
+        op.g1=null;op.g2=null;
+      }else if(direct.result==='WIN'){
+        direct.result='LOSS';
+        op.finalResult='LOSS';op.result='LOSS';
+        op.status='FINALIZED';op.phase='FINALIZED';
+        op.expiryAt=direct.expiryAt;
+        op.g1=null;op.g2=null;
+      }
+    }
+    state.priceActionHistoryInvertedV1=true;
+    // Do not rewrite a live, in-flight operation; its entry was already issued.
+    const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);
+  }
   function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
   function row(op){return {...op,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:(op.g1||op.direct).expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
   function record(op){if(isExcludedSignal(op))return;const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;state.history=state.history.slice(0,10000);save();}
