@@ -56,6 +56,28 @@ function zoneRetest(rows,z,boundary) {
 function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>null,onChange=()=>{}}) {
   let state={operation:null,history:[],seen:{}};
   try {const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(saved.history)){state={...state,...saved};if(state.operation?.status==='FINALIZED')state.operation=null;}}catch(e){if(e.code!=='ENOENT')console.error('PRICE ACTION restore:',e.message);}
+  // Temporarily paused at the owner's request. Clear only this engine's state.
+  const paused = true;
+  if (paused) {
+    if (!state.priceActionPausedClearV1 || state.history.length || state.operation) {
+      const removed = state.history.length;
+      state = {operation:null,history:[],seen:{},priceActionPausedClearV1:true,pausedAt:clock()};
+      const tmp=file+'.tmp';
+      fs.writeFileSync(tmp,JSON.stringify(state));
+      fs.renameSync(tmp,file);
+      console.log('NEXUS_PRICE_ACTION_PAUSED',JSON.stringify({removedHistoryRecords:removed,active:false,retainedSignals:0}));
+    }
+    return {
+      disabled:true,
+      tick(){},
+      snapshot(){return {disabled:true,operation:null,history:[],radar:{
+        engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',
+        notice:'H1 Reteste • desativado temporariamente',disabled:true,
+        monitored:0,opportunities:[],best:null,signalAccepted:false,entryAt:0,generatedAt:clock()
+      }};},
+      get operation(){return null;}
+    };
+  }
   // Exclude the specifically requested 2026-10-19 22:38 (São Paulo) EURJPY-OTC signal.
   // Keep the exclusion on reload so persisted snapshots cannot restore it.
   // Remove all PRICE ACTION entries from 2026-10-19, São Paulo local time.
