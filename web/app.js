@@ -1,3 +1,10 @@
+// Price Action / H1 Reteste is temporarily paused.
+if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'){
+  localStorage.setItem('nexusMarketMode','OTC');
+  localStorage.setItem('nexusOTC','1');
+  localStorage.setItem('nexusRecoveryMode','G2');
+  localStorage.setItem('nexusRegularRecoveryPreference','G2');
+}
 const defaultAssets = [
   {name:'EUR/USD',flag:'🇪🇺🇺🇸',price:1.08452,vol:.00012},
   {name:'GBP/USD',flag:'🇬🇧🇺🇸',price:1.27184,vol:.00015},
@@ -1155,6 +1162,7 @@ if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='BOTH'){
 paintMarketMode();
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
+  if(mode==='PRICE_ACTION'){toast('H1 Reteste desativado temporariamente');return;}
   if(!['REGULAR','OTC','PRICE_ACTION'].includes(mode))return;
   saveHistoryViewCache();
   localStorage.setItem('nexusMarketMode',mode);
