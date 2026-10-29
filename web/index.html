@@ -594,9 +594,14 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
     document.documentElement.dataset.theme=theme;
     document.querySelector('meta[name="theme-color"]').content=theme==='light'?'#f0f2f5':'#05070d';
     buttons.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.nexusTheme===theme));});
+    // O bot roda em iframe de outra origem; sincroniza o tema explicitamente.
+    var frame=document.getElementById('nexusBotFrame');
+    if(frame&&frame.contentWindow){try{frame.contentWindow.postMessage({type:'NEXUS_THEME',theme:theme},'*');}catch(e){}}
   }
   buttons.forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.nexusTheme);try{localStorage.setItem('nexus.ui.theme',b.dataset.nexusTheme);}catch(e){}});});
   window.addEventListener('storage',function(e){if(e.key==='nexus.ui.theme')apply(e.newValue);});
+  var frame=document.getElementById('nexusBotFrame');
+  if(frame)frame.addEventListener('load',function(){apply(document.documentElement.dataset.theme);});
   apply(document.documentElement.dataset.theme);
 })();
 </script>
