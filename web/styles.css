@@ -435,3 +435,20 @@ body.nexus-booting .access-gate{transition:none!important}
   background: #000000 !important;
   background-image: none !important;
 }
+
+
+/* NEXUS status semantics: pending states white; only wins green and losses red */
+.result .pending,
+.result .draw,
+.opportunity.wait strong,
+.opportunity.wait .direction-mini,
+.direction-badge.wait,
+.timing-pill:not(.late),
+#entryText {
+  color: #ffffff !important;
+}
+.result .call-text,
+.result .positive,
+.opportunity.call strong { color: #00e676 !important; }
+.result .put-text,
+.result .negative { color: #ff4d7d !important; }
