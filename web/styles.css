@@ -426,3 +426,20 @@ body.nexus-booting .access-gate{transition:none!important}
 /* Use the original .nav-item icon sizing, stroke and active/inactive colors in both modes. */
 #binaryBottomNav .nav-item>span{font-size:inherit!important;min-height:0!important;display:inline!important;line-height:normal!important}
 #binaryBottomNav .nav-item>b{font-size:8px!important;font-weight:700!important;line-height:1.1!important}
+
+
+/* NEXUS UI refinement • readable labels and history timestamps */
+html[data-theme] .theme-picker button,
+html[data-theme] .segmented button,
+html[data-theme] .tf-grid button,
+html[data-theme] .account-preview-badge,
+html[data-theme] .account-preview-badge.is-admin{
+  color:#fff !important;
+}
+html[data-theme] .segmented button.selected,
+html[data-theme] .theme-picker button[aria-pressed="true"]{
+  color:#fff !important;
+}
+html[data-theme] .history-item .result span{
+  color:#fff !important;
+}
