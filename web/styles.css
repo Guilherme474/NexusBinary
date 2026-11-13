@@ -426,3 +426,12 @@ body.nexus-booting .access-gate{transition:none!important}
 /* Use the original .nav-item icon sizing, stroke and active/inactive colors in both modes. */
 #binaryBottomNav .nav-item>span{font-size:inherit!important;min-height:0!important;display:inline!important;line-height:normal!important}
 #binaryBottomNav .nav-item>b{font-size:8px!important;font-weight:700!important;line-height:1.1!important}
+
+
+/* NEXUS: both main radar panels use a true black surface */
+.signal-card,
+.auto-scanner,
+.auto-scanner-v36 {
+  background: #000000 !important;
+  background-image: none !important;
+}
