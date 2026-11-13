@@ -452,3 +452,21 @@ body.nexus-booting .access-gate{transition:none!important}
 .opportunity.call strong { color: #00e676 !important; }
 .result .put-text,
 .result .negative { color: #ff4d7d !important; }
+
+
+/* Contraste solicitado: horário do histórico e opções de Ajustes */
+#historyList .result span,
+.history-list .result span {
+  color: #ffffff !important;
+}
+#settings .theme-picker button,
+#settings .segmented button,
+#settings .tf-grid button,
+#settings .account-preview-badge {
+  color: #ffffff !important;
+}
+#settings .theme-picker button[aria-pressed="true"],
+#settings .segmented button.selected,
+#settings .tf-grid button.selected {
+  color: #ffffff !important;
+}
