@@ -1195,6 +1195,51 @@ function reversalGuard(rows, direction, metrics = {}) {
   };
 }
 
+// NEXUS Engine Quality v1 — filtros leves e independentes por timeframe/mercado.
+function analyzeEntryStructure(rows, direction, atr, e9, e21, timeframe, isOtc) {
+  const recent = rows.slice(-16);
+  if (recent.length < 10 || !["CALL", "PUT"].includes(direction)) {
+    return { score: 0, blocked: true, reason: "INSUFFICIENT_STRUCTURE" };
+  }
+  const last = recent.at(-1);
+  const span = Math.max(...recent.map(c => c.high)) - Math.min(...recent.map(c => c.low));
+  const range = Math.max(last.high - last.low, 1e-10);
+  const body = Math.abs(last.close - last.open) / range;
+  const aligned = direction === "CALL" ? last.close > last.open : last.close < last.open;
+  const upperWick = (last.high - Math.max(last.open, last.close)) / range;
+  const lowerWick = (Math.min(last.open, last.close) - last.low) / range;
+  const adverseWick = direction === "CALL" ? upperWick : lowerWick;
+  const biases = recent.slice(-12).map(candleBias).filter(Boolean);
+  let flips = 0;
+  for (let i = 1; i < biases.length; i++) if (biases[i] !== biases[i-1]) flips++;
+  const atrSafe = Number.isFinite(atr) && atr > 0 ? atr : null;
+  const emaSpread = atrSafe && Number.isFinite(e9) && Number.isFinite(e21) ? Math.abs(e9-e21)/atrSafe : 0;
+  const extension = atrSafe && Number.isFinite(e9) ? Math.abs(last.close-e9)/atrSafe : 0;
+  const closePosition = span > 0 ? (last.close - Math.min(...recent.map(c => c.low))) / span : 0.5;
+  const favorablePosition = direction === "CALL" ? closePosition : 1-closePosition;
+  const tf = timeframe === "M5" ? "M5" : "M1";
+  const qualityFloor = tf === "M5" ? (isOtc ? 56 : 53) : (isOtc ? 59 : 56);
+  let score = 0;
+  score += aligned ? 18 : 0;
+  score += body >= 0.48 ? 16 : body >= 0.30 ? 9 : 0;
+  score += favorablePosition >= 0.68 ? 18 : favorablePosition >= 0.54 ? 11 : 0;
+  score += emaSpread >= 0.22 ? 18 : emaSpread >= 0.12 ? 11 : 0;
+  score += flips <= 3 ? 16 : flips <= 5 ? 8 : 0;
+  score += adverseWick <= 0.28 ? 9 : adverseWick <= 0.42 ? 4 : 0;
+  score += extension <= 1.35 ? 5 : 0;
+  const blockedReason =
+    (flips >= 7 && emaSpread < 0.20) ? "SIDEWAYS_CHOP" :
+    (!aligned && body >= (isOtc ? 0.52 : 0.58)) ? "COUNTER_CANDLE" :
+    (extension >= 2.15) ? "LATE_ENTRY_EXTENSION" :
+    (adverseWick >= 0.62 && body < 0.30) ? "STRONG_REJECTION_AGAINST" : null;
+  return {
+    score: Math.round(score), floor: qualityFloor, blocked: Boolean(blockedReason) || score < qualityFloor,
+    reason: blockedReason || (score < qualityFloor ? "LOW_ENTRY_QUALITY" : null),
+    chopFlips: flips, emaSpreadAtr: Number(emaSpread.toFixed(3)),
+    extensionAtr: Number(extension.toFixed(3)), favorablePosition: Number(favorablePosition.toFixed(3))
+  };
+}
+
 function scoreAsset(asset, boundary, { includeLive = false, timeframe = null } = {}) {
   const tf = String(timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
   const duration = tf === "M5" ? M5 : M1;
@@ -1248,8 +1293,9 @@ function scoreAsset(asset, boundary, { includeLive = false, timeframe = null } =
   const breakoutAligned=direction==="CALL"?last.close>prev.high:direction==="PUT"?last.close<prev.low:false;
   const precisionRank=(confirmOk?35:0)+(emaStackAligned?25:0)+Math.min(15,regimeStrength*10)+(rsiQuality*10)+Math.min(8,macdQuality*4)+(candleQuality*4)+(breakoutAligned?3:0);
   const reversal=reversalGuard(rows,direction,{rsi,m5rsi:crsi,atr,e9,e21,e50,mh,prevMh});
+  const entryQuality = analyzeEntryStructure(rows, direction, atr, e9, e21, tf, Boolean(meta.isOtc));
 
-  return {asset,timeframe:tf,direction,confidence,edge,price:last.close,rsi:rsi??0,volatilityOk:otcVolOk,regimeOk:regimeOk&&confirmOk,dataFresh:fresh,open:meta.isOtc?otcMarketUsable(asset):regularMarketUsable(asset),payout:knownPayout(meta),isOtc:Boolean(meta.isOtc),trend:direction==="CALL"?"Alta":direction==="PUT"?"Baixa":"Lateral",momentum:confidence>=90?"Muito forte":confidence>=84?"Forte":"Moderado",confirm:confirmOk?`${tf==="M5"?"M15":"M5"} OK`:`${tf==="M5"?"M15":"M5"} contra`,trendAligned:Boolean(confirmOk&&emaStackAligned),regimeStrength,rsiQuality,precisionRank,reversalGuard:reversal,reversalRisk:reversal.riskScore,reversalBlocked:reversal.blocked};
+  return {asset,timeframe:tf,direction,confidence,edge,price:last.close,rsi:rsi??0,volatilityOk:otcVolOk,regimeOk:regimeOk&&confirmOk,dataFresh:fresh,open:meta.isOtc?otcMarketUsable(asset):regularMarketUsable(asset),payout:knownPayout(meta),isOtc:Boolean(meta.isOtc),trend:direction==="CALL"?"Alta":direction==="PUT"?"Baixa":"Lateral",momentum:confidence>=90?"Muito forte":confidence>=84?"Forte":"Moderado",confirm:confirmOk?`${tf==="M5"?"M15":"M5"} OK`:`${tf==="M5"?"M15":"M5"} contra`,trendAligned:Boolean(confirmOk&&emaStackAligned),regimeStrength,rsiQuality,precisionRank,reversalGuard:reversal,reversalRisk:reversal.riskScore,reversalBlocked:reversal.blocked,entryQuality,entryQualityScore:entryQuality.score,entryQualityBlocked:entryQuality.blocked};
 }
 
 function thresholds(o, g1 = false) {
@@ -1281,6 +1327,8 @@ function eligible(o, g1 = false) {
   if (!["CALL", "PUT"].includes(o.direction)) return false;
   if (o.volatilityOk === false || o.regimeOk === false || o.dataFresh === false) return false;
   if (REVERSAL_GUARD_ENABLED && o.reversalGuard?.blocked === true) return false;
+  // Gate aplicado igualmente aos quatro motores: não espera Gale para validar setup fraco.
+  if (o.entryQuality?.blocked === true) return false;
 
   const r = Number(o.rsi);
   if (Number.isFinite(r)) {
@@ -3730,6 +3778,8 @@ app.get("/health", (req, res) => {
       cloudVersion: "3.20.41",
       reversalGuardEnabled: REVERSAL_GUARD_ENABLED,
       reversalGuardBlockScore: REVERSAL_GUARD_BLOCK_SCORE,
+      entryQualityEngine: "STRUCTURE_CHOP_WICK_EXTENSION_V1",
+      entryQualityFloors: { M1_REGULAR:56, M1_OTC:59, M5_REGULAR:53, M5_OTC:56 },
       reversalBlockedLastScan: Number(engineData(config.timeframe).latestScan?.reversalGuard?.blockedCount || 0),
       resultRule: "TIMEFRAME_FROM_PREVIOUS_CLOSE_VS_ENTRY_CANDLE_CLOSE",
       directDirectionRule: "ANALYSIS_CHOOSES_BEST_PAIR_AND_DIRECTION_ON_3M_OR_5M_SLOT",
