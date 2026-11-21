@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <meta name="apple-mobile-web-app-title" content="NEXUS">
 
-<link href="styles.css?v=20261113.white-history-settings-2" rel="stylesheet"/>
+<link href="styles.css?v=20261121.light-theme-fix" rel="stylesheet"/>
 <script id="nexus-theme-init">
 (function(){var theme='dark';try{if(localStorage.getItem('nexus.ui.theme')==='light')theme='light';}catch(e){}document.documentElement.dataset.theme=theme;document.querySelector('meta[name="theme-color"]').content=theme==='light'?'#f0f2f5':'#05070d';})();
 </script>
@@ -404,7 +404,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="status-copy"><b id="scannerTitle">SCANNER ATIVO</b><span id="scannerSubtitle"></span></div>
 <b class="feed-off" id="feedLabel">IQ OPTION</b>
 </div>
-<div id="priceActionNotice" hidden style="margin:0 8px 8px;text-align:right;font-size:11px;font-weight:500;color:var(--muted,#8995aa)">H1 Reteste • 2º ou 3º toque</div>
+<div id="priceActionNotice" hidden style="margin:0 8px 8px;text-align:right;font-size:11px;font-weight:700;color:var(--green)">H1 RETESTE ATIVO • análise M1 • expiração M5 • sem Gale</div>
 <section class="signal-card glass wait signal-card-v36" id="signalCard">
 <div class="signal-top signal-top-v36">
 <div>
@@ -520,7 +520,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="segmented market-mode" id="marketModePicker" style="grid-template-columns:repeat(3,minmax(0,1fr))">
 <button class="selected" data-market-mode="REGULAR" type="button">Mercado</button>
 <button data-market-mode="OTC" type="button">OTC</button>
-<button data-market-mode="PRICE_ACTION" type="button" disabled title="Desativado temporariamente" style="opacity:.45;cursor:not-allowed">H1 Reteste · pausado</button>
+<button data-market-mode="PRICE_ACTION" type="button" aria-pressed="false">H1 Reteste</button>
 </div>
 </div>
 <div class="strategy-picker">
@@ -584,7 +584,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <script src="firebase-config.js"></script>
 <script src="web-shim.js?v=20261020.price-action"></script>
 <script src="history-backfill.js?v=20260925.refresh"></script>
-<script src="app.js?v=20261020.h1-reteste-g2-stats"></script>
+<script src="app.js?v=20261121.h1-reteste-m1m5-nogale"></script>
 <script src="admin-accounts.js?v=6763"></script>
 <script id="nexus-theme-controls">
 (function(){
