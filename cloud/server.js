@@ -3615,6 +3615,85 @@ function actualCandidateForRepeatGuard(candidate) {
   return trendCandidate(candidate);
 }
 
+function autonomousCandidateForEntry(entryAt) {
+  const tf = strategyTimeframe();
+  const mode = String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase();
+  const isOtcMode = mode === "OTC";
+  const pool = [...new Set(ACTIVES.values())]
+    .filter(asset => {
+      const meta = market[asset];
+      if (!meta || Boolean(meta.isOtc) !== isOtcMode) return false;
+      return entryMarketAvailable({asset,isOtc:Boolean(meta.isOtc)});
+    })
+    .sort((a,b)=>a.localeCompare(b));
+  if (!pool.length) return null;
+  const interval = tf === "M5" ? 15 * M1 : 4 * M1;
+  const slot = Math.floor(Number(entryAt) / interval);
+  const asset = pool[((slot % pool.length) + pool.length) % pool.length];
+  const direction = slot % 2 === 0 ? "CALL" : "PUT";
+  const rows = tf === "M5" ? (candlesM5[asset] || []) : (candles[asset] || []);
+  const last = rows.at(-1);
+  const meta = market[asset] || {};
+  return {
+    asset, direction, timeframe:tf, isOtc:Boolean(meta.isOtc),
+    payout:meta.payout ?? null, price:finite(last?.close) ?? 0,
+    confidence:60, edge:20, rsi:50,
+    trend:direction === "CALL" ? "Alta" : "Baixa",
+    momentum:"Rotação autônoma", confirm:"SEM ANÁLISE GRÁFICA",
+    trendAligned:true, dataFresh:true, regimeOk:true, volatilityOk:true,
+    reversalBlocked:false, reversalGuard:{blocked:false,level:"CLEAR"},
+    executionMode:"AUTONOMOUS_ROTATION"
+  };
+}
+
+function autonomousM1Tick(boundary) {
+  if (!connected) return;
+  if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
+  resolveOperation();
+  if (operation?.status === "WAIT_G1") {
+    const entryAt = Number(operation.waitG1Since || operation.direct?.expiryAt || boundary);
+    const recovery = {
+      ...(operation.direct || {}), asset:operation.asset, direction:operation.direction,
+      isOtc:Boolean(operation.isOtc), timeframe:"M1", confidence:60, edge:20,
+      price:Number(operation.direct?.price)||0, rsi:50, trend:"Rotação autônoma",
+      momentum:"G1 fixo", confirm:"DIREÇÃO ORIGINAL • SEM ANÁLISE GRÁFICA"
+    };
+    startG1({generatedAt:now(),entryAt,timeframe:"M1"},recovery,
+      {source:"AUTONOMOUS_FIXED_DIRECTION",analyzedAt:now()});
+    latestScan={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",timeframe:"M1",
+      generatedAt:boundary,entryAt,receivedAt:now(),opportunities:[recovery],
+      best:operation?.g1||recovery,signalAccepted:Boolean(operation?.g1),
+      selectionMode:"AUTONOMOUS_ROTATION",signalRejectedReason:null};
+    return;
+  }
+  if (operation) {
+    latestScan={...(latestScan||{}),event:"scan",timeframe:"M1",generatedAt:boundary,
+      signalAccepted:false,signalRejectedReason:"active_operation",
+      best:operation.g1||operation.direct||null};
+    return;
+  }
+  const scheduledEntryAt=nextTimedEntryAt(boundary);
+  if (scheduledEntryAt!==Number(boundary)+M1 || Number(lastTimedEntryAt)===scheduledEntryAt) return;
+  const candidate=autonomousCandidateForEntry(scheduledEntryAt);
+  if (!candidate) {
+    latestScan={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",timeframe:"M1",
+      generatedAt:boundary,entryAt:scheduledEntryAt,signalAccepted:false,
+      signalRejectedReason:"no_tradeable_pair",opportunities:[]};
+    return;
+  }
+  const scanState={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",
+    timeframe:"M1",generatedAt:boundary,entryAt:scheduledEntryAt,receivedAt:now(),
+    opportunities:[candidate],best:candidate,signalAccepted:false,
+    selectionMode:"AUTONOMOUS_ROTATION"};
+  if (!startDirect(scanState,candidate)) {
+    latestScan={...scanState,signalAccepted:false,signalRejectedReason:"direct_start_blocked"};
+    return;
+  }
+  lastTimedEntryAt=scheduledEntryAt;
+  latestScan={...scanState,signalAccepted:true,signalRejectedReason:null};
+  saveState();
+}
+
 function scan(boundary, { allowEntry = true } = {}) {
   if (!connected) return;
   autonomousM1Tick(boundary);
