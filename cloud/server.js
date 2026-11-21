@@ -1403,7 +1403,7 @@ let config = {
 
 function normalizeMarketMode(value, otcFallback = false) {
   const raw = String(value || "").toUpperCase();
-  if (["REGULAR", "OTC"].includes(raw)) return raw;
+  if (["REGULAR", "OTC", "PRICE_ACTION"].includes(raw)) return raw;
   if (raw === "BOTH") return "REGULAR";
   return "REGULAR";
 }
@@ -1514,14 +1514,15 @@ function currentEnginePrefs() {
     timeframe:strategyTimeframe(),marketMode:"REGULAR",recovery:operation?.recoveryMode || "NONE"
   };
 }
-const PERMANENT_ENGINE_MODES = ["REGULAR","OTC"];
+const PERMANENT_ENGINE_MODES = ["REGULAR","OTC","PRICE_ACTION"];
 const PERMANENT_ENGINE_TIMEFRAMES = ["M1","M5"];
 
 function ensurePermanentEngineProfiles() {
   const keys = new Set();
   for (const marketMode of PERMANENT_ENGINE_MODES) {
-    for (const timeframe of PERMANENT_ENGINE_TIMEFRAMES) {
-      const prefs = { timeframe, marketMode, recovery:"G2" };
+    const timeframes = marketMode === "PRICE_ACTION" ? ["M1"] : PERMANENT_ENGINE_TIMEFRAMES;
+    for (const timeframe of timeframes) {
+      const prefs = { timeframe, marketMode, recovery:"NONE" };
       ensureProfileEngine(prefs);
       keys.add(profileKey(prefs));
     }
@@ -1584,11 +1585,12 @@ function strategyTimeframe() {
 }
 
 function strategyDuration() {
+  if (currentEnginePrefs().marketMode === "PRICE_ACTION") return M5;
   return strategyTimeframe() === "M5" ? M5 : M1;
 }
 
 function recoveryMode() {
-  // Sequência autônoma limitada a uma única recuperação.
+  if (currentEnginePrefs().marketMode === "PRICE_ACTION") return "NONE";
   return "G1";
 }
 
@@ -2420,20 +2422,23 @@ function tradeResult(direction, entry, exit) {
 function confirmedStagePrices(stage) {
   if (!stage) return null;
   const tf = String(stage.timeframe || strategyTimeframe()).toUpperCase();
-  const duration = tf === "M5" ? M5 : M1;
+  const candleInterval = tf === "M5" ? M5 : M1;
+  const duration = Number(stage.settlementDurationMs) || candleInterval;
   const entryAt = finite(stage.entryAt), expiryAt = finite(stage.expiryAt);
   if (!entryAt || expiryAt !== entryAt + duration || now() < expiryAt) return null;
   const rows = (tf === "M5" ? candlesM5 : candles)[stage.asset] || [];
-  const reference = rows.find(c=>Number(c.from)===entryAt-duration && Number(c.to)===entryAt && c.confirmed===true);
-  const result = rows.find(c=>Number(c.from)===entryAt && Number(c.to)===expiryAt && c.confirmed===true);
+  const referenceFrom = entryAt - candleInterval;
+  const resultFrom = expiryAt - candleInterval;
+  const reference = rows.find(c=>Number(c.from)===referenceFrom && Number(c.to)===entryAt && c.confirmed===true);
+  const result = rows.find(c=>Number(c.from)===resultFrom && Number(c.to)===expiryAt && c.confirmed===true);
   const entry = finite(reference?.close), exit = finite(result?.close);
   if (entry === null || exit === null || !["CALL","PUT"].includes(String(stage.direction).toUpperCase())) return null;
-  return {entry,exit,referenceFrom:entryAt-duration,resultFrom:entryAt};
+  return {entry,exit,referenceFrom,resultFrom};
 }
 function waitForResultData(stage) {
   if (!operation || !stage) return false;
 
-  const tf = String(stage.timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
+  const tf = String(stage.timeframe || strategyTimeframe()).toUpperCase() === "M5" || Number(stage.settlementDurationMs) >= M5 ? "M5" : "M1";
   const expiryAt = Number(stage.expiryAt || 0);
   const staleAfter = tf === "M5" ? STALE_OPERATION_RELEASE_M5_MS : STALE_OPERATION_RELEASE_M1_MS;
 
@@ -2537,6 +2542,9 @@ function trendCandidate(o) {
 function directSpacingAllows(entryAt) {
   const latest = history.filter(r => r?.profileKey === activeEngineKey)
     .reduce((at,r)=>Math.max(at,Number(r.direct?.entryAt || r.entryAt)||0),Number(lastTimedEntryAt)||0);
+  if (currentEnginePrefs().marketMode === "PRICE_ACTION") {
+    return Number.isFinite(Number(entryAt)) && (!latest || Number(entryAt) > latest);
+  }
   return Number.isFinite(Number(entryAt)) && (!latest || Number(entryAt)-latest >= (strategyTimeframe() === "M5" ? M5_SIGNAL_INTERVAL_MS : SIGNAL_INTERVAL_MS));
 }
 
@@ -2656,6 +2664,7 @@ function buildDirectOperation(scan, o) {
       generatedAt: scan.generatedAt,
       entryAt: scan.entryAt,
       expiryAt: scan.entryAt + strategyDuration(),
+      settlementDurationMs: strategyDuration(),
       entryPrice: null,
       exitPrice: null,
       result: "PENDING"
@@ -2864,9 +2873,10 @@ function resolveOperation() {
   // resultado   = CLOSE do candle 16:21 (from = 16:21)
   //
   // Isso elimina qualquer ambiguidade do campo "to" do websocket.
-  const duration = String(stage.timeframe || strategyTimeframe()).toUpperCase() === "M5" ? M5 : M1;
-  const referenceFrom = entryAt - duration;
-  const resultFrom = entryAt;
+  const candleInterval = stageTf === "M5" ? M5 : M1;
+  const settlementDuration = Number(stage.settlementDurationMs) || candleInterval;
+  const referenceFrom = entryAt - candleInterval;
+  const resultFrom = expiryAt - candleInterval;
 
   const referenceCandle = rows.find(c => Number(c.from) === referenceFrom) || null;
   const resultCandle = rows.find(c => Number(c.from) === resultFrom) || null;
@@ -3655,6 +3665,85 @@ function actualCandidateForRepeatGuard(candidate) {
   return trendCandidate(candidate);
 }
 
+function priceActionRetestCandidate(asset, boundary) {
+  const raw = scoreAsset(asset, boundary, { timeframe:"M1" });
+  if (!raw || !trendCandidate(raw) || raw.confidence < 78 || raw.edge < 20 ||
+      raw.entryQuality?.blocked === true || raw.reversalBlocked === true) return null;
+  const rows = (candles[asset] || []).filter(c => c && c.confirmed !== false && Number(c.to) <= Number(boundary)).slice(-90);
+  if (rows.length < 35) return null;
+  const closes = rows.map(c => Number(c.close)), last = rows.at(-1);
+  const atr = atrSeries(rows,14).filter(Number.isFinite).at(-1);
+  if (!Number.isFinite(atr) || atr <= 0) return null;
+  const direction = raw.direction, tolerance = Math.max(atr*0.22,Math.abs(Number(last.close))*0.00003);
+  let retestLevel=null, retestIndex=-1;
+  for (let i=Math.max(22,rows.length-9);i<=rows.length-2;i++) {
+    const prior=rows.slice(Math.max(0,i-20),i);
+    if(prior.length<15)continue;
+    const resistance=Math.max(...prior.map(c=>Number(c.high)));
+    const support=Math.min(...prior.map(c=>Number(c.low)));
+    const breakout=rows[i];
+    if(direction==="CALL"&&Number(breakout.close)>resistance+atr*0.04){
+      for(let j=i+1;j<rows.length;j++){
+        const r=rows[j],touched=Number(r.low)<=resistance+tolerance&&Number(r.low)>=resistance-tolerance*1.6;
+        const held=Number(r.close)>resistance;
+        const confirmed=j===rows.length-1?Number(r.close)>Number(r.open)&&candleBodyRatio(r)>=0.34:Number(last.close)>Number(last.open)&&Number(last.close)>resistance;
+        if(touched&&held&&confirmed){retestLevel=resistance;retestIndex=j;break;}
+      }
+    }else if(direction==="PUT"&&Number(breakout.close)<support-atr*0.04){
+      for(let j=i+1;j<rows.length;j++){
+        const r=rows[j],touched=Number(r.high)>=support-tolerance&&Number(r.high)<=support+tolerance*1.6;
+        const held=Number(r.close)<support;
+        const confirmed=j===rows.length-1?Number(r.close)<Number(r.open)&&candleBodyRatio(r)>=0.34:Number(last.close)<Number(last.open)&&Number(last.close)<support;
+        if(touched&&held&&confirmed){retestLevel=support;retestIndex=j;break;}
+      }
+    }
+    if(retestLevel!==null)break;
+  }
+  if(retestLevel===null||retestIndex<rows.length-3)return null;
+  const e9=emaLast(closes,9),e21=emaLast(closes,21),e50=emaLast(closes,50),mh=macdHistLast(closes),rsi=Number(raw.rsi);
+  const range=Math.max(Number(last.high)-Number(last.low),1e-10);
+  const body=candleBodyRatio(last);
+  const candleAligned=direction==="CALL"
+    ? Number(last.close)>Number(last.open)&&body>=0.34&&(Number(last.close)-Number(last.low))/range>=0.68
+    : Number(last.close)<Number(last.open)&&body>=0.34&&(Number(last.high)-Number(last.close))/range>=0.68;
+  const emaAligned=direction==="CALL"?e9>e21&&(e50===null||e21>e50):e9<e21&&(e50===null||e21<e50);
+  const macdAligned=Number.isFinite(mh)&&(direction==="CALL"?mh>0:mh<0);
+  const rsiAligned=Number.isFinite(rsi)&&(direction==="CALL"?rsi>=50&&rsi<=68:rsi>=32&&rsi<=50);
+  const higherTfAligned=raw.trendAligned===true&&raw.confirm==="M5 OK";
+  const confirmations=[true,emaAligned,macdAligned,rsiAligned,candleAligned,higherTfAligned].filter(Boolean).length;
+  if(confirmations<5||!candleAligned||!higherTfAligned)return null;
+  const meta=market[asset]||{};
+  return {...raw,asset,direction,timeframe:"M1",isOtc:Boolean(meta.isOtc),payout:meta.payout??raw.payout??null,
+    trend:direction==="CALL"?"Alta":"Baixa",momentum:"RETESTE • "+confirmations+"/6 CONFLUÊNCIAS",
+    confirm:"ROMPIMENTO + RETESTE M1 • M5 CONFIRMADO",retestLevel,retestScore:confirmations*100+Number(raw.precisionRank||0),
+    retestConfirmations:confirmations,executionMode:"H1_RETESTE_MULTI_CONFLUENCE",settlementDurationMs:M5};
+}
+
+function priceActionRetestTick(boundary) {
+  if(operation){
+    latestScan={...(latestScan||{}),event:"scan",scannerId:"NEXUS-H1-RETESTE-MULTI-CONFLUENCE",timeframe:"M1",
+      generatedAt:boundary,signalAccepted:false,signalRejectedReason:"active_operation",best:operation.direct||null};
+    return;
+  }
+  if(Number(lastTimedEntryAt)===Number(boundary))return;
+  const assets=eligibleAssets().filter(asset=>!pairIsQuarantined(asset));
+  const candidates=assets.filter(asset=>entryMarketAvailable({asset,isOtc:Boolean(market[asset]?.isOtc)}))
+    .map(asset=>priceActionRetestCandidate(asset,boundary)).filter(Boolean)
+    .sort((a,b)=>(Number(b.retestScore)||0)-(Number(a.retestScore)||0)||
+      (Number(b.precisionRank)||0)-(Number(a.precisionRank)||0)||(Number(b.confidence)||0)-(Number(a.confidence)||0));
+  const best=candidates[0]||null;
+  const scanState={event:"scan",scannerId:"NEXUS-H1-RETESTE-MULTI-CONFLUENCE",timeframe:"M1",
+    generatedAt:boundary,entryAt:boundary,receivedAt:now(),monitored:assets.length,candidateCount:candidates.length,
+    opportunities:candidates,best,signalAccepted:false,selectionMode:"BEST_CONFIRMED_RETEST",
+    signalRejectedReason:best?null:"no_confirmed_retest"};
+  latestScan=scanState;
+  if(!best)return;
+  if(!startDirect(scanState,best)){latestScan={...scanState,signalAccepted:false,signalRejectedReason:"direct_start_blocked"};return;}
+  lastTimedEntryAt=boundary;
+  latestScan={...scanState,signalAccepted:true,signalRejectedReason:null};
+  saveState();
+}
+
 function autonomousCandidateForEntry(entryAt) {
   const tf = strategyTimeframe();
   const mode = String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase();
@@ -3690,6 +3779,10 @@ function autonomousM1Tick(boundary) {
   if (!connected) return;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
   resolveOperation();
+  if (currentEnginePrefs().marketMode === "PRICE_ACTION") {
+    priceActionRetestTick(boundary);
+    return;
+  }
   if (operation?.status === "WAIT_G1") {
     const entryAt = Number(operation.waitG1Since || operation.direct?.expiryAt || boundary);
     const recovery = {
