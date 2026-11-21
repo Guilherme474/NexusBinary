@@ -516,8 +516,8 @@ function updateSignalStaticMetrics(s){
   setTextStable('assetPayout',payout!==null?`${Math.round(payout)}%`:'--%');
   if(Number.isFinite(Number(s.rsi)))setTextStable('rsiValue',Number(s.rsi).toFixed(1));
   if(s.trend)setTextStable('trendValue',s.trend);
-  if(s.momentum)setTextStable('momentumValue',s.momentum);
-  if(s.confirm)setTextStable('confirmValue',s.engine==='PRICE_ACTION'?'Rejeição - H1':s.confirm);
+  setTextStable('momentumValue','OK');
+  setTextStable('confirmValue','OK');
   if(Number.isFinite(Number(s.confidence)))setTextStable('confidence',Number(s.confidence));
 }
 
