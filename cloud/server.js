@@ -767,11 +767,37 @@ function archiveHistoryRecordsBatch(records) {
   return { archived, days: grouped.size };
 }
 
+const GLOBAL_HISTORY_CLEARS_FILE=path.join(DATA_DIR||".","nexus-global-history-clears.json");
+let globalHistoryClears={};
+try{
+  if(fs.existsSync(GLOBAL_HISTORY_CLEARS_FILE)){
+    const raw=JSON.parse(fs.readFileSync(GLOBAL_HISTORY_CLEARS_FILE,"utf8"));
+    if(raw&&typeof raw==="object")globalHistoryClears=raw;
+  }
+}catch(err){console.error("NEXUS GLOBAL HISTORY CLEARS load:",err.message)}
+function persistGlobalHistoryClears(){
+  try{
+    const tmp=GLOBAL_HISTORY_CLEARS_FILE+".tmp";
+    fs.writeFileSync(tmp,JSON.stringify(globalHistoryClears,null,2));
+    fs.renameSync(tmp,GLOBAL_HISTORY_CLEARS_FILE);
+  }catch(err){console.error("NEXUS GLOBAL HISTORY CLEARS save:",err.message)}
+}
+
 function rowsForDate(dateKey) {
   const key = validDateKey(dateKey) || saoPauloDateKey();
   const map = new Map();
   for (const row of readDailyHistory(key)) if (row?.id && historyRowEpoch(row) > 0 && historyRowDateKey(row) === key) map.set(String(row.id), row);
   for (const row of history) if (row?.id && historyRowEpoch(row) > 0 && historyRowDateKey(row) === key) map.set(String(row.id), row);
+  const clear = globalHistoryClears?.[key];
+  if (clear) {
+    const cutoff = Number(clear.clearedAt || 0);
+    const preserved = new Set((Array.isArray(clear.preservedIds) ? clear.preservedIds : []).map(String));
+    for (const [id, row] of map) {
+      const tf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
+      if ((clear.timeframe === "ALL" || clear.timeframe === tf) &&
+          historyRowEpoch(row) <= cutoff && !preserved.has(id)) map.delete(id);
+    }
+  }
   return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
 }
 
@@ -1697,15 +1723,15 @@ function saveState() {
 }
 
 loadState();
-const AUTONOMOUS_HISTORY_RESET_MARKER = path.join(DATA_DIR,"nexus-history-reset-2026-11-21.done");
+const AUTONOMOUS_HISTORY_RESET_MARKER = path.join(DATA_DIR,"nexus-history-reset-2026-11-21-visibility-v2.done");
 try {
   if (!fs.existsSync(AUTONOMOUS_HISTORY_RESET_MARKER)) {
     const reset = clearHistoryByTimeframe("2026-11-21","ALL");
-    fs.writeFileSync(AUTONOMOUS_HISTORY_RESET_MARKER,JSON.stringify({date:"2026-11-21",removed:reset.removed,at:Date.now()}));
-    console.log("NEXUS_HISTORY_RESET",JSON.stringify(reset));
+    fs.writeFileSync(AUTONOMOUS_HISTORY_RESET_MARKER,JSON.stringify({date:"2026-11-21",removed:reset.removed,at:Date.now(),visibilityGuard:true}));
+    console.log("NEXUS_HISTORY_RESET_V2",JSON.stringify(reset));
   }
 } catch (e) {
-  console.error("NEXUS_HISTORY_RESET_FAILED",e.message);
+  console.error("NEXUS_HISTORY_RESET_V2_FAILED",e.message);
 }
 
 // Invariantes do motor multiusuário: nunca permitir que estado legado deixe
@@ -5746,6 +5772,12 @@ function clearHistoryByTimeframe(dateValue, timeframeValue) {
     else if (file && fs.existsSync(file)) fs.unlinkSync(file);
   } catch (_) {}
 
+  globalHistoryClears[date]={
+    clearedAt:now(),
+    timeframe,
+    preservedIds:[...activeIds]
+  };
+  persistGlobalHistoryClears();
   historyResetOperationId = null;
   saveState();
 
