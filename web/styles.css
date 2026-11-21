@@ -429,20 +429,29 @@ body.nexus-booting .access-gate{transition:none!important}
 
 
 /* NEXUS UI refinement • readable labels and history timestamps */
-html[data-theme] .theme-picker button,
-html[data-theme] .segmented button,
-html[data-theme] .tf-grid button,
-html[data-theme] .account-preview-badge,
-html[data-theme] .account-preview-badge.is-admin{
-  color:#fff !important;
-}
-html[data-theme] .segmented button.selected,
-html[data-theme] .theme-picker button[aria-pressed="true"]{
-  color:#fff !important;
-}
-html[data-theme] .history-item .result span{
-  color:#fff !important;
-}
+html[data-theme="dark"] .theme-picker button,
+html[data-theme="dark"] .segmented button,
+html[data-theme="dark"] .tf-grid button,
+html[data-theme="dark"] .account-preview-badge,
+html[data-theme="dark"] .account-preview-badge.is-admin,
+html[data-theme="dark"] .history-item .result span,
+html[data-theme="dark"] #settings .theme-picker button,
+html[data-theme="dark"] #settings .segmented button,
+html[data-theme="dark"] #settings .account-preview-badge{color:#fff !important;}
+html[data-theme="dark"] .segmented button.selected,
+html[data-theme="dark"] .theme-picker button[aria-pressed="true"]{color:#fff !important;}
+html[data-theme="light"] .theme-picker button,
+html[data-theme="light"] .segmented button,
+html[data-theme="light"] .tf-grid button,
+html[data-theme="light"] .account-preview-badge,
+html[data-theme="light"] .account-preview-badge.is-admin,
+html[data-theme="light"] .history-item .result span,
+html[data-theme="light"] #settings .theme-picker button,
+html[data-theme="light"] #settings .segmented button,
+html[data-theme="light"] #settings .account-preview-badge{color:#334155 !important;}
+html[data-theme="light"] .segmented button.selected,
+html[data-theme="light"] .theme-picker button[aria-pressed="true"]{color:#086da9 !important;}
+html[data-theme="light"] .segmented button:disabled{color:#94a3b8 !important;opacity:.72;}
 
 /* NEXUS Binary — contraste explícito para histórico e seletores de configuração */
 #historyList .history-item .result span,
@@ -453,11 +462,9 @@ html[data-theme] .history-item .result span{
 #settings .segmented button,
 #settings .tf-grid button,
 #settings .account-preview-badge,
-#settings .account-preview-badge.is-admin {
-  color: #fff !important;
-}
-#settings .theme-picker button[aria-pressed="true"],
-#settings .segmented button.selected,
-#settings .tf-grid button.selected {
-  color: #fff !important;
-}
+#settings .account-preview-badge.is-admin { color:var(--text) !important; }
+html[data-theme="dark"] #settings .theme-picker button,
+html[data-theme="dark"] #settings .segmented button,
+html[data-theme="dark"] #settings .account-preview-badge {color:#fff !important;}
+html[data-theme="light"] #settings .theme-picker button[aria-pressed="true"],
+html[data-theme="light"] #settings .segmented button.selected {color:#086da9 !important;}
