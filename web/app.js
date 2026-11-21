@@ -544,10 +544,15 @@ const REMOVED_HISTORY_M5_OTC_1450=Date.parse('2026-09-16T14:50:00-03:00');
 const REMOVED_HISTORY_M1_REGULAR_CUTOFF=Date.parse('2026-09-16T12:06:59.999-03:00');
 const REMOVED_HISTORY_REGULAR_1800_START=Date.parse('2026-09-18T18:00:00-03:00');
 const REMOVED_HISTORY_REGULAR_1800_END=Date.parse('2026-09-18T23:59:59.999-03:00');
+// Corte visual definitivo do reset geral de 21/11/2026.
+// O histórico do aparelho, cache paginado e backfill só podem exibir entradas
+// posteriores a 14:24 (horário de Brasília), quando a nova geração começou.
+const NEXUS_HISTORY_RESET_CUTOFF_20261121=Date.parse('2026-11-21T14:23:59.999-03:00');
 function isRemovedHistoryRow(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
   const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
+  if(at>0&&saoPauloDateKey(at)==='2026-11-21'&&at<=NEXUS_HISTORY_RESET_CUTOFF_20261121)return true;
 
   // Limpeza pontual: M5 OTC das 14:50.
   if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
