@@ -1584,11 +1584,24 @@ function showCloudResultBanner(row,label){
     banner.className='nexus-result-banner';
     banner.setAttribute('role','status');
     banner.setAttribute('aria-live','polite');
+    const heading=document.createElement('div');
+    heading.className='nexus-result-banner-heading';
+    const title=document.createElement('strong');
+    title.className='nexus-result-banner-title';
+    const badge=document.createElement('span');
+    badge.className='nexus-result-banner-badge';
+    const detail=document.createElement('div');
+    detail.className='nexus-result-banner-detail';
+    heading.append(title,badge);
+    banner.append(heading,detail);
     document.body.appendChild(banner);
   }
   const market=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'||String(row?.asset||'').toUpperCase().endsWith('-OTC')?'OTC':'MERCADO';
+  const title=label==='WIN DIRETO'?'WIN DIRETO':label==='WIN GALE 1'?'WIN GALE 1':'LOSS';
   banner.className='nexus-result-banner '+(label==='LOSS'?'is-loss':'is-win');
-  banner.textContent=`NEXUS • ${label}  |  ${String(row?.timeframe||row?.direct?.timeframe||selectedTimeframe).toUpperCase()} ${market}  |  ${String(row?.asset||'').toUpperCase()}`;
+  banner.querySelector('.nexus-result-banner-title').textContent=title;
+  banner.querySelector('.nexus-result-banner-badge').textContent=label==='LOSS'?'LOSS':'WIN';
+  banner.querySelector('.nexus-result-banner-detail').textContent=`${String(row?.timeframe||row?.direct?.timeframe||selectedTimeframe).toUpperCase()} ${market} • ${String(row?.asset||'').toUpperCase()} • ${String(row?.direction||'').toUpperCase()}`;
   banner.classList.add('show');
   clearTimeout(banner._hideTimer);
   banner._hideTimer=setTimeout(()=>banner.classList.remove('show'),6500);
