@@ -791,11 +791,10 @@ function rowsForDate(dateKey) {
   const clear = globalHistoryClears?.[key];
   if (clear) {
     const cutoff = Number(clear.clearedAt || 0);
-    const preserved = new Set((Array.isArray(clear.preservedIds) ? clear.preservedIds : []).map(String));
     for (const [id, row] of map) {
       const tf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
       if ((clear.timeframe === "ALL" || clear.timeframe === tf) &&
-          historyRowEpoch(row) <= cutoff && !preserved.has(id)) map.delete(id);
+          historyRowEpoch(row) <= cutoff) map.delete(id);
     }
   }
   return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
