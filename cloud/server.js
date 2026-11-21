@@ -562,7 +562,7 @@ const COOLDOWN_MS = 0; // v3.11: sem cooldown global; a cadência continua fixa 
 const RESULT_SETTLE_DELAY_MS = 4000;
 const SIGNAL_INTERVAL_MS = 4 * M1;
 // Autonomia: M5 Mercado e OTC em slots independentes de 15 minutos.
-const M5_SIGNAL_INTERVAL_MS = 15 * M1;
+const M5_SIGNAL_INTERVAL_MS = 5 * M1;
 const RECOVERY_WINS_REQUIRED = 3;
 const HISTORY_RETENTION = 20000;
 const SNAPSHOT_HISTORY_LIMIT = 250;
