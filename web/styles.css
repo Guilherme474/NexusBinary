@@ -458,7 +458,13 @@ html[data-theme="light"] .segmented button:disabled{
 }
 
 
-/* Resultado global do NEXUS: permanece visível em Radar, Ajustes e Histórico. */
-.nexus-result-banner{position:fixed;z-index:15000;top:calc(12px + env(safe-area-inset-top));left:50%;width:min(560px,calc(100% - 28px));padding:14px 16px;border-radius:14px;text-align:center;font-size:12px;font-weight:950;letter-spacing:.35px;box-shadow:0 16px 42px rgba(0,0,0,.38);opacity:0;transform:translate(-50%,-14px);pointer-events:none;transition:opacity .22s ease,transform .22s ease;border:1px solid rgba(56,243,164,.42);background:rgba(7,28,22,.97);color:#75f0b4}
+/* Aviso compacto de resultado global do NEXUS. */
+.nexus-result-banner{position:fixed;z-index:15000;top:calc(10px + env(safe-area-inset-top));left:50%;width:min(320px,calc(100% - 32px));padding:9px 11px;border-radius:11px;box-shadow:0 10px 26px rgba(0,0,0,.32);opacity:0;transform:translate(-50%,-10px);pointer-events:none;transition:opacity .2s ease,transform .2s ease;border:1px solid rgba(56,243,164,.42);background:rgba(7,28,22,.97);color:#75f0b4}
 .nexus-result-banner.show{opacity:1;transform:translate(-50%,0)}
+.nexus-result-banner-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;line-height:1.2}
+.nexus-result-banner-title{font-size:12px;font-weight:950;letter-spacing:.25px}
+.nexus-result-banner-badge{font-size:9px;font-weight:900;padding:3px 7px;border-radius:999px;background:rgba(56,243,164,.16);color:#75f0b4}
+.nexus-result-banner-detail{margin-top:4px;font-size:10px;font-weight:650;line-height:1.25;color:#c5e8d5;overflow-wrap:anywhere}
 .nexus-result-banner.is-loss{border-color:rgba(255,77,125,.48);background:rgba(39,9,19,.97);color:#ff7897}
+.nexus-result-banner.is-loss .nexus-result-banner-badge{background:rgba(255,77,125,.16);color:#ff7897}
+.nexus-result-banner.is-loss .nexus-result-banner-detail{color:#f4c2cf}
