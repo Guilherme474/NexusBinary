@@ -470,3 +470,60 @@ html[data-theme="light"] #settings .account-preview-badge { color:#334155 !impor
 html[data-theme="light"] #settings .theme-picker button[aria-pressed="true"],
 html[data-theme="light"] #settings .segmented button.selected,
 html[data-theme="light"] #settings .tf-grid button.selected { color:#087dc4 !important; }
+
+
+/* NEXUS • Light theme: radar cards must follow the selected appearance. */
+html[data-theme="light"] #signalCard,
+html[data-theme="light"] .auto-scanner-v36 {
+  background:linear-gradient(145deg,#ffffff,#f4f7fb)!important;
+  border:1px solid #d8e1ec!important;
+  color:#26364b!important;
+  box-shadow:0 14px 36px rgba(35,55,80,.09)!important;
+}
+html[data-theme="light"] #signalCard .asset-title b,
+html[data-theme="light"] #signalCard .metric b,
+html[data-theme="light"] #signalCard .auto-head b,
+html[data-theme="light"] #signalCard .signal-time-clean,
+html[data-theme="light"] .auto-scanner-v36 .kicker,
+html[data-theme="light"] .auto-scanner-v36 .opportunity,
+html[data-theme="light"] .auto-scanner-v36 .opportunity b,
+html[data-theme="light"] .auto-scanner-v36 .opportunity .pair-info,
+html[data-theme="light"] .auto-scanner-v36 #scannerGrid {
+  color:#26364b!important;
+}
+html[data-theme="light"] #signalCard .metric span,
+html[data-theme="light"] #signalCard .chart-head,
+html[data-theme="light"] #signalCard .filters-v36 .filter span,
+html[data-theme="light"] .auto-scanner-v36 .entry-mini {
+  color:#64748b!important;
+}
+html[data-theme="light"] #signalCard .chart-panel-v36 {
+  border-color:#d7e0eb!important;
+}
+html[data-theme="light"] #signalCard .filters-v36 .filter,
+html[data-theme="light"] .auto-scanner-v36 .opportunity {
+  background:#ffffff!important;
+  border-color:#dbe4ee!important;
+}
+html[data-theme="light"] .auto-scanner-v36 .auto-tags>span {
+  background:#edf3f8!important;
+  border-color:#d6e0ea!important;
+  color:#42556e!important;
+}
+html[data-theme="light"] #signalCard .entry-focus {
+  background:linear-gradient(145deg,#edf5fc,#ffffff)!important;
+  border:1px solid #d8e3ef!important;
+  color:#26364b!important;
+}
+html[data-theme="light"] #signalCard .entry-focus span,
+html[data-theme="light"] #signalCard .entry-focus small {
+  color:#64748b!important;
+}
+html[data-theme="light"] #signalCard .direction-badge.wait {
+  background:#edf3f8!important;
+  border-color:#d7e1ec!important;
+  color:#64748b!important;
+}
+html[data-theme="light"] #signalCard .chart-panel-v36 canvas {
+  filter:contrast(1.08);
+}
