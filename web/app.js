@@ -1629,19 +1629,54 @@ function cloudPaintChart(chart,op){
   updatePriceChange();
 }
 
+function showCloudResultBanner(row,label){
+  let banner=$('nexusResultBanner');
+  if(!banner){
+    banner=document.createElement('div');
+    banner.id='nexusResultBanner';
+    Object.assign(banner.style,{position:'fixed',top:'max(12px,env(safe-area-inset-top))',left:'50%',transform:'translate(-50%,-12px)',width:'min(320px,calc(100vw - 32px))',boxSizing:'border-box',padding:'11px 14px',borderRadius:'14px',background:'#080b09',border:'1px solid #00d889',boxShadow:'0 8px 28px rgba(0,0,0,.48)',color:'#fff',zIndex:'99999',fontFamily:'inherit',opacity:'0',pointerEvents:'none',transition:'opacity .18s ease,transform .18s ease'});
+    const head=document.createElement('div');
+    Object.assign(head.style,{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'10px'});
+    const title=document.createElement('strong');title.className='nexus-result-banner-title';
+    Object.assign(title.style,{fontSize:'14px',fontWeight:'800',letterSpacing:'.04em'});
+    const badge=document.createElement('span');badge.className='nexus-result-banner-badge';
+    Object.assign(badge.style,{fontSize:'11px',fontWeight:'900',padding:'4px 8px',borderRadius:'20px',background:'rgba(0,216,137,.14)',color:'#00e89a'});
+    const detail=document.createElement('div');detail.className='nexus-result-banner-detail';
+    Object.assign(detail.style,{fontSize:'12px',color:'#d5e4dc',marginTop:'5px'});
+    head.append(title,badge);banner.append(head,detail);document.body.appendChild(banner);
+  }
+  const loss=label==='LOSS';
+  banner.style.borderColor=loss?'#ff5268':'#00d889';
+  banner.querySelector('.nexus-result-banner-title').textContent=label;
+  banner.querySelector('.nexus-result-banner-badge').textContent=loss?'LOSS':'WIN';
+  banner.querySelector('.nexus-result-banner-badge').style.color=loss?'#ff6578':'#00e89a';
+  banner.querySelector('.nexus-result-banner-badge').style.background=loss?'rgba(255,82,104,.14)':'rgba(0,216,137,.14)';
+  const market=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'||String(row?.asset||'').toUpperCase().endsWith('-OTC')?'OTC':'MERCADO';
+  banner.querySelector('.nexus-result-banner-detail').textContent=`${String(row?.timeframe||row?.direct?.timeframe||selectedTimeframe).toUpperCase()} ${market} • ${String(row?.asset||'').toUpperCase()} • ${String(row?.direction||'').toUpperCase()}`;
+  banner.style.opacity='1';banner.style.transform='translate(-50%,0)';
+  clearTimeout(banner._hideTimer);
+  banner._hideTimer=setTimeout(()=>{banner.style.opacity='0';banner.style.transform='translate(-50%,-12px)';},6500);
+}
 function cloudNotifyNewHistory(rows){
-  const finals=(rows||[]).filter(x=>['WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(x.result||'').toUpperCase()));
-  if(!finals.length)return;
-  const latest=finals[0],key=`${latest.id}:${latest.result}`;
-  if(localStorage.getItem('nexusCloudLastFinalSeen')===key)return;
+  const finals=(rows||[])
+    .filter(x=>['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS'].includes(String(x.result||'').toUpperCase()))
+    .filter(historyMatchesStrategy).filter(historyMatchesEngineProfile)
+    .sort((a,b)=>Number(b.finalizedAt||b.resultTimestamp||b.g2?.resultTimestamp||b.g1?.resultTimestamp||b.direct?.resultTimestamp||b.updatedAt||0)-Number(a.finalizedAt||a.resultTimestamp||a.g2?.resultTimestamp||a.g1?.resultTimestamp||a.direct?.resultTimestamp||a.updatedAt||0));
   const firstSync=localStorage.getItem('nexusCloudInitialized')!=='1';
-  localStorage.setItem('nexusCloudLastFinalSeen',key);
   localStorage.setItem('nexusCloudInitialized','1');
-  if(firstSync||latest.releasedAt||latest.reason==='confirmed_history_reconciliation')return;
-  const at=Number(latest.finalizedAt||latest.g1?.resultTimestamp||latest.direct?.resultTimestamp||0);
-  if(at>historyNotificationCutoff&&Math.abs(serverNow()-at)<=90000){
-    const label=latest.result==='WIN_DIRECT'?'WIN DIRETO':latest.result==='WIN_G1'?'WIN G1':latest.result==='WIN_G2'?'WIN G2':latest.result==='DRAW'?'EMPATE':'LOSS';
-    notify(`NEXUS • ${label}`,`${latest.asset} • ${latest.direction}`);
+  if(firstSync||!finals.length)return;
+  for(const row of finals){
+    const key=`${row.id}:${row.result}`;
+    if(localStorage.getItem('nexusCloudResultBannerSeen:'+key)==='1')continue;
+    const at=Number(row.finalizedAt||row.resultTimestamp||row.g2?.resultTimestamp||row.g1?.resultTimestamp||row.direct?.resultTimestamp||row.updatedAt||0);
+    if(row.releasedAt||row.reason==='confirmed_history_reconciliation'||!at||at<=historyNotificationCutoff||Math.abs(serverNow()-at)>90000)continue;
+    const result=String(row.result||'').toUpperCase();
+    const label=result==='WIN_DIRECT'?'WIN DIRETO':result==='WIN_G1'?'WIN GALE 1':result==='WIN_G2'?'WIN GALE 2':result==='WIN'?'WIN':'LOSS';
+    localStorage.setItem('nexusCloudResultBannerSeen:'+key,'1');
+    localStorage.setItem('nexusCloudLastFinalSeen',key);
+    showCloudResultBanner(row,label);
+    notify(`NEXUS • ${label}`,`${row.asset} • ${row.timeframe||selectedTimeframe} • ${row.direction}`);
+    break;
   }
 }
 
