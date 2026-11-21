@@ -1,4 +1,14 @@
 // H1 Reteste: M1 confirmation, M5 expiry, no Gale.
+// One-time activation after the old UI forcibly reset PRICE_ACTION to OTC.
+if(localStorage.getItem('nexusH1RetesteActivated')!=='1'){
+  localStorage.setItem('nexusMarketMode','PRICE_ACTION');
+  localStorage.setItem('nexusOTC','0');
+  localStorage.setItem('nexusStrategyTf','M1');
+  localStorage.setItem('nexusRecoveryMode','NONE');
+  localStorage.setItem('nexusH1RecoveryPreference','NONE');
+  localStorage.setItem('nexusMG1','0');
+  localStorage.setItem('nexusH1RetesteActivated','1');
+}
 const defaultAssets = [
   {name:'EUR/USD',flag:'🇪🇺🇺🇸',price:1.08452,vol:.00012},
   {name:'GBP/USD',flag:'🇬🇧🇺🇸',price:1.27184,vol:.00015},
