@@ -1610,20 +1610,21 @@ function showCloudResultBanner(row,label){
 }
 function cloudNotifyNewHistory(rows){
   const finals=(rows||[])
-    .filter(x=>['WIN_DIRECT','WIN_G1','LOSS'].includes(String(x.result||'').toUpperCase()))
+    .filter(x=>['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS'].includes(String(x.result||'').toUpperCase()))
     .filter(historyMatchesStrategy)
     .filter(historyMatchesEngineProfile)
-    .sort((a,b)=>Number(b.finalizedAt||b.g1?.resultTimestamp||b.direct?.resultTimestamp||0)-Number(a.finalizedAt||a.g1?.resultTimestamp||a.direct?.resultTimestamp||0));
+    .sort((a,b)=>Number(b.finalizedAt||b.resultTimestamp||b.g2?.resultTimestamp||b.g1?.resultTimestamp||b.direct?.resultTimestamp||b.updatedAt||0)-Number(a.finalizedAt||a.resultTimestamp||a.g2?.resultTimestamp||a.g1?.resultTimestamp||a.direct?.resultTimestamp||a.updatedAt||0));
   const firstSync=localStorage.getItem('nexusCloudInitialized')!=='1';
   localStorage.setItem('nexusCloudInitialized','1');
   if(firstSync||!finals.length)return;
   for(const row of finals){
     const key=`${row.id}:${row.result}`;
     if(localStorage.getItem('nexusCloudResultBannerSeen:'+key)==='1')continue;
+    const at=Number(row.finalizedAt||row.resultTimestamp||row.g2?.resultTimestamp||row.g1?.resultTimestamp||row.direct?.resultTimestamp||row.updatedAt||0);
+    if(row.releasedAt||row.reason==='confirmed_history_reconciliation'||!at||at<=historyNotificationCutoff||Math.abs(serverNow()-at)>90000)continue;
+    const result=String(row.result||'').toUpperCase();
+    const label=result==='WIN_DIRECT'?'WIN DIRETO':result==='WIN_G1'?'WIN GALE 1':result==='WIN_G2'?'WIN GALE 2':result==='WIN'?'WIN':'LOSS';
     localStorage.setItem('nexusCloudResultBannerSeen:'+key,'1');
-    const at=Number(row.finalizedAt||row.g1?.resultTimestamp||row.direct?.resultTimestamp||0);
-    if(row.releasedAt||row.reason==='confirmed_history_reconciliation'||at<=historyNotificationCutoff||Math.abs(serverNow()-at)>90000)continue;
-    const label=row.result==='WIN_DIRECT'?'WIN DIRETO':row.result==='WIN_G1'?'WIN GALE 1':'LOSS';
     showCloudResultBanner(row,label);
     notify(`NEXUS • ${label}`,`${row.asset} • ${row.timeframe||selectedTimeframe} • ${row.direction}`);
     break;
