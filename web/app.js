@@ -22,6 +22,9 @@ const defaultAssets = [
 let assets=[...defaultAssets];
 let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
+if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'){
+  selectedTimeframe='M5';localStorage.setItem('nexusStrategyTf','M5');
+}
 // Regular/OTC default to G2; Price Action must not overwrite their preference.
 let selectedRecovery=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'
   ? 'NONE'
@@ -323,8 +326,14 @@ function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
   const pa=marketMode()==='PRICE_ACTION';
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
-  qsa('[data-strategy-tf]').forEach(b=>b.disabled=pa&&b.dataset.strategyTf!=='M1');
-  qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='NONE');
+  if(pa){selectedTimeframe='M5';selectedRecovery='NONE';localStorage.setItem('nexusStrategyTf','M5');localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusH1RecoveryPreference','NONE');localStorage.setItem('nexusMG1','0');}
+  else if(selectedRecovery==='G2'){
+    selectedRecovery='G1';localStorage.setItem('nexusRecoveryMode','G1');localStorage.setItem('nexusRegularRecoveryPreference','G1');localStorage.setItem('nexusMG1','1');
+  }
+  qsa('[data-strategy-tf]').forEach(b=>b.disabled=pa&&b.dataset.strategyTf!=='M5');
+  qsa('[data-recovery]').forEach(b=>b.disabled=pa?b.dataset.recovery!=='NONE':b.dataset.recovery==='G2');
+  qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===selectedTimeframe));
+  qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===selectedRecovery));
   const h1Button=document.querySelector('[data-market-mode="PRICE_ACTION"]');
   if(h1Button){h1Button.textContent=pa?'H1 Reteste · ATIVO':'H1 Reteste';h1Button.disabled=false;h1Button.removeAttribute('title');h1Button.style.opacity='';h1Button.style.cursor='';h1Button.setAttribute('aria-pressed',String(pa));}
   const mode=marketMode();
@@ -1113,7 +1122,7 @@ function setDisconnected(msg='Ponte NEXUS desconectada.'){
 function recoveryEnabled(){return selectedRecovery!=='NONE';}
 function mg1Enabled(){return recoveryEnabled();}
 function setStrategyTf(tf,showToast=false){
-  const next=marketMode()==='PRICE_ACTION'?'M1':String(tf||'M1').toUpperCase();
+  const next=marketMode()==='PRICE_ACTION'?'M5':String(tf||'M1').toUpperCase();
   if(!['M1','M5'].includes(next))return;
   if(next===selectedTimeframe)return;
   saveHistoryViewCache();
@@ -1135,8 +1144,10 @@ function setStrategyTf(tf,showToast=false){
   if(showToast)toast(`Timeframe ${next} selecionado`);
 }
 function setRecoveryMode(mode,showToast=false){
-  const next=marketMode()==='PRICE_ACTION'?'NONE':String(mode||'NONE').toUpperCase();
-  if(!['NONE','G1','G2'].includes(next))return;
+  const requested=String(mode||'NONE').toUpperCase();
+  if(requested==='G2'||(marketMode()==='PRICE_ACTION'&&requested!=='NONE'))return;
+  const next=marketMode()==='PRICE_ACTION'?'NONE':requested;
+  if(!['NONE','G1'].includes(next))return;
   saveHistoryViewCache();
   selectedRecovery=next;
   localStorage.setItem('nexusRecoveryMode',next);
@@ -1177,13 +1188,13 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   saveHistoryViewCache();
   localStorage.setItem('nexusMarketMode',mode);
   if(mode==='PRICE_ACTION'){
-    selectedTimeframe='M1';
+    selectedTimeframe='M5';
     selectedRecovery='NONE';
-    localStorage.setItem('nexusStrategyTf','M1');
+    localStorage.setItem('nexusStrategyTf','M5');
     localStorage.setItem('nexusH1RecoveryPreference','NONE');
   }else{
-    selectedRecovery='G2';
-    localStorage.setItem('nexusRegularRecoveryPreference','G2');
+    selectedRecovery='G1';
+    localStorage.setItem('nexusRegularRecoveryPreference','G1');
   }
   localStorage.setItem('nexusRecoveryMode',selectedRecovery);
   localStorage.setItem('nexusMG1',selectedRecovery==='NONE'?'0':'1');
