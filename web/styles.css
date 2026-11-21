@@ -456,3 +456,9 @@ html[data-theme="light"] .theme-picker button[aria-pressed="true"]{
 html[data-theme="light"] .segmented button:disabled{
   color:#94a3b8 !important;opacity:.72;
 }
+
+
+/* Resultado global do NEXUS: permanece visível em Radar, Ajustes e Histórico. */
+.nexus-result-banner{position:fixed;z-index:15000;top:calc(12px + env(safe-area-inset-top));left:50%;width:min(560px,calc(100% - 28px));padding:14px 16px;border-radius:14px;text-align:center;font-size:12px;font-weight:950;letter-spacing:.35px;box-shadow:0 16px 42px rgba(0,0,0,.38);opacity:0;transform:translate(-50%,-14px);pointer-events:none;transition:opacity .22s ease,transform .22s ease;border:1px solid rgba(56,243,164,.42);background:rgba(7,28,22,.97);color:#75f0b4}
+.nexus-result-banner.show{opacity:1;transform:translate(-50%,0)}
+.nexus-result-banner.is-loss{border-color:rgba(255,77,125,.48);background:rgba(39,9,19,.97);color:#ff7897}
