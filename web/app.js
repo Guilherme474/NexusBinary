@@ -66,6 +66,7 @@ let cloudHistoryPageLoadedOnce=false;
 let cloudHistoryRetryAt=0;
 let cloudTodayKey='';
 let historySelectedDate='';
+let priceActionHistoryResetAt=0;
 let cloudHistoryStats=null;
 let cloudHistoryDays=[];
 const cloudHistoryViewCache=new Map();
@@ -700,6 +701,7 @@ function mergedRealHistory(){
   for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
     // Previously deleted PRICE ACTION history (19 Oct 2026) must not reappear from local caches.
     if((rawRow?.engine==='PRICE_ACTION'||rawRow?.profileKey==='M1:PRICE_ACTION') && historyRowDateKey(rawRow)==='2026-10-19')continue;
+    if((rawRow?.engine==='PRICE_ACTION'||rawRow?.profileKey==='M1:PRICE_ACTION') && priceActionHistoryResetAt>0 && Number(rawRow.entryAt||rawRow.direct?.entryAt||rawRow.createdAt||0)<priceActionHistoryResetAt)continue;
     if(isRemovedHistoryRow(rawRow))continue;
     const id=String(rawRow?.id||'');
     if(!id)continue;
@@ -1759,6 +1761,7 @@ function renderSelectedCloudTimeframe(){
 }
 
 function applyCloudLiveView(s,strictTf=false){
+  if(marketMode()==='PRICE_ACTION' && Number(s?.historyResetAt)>0)priceActionHistoryResetAt=Number(s.historyResetAt);
   if(!s||s.nexus!=='online')return;
   if(!strictTf)cacheCloudTimeframes(s);
   const tfState=cloudLiveByTf[selectedTimeframe]||{};
