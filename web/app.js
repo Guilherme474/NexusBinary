@@ -1,10 +1,4 @@
-// Price Action / H1 Reteste is temporarily paused.
-if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'){
-  localStorage.setItem('nexusMarketMode','OTC');
-  localStorage.setItem('nexusOTC','1');
-  localStorage.setItem('nexusRecoveryMode','G2');
-  localStorage.setItem('nexusRegularRecoveryPreference','G2');
-}
+// H1 Reteste: M1 confirmation, M5 expiry, no Gale.
 const defaultAssets = [
   {name:'EUR/USD',flag:'🇪🇺🇺🇸',price:1.08452,vol:.00012},
   {name:'GBP/USD',flag:'🇬🇧🇺🇸',price:1.27184,vol:.00015},
@@ -20,7 +14,7 @@ let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
 // Regular/OTC default to G2; Price Action must not overwrite their preference.
 let selectedRecovery=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'
-  ? (localStorage.getItem('nexusH1RecoveryPreference')||'G2').toUpperCase()
+  ? 'NONE'
   : (localStorage.getItem('nexusRegularRecoveryPreference')||'G2').toUpperCase();
 let points=[];
 let demoMode=true;
@@ -320,7 +314,9 @@ function paintMarketMode(){
   const pa=marketMode()==='PRICE_ACTION';
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
   qsa('[data-strategy-tf]').forEach(b=>b.disabled=pa&&b.dataset.strategyTf!=='M1');
-  qsa('[data-recovery]').forEach(b=>b.disabled=false);
+  qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='NONE');
+  const h1Button=document.querySelector('[data-market-mode="PRICE_ACTION"]');
+  if(h1Button){h1Button.textContent=pa?'H1 Reteste · ATIVO':'H1 Reteste';h1Button.disabled=false;h1Button.removeAttribute('title');h1Button.style.opacity='';h1Button.style.cursor='';h1Button.setAttribute('aria-pressed',String(pa));}
   const mode=marketMode();
   qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.marketMode===mode));
 }
@@ -1129,7 +1125,7 @@ function setStrategyTf(tf,showToast=false){
   if(showToast)toast(`Timeframe ${next} selecionado`);
 }
 function setRecoveryMode(mode,showToast=false){
-  const next=String(mode||'NONE').toUpperCase();
+  const next=marketMode()==='PRICE_ACTION'?'NONE':String(mode||'NONE').toUpperCase();
   if(!['NONE','G1','G2'].includes(next))return;
   saveHistoryViewCache();
   selectedRecovery=next;
@@ -1167,14 +1163,14 @@ if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='BOTH'){
 paintMarketMode();
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
-  if(mode==='PRICE_ACTION'){toast('H1 Reteste desativado temporariamente');return;}
   if(!['REGULAR','OTC','PRICE_ACTION'].includes(mode))return;
   saveHistoryViewCache();
   localStorage.setItem('nexusMarketMode',mode);
   if(mode==='PRICE_ACTION'){
     selectedTimeframe='M1';
-    selectedRecovery=(localStorage.getItem('nexusH1RecoveryPreference')||'G2').toUpperCase();
+    selectedRecovery='NONE';
     localStorage.setItem('nexusStrategyTf','M1');
+    localStorage.setItem('nexusH1RecoveryPreference','NONE');
   }else{
     selectedRecovery='G2';
     localStorage.setItem('nexusRegularRecoveryPreference','G2');
@@ -1201,7 +1197,7 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
     try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}
   }
 
-  toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'H1 Reteste • 2º/3º toque • 3 minutos • até G2');
+  toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'H1 RETESTE ATIVO • análise M1 • expiração M5 • sem Gale');
 });
 $('notifToggle').checked=localStorage.getItem('nexusNotif')!=='0';
 function syncPushPreference(showToast=false){
