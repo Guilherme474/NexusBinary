@@ -789,12 +789,27 @@ function rowsForDate(dateKey) {
   for (const row of readDailyHistory(key)) if (row?.id && historyRowEpoch(row) > 0 && historyRowDateKey(row) === key) map.set(String(row.id), row);
   for (const row of history) if (row?.id && historyRowEpoch(row) > 0 && historyRowDateKey(row) === key) map.set(String(row.id), row);
   const clear = globalHistoryClears?.[key];
-  if (clear) {
-    const cutoff = Number(clear.clearedAt || 0);
+  let cutoff = Number(clear?.clearedAt || 0);
+  let clearedTf = String(clear?.timeframe || "ALL").toUpperCase();
+  // The one-time reset marker is the durable source of truth even if the
+  // in-memory clear registry is missing or the daily file is reconstructed.
+  if (key === "2026-11-21") {
+    try {
+      const marker = path.join(DATA_DIR, "nexus-history-reset-2026-11-21-visibility-v2.done");
+      if (fs.existsSync(marker)) {
+        const saved = JSON.parse(fs.readFileSync(marker, "utf8"));
+        cutoff = Math.max(cutoff, Number(saved?.at || 0), fs.statSync(marker).mtimeMs || 0);
+        clearedTf = "ALL";
+      }
+    } catch (err) {
+      console.error("NEXUS_HISTORY_RESET_MARKER_READ_FAILED", err.message);
+    }
+  }
+  if (cutoff > 0) {
     for (const [id, row] of map) {
       const tf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
-      if ((clear.timeframe === "ALL" || clear.timeframe === tf) &&
-          historyRowEpoch(row) <= cutoff) map.delete(id);
+      const rowAt = normalizeEpochMs(historyRowEpoch(row));
+      if ((clearedTf === "ALL" || clearedTf === tf) && rowAt <= cutoff) map.delete(id);
     }
   }
   return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
