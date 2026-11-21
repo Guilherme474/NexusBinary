@@ -560,9 +560,9 @@ const G1_PREVIEW_MAX_AGE_MS = 12000;
 
 const COOLDOWN_MS = 0; // v3.11: sem cooldown global; a cadência continua fixa por tempo.
 const RESULT_SETTLE_DELAY_MS = 4000;
-const SIGNAL_INTERVAL_MS = 3 * M1;
-// M5: at least ten minutes between DIRECT entries; never overlap a sequence.
-const M5_SIGNAL_INTERVAL_MS = 10 * M1;
+const SIGNAL_INTERVAL_MS = 4 * M1;
+// Autonomia: M5 Mercado e OTC em slots independentes de 15 minutos.
+const M5_SIGNAL_INTERVAL_MS = 15 * M1;
 const RECOVERY_WINS_REQUIRED = 3;
 const HISTORY_RETENTION = 20000;
 const SNAPSHOT_HISTORY_LIMIT = 250;
@@ -1548,9 +1548,8 @@ function strategyDuration() {
 }
 
 function recoveryMode() {
-  // Regra operacional fixa do NEXUS: toda sequência pode recuperar até G2.
-  // O seletor Sem Gale/G1/G2 existe somente para projetar o histórico.
-  return "G2";
+  // Sequência autônoma limitada a uma única recuperação.
+  return "G1";
 }
 
 function recoveryAllows(stageNumber) {
@@ -1698,6 +1697,17 @@ function saveState() {
 }
 
 loadState();
+const AUTONOMOUS_HISTORY_RESET_MARKER = path.join(DATA_DIR,"nexus-history-reset-2026-11-21.done");
+try {
+  if (!fs.existsSync(AUTONOMOUS_HISTORY_RESET_MARKER)) {
+    const reset = clearHistoryByTimeframe("2026-11-21","ALL");
+    fs.writeFileSync(AUTONOMOUS_HISTORY_RESET_MARKER,JSON.stringify({date:"2026-11-21",removed:reset.removed,at:Date.now()}));
+    console.log("NEXUS_HISTORY_RESET",JSON.stringify(reset));
+  }
+} catch (e) {
+  console.error("NEXUS_HISTORY_RESET_FAILED",e.message);
+}
+
 // Invariantes do motor multiusuário: nunca permitir que estado legado deixe
 // OTC ou REGULAR desligados para todos os clientes.
 config.otc = true;
@@ -3607,6 +3617,8 @@ function actualCandidateForRepeatGuard(candidate) {
 
 function scan(boundary, { allowEntry = true } = {}) {
   if (!connected) return;
+  autonomousM1Tick(boundary);
+  return;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
 
   resolveRecoveryTests();
@@ -4078,22 +4090,14 @@ function m5FreshNextEntryAt(boundary) {
 
 function m5FreshRecoveryCandidate(entryAt) {
   if (!operation?.asset) return null;
-  const analyzed = m5FreshCandidate(operation.asset, Math.floor(Number(entryAt) / M5) * M5);
-  const base = analyzed || operation.direct || operation.g1 || {};
+  const base = operation.direct || operation.g1 || {};
   return {
-    ...base,
-    asset: operation.asset,
-    timeframe: 'M5',
-    direction: operation.direction || operation.direct?.direction,
-    isOtc: Boolean(operation.isOtc),
-    payout: operation.payout ?? base.payout ?? null,
-    confidence: Number(base.confidence) || 60,
-    edge: Number(base.edge) || 10,
-    price: Number(base.price) || Number(base.entryPrice) || 0,
-    rsi: Number(base.rsi) || 50,
-    trend: base.trend || 'Continuidade',
-    momentum: base.momentum || 'Moderado',
-    confirm: analyzed ? 'M15 OK' : 'DIRECAO FIXA DA SEQUENCIA'
+    ...base, asset:operation.asset, timeframe:'M5',
+    direction:operation.direction || operation.direct?.direction,
+    isOtc:Boolean(operation.isOtc), payout:operation.payout ?? base.payout ?? null,
+    confidence:60, edge:20, price:Number(base.price)||Number(base.entryPrice)||0,
+    rsi:50, trend:'Rotação autônoma', momentum:'G1 fixo',
+    confirm:'DIREÇÃO ORIGINAL • SEM ANÁLISE GRÁFICA'
   };
 }
 
@@ -4202,6 +4206,26 @@ function m5FreshScan(boundary) {
   }
 
   if (Number(lastTimedEntryAt) === Number(scheduledEntryAt)) return;
+
+  const autonomousCandidate = autonomousCandidateForEntry(scheduledEntryAt);
+  if (!autonomousCandidate) {
+    latestScan={event:'scan',scannerId:'NEXUS-AUTONOMOUS-ROTATION',timeframe:'M5',
+      generatedAt:now(),boundary,entryAt:scheduledEntryAt,signalAccepted:false,
+      signalRejectedReason:'no_tradeable_pair',opportunities:[]};
+    return;
+  }
+  const autonomousScan={event:'scan',scannerId:'NEXUS-AUTONOMOUS-ROTATION',
+    timeframe:'M5',generatedAt:now(),boundary,entryAt:scheduledEntryAt,
+    opportunities:[autonomousCandidate],best:autonomousCandidate,
+    signalAccepted:false,selectionMode:'AUTONOMOUS_ROTATION'};
+  if (!startDirect(autonomousScan,autonomousCandidate)) {
+    latestScan={...autonomousScan,signalRejectedReason:'direct_start_blocked'};
+    return;
+  }
+  lastTimedEntryAt=scheduledEntryAt;
+  latestScan={...autonomousScan,signalAccepted:true,signalRejectedReason:null};
+  saveState();
+  return;
 
   const liveAssets = [...new Set(ACTIVES.values())].filter(asset=>executionMarketAllowed({asset,isOtc:market[asset]?.isOtc}));
   let opportunities = liveAssets
