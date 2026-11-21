@@ -121,7 +121,7 @@ function timeShort(ts=Date.now()){
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 function tfSeconds(tf){return tf==='M1'?60:tf==='M15'?900:300;}
-function expiryLabelForTf(tf){if(marketMode()==='PRICE_ACTION')return '3 minutos';const t=String(tf||'M1').toUpperCase();return t==='M1'?'1 minuto':t==='M5'?'5 minutos':t==='M15'?'15 minutos':'1 minuto';}
+function expiryLabelForTf(tf){if(marketMode()==='PRICE_ACTION')return '5 minutos';const t=String(tf||'M1').toUpperCase();return t==='M1'?'1 minuto':t==='M5'?'5 minutos':t==='M15'?'15 minutos':'1 minuto';}
 function originalSignalSummary(){
   const d=nexusOperation?.direct;
   if(!d?.asset||!Number.isFinite(Number(d.entryAt)))return '';
@@ -308,9 +308,11 @@ function otcEnabled(){return marketMode()==='OTC';}
 function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
   const pa=marketMode()==='PRICE_ACTION';
+  const h1Button=document.querySelector('[data-market-mode="PRICE_ACTION"]');
+  if(h1Button){h1Button.textContent=pa?'H1 RETESTE • ATIVO':'H1 RETESTE';h1Button.setAttribute('aria-pressed',String(pa));h1Button.disabled=false;}
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
   qsa('[data-strategy-tf]').forEach(b=>b.disabled=pa&&b.dataset.strategyTf!=='M1');
-  qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='G1');
+  qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='NONE');
   const mode=marketMode();
   qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.marketMode===mode));
 }
@@ -1099,7 +1101,7 @@ function setStrategyTf(tf,showToast=false){
   if(showToast)toast(`Timeframe ${next} selecionado`);
 }
 function setRecoveryMode(mode,showToast=false){
-  const next=marketMode()==='PRICE_ACTION'?'G1':String(mode||'NONE').toUpperCase();
+  const next=marketMode()==='PRICE_ACTION'?'NONE':String(mode||'NONE').toUpperCase();
   if(!['NONE','G1','G2'].includes(next))return;
   saveHistoryViewCache();
   selectedRecovery=next;
@@ -1132,13 +1134,17 @@ if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='BOTH'){
   localStorage.setItem('nexusMarketMode','REGULAR');
   localStorage.setItem('nexusOTC','0');
 }
+if(marketMode()==='PRICE_ACTION'){
+  selectedTimeframe='M1';selectedRecovery='NONE';
+  localStorage.setItem('nexusStrategyTf','M1');localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusMG1','0');
+}
 paintMarketMode();
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
   if(!['REGULAR','OTC','PRICE_ACTION'].includes(mode))return;
   saveHistoryViewCache();
   localStorage.setItem('nexusMarketMode',mode);
-  if(mode==='PRICE_ACTION'){selectedTimeframe='M1';selectedRecovery='G1';localStorage.setItem('nexusStrategyTf','M1');localStorage.setItem('nexusRecoveryMode','G1');}
+  if(mode==='PRICE_ACTION'){selectedTimeframe='M1';selectedRecovery='NONE';localStorage.setItem('nexusStrategyTf','M1');localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusMG1','0');}
   latestScan=null;lastCloudRawSnapshot=null;cloudLiveByTf.M1={operation:null,radar:null,chart:null};cloudLiveByTf.M5={operation:null,radar:null,chart:null};scansByTf={};nexusOperation=null;activeSignal=null;
   resetLiveVisualForTimeframe(selectedTimeframe);paintIdleCard();refreshStrategyLabels();
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===selectedTimeframe));
@@ -1159,7 +1165,7 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
     try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}
   }
 
-  toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'PRICE ACTION • H1 → M1 • 5 minutos • G1');
+  toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'H1 RETESTE ATIVO • M1 → M5 • SEM GALE');
 });
 $('notifToggle').checked=localStorage.getItem('nexusNotif')!=='0';
 function syncPushPreference(showToast=false){
