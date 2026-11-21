@@ -454,19 +454,19 @@ body.nexus-booting .access-gate{transition:none!important}
 .result .negative { color: #ff4d7d !important; }
 
 
-/* Contraste solicitado: horário do histórico e opções de Ajustes */
-#historyList .result span,
-.history-list .result span {
-  color: #ffffff !important;
-}
-#settings .theme-picker button,
-#settings .segmented button,
-#settings .tf-grid button,
-#settings .account-preview-badge {
-  color: #ffffff !important;
-}
-#settings .theme-picker button[aria-pressed="true"],
-#settings .segmented button.selected,
-#settings .tf-grid button.selected {
-  color: #ffffff !important;
-}
+/* Contraste por tema: mantém o texto escuro legível no modo claro. */
+html[data-theme="dark"] #historyList .result span,
+html[data-theme="dark"] .history-list .result span,
+html[data-theme="dark"] #settings .theme-picker button,
+html[data-theme="dark"] #settings .segmented button,
+html[data-theme="dark"] #settings .tf-grid button,
+html[data-theme="dark"] #settings .account-preview-badge { color:#ffffff !important; }
+html[data-theme="light"] #historyList .result span,
+html[data-theme="light"] .history-list .result span,
+html[data-theme="light"] #settings .theme-picker button,
+html[data-theme="light"] #settings .segmented button,
+html[data-theme="light"] #settings .tf-grid button,
+html[data-theme="light"] #settings .account-preview-badge { color:#334155 !important; }
+html[data-theme="light"] #settings .theme-picker button[aria-pressed="true"],
+html[data-theme="light"] #settings .segmented button.selected,
+html[data-theme="light"] #settings .tf-grid button.selected { color:#087dc4 !important; }
