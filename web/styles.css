@@ -527,3 +527,15 @@ html[data-theme="light"] #signalCard .direction-badge.wait {
 html[data-theme="light"] #signalCard .chart-panel-v36 canvas {
   filter:contrast(1.08);
 }
+
+
+/* NEXUS • correção definitiva do radar no tema claro */
+html[data-theme="light"] #home #signalCard,html[data-theme="light"] #home .signal-card,html[data-theme="light"] #home .auto-scanner,html[data-theme="light"] #home .auto-scanner-v36{background:#fff!important;background-image:linear-gradient(145deg,#fff 0%,#f3f6fa 100%)!important;color:#26364b!important;border:1px solid #d8e1ec!important;box-shadow:0 12px 32px rgba(35,55,80,.10)!important;}
+html[data-theme="light"] #home #signalCard .asset-title b,html[data-theme="light"] #home #signalCard .metric b,html[data-theme="light"] #home #signalCard .entry-main b,html[data-theme="light"] #home #signalCard .entry-countdown b,html[data-theme="light"] #home .auto-scanner .auto-head b,html[data-theme="light"] #home .auto-scanner .kicker,html[data-theme="light"] #home .auto-scanner .opportunity,html[data-theme="light"] #home .auto-scanner .opportunity b,html[data-theme="light"] #home .auto-scanner #scannerGrid{color:#26364b!important;}
+html[data-theme="light"] #home #signalCard .metric span,html[data-theme="light"] #home #signalCard .chart-head,html[data-theme="light"] #home #signalCard .signal-time-clean,html[data-theme="light"] #home .auto-scanner .entry-mini{color:#64748b!important;}
+html[data-theme="light"] #home #signalCard .chart-panel,html[data-theme="light"] #home #signalCard .chart-panel-v36{border-color:#d7e0eb!important;}
+html[data-theme="light"] #home #signalCard .filters .filter,html[data-theme="light"] #home #signalCard .filters-v36 .filter,html[data-theme="light"] #home .auto-scanner .opportunity,html[data-theme="light"] #home .auto-scanner .scanner-empty{background:#fff!important;border-color:#dbe4ee!important;color:#26364b!important;}
+html[data-theme="light"] #home .auto-scanner .auto-tags>span{background:#edf3f8!important;border-color:#d6e0ea!important;color:#42556e!important;}
+html[data-theme="light"] #home #signalCard .entry-focus{background:linear-gradient(145deg,#edf5fc,#fff)!important;border:1px solid #d8e3ef!important;color:#26364b!important;}
+html[data-theme="light"] #home #signalCard .entry-focus span,html[data-theme="light"] #home #signalCard .entry-focus small{color:#64748b!important;}
+html[data-theme="light"] #home #signalCard .direction-badge.wait{background:#edf3f8!important;border-color:#d7e1ec!important;color:#64748b!important;}
