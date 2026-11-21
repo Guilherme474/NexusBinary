@@ -1457,16 +1457,16 @@ function profileKey(prefs) {
 function ensureProfileEngine(prefs) {
   const p = normalizeUserPrefs(prefs), key = profileKey(p);
   if (!engines[key]) engines[key] = {
-    prefs:{timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G2"},
+    prefs:{timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G1"},
     operation:null,queuedDirect:null,latestScan:null,pairRecovery:{},
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
     lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null
   };
-  // Mesmo após carregar estado antigo, a execução desse perfil é sempre G2.
-  engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G2"};
-  if (engines[key].operation) engines[key].operation.recoveryMode = "G2";
-  if (engines[key].queuedDirect) engines[key].queuedDirect.recoveryMode = "G2";
+  // A execução autônoma está limitada a G1 em todos os perfis.
+  engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G1"};
+  if (engines[key].operation) engines[key].operation.recoveryMode = "G1";
+  if (engines[key].queuedDirect) engines[key].queuedDirect.recoveryMode = "G1";
   return engines[key];
 }
 function currentEnginePrefs() {
