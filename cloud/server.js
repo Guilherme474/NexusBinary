@@ -5031,7 +5031,7 @@ function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{recovery:"G2"}){
   const p=priceAction.snapshot(),today=saoPauloDateKey();
   const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,'M1','PRICE_ACTION');
   const op=p.operation,chart={asset:op?.asset,candles:op?(candles[op.asset]||[]).slice(-60):[]};
-  return {nexus:'online',connected,time:now(),version:'PRICE_ACTION_H1_V1',config:{timeframe:'M1',recovery:'NONE',marketMode:'PRICE_ACTION',engineLabel:'H1 Reteste',mg1:false,analysisTimeframe:'M1',expirationTimeframe:'M5'},operation:op,operations:{M1:op,M5:null},radar:p.radar,radars:{M1:p.radar,M5:null},chart,charts:{M1:chart,M5:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0};
+  return {nexus:'online',connected,time:now(),historyResetAt:p.historyResetAt||0,version:'PRICE_ACTION_H1_V1',config:{timeframe:'M1',recovery:'NONE',marketMode:'PRICE_ACTION',engineLabel:'H1 Reteste',mg1:false,analysisTimeframe:'M1',expirationTimeframe:'M5'},operation:op,operations:{M1:op,M5:null},radar:p.radar,radars:{M1:p.radar,M5:null},chart,charts:{M1:chart,M5:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0};
 }
 
 function handleHistory(root) {
