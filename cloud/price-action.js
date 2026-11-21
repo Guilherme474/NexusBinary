@@ -155,9 +155,9 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
     const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);
   }
   function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
-  function row(op){return {...op,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:(op.g2||op.g1||op.direct).expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
+  function row(op){return {...op,timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:op.direct.expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
   function record(op){if(isExcludedSignal(op))return;const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;state.history=state.history.slice(0,10000);save();}
-  function stage(asset,direction,entryAt,kind,id,zone,recoveryMode='G2') {return {id:id+':'+kind,asset,direction,timeframe:'M1',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',stage:kind,entryAt,expiryAt:entryAt+3*M,generatedAt:clock(),recoveryMode,durationMs:3*M,zone,confirm:`Rejeição M1 • H1 ${zone.low.toPrecision(6)}–${zone.high.toPrecision(6)}`,momentum:'Rejeição confirmada',trend:zone.type==='support'?'Suporte H1':'Resistência H1',...metadata(asset)};}
+  function stage(asset,direction,entryAt,kind,id,zone,recoveryMode='NONE') {return {id:id+':'+kind,asset,direction,timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',stage:kind,entryAt,expiryAt:entryAt+5*M,generatedAt:clock(),recoveryMode:'NONE',durationMs:5*M,zone,confirm:`Reteste confirmado no M1 • H1 ${zone.low.toPrecision(6)}–${zone.high.toPrecision(6)}`,momentum:'Rejeição confirmada',trend:zone.type==='support'?'Suporte H1':'Resistência H1',...metadata(asset)};}
   function settle(){
     const op=state.operation;if(!op)return;
     for(let i=0;i<3;i++) {
@@ -169,7 +169,7 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
       if(!first||!last){op.awaitingData=true;return;}
       op.awaitingData=false;s.entryPrice=first.open;s.closePrice=last.close;s.exitPrice=last.close;s.resultTimestamp=s.expiryAt;
       s.result=first.open===last.close?'DRAW':((op.direction==='CALL'?last.close>first.open:last.close<first.open)?'WIN':'LOSS');
-      const maxRecovery=op.recoveryMode==='G2'?2:op.recoveryMode==='NONE'?0:1;
+      const maxRecovery=0;
       const currentStage=op.status==='MG2'?2:op.status==='MG1'?1:0;
       if(s.result==='LOSS' && currentStage<maxRecovery) {
         const next=currentStage+1,key=next===1?'g1':'g2';
@@ -187,11 +187,8 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
     // Never backfill signals which a person could no longer enter on time.
     if(at-boundary>5000)return;
     // One grid for new direct entries; an active recovery keeps its own expiry.
-    if(boundary % (3*M)!==0)return;
-    const lastEntry=state.history.reduce((v,r)=>Math.max(v,Number(r.direct?.entryAt)||0),0);
-    if(lastEntry && boundary-lastEntry<3*M)return;
     const candidates=[];
-    for(const asset of available().filter(a=>a.endsWith('-OTC'))) {
+    for(const asset of available()) {
       if(state.seen[asset]>=boundary)continue;
       const c=(minute[asset]||[]).find(c=>c.to===boundary && c.confirmed);
       if(!c)continue;
@@ -207,14 +204,14 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
       if(new Set(hits.map(z=>z.type)).size!==1)continue;
       if(hits.length)candidates.push({asset,z:hits[0],c,analysis});
     }
-    candidates.sort((a,b)=>b.z.touches-a.z.touches||b.z.lastTouch-a.z.lastTouch||a.asset.localeCompare(b.asset));
+    candidates.sort((a,b)=>b.z.touches-a.z.touches||Number(b.analysis.score||0)-Number(a.analysis.score||0)||b.z.lastTouch-a.z.lastTouch||a.asset.localeCompare(b.asset));
     if(!candidates.length)return;
     const {asset,z,c,analysis}=candidates[0],direction=analysis.direction,id=`PA:${asset}:${boundary}`;
     const direct=stage(asset,direction,boundary,'DIRECT',id,z);direct.price=c.close;direct.trend=analysis.trend;direct.executionMode="TREND_FOLLOWING";direct.trendAligned=true;direct.touchNumber=z.touchNumber;direct.reversalGuard=analysis.reversalGuard;
-    state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'G2',timeframe:'M1',status:'DIRECT',direct,g1:null,g2:null};
+    state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'NONE',timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',status:'DIRECT',direct,g1:null,g2:null};
     record(state.operation);
   }
-  function snapshot(){const op=state.operation,s=op?.status==='MG2'?op.g2:op?.status==='MG1'?op.g1:op?.direct;return {operation:op,radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'H1 Reteste • 2º ou 3º toque',monitored:available().filter(a=>a.endsWith('-OTC')).filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history.filter(op=>!isExcludedSignal(op))};}
+  function snapshot(){const op=state.operation,s=op?.status==='MG2'?op.g2:op?.status==='MG1'?op.g1:op?.direct;return {operation:op,radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'H1 Reteste • análise M1 / expiração M5 • sem Gale',monitored:available().filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history.filter(op=>!isExcludedSignal(op))};}
   return {tick,snapshot,get operation(){return state.operation;}};
 }
 module.exports={zones,rejection,zoneRetest,createPriceAction};
