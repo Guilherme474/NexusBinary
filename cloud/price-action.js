@@ -23,15 +23,21 @@ function zones(rows, at) {
 }
 function rejection(c,z) {
   if(!c.confirmed || ![c.open,c.high,c.low,c.close,z.low,z.high].every(Number.isFinite))return false;
-  // The CLOSED M1 candle must physically touch the H1 zone and reject it.
-  // Its close must stay near the zone; a distant wick is not an entry.
-  const width=z.high-z.low;
-  if(!(width>0))return false;
-  const near=width*3;
-  if(z.type==='support')return c.low<=z.high && c.high>=z.low &&
-    c.close>z.high && c.close<=z.high+near && c.low>=z.low;
-  if(z.type==='resistance')return c.high>=z.low && c.low<=z.high &&
-    c.close<z.low && c.close>=z.low-near && c.high<=z.high;
+  const width=z.high-z.low, range=c.high-c.low, body=Math.abs(c.close-c.open);
+  if(!(width>0 && range>0 && body/range>=.12))return false;
+  // Rejeição precisa ter pavio dominante e fechamento no terço de saída.
+  if(z.type==='support'){
+    const wick=Math.min(c.open,c.close)-c.low;
+    return c.low<=z.high && c.high>=z.low && c.low>=z.low &&
+      c.close>z.high && c.close<=z.high+width*2 &&
+      wick>=body*1.15 && (c.high-c.close)/range<=.38;
+  }
+  if(z.type==='resistance'){
+    const wick=c.high-Math.max(c.open,c.close);
+    return c.high>=z.low && c.low<=z.high && c.high<=z.high &&
+      c.close<z.low && c.close>=z.low-width*2 &&
+      wick>=body*1.15 && (c.close-c.low)/range<=.38;
+  }
   return false;
 }
 // H1 pivot(s) form the initial contacts. Count subsequent distinct M1 returns.
@@ -56,103 +62,15 @@ function zoneRetest(rows,z,boundary) {
 function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>null,onChange=()=>{}}) {
   let state={operation:null,history:[],seen:{}};
   try {const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(saved.history)){state={...state,...saved};if(state.operation?.status==='FINALIZED')state.operation=null;}}catch(e){if(e.code!=='ENOENT')console.error('PRICE ACTION restore:',e.message);}
-  // Temporarily paused at the owner's request. Clear only this engine's state.
-  const paused = true;
-  if (paused) {
-    if (!state.priceActionPausedClearV1 || state.history.length || state.operation) {
-      const removed = state.history.length;
-      state = {operation:null,history:[],seen:{},priceActionPausedClearV1:true,pausedAt:clock()};
-      const tmp=file+'.tmp';
-      fs.writeFileSync(tmp,JSON.stringify(state));
-      fs.renameSync(tmp,file);
-      console.log('NEXUS_PRICE_ACTION_PAUSED',JSON.stringify({removedHistoryRecords:removed,active:false,retainedSignals:0}));
-    }
-    return {
-      disabled:true,
-      tick(){},
-      snapshot(){return {disabled:true,operation:null,history:[],radar:{
-        engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',
-        notice:'H1 Reteste • desativado temporariamente',disabled:true,
-        monitored:0,opportunities:[],best:null,signalAccepted:false,entryAt:0,generatedAt:clock()
-      }};},
-      get operation(){return null;}
-    };
-  }
-  // Exclude the specifically requested 2026-10-19 22:38 (São Paulo) EURJPY-OTC signal.
-  // Keep the exclusion on reload so persisted snapshots cannot restore it.
-  // Remove all PRICE ACTION entries from 2026-10-19, São Paulo local time.
-  // Preserve records from other dates and do not alter other engines.
-  function isExcludedSignal(op){
-    const raw=op?.entryAt??op?.direct?.entryAt;
-    const at=Number(raw);
-    if(!Number.isFinite(at)||at<1e12)return false;
-    const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{
-      timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
-    }).formatToParts(new Date(at)).map(p=>[p.type,p.value]));
-    if(parts.year==='2026'&&parts.month==='10'&&parts.day==='19')return true;
-    if(parts.year!=='2026'||parts.month!=='10'||parts.day!=='20')return false;
-    const asset=String(op?.asset||op?.direct?.asset||'').toUpperCase().replace(/\//g,'');
-    return (parts.hour==='00'&&parts.minute==='07'&&asset==='EURTHB-OTC')||
-      (parts.hour==='00'&&parts.minute==='15'&&asset==='USDPHP-OTC')||
-      (parts.hour==='00'&&parts.minute==='24'&&asset==='USDNGN-OTC')||
-      (parts.hour==='00'&&parts.minute==='30'&&asset==='USDPHP-OTC');
-  }
-  // Legacy exclusions are applied to snapshot views; retain stored evidence.
-  // One-time migration of previously settled PRICE ACTION signals to inverted direction.
-  // A prior direct LOSS becomes WIN_DIRECT; a prior direct WIN becomes a direct
-  // LOSS (there was no G1 actually executed, so never fabricate its outcome).
-  // DRAW remains DRAW. Preserve the original entry/exit prices for audit.
-  if(!state.priceActionHistoryInvertedV1){
-    for(const op of state.history){
-      const direct=op?.direct;
-      if(!direct || !['WIN','LOSS','DRAW'].includes(direct.result))continue;
-      const oldDirection=op.direction;
-      if(!['CALL','PUT'].includes(oldDirection))continue;
-      const newDirection=oldDirection==='CALL'?'PUT':'CALL';
-      op.direction=newDirection;
-      direct.direction=newDirection;
-      if(op.g1)op.g1.direction=newDirection;
-      if(direct.result==='LOSS'){
-        direct.result='WIN';
-        op.finalResult='WIN_DIRECT';op.result='WIN_DIRECT';
-        op.status='FINALIZED';op.phase='FINALIZED';
-        op.expiryAt=direct.expiryAt;
-        op.g1=null;op.g2=null;
-      }else if(direct.result==='WIN'){
-        direct.result='LOSS';
-        op.finalResult='LOSS';op.result='LOSS';
-        op.status='FINALIZED';op.phase='FINALIZED';
-        op.expiryAt=direct.expiryAt;
-        op.g1=null;op.g2=null;
-      }
-    }
-    state.priceActionHistoryInvertedV1=true;
-    // Do not rewrite a live, in-flight operation; its entry was already issued.
-    const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);
-  }
-  // One-time counterfactual recalculation for settled PRICE ACTION history
-  // recorded before this direction change. Never alter future records.
-  if(!state.priceActionReverseHistoryV2){
-    for(const op of state.history){
-      if(op?.engine!=='PRICE_ACTION'||op.status!=='FINALIZED')continue;
-      const d=op.direct;
-      if(!d || !['CALL','PUT'].includes(op.direction))continue;
-      const entry=Number(d.entryPrice),exit=Number(d.exitPrice??d.closePrice);
-      if(!Number.isFinite(entry)||!Number.isFinite(exit)||!d.result||d.result==='PENDING')continue;
-      const direction=op.direction==='CALL'?'PUT':'CALL';
-      const directResult=entry===exit?'DRAW':((direction==='CALL'?exit>entry:exit<entry)?'WIN':'LOSS');
-      op.direction=direction;d.direction=direction;d.result=directResult;
-      // A historical first-entry LOSS becomes WIN_DIRECT after inversion.
-      // No counterfactual G1 is invented if the original direct entry won.
-      op.finalResult=directResult==='WIN'?'WIN_DIRECT':directResult;
-      op.result=op.finalResult;
-      op.expiryAt=d.expiryAt;
-      op.g1=null;op.g2=null;
-      op.historyRecalculated=true;
-      op.historyRecalculationType='INVERTED_DIRECTION_COUNTERFACTUAL';
-    }
-    state.priceActionReverseHistoryV2=true;
-    const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);
+  // Reinício controlado do H1 Reteste: zera somente o estado deste motor
+  // uma única vez. Os motores M1/M5 usam arquivos e históricos independentes.
+  if (!state.priceActionFreshStartV2) {
+    const removed = state.history.length;
+    state = {operation:null,history:[],seen:{},priceActionFreshStartV2:true,startedAt:clock()};
+    const tmp=file+'.tmp';
+    fs.writeFileSync(tmp,JSON.stringify(state));
+    fs.renameSync(tmp,file);
+    console.log('NEXUS_PRICE_ACTION_FRESH_START',JSON.stringify({removedHistoryRecords:removed,active:true,retainedSignals:0}));
   }
   function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
   function row(op){return {...op,timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:op.direct.expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
@@ -195,13 +113,18 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
       state.seen[asset]=boundary;
       const analysis=trend(asset,boundary);
       if(!analysis || analysis.trendAligned!==true || !['CALL','PUT'].includes(analysis.direction))continue;
-      const hits=zones(hour[asset]||[],c.from).filter(z=>rejection(c,z) &&
-        (z.type==='support'?'CALL':'PUT')===analysis.direction).map(z=>{
+      // Direção vem do nível efetivamente rejeitado, não de alternância:
+      // suporte = CALL; resistência = PUT. A tendência só confirma a entrada.
+      const hits=zones(hour[asset]||[],c.from).filter(z=>{
+        const zoneDirection=z.type==='support'?'CALL':'PUT';
+        return zoneDirection===analysis.direction && rejection(c,z);
+      }).map(z=>{
           const touch=zoneRetest(minute[asset]||[],z,boundary);
           return touch && [2,3].includes(touch.number) ? {...z,touchNumber:touch.number,touchStartedAt:touch.startedAt} : null;
         }).filter(Boolean).filter(z=>!state.history.some(r=>r.asset===asset &&
           r.direct?.zone?.type===z.type && r.direct?.zone?.touchStartedAt===z.touchStartedAt));
       if(new Set(hits.map(z=>z.type)).size!==1)continue;
+      if(Number(analysis.precisionRank||0)<70 || analysis.entryQuality?.blocked===true)continue;
       if(hits.length)candidates.push({asset,z:hits[0],c,analysis});
     }
     candidates.sort((a,b)=>b.z.touches-a.z.touches||Number(b.analysis.score||0)-Number(a.analysis.score||0)||b.z.lastTouch-a.z.lastTouch||a.asset.localeCompare(b.asset));
