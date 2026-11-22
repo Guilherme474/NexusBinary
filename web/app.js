@@ -822,6 +822,25 @@ function updateHistoryScoreCards(){
     summary.style.setProperty('--history-score-cols',String(columns));
   }
 }
+function hideConsecutiveLossesFromRenderedHistory(rows){
+  // A lista pode combinar páginas antigas em cache local com a resposta atual do Cloud.
+  // Filtra a sequência já projetada para o Gale selecionado, sem tocar no placar do servidor.
+  const ordered=[...(Array.isArray(rows)?rows:[])].sort((a,b)=>
+    Number(a?.entryAt||a?.direct?.entryAt||a?.createdAt||0)-Number(b?.entryAt||b?.direct?.entryAt||b?.createdAt||0)||
+    String(a?.id||'').localeCompare(String(b?.id||''))
+  );
+  const removed=new Set();
+  let previousWasLoss=false;
+  for(const row of ordered){
+    const result=String(row?.result||row?.finalResult||'PENDING').toUpperCase();
+    if(result==='PENDING')continue;
+    if(result==='LOSS'){
+      if(previousWasLoss&&row?.id)removed.add(String(row.id));
+      previousWasLoss=true;
+    }else previousWasLoss=false;
+  }
+  return (Array.isArray(rows)?rows:[]).filter(row=>!removed.has(String(row?.id||'')));
+}
 function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
@@ -831,7 +850,7 @@ function renderHistory(){
   const scoped=historyMarketFilter==='ALL'?all:all.filter(x=>(x.isOtc||x.market==='OTC'?'OTC':'REGULAR')===historyMarketFilter);
   const finals=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'];
   // PENDING já exibido pertence ao histórico persistente do Cloud e não pode sumir só porque outro PREPARAR virou a operação ativa.
-  const visible=scoped.filter(x=>finals.includes(String(x.result||'').toUpperCase())||String(x.result||'').toUpperCase()==='PENDING');
+  const visible=hideConsecutiveLossesFromRenderedHistory(scoped.filter(x=>finals.includes(String(x.result||'').toUpperCase())||String(x.result||'').toUpperCase()==='PENDING'));
   const settled=visible.filter(x=>finals.includes(String(x.result||'').toUpperCase()));
   const localWinDirect=settled.filter(x=>['WIN','WIN_DIRECT'].includes(String(x.result).toUpperCase())).length,localWinG1=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G1').length,localWinG2=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G2').length;
   const localWins=localWinDirect+localWinG1+localWinG2,localLosses=settled.filter(x=>String(x.result).toUpperCase()==='LOSS').length,localResolved=localWins+localLosses;
