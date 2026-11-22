@@ -2745,9 +2745,23 @@ accessInit();
  function configRead(){state.config.initial=Math.max(.01,Number($('tmInitial').value)||0);state.config.currency=$('tmCurrency').value;state.config.goal=Math.max(0,Number($('tmGoal').value)||0);state.config.days=Math.max(1,Math.min(1000,Math.floor(Number($('tmDays').value)||1)));state.config.payout=Math.max(1,Number($('tmBacktestPayout').value)||85);state.config.risk=Math.max(.01,Number($('tmRisk').value)||2);save()}
  function configPaint(){const c=state.config;$('tmInitial').value=c.initial;$('tmCurrency').value=c.currency;$('tmGoal').value=c.goal;$('tmDays').value=c.days;$('tmBacktestPayout').value=c.payout;$('tmRisk').value=c.risk}
  function projection(){
-  configRead();const c=state.config,initial=c.initial,rate=c.goal/100,days=c.days,final=initial*Math.pow(1+rate,days),gain=final-initial;
-  $('tmProjectionResult').innerHTML='<div><span>BANCA INICIAL</span><b>'+money(initial,c.currency)+'</b></div><div><span>BANCA PROJETADA</span><b class="positive">'+money(final,c.currency)+'</b></div><div><span>LUCRO ESTIMADO</span><b class="positive">+'+money(gain,c.currency)+'</b></div><div><span>CRESCIMENTO TOTAL</span><b class="positive">'+(initial?((final/initial-1)*100).toFixed(2).replace('.',','):'0,00')+'%</b></div>';
-  let balance=initial,rows='';for(let day=1;day<=days;day++){const before=balance;balance*=1+rate;rows+='<tr><td>'+day+'</td><td>'+money(balance,c.currency)+'</td><td class="positive">+'+money(balance-before,c.currency)+'</td><td class="positive">+'+money(balance-initial,c.currency)+'</td></tr>'}
+  configRead();
+  const c=state.config,initial=c.initial,rate=c.goal/100,days=c.days;
+  const dailyTarget=initial*rate,stageTarget=dailyTarget/4,entryTarget=stageTarget/4;
+  const final=initial*Math.pow(1+rate,days),gain=final-initial;
+  $('tmProjectionResult').innerHTML=
+   '<div><span>BANCA INICIAL</span><b>'+money(initial,c.currency)+'</b></div>'+
+   '<div><span>BANCA PROJETADA</span><b class="positive">'+money(final,c.currency)+'</b></div>'+
+   '<div><span>META POR ETAPA (5% SE META 20%)</span><b>'+money(stageTarget,c.currency)+'</b></div>'+
+   '<div><span>META POR ENTRADA (1/16)</span><b>'+money(entryTarget,c.currency)+'</b></div>'+
+   '<div><span>LUCRO ESTIMADO</span><b class="positive">+'+money(gain,c.currency)+'</b></div>'+
+   '<div><span>CRESCIMENTO TOTAL</span><b class="positive">'+(initial?((final/initial-1)*100).toFixed(2).replace('.',','):'0,00')+'%</b></div>';
+  let balance=initial,rows='';
+  for(let day=1;day<=days;day++){
+   const dayStart=balance,dayProfit=dayStart*rate,perStage=dayProfit/4,perEntry=perStage/4;
+   balance=dayStart+dayProfit;
+   rows+='<tr><td>'+day+'</td><td>'+money(dayStart,c.currency)+'</td><td>'+money(perStage,c.currency)+'</td><td>'+money(perEntry,c.currency)+'</td><td class="positive">'+money(balance,c.currency)+'</td><td class="positive">+'+money(balance-initial,c.currency)+'</td></tr>';
+  }
   $('tmProjectionRows').innerHTML=rows;
  }
  function open(){load();configPaint();projection();$('tradingManagerOverlay').classList.add('open');$('tradingManagerOverlay').setAttribute('aria-hidden','false');document.body.classList.add('tm-open')}
