@@ -2069,6 +2069,11 @@ window.NexusCloud={
       }
       cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=true;
       lastPendingHistoryRefreshAt=Date.now();
+      const hiddenIds=new Set((Array.isArray(payload?.hiddenIds)?payload.hiddenIds:[]).map(String));
+      if(hiddenIds.size){
+        saveRealHistory(getRealHistory().filter(row=>!hiddenIds.has(String(row?.id||""))));
+        cloudPagedHistory=cloudPagedHistory.filter(row=>!hiddenIds.has(String(row?.id||"")));
+      }
       const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
       const map=new Map(cloudPagedHistory.map(x=>[String(x.id),x]));for(const r of rows){const old=map.get(String(r.id));if(!old||preferHistoryRow(r,old))map.set(String(r.id),r);}cloudPagedHistory=[...map.values()];
       reconcileHistoryPagePresence(payload,rows);
