@@ -59,6 +59,7 @@ let scansByTf={};
 let lastDirection='WAIT';
 let cloudTransportOnline=false;
 let cloudIqConnected=false;
+let lastCloudHistoryRenderKey='';
 let cloudLastSnapshotAt=0;
 let cloudSnapshotReceived=false;
 let lastCloudRawSnapshot=null;
@@ -429,10 +430,11 @@ function renderScanner(scan){
       visible=[activeRow,...opp.filter(o=>!(o.asset===activeSignal.asset&&o.direction===activeSignal.direction)).slice(0,3)];
     }
   }
-  $('scannerGrid').innerHTML=visible.length?visible.map((o,i)=>{
+  const scannerMarkup=visible.length?visible.map((o,i)=>{
     const isActive=Boolean(activeSignal&&activeSignal.asset===o.asset&&activeSignal.direction===o.direction);
     return `<div class="opportunity ${scoreClass(o)} ${!activeSignal&&i===0?'leader':''} ${isActive?'active-trade':''}"><span class="rank">${isActive?'•':i+1}</span><div class="pair-info"><b>${flagForAsset(o.asset)} ${o.asset}${isActive?' • SINAL ATUAL':''}</b><small class="entry-mini">${isActive?'Sinal atual':'Analisando...'}</small></div><span class="direction-mini">${o.direction==='WAIT'?'AGUARDAR':o.direction}</span><strong>${o.confidence??'--'}<small>/100</small></strong></div>`;
   }).join(''):`<div class="connection-msg">Sem oportunidades</div>`;
+  const scannerGrid=$('scannerGrid');if(scannerGrid&&scannerGrid.innerHTML!==scannerMarkup)scannerGrid.innerHTML=scannerMarkup;
   const bestEligible=opp.find(o=>scanOpportunityEligible(o,scoreMin,edgeMin));
   const serverAccepted=scan.signalAccepted===true;
   const acceptedBest=serverAccepted
@@ -2083,22 +2085,29 @@ function applyCloudSnapshot(s){
     historySelectedDate=cloudTodayKey;cloudHistoryStats=null;resetHistoryPaging();
   }
   syncHistoryDateUi();
-  const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
-  const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
-  saveRealHistory(merged);
-  if(s.statsByStrategy){
-    cloudStatsMatrix=s.statsByStrategy;
-    cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey,asOf:Number(s.time)||0};
-    if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
+  // Snapshot do Cloud chega em alta frequência. Só processamos e persistimos o histórico
+  // quando a lista de resultados ou as estatísticas realmente mudarem.
+  const incomingHistory=Array.isArray(s.history)?s.history:[];
+  const historyKey=incomingHistory.map(x=>[x?.id,x?.result,x?.resultAt,x?.updatedAt,x?.stage].join(':')).join('|')
+    +'#'+JSON.stringify(s.statsByStrategy||null)+'#'+cloudTodayKey;
+  const historyChanged=historyKey!==lastCloudHistoryRenderKey;
+  if(historyChanged){
+    lastCloudHistoryRenderKey=historyKey;
+    const rows=incomingHistory.map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
+    const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
+    saveRealHistory(merged);
+    if(s.statsByStrategy){
+      cloudStatsMatrix=s.statsByStrategy;
+      cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey,asOf:Number(s.time)||0};
+      if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
+    }
+    cloudNotifyNewHistory(incomingHistory);
+    renderHistory();
+    runHistoryBackfill();
   }
   if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
-  cloudNotifyNewHistory(Array.isArray(s.history)?s.history:[]);
 
   applyCloudLiveView(s);
-  renderHistory();
-
-  // Primeiro snapshot já foi pintado: agora a interface pode aparecer sem estado vazio intermediário.
-  runHistoryBackfill();
   refreshPendingHistory();
   if(nexusBootAwaitCloud){
     nexusBootAwaitCloud=false;clearTimeout(nexusBootFallbackTimer);
