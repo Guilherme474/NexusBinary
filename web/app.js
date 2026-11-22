@@ -516,8 +516,20 @@ function paintIdleCard(){
 function cardHasActiveMarket(){
   return Boolean(activeSignal || operationBusy());
 }
-function persistActiveSignal(s){if(s?.id)localStorage.setItem('nexusActiveSignalId',String(s.id));}
-function clearPersistedActive(){localStorage.removeItem('nexusActiveSignalId');}
+let lastPersistedActiveSignalId=localStorage.getItem('nexusActiveSignalId');
+function persistActiveSignal(s){
+  const id=s?.id?String(s.id):'';
+  if(id&&id!==lastPersistedActiveSignalId){
+    localStorage.setItem('nexusActiveSignalId',id);
+    lastPersistedActiveSignalId=id;
+  }
+}
+function clearPersistedActive(){
+  if(lastPersistedActiveSignalId!==null){
+    localStorage.removeItem('nexusActiveSignalId');
+    lastPersistedActiveSignalId=null;
+  }
+}
 function saveOperation(op){nexusOperation=op||null;if(op){lastCloudOperationStorageValue=JSON.stringify(op);localStorage.setItem(OPERATION_KEY,lastCloudOperationStorageValue);}else{lastCloudOperationStorageValue=null;localStorage.removeItem(OPERATION_KEY);}}
 function loadOperation(){try{return JSON.parse(localStorage.getItem(OPERATION_KEY)||'null')}catch(e){return null;}}
 function operationBusy(){return Boolean(nexusOperation&&nexusOperation.status&&nexusOperation.status!=='FINAL');}
