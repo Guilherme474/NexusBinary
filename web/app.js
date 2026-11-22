@@ -1,9 +1,9 @@
-// H1 Reteste: M1 confirmation, M5 expiry, no Gale.
+// H1 Reteste: interface M5, análise própria, expiração M5, no Gale.
 // One-time activation after the old UI forcibly reset PRICE_ACTION to OTC.
 if(localStorage.getItem('nexusH1RetesteActivated')!=='1'){
   localStorage.setItem('nexusMarketMode','PRICE_ACTION');
   localStorage.setItem('nexusOTC','0');
-  localStorage.setItem('nexusStrategyTf','M1');
+  localStorage.setItem('nexusStrategyTf','M5');
   localStorage.setItem('nexusRecoveryMode','NONE');
   localStorage.setItem('nexusH1RecoveryPreference','NONE');
   localStorage.setItem('nexusMG1','0');
@@ -25,7 +25,7 @@ let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCas
 if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'){
   // H1 Reteste tem motor próprio: análise/confirmacao em M1 e expiração em 5 min.
   // M5 Mercado nunca deve ser selecionado nem exibido dentro deste perfil.
-  selectedTimeframe='M1';localStorage.setItem('nexusStrategyTf','M1');
+  selectedTimeframe='M5';localStorage.setItem('nexusStrategyTf','M5');
 }
 // G2 permanece desativado. Preferências antigas G2 são convertidas para G1.
 let selectedRecovery=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'
@@ -366,7 +366,7 @@ function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
   const pa=marketMode()==='PRICE_ACTION';
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
-  if(pa){selectedTimeframe='M1';selectedRecovery='NONE';localStorage.setItem('nexusStrategyTf','M1');localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusH1RecoveryPreference','NONE');localStorage.setItem('nexusMG1','0');}
+  if(pa){selectedTimeframe='M5';selectedRecovery='NONE';localStorage.setItem('nexusStrategyTf','M5');localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusH1RecoveryPreference','NONE');localStorage.setItem('nexusMG1','0');}
   qsa('[data-strategy-tf]').forEach(b=>b.disabled=pa&&b.dataset.strategyTf!=='M5');
   qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='NONE');
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===selectedTimeframe));
@@ -1258,7 +1258,7 @@ function setDisconnected(msg='Ponte NEXUS desconectada.'){
 function recoveryEnabled(){return selectedRecovery!=='NONE';}
 function mg1Enabled(){return recoveryEnabled();}
 function setStrategyTf(tf,showToast=false){
-  const next=marketMode()==='PRICE_ACTION'?'M1':String(tf||'M1').toUpperCase();
+  const next=marketMode()==='PRICE_ACTION'?'M5':String(tf||'M1').toUpperCase();
   if(!['M1','M5'].includes(next))return;
   if(next===selectedTimeframe)return;
   saveHistoryViewCache();
@@ -1324,9 +1324,9 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   saveHistoryViewCache();
   localStorage.setItem('nexusMarketMode',mode);
   if(mode==='PRICE_ACTION'){
-    selectedTimeframe='M1';
+    selectedTimeframe='M5';
     selectedRecovery='NONE';
-    localStorage.setItem('nexusStrategyTf','M1');
+    localStorage.setItem('nexusStrategyTf','M5');
     localStorage.setItem('nexusH1RecoveryPreference','NONE');
   }else{
     selectedRecovery=String(localStorage.getItem('nexusRegularRecoveryPreference')||selectedRecovery||'G1').toUpperCase();
