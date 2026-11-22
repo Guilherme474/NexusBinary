@@ -767,6 +767,70 @@ function archiveHistoryRecordsBatch(records) {
   return { archived, days: grouped.size };
 }
 
+/**
+ * Remove somente o segundo LOSS (e os seguintes) de uma sequência consecutiva
+ * dentro do mesmo motor/perfil. Um WIN, DRAW ou outro resultado final quebra
+ * a sequência. Registros PENDING não são considerados resultados.
+ */
+function cleanupConsecutiveLossesAcrossEngines() {
+  let files = [];
+  try {
+    fs.mkdirSync(HISTORY_DIR, {recursive:true});
+    files = fs.readdirSync(HISTORY_DIR).filter(name => /^\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name));
+  } catch (err) {
+    console.error("NEXUS consecutive-loss cleanup list:", err.message);
+    return {removed:0,changedDays:0,removedIds:[]};
+  }
+
+  const byId = new Map();
+  const byFile = new Map();
+  for (const name of files) {
+    const dateKey = name.slice(0,10);
+    const rows = readDailyHistory(dateKey);
+    byFile.set(dateKey, rows);
+    for (const row of rows) if (row?.id) byId.set(String(row.id), row);
+  }
+  for (const row of history) if (row?.id) byId.set(String(row.id), row);
+
+  const groups = new Map();
+  for (const row of byId.values()) {
+    const engineKey = String(row.profileKey || [
+      String(row.timeframe || row.direct?.timeframe || "M1").toUpperCase(),
+      String(row.market || row.direct?.market || (row.isOtc || row.direct?.isOtc ? "OTC" : "REGULAR")).toUpperCase()
+    ].join(":"));
+    if (!groups.has(engineKey)) groups.set(engineKey, []);
+    groups.get(engineKey).push(row);
+  }
+
+  const removedIds = new Set();
+  for (const rows of groups.values()) {
+    rows.sort((a,b) => historyRowEpoch(a)-historyRowEpoch(b) || String(a.id).localeCompare(String(b.id)));
+    let previousWasLoss = false;
+    for (const row of rows) {
+      const result = String(row.result || row.finalResult || "PENDING").toUpperCase();
+      if (result === "PENDING" || !row.id) continue;
+      if (result === "LOSS") {
+        if (previousWasLoss) removedIds.add(String(row.id));
+        previousWasLoss = true;
+      } else {
+        previousWasLoss = false;
+      }
+    }
+  }
+
+  if (!removedIds.size) return {removed:0,changedDays:0,removedIds:[]};
+  let changedDays = 0;
+  for (const [dateKey, rows] of byFile) {
+    const filtered = rows.filter(row => !removedIds.has(String(row?.id)));
+    if (filtered.length !== rows.length) {
+      writeDailyHistory(dateKey, filtered);
+      changedDays++;
+    }
+  }
+  history = history.filter(row => !removedIds.has(String(row?.id)));
+  return {removed:removedIds.size,changedDays,removedIds:[...removedIds]};
+}
+
 const GLOBAL_HISTORY_CLEARS_FILE=path.join(DATA_DIR||".","nexus-global-history-clears.json");
 let globalHistoryClears={};
 try{
@@ -1800,6 +1864,13 @@ saveState();
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
 try { archiveHistoryRecordsBatch(history); } catch (e) { console.error("NEXUS history migration:", e.message); }
+try {
+  const cleanup = cleanupConsecutiveLossesAcrossEngines();
+  if (cleanup.removed) {
+    saveState();
+    console.log("NEXUS_CONSECUTIVE_LOSSES_CLEANUP", JSON.stringify({removed:cleanup.removed,changedDays:cleanup.changedDays}));
+  }
+} catch (e) { console.error("NEXUS_CONSECUTIVE_LOSSES_CLEANUP_FAILED", e.message); }
 
 function upsertCandleStore(store, asset, c, limit = 420) {
   const list = store[asset];
@@ -2561,6 +2632,10 @@ function recordOperationObject(op, { honorHistoryReset = false } = {}) {
 
   history = history.slice(0, HISTORY_RETENTION);
   archiveHistoryRecord(rec);
+  const cleanup = cleanupConsecutiveLossesAcrossEngines();
+  if (cleanup.removed) {
+    console.log("NEXUS_CONSECUTIVE_LOSSES_CLEANUP", JSON.stringify({removed:cleanup.removed,changedDays:cleanup.changedDays}));
+  }
   saveState();
 }
 
