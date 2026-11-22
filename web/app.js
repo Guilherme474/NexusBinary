@@ -80,6 +80,7 @@ let cloudHistoryPageTotal=0;
 let cloudHistoryHasMore=false;
 let cloudHistoryPageLoading=false;
 let cloudHistoryPageLoadedOnce=false;
+let lastHistoryPageRequestAt=0;
 let cloudHistoryRetryAt=0;
 let cloudTodayKey='';
 let historySelectedDate='';
@@ -865,8 +866,13 @@ function resetHistoryPaging(){
 }
 function requestMoreHistory(refresh=false){
   if(demoMode||cloudHistoryPageLoading)return;
+  const now=Date.now();
+  // Reabrir a aba não deve disparar uma consulta Cloud repetida a cada toque.
+  // A lista já renderizada permanece disponível enquanto a atualização roda em segundo plano.
+  if(refresh===true&&cloudHistoryPageLoadedOnce&&now-lastHistoryPageRequestAt<20000)return;
   if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
-  cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
+  if(refresh===true)lastHistoryPageRequestAt=now;
+  cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Atualizando...';}
   try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
 }
 function updateHistoryLoadUi(loadedCount){
@@ -1320,24 +1326,32 @@ function sendBotNavigation(target){
   const w=nexusBotFrameWindow();if(!w)return;
   w.postMessage({type:'NEXUS_BOT_NAV',target:target},'*');
 }
-qsa('#binaryNavSet .nav-item').forEach(b=>b.onclick=()=>{
-  qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');
-  qsa('.view').forEach(v=>v.classList.remove('active'));$(b.dataset.view)?.classList.add('active');
-  const inBot=b.dataset.view==='nexusBot';setBinaryNavMode(inBot);
-  if(inBot)sendBotNavigation('refresh');
-  if(b.dataset.view==='history')requestMoreHistory(true);
-  window.scrollTo({top:0,behavior:'smooth'});if(b.dataset.view==='home')setTimeout(drawChart,50);
-});
+function activateBinaryView(viewName){
+  const view=$(viewName);
+  qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view===viewName));
+  qsa('.view').forEach(v=>v.classList.toggle('active',v===view));
+  const inBot=viewName==='nexusBot';
+  setBinaryNavMode(inBot);
+  // A mudança visual acontece no próprio toque; tarefas mais pesadas ficam para o próximo frame.
+  window.scrollTo(0,0);
+  window.requestAnimationFrame(()=>{
+    if(viewName==='history'){
+      renderHistory();
+      requestMoreHistory(true);
+    }
+    if(viewName==='home')drawChart();
+    if(inBot)sendBotNavigation('refresh');
+  });
+}
+qsa('#binaryNavSet .nav-item').forEach(b=>b.onclick=()=>activateBinaryView(b.dataset.view));
 qsa('#botNavSet .nav-item').forEach(b=>b.onclick=()=>{
   const target=b.dataset.botNav;
   if(target==='back'){
-    setBinaryNavMode(false);
-    qsa('.view').forEach(v=>v.classList.remove('active'));$('home')?.classList.add('active');
-    qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view==='home'));
-    setTimeout(drawChart,50);return;
+    activateBinaryView('home');
+    return;
   }
   qsa('#botNavSet .nav-item').forEach(x=>x.classList.toggle('active',x===b));
-  sendBotNavigation(target);
+  window.requestAnimationFrame(()=>sendBotNavigation(target));
 });
 qsa('[data-history-market]').forEach(b=>b.onclick=()=>{saveHistoryViewCache();historyMarketFilter=b.dataset.historyMarket||'ALL';qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',x===b));switchHistoryViewInstant();});
 if($('historyDate'))$('historyDate').onchange=()=>selectHistoryDate($('historyDate').value,true);
