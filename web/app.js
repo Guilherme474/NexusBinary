@@ -2747,13 +2747,13 @@ accessInit();
  function projection(){
   configRead();
   const c=state.config,initial=c.initial,rate=c.goal/100,days=c.days;
-  const dailyTarget=initial*rate,stageTarget=dailyTarget/4,entryTarget=stageTarget/4;
+  const dailyTarget=initial*rate,stageTarget=dailyTarget/4,entryTarget=stageTarget/6;
   const final=initial*Math.pow(1+rate,days),gain=final-initial;
   $('tmProjectionResult').innerHTML=
    '<div><span>BANCA INICIAL</span><b>'+money(initial,c.currency)+'</b></div>'+
    '<div><span>BANCA PROJETADA</span><b class="positive">'+money(final,c.currency)+'</b></div>'+
-   '<div><span>META POR ETAPA (5% SE META 20%)</span><b>'+money(stageTarget,c.currency)+'</b></div>'+
-   '<div><span>META POR ENTRADA (1/16)</span><b>'+money(entryTarget,c.currency)+'</b></div>'+
+   '<div><span>META POR ETAPA ('+(c.goal/4).toFixed(2).replace('.',',')+'% da banca)</span><b>'+money(stageTarget,c.currency)+'</b></div>'+
+   '<div><span>META POR ENTRADA (1/24)</span><b>'+money(entryTarget,c.currency)+'</b></div>'+
    '<div><span>LUCRO ESTIMADO</span><b class="positive">+'+money(gain,c.currency)+'</b></div>'+
    '<div><span>CRESCIMENTO TOTAL</span><b class="positive">'+(initial?((final/initial-1)*100).toFixed(2).replace('.',','):'0,00')+'%</b></div>';
   let balance=initial,rows='';
