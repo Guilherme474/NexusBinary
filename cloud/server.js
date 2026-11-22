@@ -5421,6 +5421,7 @@ function projectHistoryRow(row, recovery = "G2") {
   const original = String(row?.canonicalResult || row?.finalResult || row?.result || "PENDING").toUpperCase();
   let result = "PENDING";
 
+  const hasStageData = Boolean(d || g1 || g2);
   if (d === "WIN") result = "WIN_DIRECT";
   else if (d === "DRAW") result = "DRAW";
   else if (d === "LOSS") {
@@ -5432,17 +5433,16 @@ function projectHistoryRow(row, recovery = "G2") {
       else if (g2 === "WIN") result = "WIN_G2";
       else if (g2 === "DRAW") result = "DRAW";
       else if (g2 === "LOSS") result = "LOSS";
-      else result = original === "LOSS" ? "LOSS" : "PENDING";
-    } else result = original === "LOSS" ? "LOSS" : "PENDING";
-  } else if (["WIN_DIRECT", "WIN_G1", "WIN_G2", "LOSS", "DRAW"].includes(original)) {
-    if (rec === "NONE") result = original === "WIN_DIRECT" ? "WIN_DIRECT" : original === "DRAW" ? "DRAW" : "LOSS";
-    else if (rec === "G1") result = original === "WIN_G2" ? "LOSS" : original;
-    else result = original;
+    }
   }
 
-  if(result === "PENDING" && ["WIN","WIN_DIRECT","WIN_G1","WIN_G2","LOSS","DRAW"].includes(original)){
-    if(rec === "NONE") result = ["WIN","WIN_DIRECT"].includes(original) ? "WIN_DIRECT" : original === "DRAW" ? "DRAW" : "LOSS";
-    else if(rec === "G1") result = original === "WIN_G2" ? "LOSS" : original;
+  // Só usa o resumo antigo quando não há nenhum resultado de etapa salvo.
+  // Se o DIRECT já perdeu, mas o G1/G2 não tem resultado confirmado, a sequência
+  // continua pendente: o LOSS do DIRECT não pode virar LOSS final da estratégia.
+  if (!hasStageData && result === "PENDING" &&
+      ["WIN", "WIN_DIRECT", "WIN_G1", "WIN_G2", "LOSS", "DRAW"].includes(original)) {
+    if (rec === "NONE") result = ["WIN", "WIN_DIRECT"].includes(original) ? "WIN_DIRECT" : original === "DRAW" ? "DRAW" : "LOSS";
+    else if (rec === "G1") result = original === "WIN_G2" ? "LOSS" : original;
     else result = original;
   }
   return { ...row, canonicalResult:original, recoveryMode: rec, strategyRecovery: rec, result };
