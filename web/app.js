@@ -2862,7 +2862,7 @@ accessInit();
   const currency=['BRL','USD','EUR'].includes(String(c||'').toUpperCase())?String(c).toUpperCase():'BRL';
   return new Intl.NumberFormat('pt-BR',{style:'currency',currency}).format(Number(n)||0);
  };
- const state={config:{initial:1000,currency:'BRL',goal:3,days:30}};
+ const state={config:{initial:1000,currency:'BRL',goal:3,days:30,mode:'conservative'}};
  const cfgKey=()=> 'nexusTradingManagerProjectionV2:'+((typeof nexusFirebaseAuth!=='undefined'&&nexusFirebaseAuth?.currentUser?.uid)||'local');
  function load(){
   try{
@@ -2872,6 +2872,7 @@ accessInit();
    if(['BRL','USD','EUR'].includes(String(v.currency||'').toUpperCase()))state.config.currency=String(v.currency).toUpperCase();
    if(Number.isFinite(Number(v.goal))&&Number(v.goal)>=0)state.config.goal=Number(v.goal);
    if(Number.isFinite(Number(v.days))&&Number(v.days)>=1)state.config.days=Math.min(1000,Math.floor(Number(v.days)));
+   if(['conservative','aggressive'].includes(v.mode))state.config.mode=v.mode;
   }catch(e){}
  }
  function save(){try{localStorage.setItem(cfgKey(),JSON.stringify(state.config))}catch(e){}}
@@ -2886,22 +2887,32 @@ accessInit();
  function configPaint(){
   const c=state.config;
   $('tmInitial').value=c.initial;$('tmCurrency').value=c.currency;$('tmGoal').value=c.goal;$('tmDays').value=c.days;
+  modePaint();
+ }
+ function modePaint(){
+  document.querySelectorAll('[data-tm-mode]').forEach(btn=>{
+   const selected=btn.dataset.tmMode===state.config.mode;
+   btn.classList.toggle('selected',selected);btn.setAttribute('aria-pressed',String(selected));
+  });
  }
  function projection(){
   configRead();
   const c=state.config,initial=c.initial,rate=c.goal/100,days=c.days;
-  const dailyTarget=initial*rate,stageTarget=dailyTarget/4,entryTarget=stageTarget/6;
+  const aggressive=c.mode==='aggressive',stages=aggressive?2:4,entriesPerStage=aggressive?2:6,totalEntries=stages*entriesPerStage;
+  const dailyTarget=initial*rate,stageTarget=dailyTarget/stages,entryTarget=stageTarget/entriesPerStage,estimatedStake=entryTarget/.85;
   const final=initial*Math.pow(1+rate,days),gain=final-initial;
+  $('tmStageHeading').textContent=aggressive?'Meta por período (2x)':'Meta por etapa (4x)';
+  $('tmEntryHeading').textContent='Lucro por entrada ('+totalEntries+'x)';
   $('tmProjectionResult').innerHTML=
    '<div><span>BANCA INICIAL</span><b>'+money(initial,c.currency)+'</b></div>'+
    '<div><span>BANCA PROJETADA</span><b class="positive">'+money(final,c.currency)+'</b></div>'+
-   '<div><span>META POR ETAPA (4x)</span><b>'+money(stageTarget,c.currency)+'</b></div>'+
-   '<div><span>META POR ENTRADA (24x)</span><b>'+money(entryTarget,c.currency)+'</b></div>'+
-   '<div><span>LUCRO ESTIMADO</span><b class="positive">+'+money(gain,c.currency)+'</b></div>'+
-   '<div><span>CRESCIMENTO TOTAL</span><b class="positive">'+(initial?((final/initial-1)*100).toFixed(2).replace('.',','):'0,00')+'%</b></div>';
+   '<div><span>META POR '+(aggressive?'PERÍODO':'ETAPA')+'</span><b>'+money(stageTarget,c.currency)+'</b></div>'+
+   '<div><span>LUCRO POR ENTRADA</span><b>'+money(entryTarget,c.currency)+'</b></div>'+
+   '<div><span>ENTRADA ESTIMADA • 85%</span><b>'+money(estimatedStake,c.currency)+'</b></div>'+
+   '<div><span>LUCRO PROJETADO</span><b class="positive">+'+money(gain,c.currency)+'</b></div>';
   let balance=initial,rows='';
   for(let day=1;day<=days;day++){
-   const dayStart=balance,dayProfit=dayStart*rate,perStage=dayProfit/4,perEntry=perStage/6;
+   const dayStart=balance,dayProfit=dayStart*rate,perStage=dayProfit/stages,perEntry=perStage/entriesPerStage;
    balance=dayStart+dayProfit;
    rows+='<tr><td>'+day+'</td><td>'+money(dayStart,c.currency)+'</td><td>'+money(perStage,c.currency)+'</td><td>'+money(perEntry,c.currency)+'</td><td class="positive">'+money(balance,c.currency)+'</td><td class="positive">+'+money(balance-initial,c.currency)+'</td></tr>';
   }
@@ -2918,6 +2929,9 @@ accessInit();
   $('tradingManagerOverlay').setAttribute('aria-hidden','true');
   document.body.classList.remove('tm-open');
  }
+ document.querySelectorAll('[data-tm-mode]').forEach(btn=>btn.addEventListener('click',()=>{
+  state.config.mode=btn.dataset.tmMode;save();modePaint();projection();
+ }));
  $('openTradingManager')?.addEventListener('click',open);
  $('closeTradingManager')?.addEventListener('click',close);
  $('tradingManagerOverlay')?.addEventListener('click',e=>{if(e.target===$('tradingManagerOverlay'))close()});
