@@ -1337,8 +1337,10 @@ function activateBinaryView(viewName){
   window.scrollTo(0,0);
   window.requestAnimationFrame(()=>{
     if(viewName==='history'){
+      // Reutilizar a página já carregada; atualizar em segundo plano apenas
+      // quando ainda não há dados ou quando o cache passou de 60 segundos.
       renderHistory();
-      requestMoreHistory(true);
+      if(!cloudHistoryPageLoadedOnce||Date.now()-lastPendingHistoryRefreshAt>60000)requestMoreHistory(true);
     }
     if(viewName==='home')drawChart();
     if(inBot)sendBotNavigation('refresh');
