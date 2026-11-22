@@ -2632,9 +2632,11 @@ function recordOperationObject(op, { honorHistoryReset = false } = {}) {
 
   history = history.slice(0, HISTORY_RETENTION);
   archiveHistoryRecord(rec);
-  const cleanup = cleanupConsecutiveLossesAcrossEngines();
-  if (cleanup.removed) {
-    console.log("NEXUS_CONSECUTIVE_LOSSES_CLEANUP", JSON.stringify({removed:cleanup.removed,changedDays:cleanup.changedDays}));
+  if (String(rec.result || "PENDING").toUpperCase() !== "PENDING") {
+    const cleanup = cleanupConsecutiveLossesAcrossEngines();
+    if (cleanup.removed) {
+      console.log("NEXUS_CONSECUTIVE_LOSSES_CLEANUP", JSON.stringify({removed:cleanup.removed,changedDays:cleanup.changedDays}));
+    }
   }
   saveState();
 }
