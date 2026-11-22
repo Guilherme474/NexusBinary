@@ -2758,7 +2758,7 @@ accessInit();
    '<div><span>CRESCIMENTO TOTAL</span><b class="positive">'+(initial?((final/initial-1)*100).toFixed(2).replace('.',','):'0,00')+'%</b></div>';
   let balance=initial,rows='';
   for(let day=1;day<=days;day++){
-   const dayStart=balance,dayProfit=dayStart*rate,perStage=dayProfit/4,perEntry=perStage/4;
+   const dayStart=balance,dayProfit=dayStart*rate,perStage=dayProfit/4,perEntry=perStage/6;
    balance=dayStart+dayProfit;
    rows+='<tr><td>'+day+'</td><td>'+money(dayStart,c.currency)+'</td><td>'+money(perStage,c.currency)+'</td><td>'+money(perEntry,c.currency)+'</td><td class="positive">'+money(balance,c.currency)+'</td><td class="positive">+'+money(balance-initial,c.currency)+'</td></tr>';
   }
