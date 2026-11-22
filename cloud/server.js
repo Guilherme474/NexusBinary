@@ -5243,11 +5243,31 @@ function emitCommission(msg, requestId = "") {
   refreshMarketAggregate(asset);
 }
 
+// H1 Reteste tem sua própria elegibilidade de ativos: sempre usa feed M1
+// e disponibilidade do produto M1, sem consultar strategyTimeframe/currentEnginePrefs.
+function priceActionTradeability(asset) {
+  const m=market[asset];
+  if(!m || !Number.isFinite(Number(m.activeId)) || !marketIsFresh(asset))return {available:false,payout:null};
+  const products=Object.values(m.products||{}).filter(p=>productTradeableNow(p,{timeframe:"M1"}));
+  if(products.length){
+    const best=products.slice().sort((a,b)=>(Number(b.payout)||0)-(Number(a.payout)||0))[0];
+    return {available:true,payout:knownPayout(best)};
+  }
+  const hasCatalogueEvidence=Object.values(m.products||{}).some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
+  if(!m.isOtc && !hasCatalogueEvidence)return {available:true,payout:knownPayout(m)};
+  return {available:false,payout:null};
+}
+
 const candlesH1 = {};
 const priceAction = require('./price-action').createPriceAction({
   file:path.join(DATA_DIR,'price-action-state.json'),clock:now,minute:candles,hour:candlesH1,
-  available:()=>[...new Set(ACTIVES.values())].filter(a=>marketIsFresh(a)&&platformTradeableNow(a)),
-  trend:(asset,boundary)=>trendCandidate(scoreAsset(asset,boundary,{timeframe:"M1",independentM1:true})),
+  available:()=>[...new Set(ACTIVES.values())].filter(a=>priceActionTradeability(a).available),
+  trend:(asset,boundary)=>{
+    const scored=scoreAsset(asset,boundary,{timeframe:"M1",independentM1:true});
+    if(!scored)return null;
+    const tradeability=priceActionTradeability(asset);
+    return trendCandidate({...scored,open:tradeability.available,payout:tradeability.payout??scored.payout});
+  },
   metadata:a=>({isOtc:!!market[a]?.isOtc,open:true,payout:market[a]?.payout??null})
 });
 function requestPaCandles(activeId,size,to,count) {
