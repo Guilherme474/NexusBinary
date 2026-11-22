@@ -2420,6 +2420,7 @@ let nexusAdminOverviewAt=0;
 let nexusAdminOverviewLoading=false;
 let nexusBootAwaitCloud=false;
 let nexusBootFallbackTimer=null;
+let nexusAuthNullRevealTimer=null;
 function accessSetAuthPending(on){const g=$('accessGate');if(g)g.classList.toggle('auth-pending',!!on)}
 function accessFinishBootVisual({hideGate=false}={}){
   const gate=$('accessGate');
@@ -2517,53 +2518,52 @@ async function nexusRefreshAdmin(user){
   localStorage.removeItem('nexusAdminV1');
   nexusAdminOverview=null;nexusAdminOverviewAt=0;
   if(!user){accessPaintAccount();return false}
-  // No acesso web, o endpoint seguro do Cloud é a fonte de verdade.
-  // Não aguarde uma segunda leitura do Firestore: ela pode ficar pendente e
-  // manter a tela inteira presa em "Verificando acesso".
+  const acceptOverview=overview=>{
+    if(!(overview?.ok&&overview?.admin===true))return false;
+    nexusIsAdmin=true;window.NEXUS_IS_ADMIN=true;
+    localStorage.setItem('nexusAdminV1','1');
+    nexusAdminOverview=overview;nexusAdminOverviewAt=Date.now();
+    accessPaintAccount();void nexusLoadAdminOverview(false);
+    return true;
+  };
+  // O Cloud é a fonte de verdade para o perfil administrativo.
+  try{
+    const token=await user.getIdToken();
+    const response=await fetch('/web-api/admin/overview',{headers:{Authorization:'Bearer '+token,'Cache-Control':'no-store'},cache:'no-store'});
+    if(response.ok){
+      const overview=await response.json();
+      if(acceptOverview(overview))return true;
+    }
+  }catch(err){console.warn('[NEXUS Admin Cloud]',err)}
+  // Compatibilidade com a ponte nativa e instalações anteriores.
   if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
     try{
-      // A consulta administrativa nunca pode bloquear a inicialização da conta.
-      // Se a ponte nativa não responder, segue como conta comum e valida o acesso
-      // pelo fluxo seguro de teste/assinatura.
-      const rawOverview=await Promise.race([
+      const raw=await Promise.race([
         Promise.resolve().then(()=>NexusAndroid.getAdminOverview()),
         new Promise((_,reject)=>setTimeout(()=>reject(new Error('admin_overview_timeout')),2500))
       ]);
-      const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;
-      if(overview?.ok&&overview?.admin===true){
-        nexusIsAdmin=true;
-        window.NEXUS_IS_ADMIN=true;
-        localStorage.setItem('nexusAdminV1','1');
-        nexusAdminOverview=overview;nexusAdminOverviewAt=Date.now();
-        accessPaintAccount();
-        void nexusLoadAdminOverview(false);
-        return true;
-      }
-    }catch(err){
-      console.warn('[NEXUS Admin Cloud]',err);
-    }
-    accessPaintAccount();
-    return false;
+      const overview=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;
+      if(acceptOverview(overview))return true;
+    }catch(err){console.warn('[NEXUS Admin bridge]',err)}
   }
-  // Compatibilidade com versões sem a ponte Cloud segura.
-  if(!nexusFirebaseDb){accessPaintAccount();return false}
-  try{
-    const snap=await Promise.race([
-      nexusFirebaseDb.collection('admins').doc(user.uid).get(),
-      new Promise((_,reject)=>setTimeout(()=>reject(new Error('admin_firestore_timeout')),4000))
-    ]);
-    const data=snap.exists?snap.data():null;
-    nexusIsAdmin=!!(data&&data.role==='admin'&&data.active===true);
-    window.NEXUS_IS_ADMIN=nexusIsAdmin;
-    if(nexusIsAdmin)localStorage.setItem('nexusAdminV1','1');
-    accessPaintAccount();
-    if(nexusIsAdmin)void nexusLoadAdminOverview(true);
-    return nexusIsAdmin;
-  }catch(err){
-    console.warn('[NEXUS Admin]',err);
-    accessPaintAccount();
-    return false;
+  // Compatibilidade com o cadastro administrativo legado no Firestore.
+  if(nexusFirebaseDb){
+    try{
+      const snap=await Promise.race([
+        nexusFirebaseDb.collection('admins').doc(user.uid).get(),
+        new Promise((_,reject)=>setTimeout(()=>reject(new Error('admin_firestore_timeout')),4000))
+      ]);
+      const data=snap.exists?snap.data():null;
+      nexusIsAdmin=!!(data&&data.role==='admin'&&data.active===true);
+      window.NEXUS_IS_ADMIN=nexusIsAdmin;
+      if(nexusIsAdmin)localStorage.setItem('nexusAdminV1','1');
+      accessPaintAccount();
+      if(nexusIsAdmin)void nexusLoadAdminOverview(true);
+      return nexusIsAdmin;
+    }catch(err){console.warn('[NEXUS Admin Firestore]',err)}
   }
+  accessPaintAccount();
+  return false;
 }
 function nexusHasAdminAccess(){return nexusIsAdmin===true}
 function accessPaintAccount(){
@@ -2766,6 +2766,7 @@ function accessInitFirebase(){
     nexusFirebaseDb=firebase.firestore();
     nexusFirebaseAuth.onAuthStateChanged(async user=>{
       nexusAuthReady=true;
+      if(user){clearTimeout(nexusAuthNullRevealTimer);nexusAuthNullRevealTimer=null;}
       try{
         if(user){
           accessSaveAccount({uid:user.uid,name:user.displayName||'',email:user.email||''});
@@ -2791,9 +2792,21 @@ function accessInitFirebase(){
           try{if(window.NexusAndroid&&typeof NexusAndroid.setCloudAuthToken==='function')NexusAndroid.setCloudAuthToken('')}catch(e){}
           nexusIsAdmin=false;window.NEXUS_IS_ADMIN=false;localStorage.removeItem('nexusAdminV1');
           localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);accessPauseCloud();accessSetGate(true);accessPaintAccount();
-          accessSetAuthPending(false);accessFinishBootVisual({hideGate:false});
+          const cachedAccount=accessAccount();
+          if(cachedAccount?.uid){
+            accessSetAuthPending(true);
+            clearTimeout(nexusAuthNullRevealTimer);
+            nexusAuthNullRevealTimer=setTimeout(()=>{
+              if(nexusFirebaseAuth?.currentUser)return;
+              accessShowView('accessHome');accessSwitchPane('login');
+              accessSetAuthPending(false);accessFinishBootVisual({hideGate:false});
+              nexusAuthNullRevealTimer=null;
+            },1500);
+          }else{
+            accessSetAuthPending(false);accessFinishBootVisual({hideGate:false});
+          }
         }
-      }finally{nexusAuthSettled=true;if(!nexusBootAwaitCloud)accessSetAuthPending(false)}
+      }finally{nexusAuthSettled=true;if(!nexusBootAwaitCloud&&!nexusAuthNullRevealTimer)accessSetAuthPending(false)}
     });
     // Fallback de interface: o Firebase pode não disparar o primeiro estado em redes instáveis.
     // Não libera acesso nem altera a sessão; apenas evita o spinner infinito e mostra o login.
