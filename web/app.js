@@ -1285,16 +1285,17 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
 
   toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'H1 RETESTE ATIVO • SEM GALE');
 });
-$('notifToggle').checked=localStorage.getItem('nexusNotif')!=='0';
+const notifToggleEl=$('notifToggle');
+if(notifToggleEl)notifToggleEl.checked=localStorage.getItem('nexusNotif')!=='0';
 function syncPushPreference(showToast=false){
-  const enabled=$('notifToggle').checked;
+  const enabled=notifToggleEl?notifToggleEl.checked:localStorage.getItem('nexusNotif')!=='0';
   localStorage.setItem('nexusNotif',enabled?'1':'0');
   try{
     if(window.NexusAndroid&&typeof NexusAndroid.setPushEnabled==='function')NexusAndroid.setPushEnabled(enabled,showToast);
   }catch(e){}
   if(showToast)toast(enabled?'Notificações ativadas':'Notificações desativadas');
 }
-$('notifToggle').onchange=()=>syncPushPreference(true);
+if(notifToggleEl)notifToggleEl.onchange=()=>syncPushPreference(true);
 // Sincroniza a preferência salva também após atualização/reabertura da Web/PWA.
 syncPushPreference(false);
 setStrategyTf(selectedTimeframe,false);
