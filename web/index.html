@@ -560,6 +560,10 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
   <section class="tm-pane active" id="tmProjectionPane">
    <div class="tm-config glass">
     <div class="tm-config-title"><b>Parâmetros da progressão</b><span>Projeção matemática com juros compostos</span></div>
+    <div class="tm-mode-switch" role="group" aria-label="Tipo de gerenciamento">
+     <button type="button" class="selected" data-tm-mode="conservative" aria-pressed="true"><b>Conservador</b><small>4 etapas • 24 entradas</small></button>
+     <button type="button" data-tm-mode="aggressive" aria-pressed="false"><b>Agressivo</b><small>2 períodos • 4 entradas</small></button>
+    </div>
     <div class="tm-config-grid">
      <label>Banca inicial<input id="tmInitial" type="number" min="0.01" step="0.01" value="1000"></label>
      <label>Moeda<select id="tmCurrency"><option value="BRL">BRL • R$</option><option value="USD">USD • $</option><option value="EUR">EUR • €</option></select></label>
@@ -568,9 +572,9 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
     </div>
     <div class="tm-projection-result" id="tmProjectionResult"></div>
     <div class="tm-table-wrap">
-     <table class="tm-table"><thead><tr><th>Dia</th><th>Banca no início</th><th>Meta por etapa (4x)</th><th>Meta por entrada (24x)</th><th>Banca ao final</th><th>Lucro acumulado</th></tr></thead><tbody id="tmProjectionRows"></tbody></table>
+     <table class="tm-table"><thead><tr><th>Dia</th><th>Banca no início</th><th id="tmStageHeading">Meta por etapa</th><th id="tmEntryHeading">Lucro por entrada</th><th>Banca ao final</th><th>Lucro acumulado</th></tr></thead><tbody id="tmProjectionRows"></tbody></table>
     </div>
-    <p class="tm-form-hint">Projeção matemática baseada na meta diária informada. Os valores são estimativas e não representam garantia de resultado.</p>
+    <p class="tm-form-hint">Payout estimado de 85%. Se o mínimo da sua corretora for maior que a entrada calculada, este gerenciamento não se encaixa; adapte o valor das entradas.</p>
    </div>
   </section>
  </div>
