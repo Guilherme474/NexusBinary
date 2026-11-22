@@ -772,6 +772,27 @@ function archiveHistoryRecordsBatch(records) {
  * dentro do mesmo motor/perfil. Um WIN, DRAW ou outro resultado final quebra
  * a sequência. Registros PENDING não são considerados resultados.
  */
+const CONSECUTIVE_LOSS_TOMBSTONES_FILE=path.join(DATA_DIR,"nexus-consecutive-loss-tombstones.json");
+let consecutiveLossTombstones={};
+try{
+  if(fs.existsSync(CONSECUTIVE_LOSS_TOMBSTONES_FILE)){
+    const saved=JSON.parse(fs.readFileSync(CONSECUTIVE_LOSS_TOMBSTONES_FILE,"utf8"));
+    if(saved&&typeof saved==="object")consecutiveLossTombstones=saved;
+  }
+}catch(err){console.error("NEXUS loss tombstones load:",err.message)}
+function persistConsecutiveLossTombstones(){
+  const tmp=CONSECUTIVE_LOSS_TOMBSTONES_FILE+".tmp";
+  fs.writeFileSync(tmp,JSON.stringify(consecutiveLossTombstones,null,2));
+  fs.renameSync(tmp,CONSECUTIVE_LOSS_TOMBSTONES_FILE);
+}
+function consecutiveLossTombstoneIds(date,tf,market){
+  return Object.entries(consecutiveLossTombstones).filter(([,v])=>
+    String(v?.date||"")===String(date||"") &&
+    (!tf||String(v?.timeframe||"").toUpperCase()===String(tf).toUpperCase()) &&
+    (!market||String(v?.market||"").toUpperCase()===String(market).toUpperCase())
+  ).map(([id])=>String(id));
+}
+
 function cleanupConsecutiveLossesAcrossEngines() {
   let files = [];
   try {
@@ -827,6 +848,21 @@ function cleanupConsecutiveLossesAcrossEngines() {
   }
 
   if (!removedIds.size) return {removed:0,changedDays:0,removedIds:[]};
+  // Registrar tombstones duráveis antes de remover os LOSS consecutivos.
+  // O app usa esses IDs para eliminar o PENDING local correspondente, sem
+  // convertê-lo em "SEM DADOS NO CLOUD".
+  for(const id of removedIds){
+    const row=byId.get(String(id));
+    if(!row)continue;
+    const asset=String(row?.asset||row?.direct?.asset||"").toUpperCase();
+    consecutiveLossTombstones[String(id)]={
+      date:historyRowDateKey(row),
+      timeframe:String(row?.timeframe||row?.direct?.timeframe||"M1").toUpperCase(),
+      market:(Boolean(row?.isOtc)||String(row?.market||"").toUpperCase()==="OTC"||asset.endsWith("-OTC"))?"OTC":"REGULAR",
+      removedAt:now()
+    };
+  }
+  try{persistConsecutiveLossTombstones();}catch(err){console.error("NEXUS loss tombstones save:",err.message)}
   let changedDays = 0;
   for (const [dateKey, rows] of byFile) {
     const filtered = rows.filter(row => !removedIds.has(String(row?.id)));
@@ -6531,7 +6567,10 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const visibleIds=new Set(visibleRows.map(row=>String(row?.id||"")));
   // Informar ao cliente quais PENDINGs locais foram finalizados e ocultados
   // pela regra de LOSS consecutivo, evitando placeholders "SEM DADOS NO CLOUD".
-  const hiddenIds=projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id));
+  const hiddenIds=[...new Set([
+    ...projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id)),
+    ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket)
+  ])];
   res.set("Cache-Control","no-store").json({rows:visibleRows.slice(offset,offset+limit),offset,limit,total:visibleRows.length,
     hasMore:offset+limit<visibleRows.length,hiddenIds:offset===0?hiddenIds:[],stats:{...buildStats(visibleRows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
 });
@@ -6668,10 +6707,16 @@ async function serveMobileHistory(req,res){
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
   const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
   const visibleProfileRows=filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
-  const rows=hideConsecutiveLossesInHistoryRows(filterHistoryRows(applyUserHistoryClear(visibleProfileRows,user.uid,date,viewTf,engineMode),{
+  const projectedRows=filterHistoryRows(applyUserHistoryClear(visibleProfileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
-  }));
-  res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
+  });
+  const rows=hideConsecutiveLossesInHistoryRows(projectedRows);
+  const visibleIds=new Set(rows.map(row=>String(row?.id||"")));
+  const hiddenIds=[...new Set([
+    ...projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id)),
+    ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket)
+  ])];
+  res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),hiddenIds:offset===0?hiddenIds:[],offset,limit,total:rows.length,
     hasMore:offset+limit<rows.length,stats:{...buildStats(rows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
 }
 
