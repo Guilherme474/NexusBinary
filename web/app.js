@@ -2738,7 +2738,7 @@ accessInit();
  const money=(n,c)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:c||'BRL'}).format(Number(n)||0);
  const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const uid=()=>window.nexusFirebaseAuth?.currentUser?.uid||'local';
+ const uid=()=>((typeof nexusFirebaseAuth!=='undefined'&&nexusFirebaseAuth?.currentUser?.uid)||'local');
  const key=()=> 'nexusTradingManagerV1:'+uid();
  let state={config:{initial:0,currency:'BRL',risk:2,goal:3,stop:5,payout:85},entries:[]},editing=null;
  function load(){try{const x=JSON.parse(localStorage.getItem(key())||'null');if(x&&typeof x==='object'){state={config:{...state.config,...(x.config||{})},entries:Array.isArray(x.entries)?x.entries:[]}}}catch(e){}}
@@ -2748,11 +2748,12 @@ accessInit();
  function resultValue(e){if(e.kind==='deposit')return Math.abs(e.amount);if(e.kind==='withdraw')return -Math.abs(e.amount);if(e.result==='WIN')return e.amount*e.payout/100;if(e.result==='LOSS')return -e.amount;return 0}
  function total(){return state.entries.reduce((s,e)=>s+resultValue(e),0)}
  function tradeRows(){return state.entries.filter(e=>e.kind==='trade')}
+ function tradingNet(rows=tradeRows()){return rows.reduce((s,e)=>s+resultValue(e),0)}
  function filtered(){const from=$('tmFilterFrom').value,to=$('tmFilterTo').value,kind=$('tmFilterKind').value,res=$('tmFilterResult').value;return state.entries.filter(e=>(!from||e.date>=from)&&(!to||e.date<=to)&&(kind==='all'||e.kind===kind)&&(res==='all'||e.result===res)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))}
  function paint(){
-  const c=state.config,ts=tradeRows(),wins=ts.filter(e=>e.result==='WIN').length,loss=ts.filter(e=>e.result==='LOSS').length,draw=ts.filter(e=>e.result==='DRAW').length,net=total(),balance=c.initial+net,turnover=ts.reduce((s,e)=>s+e.amount,0),wr=(wins+loss)?wins/(wins+loss)*100:0;
-  const day=today(),dayRows=state.entries.filter(e=>e.date===day),dayNet=dayRows.reduce((s,e)=>s+resultValue(e),0),dayTrades=dayRows.filter(e=>e.kind==='trade'),dayGoal=c.initial*(c.goal/100),dayStop=c.initial*(c.stop/100);
-  const stats=[['SALDO ATUAL',money(balance,c.currency),net>=0?'positive':'negative'],['LUCRO / PREJUÍZO',money(net,c.currency),net>=0?'positive':'negative'],['TAXA DE ACERTO',wr.toFixed(1)+'%',''],['OPERAÇÕES',String(ts.length),''],['WINS / LOSS',wins+' / '+loss,''],['VOLUME OPERADO',money(turnover,c.currency),'']];
+  const c=state.config,ts=tradeRows(),wins=ts.filter(e=>e.result==='WIN').length,loss=ts.filter(e=>e.result==='LOSS').length,draw=ts.filter(e=>e.result==='DRAW').length,net=tradingNet(ts),balance=c.initial+total(),turnover=ts.reduce((s,e)=>s+e.amount,0),wr=(wins+loss)?wins/(wins+loss)*100:0;
+  const day=today(),dayRows=state.entries.filter(e=>e.date===day),dayNet=tradingNet(dayRows.filter(e=>e.kind==='trade')),dayTrades=dayRows.filter(e=>e.kind==='trade'),dayGoal=c.initial*(c.goal/100),dayStop=c.initial*(c.stop/100);
+  const stats=[['SALDO ATUAL',money(balance,c.currency),net>=0?'positive':'negative'],['LUCRO / PREJUÍZO',money(net,c.currency),net>=0?'positive':'negative'],['TAXA DE ACERTO',wr.toFixed(1)+'%',''],['OPERAÇÕES',String(ts.length),''],['WINS / LOSS',wins+' / '+loss,''],['ROI SOBRE BANCA',c.initial>0?(net/c.initial*100).toFixed(2)+'%':'—','']];
   $('tmStats').innerHTML=stats.map(x=>'<div class="tm-stat glass"><span>'+x[0]+'</span><b class="'+x[2]+'">'+x[1]+'</b></div>').join('');
   const alert=$('tmRiskAlert');alert.hidden=true;
   if(c.stop>0&&dayNet<=-dayStop){alert.hidden=false;alert.className='tm-risk-alert danger';alert.textContent='LIMITE DE PERDA DIÁRIA ATINGIDO • '+money(dayNet,c.currency)+'. Considere interromper as operações.'}
