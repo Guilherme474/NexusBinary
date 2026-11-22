@@ -1798,39 +1798,44 @@ function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
   cloudTransportOnline=Boolean(cloudOnline);
   if(cloudTransportOnline)cloudIqConnected=Boolean(iqConnected);
 
-  const p=$('modePill'),ap=$('analyticsMode');
-  [p,ap].forEach(el=>{
+  const statusText=cloudTransportOnline?'CONECTADO':'RECONECTANDO';
+  ['modePill','analyticsMode'].forEach(id=>{
+    const el=$(id);
+    if(!el)return;
     el.classList.remove('demo');
     el.classList.toggle('live',cloudTransportOnline);
-    el.querySelector('span').textContent=cloudTransportOnline?'CONECTADO':'RECONECTANDO';
+    const label=el.querySelector('span');
+    if(label)label.textContent=statusText;
   });
 
-  $('feedLabel').textContent='NEXUS CLOUD';
-  $('feedLabel').className=cloudTransportOnline?'feed-live':'feed-off';
+  const setText=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
+  const setClass=(id,value)=>{const el=$(id);if(el)el.className=value;};
+  setText('feedLabel','NEXUS CLOUD');
+  setClass('feedLabel',cloudTransportOnline?'feed-live':'feed-off');
 
   if(!cloudTransportOnline){
-    $('feedHealth').textContent='RECONECTANDO';
-    $('feedHealth').className='feed-off';
-    $('iqStatus').textContent='RECONECTANDO AO NEXUS CLOUD…';
-    $('connectionMsg').textContent='Aguardando comunicação com o servidor';
-    $('clockSkew').textContent='RECONECTANDO';
+    setText('feedHealth','RECONECTANDO');
+    setClass('feedHealth','feed-off');
+    setText('iqStatus','RECONECTANDO AO NEXUS CLOUD…');
+    setText('connectionMsg','Aguardando comunicação com o servidor');
+    setText('clockSkew','RECONECTANDO');
   }else if(cloudIqConnected){
-    $('feedHealth').textContent='ONLINE';
-    $('feedHealth').className='feed-live';
-    $('iqStatus').textContent='IQ OPTION CONECTADA';
-    $('connectionMsg').textContent='NEXUS Cloud online • mercado em tempo real';
-    $('clockSkew').textContent='ONLINE';
+    setText('feedHealth','ONLINE');
+    setClass('feedHealth','feed-live');
+    setText('iqStatus','IQ OPTION CONECTADA');
+    setText('connectionMsg','NEXUS Cloud online • mercado em tempo real');
+    setText('clockSkew','ONLINE');
   }else{
-    $('feedHealth').textContent='IQ RECONECTANDO';
-    $('feedHealth').className='feed-off';
-    $('iqStatus').textContent='NEXUS CLOUD ONLINE • IQ OPTION RECONECTANDO';
-    $('connectionMsg').textContent='Servidor acessível • aguardando feed da IQ Option';
-    $('clockSkew').textContent='ONLINE';
+    setText('feedHealth','IQ RECONECTANDO');
+    setClass('feedHealth','feed-off');
+    setText('iqStatus','NEXUS CLOUD ONLINE • IQ OPTION RECONECTANDO');
+    setText('connectionMsg','Servidor acessível • aguardando feed da IQ Option');
+    setText('clockSkew','ONLINE');
   }
 
-  $('accuracyLabel').textContent='Precisão registrada';
-  $('accuracySource').textContent='Resultados NEXUS Cloud';
-  $('scoreDescription').textContent='Média dos sinais concluídos.';
+  setText('accuracyLabel','Precisão registrada');
+  setText('accuracySource','Resultados NEXUS Cloud');
+  setText('scoreDescription','Média dos sinais concluídos.');
 }
 
 function paintCloudDisconnected(message='Reconectando ao NEXUS Cloud…'){
