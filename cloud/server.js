@@ -5875,7 +5875,9 @@ app.get("/api/history", async (req, res) => {
   const date = validDateKey(req.query.date) || saoPauloDateKey();
   const dayRows = rowsForDate(date);
   const scoped = prefs ? historyForProfile(dayRows,prefs) : dayRows;
-  const filtered = filterHistoryRows(scoped, { timeframe, recovery, market: marketFilter });
+  // Aplicar a regra após projetar o resultado para o Gale selecionado.
+  // Assim o placar e as linhas visíveis usam exatamente o mesmo conjunto.
+  const filtered = hideConsecutiveLossesInHistoryRows(filterHistoryRows(scoped, { timeframe, recovery, market: marketFilter }));
   const rows = filtered.slice(offset, offset + limit);
   const stats = buildStats(filtered);
   res.set("Cache-Control", "no-store");
@@ -6513,11 +6515,12 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     :engineMode==="PRICE_ACTION"&&viewTf==="M5"
       ?rowsForDate(date).filter(r=>String(r?.timeframe||r?.direct?.timeframe||'M1').toUpperCase()==='M5'&&r?.engine!=='PRICE_ACTION')
       :historyForProfile(rowsForDate(date),scopedPrefs);
-  const cleanedProfileRows = hideConsecutiveLossesInHistoryRows(profileRows);
-  const webHistorySource = filterManuallyExcludedHistory(cleanedProfileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
-  const rows=filterHistoryRows(applyUserHistoryClear(webHistorySource,user.uid,date,viewTf,engineMode),{
+  const webHistorySource = filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
+  // Projetar DIRECT/G1/G2 primeiro; depois ocultar somente o segundo LOSS
+  // consecutivo no resultado final efetivamente exibido para este Gale.
+  const rows=hideConsecutiveLossesInHistoryRows(filterHistoryRows(applyUserHistoryClear(webHistorySource,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
-  });
+  }));
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
     hasMore:offset+limit<rows.length,stats:{...buildStats(rows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
 });
@@ -6653,11 +6656,10 @@ async function serveMobileHistory(req,res){
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
   const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
-  const cleanedProfileRows=hideConsecutiveLossesInHistoryRows(profileRows);
-  const visibleProfileRows=filterManuallyExcludedHistory(cleanedProfileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
-  const rows=filterHistoryRows(applyUserHistoryClear(visibleProfileRows,user.uid,date,viewTf,engineMode),{
+  const visibleProfileRows=filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
+  const rows=hideConsecutiveLossesInHistoryRows(filterHistoryRows(applyUserHistoryClear(visibleProfileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
-  });
+  }));
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
     hasMore:offset+limit<rows.length,stats:{...buildStats(rows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
 }
