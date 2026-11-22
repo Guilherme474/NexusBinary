@@ -511,21 +511,46 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </section>
 <section class="view" id="settings">
 <div class="section-heading"><div><p class="mini-title">NEXUS</p><h2>Ajustes</h2></div></div>
-<div class="glass settings-card" id="strategySettingsCard">
- <div class="settings-title"><div class="server-icon">⚙</div><div><b>Mercado e Time Frame</b><span>Defina o perfil de análise do Radar</span></div></div>
- <div class="strategy-picker-head"><b>SELEÇÃO DE MERCADO</b><span>Escolha uma modalidade</span></div>
- <div class="segmented recovery" role="group" aria-label="Seleção de mercado">
-  <button type="button" data-market-mode="REGULAR">MERCADO</button>
-  <button type="button" data-market-mode="OTC">OTC</button>
-  <button type="button" data-market-mode="PRICE_ACTION">H1 RETESTE</button>
- </div>
- <div class="strategy-picker-head" style="margin-top:16px"><b>TIME FRAME</b><span>M1 ou M5</span></div>
- <div class="segmented" role="group" aria-label="Seleção de time frame">
-  <button type="button" data-strategy-tf="M1">M1</button>
-  <button type="button" data-strategy-tf="M5">M5</button>
- </div>
- <p class="connection-msg" id="priceActionNotice" hidden>H1 Reteste utiliza M5 e recuperação desativada.</p>
+<div class="glass settings-card"><h3>Aparência</h3><div class="theme-picker" role="group" aria-label="Tema do NEXUS"><button type="button" data-nexus-theme="dark" aria-pressed="true"><span aria-hidden="true">☾</span> Tema escuro</button><button type="button" data-nexus-theme="light" aria-pressed="false"><span aria-hidden="true">☀</span> Tema claro</button></div></div>
+<div class="glass settings-card toggles" id="strategySettingsCard">
+<h3>Operação</h3>
+<div class="toggle-row"><div><b>Notificações</b><span>Entrada, G1, G2 e resultado mesmo fora da tela</span></div><label class="switch"><input checked="" id="notifToggle" type="checkbox"/><span></span></label></div>
+<div class="strategy-picker market-picker">
+<div class="strategy-picker-head"><b>Tipo de mercado</b><span>Escolha onde o NEXUS pode operar</span></div>
+<div class="segmented market-mode" id="marketModePicker" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+<button class="selected" data-market-mode="REGULAR" type="button">Mercado</button>
+<button data-market-mode="OTC" type="button">OTC</button>
+<button data-market-mode="PRICE_ACTION" type="button" aria-pressed="false">H1 RETESTE</button>
 </div>
+</div>
+<div class="strategy-picker">
+<div class="strategy-picker-head"><b>Timeframe</b><span>Escolha o tempo gráfico das entradas</span></div>
+<div class="segmented" id="timeframePicker">
+<button class="selected" data-strategy-tf="M1" type="button">M1</button>
+<button data-strategy-tf="M5" type="button">M5</button>
+</div>
+</div>
+<div class="strategy-picker">
+<div class="strategy-picker-head"><b>Martingale / Recuperação</b><span>Defina quantos níveis de recuperação serão utilizados</span></div>
+<div class="segmented recovery" id="recoveryPicker">
+<button class="selected" data-recovery="NONE" type="button">Sem Gale</button>
+<button data-recovery="G1" type="button">G1</button>
+<button data-recovery="G2" type="button">G2</button>
+</div>
+</div>
+<p class="connection-msg" id="priceActionNotice" hidden>H1 Reteste opera sem Gale.</p>
+</div>
+<details class="glass advanced-settings">
+<summary>Fonte de mercado</summary>
+<div class="advanced-body">
+<div class="connection-msg" id="iqStatus">CONECTANDO AO NEXUS CLOUD…</div>
+<div class="connection-msg" id="connectionMsg">IQ Option • processamento 24h na nuvem</div>
+<div class="server-health"><span>Cloud</span><b id="clockSkew">--</b></div>
+<input hidden="" id="iqEmail"/><input hidden="" id="iqPassword"/>
+<button hidden="" id="connectIqBtn"></button><button hidden="" id="disconnectIqBtn"></button>
+</div>
+</details>
+<div hidden="" id="relayStatus"></div><input hidden="" id="relayEndpoint"/><input hidden="" id="relayClientKey"/><button hidden="" id="connectRelayBtn"></button><button hidden="" id="demoBtn"></button>
 <div class="glass settings-card management-launch-card"><div><span class="kicker">CONTROLE DE PERFORMANCE</span><h3>Gerenciamento de Trading</h3><p>Controle banca, risco, operações, metas e resultados em uma planilha completa.</p></div><button class="primary-btn" id="openTradingManager" type="button">ABRIR GERENCIAMENTO →</button></div>
 <div class="trading-manager-overlay" id="tradingManagerOverlay" aria-hidden="true">
  <div class="trading-manager-shell">
