@@ -1250,7 +1250,7 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   if (["REGULAR","OTC","PRICE_ACTION"].includes(mode)) out.marketMode = mode;
   else if (mode === "BOTH") out.marketMode = "REGULAR";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
-  if(out.marketMode==="PRICE_ACTION")out.timeframe="M1";
+  if(out.marketMode==="PRICE_ACTION")out.timeframe="M5";
   return out;
 }
 
@@ -5283,9 +5283,9 @@ function handlePaHistory(root){
 }
 function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{recovery:"G2"}){
   const p=priceAction.snapshot(),today=saoPauloDateKey();
-  const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,'M1','PRICE_ACTION');
+  const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,'M5','PRICE_ACTION');
   const op=p.operation,chart={asset:op?.asset,candles:op?(candles[op.asset]||[]).slice(-60):[]};
-  return {nexus:'online',connected,time:now(),historyResetAt:p.historyResetAt||0,version:'PRICE_ACTION_H1_V1',config:{timeframe:'M1',recovery:'NONE',marketMode:'PRICE_ACTION',engineLabel:'H1 Reteste',mg1:false,analysisTimeframe:'M1',expirationTimeframe:'M5'},operation:op,operations:{M1:op,M5:null},radar:p.radar,radars:{M1:p.radar,M5:null},chart,charts:{M1:chart,M5:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0};
+  return {nexus:'online',connected,time:now(),historyResetAt:p.historyResetAt||0,version:'PRICE_ACTION_H1_V1',config:{timeframe:'M5',recovery:'NONE',marketMode:'PRICE_ACTION',engineLabel:'H1 Reteste',mg1:false,analysisTimeframe:'M1',expirationTimeframe:'M5'},operation:op,operations:{M1:op,M5:null},radar:p.radar,radars:{M1:p.radar,M5:null},chart,charts:{M1:chart,M5:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0};
 }
 
 function handleHistory(root) {
@@ -6544,19 +6544,17 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const prefs=getUserPrefs(user.uid),date=validDateKey(req.query.date)||saoPauloDateKey();
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
-  const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
+  const requestedTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
   const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
+  const viewTf=engineMode==="PRICE_ACTION"?"M5":requestedTf;
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
-  // PRICE_ACTION is M1-only. An M5 history request must never be routed
-  // into its isolated M1 history merely because it is the saved engine mode.
-  // With "Todos", show both M5 REGULAR and OTC without modifying stored rows.
-  const priceActionView=engineMode==="PRICE_ACTION"&&viewTf==="M1";
+  // H1 Reteste é exibido e consultado no perfil M5; M1 fica apenas
+  // como granularidade interna de confirmação do motor.
+  const priceActionView=engineMode==="PRICE_ACTION";
   const profileRows=priceActionView
     ?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date)
-    :engineMode==="PRICE_ACTION"&&viewTf==="M5"
-      ?rowsForDate(date).filter(r=>String(r?.timeframe||r?.direct?.timeframe||'M1').toUpperCase()==='M5'&&r?.engine!=='PRICE_ACTION')
-      :historyForProfile(rowsForDate(date),scopedPrefs);
+    :historyForProfile(rowsForDate(date),scopedPrefs);
   const webHistorySource = filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
   // Projetar DIRECT/G1/G2 primeiro; depois ocultar somente o segundo LOSS
   // consecutivo no resultado final efetivamente exibido para este Gale.
