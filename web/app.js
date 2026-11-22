@@ -529,8 +529,9 @@ function paintIdleCard(){
   $('priceChange').textContent='--';
   $('priceChange').className='';
   $('signalTime').textContent='Aguardando sinal';
-  points=[];
-  drawChart();
+  // Sem oportunidades não significa sem dados de mercado: preserve o último gráfico
+  // recebido do Cloud. Limpá-lo aqui fazia o canvas piscar a cada snapshot vazio,
+  // antes de cloudPaintChart/applyCloudLiveView redesenharem as mesmas candles.
   $('scannerTitle').textContent='SCANNER ATIVO';
   $('scannerSubtitle').textContent='';
   $('bestNow').textContent='Sem oportunidades';
