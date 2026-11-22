@@ -609,3 +609,55 @@ html[data-theme="light"] #home #signalCard .direction-badge.wait{background:#edf
   .access-link{font-size:9px}
   .access-primary,.access-secondary{height:52px;font-size:10px}
 }
+
+
+/* NEXUS ACCESS / TRIAL / PLANS — true black surfaces */
+.access-shell{
+  background:#000!important;
+}
+.access-topbar{
+  background:linear-gradient(180deg,#000 72%,transparent)!important;
+}
+.access-hero{
+  background:#050505!important;
+  border:1px solid rgba(0,230,118,.20)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.025),0 16px 38px rgba(0,0,0,.28)!important;
+}
+.access-hero:after{
+  border-color:rgba(0,230,118,.045)!important;
+  box-shadow:0 0 0 36px rgba(0,230,118,.008),0 0 0 72px rgba(0,230,118,.004)!important;
+}
+.access-auth,.access-trial,.access-success{
+  background:#050505!important;
+  border:1px solid rgba(0,230,118,.18)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.025),0 16px 38px rgba(0,0,0,.3)!important;
+}
+.access-mini-grid>div,
+.access-trial-features>div,
+.access-rule,
+.access-days,
+.access-success-days{
+  background:#080808!important;
+}
+.access-tabs{background:#030303!important}
+.subscription-overlay{background:#000!important}
+.subscription-shell{
+  background:#000!important;
+}
+.subscription-topbar{background:#000!important}
+.subscription-scroll{background:#000!important}
+.subscription-hero,
+.subscription-plan,
+.subscription-includes,
+.subscription-feature-grid,
+.subscription-summary,
+.subscription-checkout{
+  background:#050505!important;
+  border:1px solid rgba(0,230,118,.16)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.02),0 14px 32px rgba(0,0,0,.26)!important;
+}
+@media(max-width:430px){
+  .access-shell{background:#000!important}
+  .access-hero,.access-auth,.access-trial,.access-success{background:#050505!important}
+  .subscription-shell,.subscription-scroll{background:#000!important}
+}
