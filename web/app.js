@@ -2671,7 +2671,7 @@ function accessInitFirebase(){
         if(user){
           accessSaveAccount({uid:user.uid,name:user.displayName||'',email:user.email||''});
           try{
-            const idToken=await user.getIdToken();
+            const idToken=await Promise.race([user.getIdToken(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('firebase_id_token_timeout')),4000))]);
             if(window.NexusAndroid&&typeof NexusAndroid.setCloudAuthToken==='function')NexusAndroid.setCloudAuthToken(idToken);
             if(window.NexusAndroid&&typeof NexusAndroid.bindAccountSecure==='function')NexusAndroid.bindAccountSecure();
             // O token chegou: agora espelha no perfil do UID aquilo que o usuário
