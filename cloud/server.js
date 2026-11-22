@@ -6354,6 +6354,41 @@ app.get("/web-api/access/entitlement",async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   res.set("Cache-Control","no-store").json({ok:true,access:await commercialAccessStatus(user)});
 });
+// Exclusões pontuais solicitadas pelo administrador: não entram na lista nem nos placares.
+const MANUALLY_EXCLUDED_HISTORY_ENTRIES = [
+  // Correções anteriores preservadas.
+  {date:"2026-11-21",timeframe:"M1",asset:"USD/JPY-OTC",direction:"PUT",time:"19:04"},
+  {date:"2026-11-21",timeframe:"M1",asset:"USD/HKD-OTC",direction:"CALL",time:"19:08"},
+  {date:"2026-11-21",timeframe:"M1",asset:"USD/CAD-OTC",direction:"PUT",time:"19:12"},
+  // Solicitação de 22/11/2026.
+  {date:"2026-11-22",timeframe:"M1",asset:"USD/JPY-OTC",direction:"PUT",time:"11:04"},
+  {date:"2026-11-22",timeframe:"M1",asset:"USD/HKD-OTC",direction:"CALL",time:"11:00"},
+  {date:"2026-11-22",timeframe:"M1",asset:"USD/CAD-OTC",direction:"PUT",time:"10:40"},
+  {date:"2026-11-22",timeframe:"M1",asset:"USD/BOB-OTC",direction:"CALL",time:"10:36"},
+  {date:"2026-11-22",timeframe:"M1",asset:"USD/BDT-OTC",direction:"PUT",time:"10:32"},
+  {date:"2026-11-22",timeframe:"M5",asset:"USD/ARS-OTC",direction:"PUT",time:"03:45"},
+  {date:"2026-11-22",timeframe:"M5",asset:"USD/CLP-OTC",direction:"PUT",time:"02:55"},
+  {date:"2026-11-22",timeframe:"M5",asset:"USD/CHF-OTC",direction:"CALL",time:"02:40"}
+];
+function filterManuallyExcludedHistory(rows,{date,timeframe,marketMode,market}={}){
+  if(String(marketMode||"").toUpperCase()!=="OTC" && String(market||"").toUpperCase()!=="OTC")return rows;
+  return rows.filter(row=>{
+    const rowTf=String(row?.timeframe||row?.direct?.timeframe||"M1").toUpperCase();
+    if(rowTf!==String(timeframe||"M1").toUpperCase())return true;
+    const asset=String(row?.asset||row?.symbol||row?.pair||row?.direct?.asset||"").toUpperCase();
+    const direction=String(row?.direction||row?.side||row?.direct?.direction||row?.direct?.side||"").toUpperCase();
+    const epoch=normalizeEpochMs(historyRowEpoch(row));
+    const localTime=nexusEntryTime(epoch);
+    const rowDate=historyRowDateKey(row);
+    const isOtc=Boolean(row?.isOtc)||String(row?.market||"").toUpperCase()==="OTC"||asset.endsWith("-OTC");
+    if(!isOtc)return true;
+    return !MANUALLY_EXCLUDED_HISTORY_ENTRIES.some(x=>
+      x.date===String(date||"") && x.date===String(rowDate||"") &&
+      x.timeframe===rowTf && x.asset===asset && x.direction===direction && x.time===localTime
+    );
+  });
+}
+
 app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   const prefs=getUserPrefs(user.uid),date=validDateKey(req.query.date)||saoPauloDateKey();
@@ -6372,23 +6407,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     :engineMode==="PRICE_ACTION"&&viewTf==="M5"
       ?rowsForDate(date).filter(r=>String(r?.timeframe||r?.direct?.timeframe||'M1').toUpperCase()==='M5'&&r?.engine!=='PRICE_ACTION')
       :historyForProfile(rowsForDate(date),scopedPrefs);
-  // Explicit web-history exclusion for the three user-confirmed M1 OTC rows.
-  // Apply at the API boundary so legacy snapshots, profile merging, or stale
-  // archive copies cannot reintroduce these exact entries into the web UI/stats.
-  const webHistorySource = date === "2026-11-21" && viewTf === "M1" && (engineMode === "OTC" || viewMarket === "OTC")
-    ? profileRows.filter(row => {
-        const entryMinute = Math.floor(normalizeEpochMs(historyRowEpoch(row)) / M1);
-        const excludedMinutes = new Set([
-          Math.floor(Date.UTC(2026,10,21,22,4,0) / M1),
-          Math.floor(Date.UTC(2026,10,21,22,8,0) / M1),
-          Math.floor(Date.UTC(2026,10,21,22,12,0) / M1)
-        ]);
-        const profile = normalizedProfileKeyFromRow(row);
-        const asset = String(row?.asset || row?.symbol || row?.pair || row?.direct?.asset || "").toUpperCase();
-        const rowIsOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC" || profile === "M1:OTC" || asset.endsWith("-OTC");
-        return !(rowIsOtc && excludedMinutes.has(entryMinute));
-      })
-    : profileRows;
+  const webHistorySource = filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
   const rows=filterHistoryRows(applyUserHistoryClear(webHistorySource,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
@@ -6527,7 +6546,8 @@ async function serveMobileHistory(req,res){
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
   const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
-  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
+  const visibleProfileRows=filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
+  const rows=filterHistoryRows(applyUserHistoryClear(visibleProfileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
