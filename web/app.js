@@ -2764,10 +2764,10 @@ accessInit();
 (()=>{
  const $=id=>document.getElementById(id);
  const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
- const money=(n,c)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:c||'BRL'}).format(Number(n)||0);
+ const money=(n,c)=>{const currency=['BRL','USD','EUR'].includes(String(c||'').toUpperCase())?String(c).toUpperCase():'BRL';return new Intl.NumberFormat('pt-BR',{style:'currency',currency}).format(Number(n)||0)};
  const state={config:{initial:1000,currency:'BRL',goal:3,days:30,payout:85,risk:2}};
  const cfgKey=()=> 'nexusTradingManagerProjectionV2:'+((typeof nexusFirebaseAuth!=='undefined'&&nexusFirebaseAuth?.currentUser?.uid)||'local');
- const load=()=>{try{const v=JSON.parse(localStorage.getItem(cfgKey())||'null');if(v&&typeof v==='object')Object.assign(state.config,v)}catch(e){}};
+ const load=()=>{try{const v=JSON.parse(localStorage.getItem(cfgKey())||'null');if(v&&typeof v==='object'){if(Number.isFinite(Number(v.initial))&&Number(v.initial)>0)state.config.initial=Number(v.initial);if(['BRL','USD','EUR'].includes(String(v.currency||'').toUpperCase()))state.config.currency=String(v.currency).toUpperCase();if(Number.isFinite(Number(v.goal))&&Number(v.goal)>=0)state.config.goal=Number(v.goal);if(Number.isFinite(Number(v.days))&&Number(v.days)>=1)state.config.days=Math.min(1000,Math.floor(Number(v.days)));if(Number.isFinite(Number(v.payout))&&Number(v.payout)>=1)state.config.payout=Number(v.payout);if(Number.isFinite(Number(v.risk))&&Number(v.risk)>0)state.config.risk=Number(v.risk)}}catch(e){}};
  const save=()=>{try{localStorage.setItem(cfgKey(),JSON.stringify(state.config))}catch(e){}};
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function configRead(){state.config.initial=Math.max(.01,Number($('tmInitial').value)||0);state.config.currency=$('tmCurrency').value;state.config.goal=Math.max(0,Number($('tmGoal').value)||0);state.config.days=Math.max(1,Math.min(1000,Math.floor(Number($('tmDays').value)||1)));state.config.payout=Math.max(1,Number($('tmBacktestPayout').value)||85);state.config.risk=Math.max(.01,Number($('tmRisk').value)||2);save()}
@@ -2879,5 +2879,5 @@ accessInit();
   catch(e){$('tmBacktestStatus').textContent=String(e.message||'Não foi possível concluir a análise.');}
   finally{btn.disabled=false}
  });
- load();configPaint();projection();
+ // A planilha é renderizada somente quando o usuário a abre; não participa do boot do Nexus.
 })();
