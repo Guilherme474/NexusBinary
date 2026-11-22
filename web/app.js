@@ -2729,3 +2729,54 @@ accessInit();
 
 
 
+
+
+
+/* NEXUS Trading Manager • local persistent ledger */
+(()=>{
+ const $=id=>document.getElementById(id);
+ const money=(n,c)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:c||'BRL'}).format(Number(n)||0);
+ const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const uid=()=>window.nexusFirebaseAuth?.currentUser?.uid||'local';
+ const key=()=> 'nexusTradingManagerV1:'+uid();
+ let state={config:{initial:0,currency:'BRL',risk:2,goal:3,stop:5,payout:85},entries:[]},editing=null;
+ function load(){try{const x=JSON.parse(localStorage.getItem(key())||'null');if(x&&typeof x==='object'){state={config:{...state.config,...(x.config||{})},entries:Array.isArray(x.entries)?x.entries:[]}}}catch(e){}}
+ function save(){localStorage.setItem(key(),JSON.stringify(state));}
+ function cfgRead(){state.config={initial:Math.max(0,Number($('tmInitial').value)||0),currency:$('tmCurrency').value,risk:Math.max(0,Number($('tmRisk').value)||0),goal:Math.max(0,Number($('tmGoal').value)||0),stop:Math.max(0,Number($('tmStop').value)||0),payout:Math.max(0,Number($('tmPayout').value)||0)}}
+ function cfgPaint(){const c=state.config;$('tmInitial').value=c.initial;$('tmCurrency').value=c.currency;$('tmRisk').value=c.risk;$('tmGoal').value=c.goal;$('tmStop').value=c.stop;$('tmPayout').value=c.payout}
+ function resultValue(e){if(e.kind==='deposit')return Math.abs(e.amount);if(e.kind==='withdraw')return -Math.abs(e.amount);if(e.result==='WIN')return e.amount*e.payout/100;if(e.result==='LOSS')return -e.amount;return 0}
+ function total(){return state.entries.reduce((s,e)=>s+resultValue(e),0)}
+ function tradeRows(){return state.entries.filter(e=>e.kind==='trade')}
+ function filtered(){const from=$('tmFilterFrom').value,to=$('tmFilterTo').value,kind=$('tmFilterKind').value,res=$('tmFilterResult').value;return state.entries.filter(e=>(!from||e.date>=from)&&(!to||e.date<=to)&&(kind==='all'||e.kind===kind)&&(res==='all'||e.result===res)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))}
+ function paint(){
+  const c=state.config,ts=tradeRows(),wins=ts.filter(e=>e.result==='WIN').length,loss=ts.filter(e=>e.result==='LOSS').length,draw=ts.filter(e=>e.result==='DRAW').length,net=total(),balance=c.initial+net,turnover=ts.reduce((s,e)=>s+e.amount,0),wr=(wins+loss)?wins/(wins+loss)*100:0;
+  const day=today(),dayRows=state.entries.filter(e=>e.date===day),dayNet=dayRows.reduce((s,e)=>s+resultValue(e),0),dayTrades=dayRows.filter(e=>e.kind==='trade'),dayGoal=c.initial*(c.goal/100),dayStop=c.initial*(c.stop/100);
+  const stats=[['SALDO ATUAL',money(balance,c.currency),net>=0?'positive':'negative'],['LUCRO / PREJUÍZO',money(net,c.currency),net>=0?'positive':'negative'],['TAXA DE ACERTO',wr.toFixed(1)+'%',''],['OPERAÇÕES',String(ts.length),''],['WINS / LOSS',wins+' / '+loss,''],['VOLUME OPERADO',money(turnover,c.currency),'']];
+  $('tmStats').innerHTML=stats.map(x=>'<div class="tm-stat glass"><span>'+x[0]+'</span><b class="'+x[2]+'">'+x[1]+'</b></div>').join('');
+  const alert=$('tmRiskAlert');alert.hidden=true;
+  if(c.stop>0&&dayNet<=-dayStop){alert.hidden=false;alert.className='tm-risk-alert danger';alert.textContent='LIMITE DE PERDA DIÁRIA ATINGIDO • '+money(dayNet,c.currency)+'. Considere interromper as operações.'}
+  else if(c.goal>0&&dayNet>=dayGoal){alert.hidden=false;alert.className='tm-risk-alert success';alert.textContent='META DIÁRIA ALCANÇADA • '+money(dayNet,c.currency)+'.'}
+  else if(c.risk>0&&balance>0){const avg=balance*c.risk/100;alert.hidden=false;alert.className='tm-risk-alert';alert.textContent='RISCO CONFIGURADO: '+c.risk+'% • referência de '+money(avg,c.currency)+' por operação.'}
+  const rows=filtered();$('tmRows').innerHTML=rows.map(e=>{const p=resultValue(e),label=e.kind==='deposit'?'DEPÓSITO':e.kind==='withdraw'?'RETIRADA':e.result;const cls=p>0?'positive':p<0?'negative':'';return '<tr><td>'+esc(e.date)+'<small>'+esc(e.time||'—')+'</small></td><td><b>'+esc(e.kind==='trade'?(e.asset||'—'):label)+'</b><small>'+esc(e.kind==='trade'?e.direction:e.kind==='deposit'?'Entrada de banca':'Saída de banca')+'</small></td><td>'+esc(e.kind==='trade'?(e.strategy||'—'):'—')+(e.kind==='trade'?'<small>Gale '+esc(e.gale)+'</small>':'')+'</td><td>'+money(e.amount,c.currency)+'</td><td><span class="tm-pill '+(e.result==='WIN'?'positive':e.result==='LOSS'?'negative':'')+'">'+esc(label)+'</span></td><td class="'+cls+'">'+(p>0?'+':'')+money(p,c.currency)+(e.notes?'<small>'+esc(e.notes)+'</small>':'')+'</td><td><button class="tm-row-action" data-edit="'+esc(e.id)+'" type="button">Editar</button><button class="tm-row-action danger" data-delete="'+esc(e.id)+'" type="button">Excluir</button></td></tr>'}).join('');
+  $('tmEmpty').hidden=rows.length>0;
+ }
+ function resetForm(){editing=null;$('tmEntryForm').reset();$('tmDate').value=today();$('tmEntryPayout').value=state.config.payout;$('tmKind').value='trade';$('tmFormTitle').textContent='Novo lançamento';$('tmSubmit').textContent='ADICIONAR LANÇAMENTO';$('tmCancelEdit').hidden=true;kindToggle()}
+ function kindToggle(){const trade=$('tmKind').value==='trade';['tmAsset','tmStrategy','tmDirection','tmEntryPayout','tmResult','tmGale'].forEach(id=>$(id).closest('label').hidden=!trade);$('tmEntryPayout').value=$('tmEntryPayout').value||state.config.payout}
+ function open(){load();cfgPaint();resetForm();paint();$('tradingManagerOverlay').classList.add('open');$('tradingManagerOverlay').setAttribute('aria-hidden','false');document.body.classList.add('tm-open')}
+ function close(){ $('tradingManagerOverlay').classList.remove('open');$('tradingManagerOverlay').setAttribute('aria-hidden','true');document.body.classList.remove('tm-open')}
+ $('openTradingManager')?.addEventListener('click',open);$('closeTradingManager')?.addEventListener('click',close);
+ $('tradingManagerOverlay')?.addEventListener('click',e=>{if(e.target===$('tradingManagerOverlay'))close()});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+ $('saveTmConfig')?.addEventListener('click',()=>{cfgRead();save();paint();toast('Configurações de gerenciamento salvas.')});
+ $('tmKind')?.addEventListener('change',kindToggle);$('tmCancelEdit')?.addEventListener('click',resetForm);
+ $('tmEntryForm')?.addEventListener('submit',e=>{e.preventDefault();const kind=$('tmKind').value,amount=Number($('tmAmount').value);if(!Number.isFinite(amount)||amount<=0){toast('Informe um valor válido.');return}
+  const item={id:editing||('tm_'+Date.now()+'_'+Math.random().toString(36).slice(2,7)),kind,date:$('tmDate').value||today(),time:$('tmTime').value||'',amount,payout:Number($('tmEntryPayout').value||state.config.payout),asset:$('tmAsset').value.trim(),strategy:$('tmStrategy').value.trim(),direction:$('tmDirection').value,result:kind==='trade'?$('tmResult').value:(kind==='deposit'?'DEPOSIT':'WITHDRAW'),gale:$('tmGale').value,notes:$('tmNotes').value.trim()};
+  if(editing)state.entries=state.entries.map(x=>x.id===editing?item:x);else state.entries.push(item);save();resetForm();paint();toast('Lançamento salvo com sucesso.')
+ });
+ $('tmRows')?.addEventListener('click',e=>{const edit=e.target.closest('[data-edit]')?.dataset.edit,del=e.target.closest('[data-delete]')?.dataset.delete;if(del){if(!confirm('Excluir este lançamento?'))return;state.entries=state.entries.filter(x=>x.id!==del);save();paint();return}if(edit){const x=state.entries.find(v=>v.id===edit);if(!x)return;editing=x.id;$('tmKind').value=x.kind;$('tmDate').value=x.date;$('tmTime').value=x.time;$('tmAmount').value=x.amount;$('tmEntryPayout').value=x.payout;$('tmAsset').value=x.asset;$('tmStrategy').value=x.strategy;$('tmDirection').value=x.direction;$('tmResult').value=x.result;$('tmGale').value=x.gale;$('tmNotes').value=x.notes;kindToggle();$('tmFormTitle').textContent='Editar lançamento';$('tmSubmit').textContent='SALVAR ALTERAÇÕES';$('tmCancelEdit').hidden=false;$('tmEntryForm').scrollIntoView({behavior:'smooth',block:'start'})}});
+  ['tmFilterFrom','tmFilterTo','tmFilterKind','tmFilterResult'].forEach(id=>$(id)?.addEventListener('change',paint));
+ $('tmExport')?.addEventListener('click',()=>{const rows=filtered(),head=['data','horario','tipo','ativo','estrategia','direcao','valor','retorno_percentual','resultado','gale','lucro_prejuizo','observacoes'];const data=[head,...rows.map(e=>[e.date,e.time,e.kind,e.asset,e.strategy,e.direction,e.amount,e.payout,e.result,e.gale,resultValue(e),e.notes])];const csv='\ufeff'+data.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='nexus-gerenciamento-'+today()+'.csv';a.click();URL.revokeObjectURL(url)});
+ load();cfgPaint();resetForm();
+})();
+
