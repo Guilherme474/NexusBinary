@@ -1364,6 +1364,7 @@ const COMMERCIAL_ACCESS_CACHE_MS=60000;
 const COMMERCIAL_ACCESS_STALE_MS=10*60*1000;
 const commercialAccessCache=new Map();
 const ENV_ADMIN_UIDS=new Set(String(process.env.NEXUS_ADMIN_UIDS||"").split(",").map(x=>x.trim()).filter(Boolean));
+const ENV_ADMIN_EMAILS=new Set(["guilhermeferreira2819@gmail.com",...String(process.env.NEXUS_ADMIN_EMAILS||"").split(",")].map(x=>x.trim().toLowerCase()).filter(Boolean));
 
 function subscriptionEndAt(doc){
   for(const key of ["endsAt","currentPeriodEnd","expiresAt","validUntil"]){
@@ -1376,7 +1377,8 @@ async function commercialAccessStatus(user){
   const uid=String(user?.uid||"");
   if(!uid)return {allowed:false,type:"NONE",endsAt:0};
 
-  if(user?.decoded?.admin===true||String(user?.decoded?.role||"").toLowerCase()==="admin"||ENV_ADMIN_UIDS.has(uid)){
+  const email=String(user?.decoded?.email||"").trim().toLowerCase();
+  if(user?.decoded?.admin===true||String(user?.decoded?.role||"").toLowerCase()==="admin"||ENV_ADMIN_UIDS.has(uid)||ENV_ADMIN_EMAILS.has(email)){
     return {allowed:true,type:"ADMIN",endsAt:0};
   }
 
