@@ -794,7 +794,11 @@ function cleanupConsecutiveLossesAcrossEngines() {
 
   const groups = new Map();
   for (const row of byId.values()) {
-    const engineKey = String(row.profileKey || [
+    // Normalize recovery suffixes (NONE/G1/G2): they are visual settings,
+    // not separate engines. Consecutive results must be evaluated per
+    // timeframe + market, regardless of the recovery mode used at entry.
+    const normalizedKey = normalizedProfileKeyFromRow(row);
+    const engineKey = normalizedKey || String(row.profileKey || [
       String(row.timeframe || row.direct?.timeframe || "M1").toUpperCase(),
       String(row.market || row.direct?.market || (row.isOtc || row.direct?.isOtc ? "OTC" : "REGULAR")).toUpperCase()
     ].join(":"));
