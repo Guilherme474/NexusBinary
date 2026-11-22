@@ -1256,20 +1256,24 @@ function sendBotNavigation(target){
   w.postMessage({type:'NEXUS_BOT_NAV',target:target},'*');
 }
 qsa('#binaryNavSet .nav-item').forEach(b=>b.onclick=()=>{
-  qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');
-  qsa('.view').forEach(v=>v.classList.remove('active'));$(b.dataset.view)?.classList.add('active');
-  const inBot=b.dataset.view==='nexusBot';setBinaryNavMode(inBot);
+  const target=b.dataset.view;
+  qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.toggle('active',x===b));
+  qsa('.view').forEach(v=>v.classList.toggle('active',v.id===target));
+  const inBot=target==='nexusBot';setBinaryNavMode(inBot);
   if(inBot)sendBotNavigation('refresh');
-  if(b.dataset.view==='history')requestMoreHistory(true);
-  window.scrollTo({top:0,behavior:'smooth'});if(b.dataset.view==='home')setTimeout(drawChart,50);
+  // O histórico já carregado permanece visível ao voltar à aba.
+  // Só buscar a primeira página quando ainda não existe cache local.
+  if(target==='history'&&!cloudHistoryPageLoadedOnce)requestMoreHistory(true);
+  window.scrollTo({top:0,behavior:'auto'});
+  if(target==='home')requestAnimationFrame(()=>drawChart());
 });
 qsa('#botNavSet .nav-item').forEach(b=>b.onclick=()=>{
   const target=b.dataset.botNav;
   if(target==='back'){
     setBinaryNavMode(false);
-    qsa('.view').forEach(v=>v.classList.remove('active'));$('home')?.classList.add('active');
+    qsa('.view').forEach(v=>v.classList.toggle('active',v.id==='home'));
     qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view==='home'));
-    setTimeout(drawChart,50);return;
+    requestAnimationFrame(()=>drawChart());return;
   }
   qsa('#botNavSet .nav-item').forEach(x=>x.classList.toggle('active',x===b));
   sendBotNavigation(target);
