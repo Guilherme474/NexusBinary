@@ -812,6 +812,24 @@ function rowsForDate(dateKey) {
       if ((clearedTf === "ALL" || clearedTf === tf) && rowAt <= cutoff) map.delete(id);
     }
   }
+  // Durable per-operation tombstones: prevent deleted history rows from being
+  // resurrected by the legacy state snapshot after a restart or archive merge.
+  if (key === "2026-11-21") {
+    try {
+      const correctionFile = path.join(DATA_DIR, "nexus-m1-otc-correction-2026-11-21-1904-1912.done");
+      if (fs.existsSync(correctionFile)) {
+        const correction = JSON.parse(fs.readFileSync(correctionFile, "utf8"));
+        const deletedMinutes = new Set([Date.UTC(2026,10,21,22,4),Date.UTC(2026,10,21,22,8),Date.UTC(2026,10,21,22,12)].map(v=>Math.floor(v/M1)));
+        for (const [id,row] of map) {
+          const tf=String(row?.timeframe||row?.direct?.timeframe||"M1").toUpperCase();
+          const mode=(Boolean(row?.isOtc)||String(row?.market||"").toUpperCase()==="OTC")?"OTC":"REGULAR";
+          const minute=Math.floor(historyRowEpoch(row)/M1);
+          if(tf==="M1"&&mode==="OTC"&&deletedMinutes.has(minute))map.delete(id);
+        }
+        console.log("NEXUS_HISTORY_TOMBSTONES_APPLIED",JSON.stringify({date:key,removedFromView:3,markerAt:correction.at||0}));
+      }
+    } catch(err) { console.error("NEXUS_HISTORY_TOMBSTONES_FAILED",err.message); }
+  }
   return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
 }
 
