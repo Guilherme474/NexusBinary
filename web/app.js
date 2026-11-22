@@ -1648,28 +1648,55 @@ function showCloudResultBanner(row,label){
   if(!banner){
     banner=document.createElement('div');
     banner.id='nexusResultBanner';
-    Object.assign(banner.style,{position:'fixed',top:'max(12px,env(safe-area-inset-top))',left:'50%',transform:'translate(-50%,-12px)',width:'min(320px,calc(100vw - 32px))',boxSizing:'border-box',padding:'11px 14px',borderRadius:'14px',background:'#080b09',border:'1px solid #00d889',boxShadow:'0 8px 28px rgba(0,0,0,.48)',color:'#fff',zIndex:'99999',fontFamily:'inherit',opacity:'0',pointerEvents:'none',transition:'opacity .18s ease,transform .18s ease'});
-    const head=document.createElement('div');
-    Object.assign(head.style,{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'10px'});
+    Object.assign(banner.style,{
+      position:'fixed',top:'max(14px,calc(env(safe-area-inset-top) + 8px))',left:'50%',
+      transform:'translate(-50%,-14px)',width:'min(340px,calc(100vw - 28px))',
+      boxSizing:'border-box',display:'flex',alignItems:'center',gap:'12px',
+      padding:'12px 14px',borderRadius:'17px',background:'linear-gradient(145deg,rgba(10,17,14,.98),rgba(3,8,6,.97))',
+      border:'1px solid rgba(0,216,137,.34)',boxShadow:'0 12px 34px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.045)',
+      color:'#f4fff9',zIndex:'99999',fontFamily:'inherit',opacity:'0',pointerEvents:'none',
+      transition:'opacity .24s ease,transform .24s cubic-bezier(.2,.8,.2,1)',backdropFilter:'blur(14px)',overflow:'hidden'
+    });
+    const accent=document.createElement('span');accent.className='nexus-result-banner-accent';
+    Object.assign(accent.style,{position:'absolute',left:'0',top:'10px',bottom:'10px',width:'3px',borderRadius:'0 4px 4px 0',background:'#00df91',boxShadow:'0 0 12px rgba(0,223,145,.5)'});
+    const icon=document.createElement('span');icon.className='nexus-result-banner-icon';
+    Object.assign(icon.style,{width:'36px',height:'36px',minWidth:'36px',borderRadius:'12px',display:'grid',placeItems:'center',fontSize:'19px',fontWeight:'900',background:'rgba(0,223,145,.12)',color:'#00e99a',border:'1px solid rgba(0,223,145,.22)'});
+    const content=document.createElement('div');
+    Object.assign(content.style,{minWidth:'0',flex:'1',display:'flex',flexDirection:'column',gap:'3px'});
+    const eyebrow=document.createElement('span');eyebrow.textContent='NEXUS  /  RESULTADO';
+    Object.assign(eyebrow.style,{fontSize:'9px',fontWeight:'800',letterSpacing:'.16em',color:'#8da99b',lineHeight:'1.2'});
     const title=document.createElement('strong');title.className='nexus-result-banner-title';
-    Object.assign(title.style,{fontSize:'14px',fontWeight:'800',letterSpacing:'.04em'});
+    Object.assign(title.style,{fontSize:'16px',fontWeight:'900',letterSpacing:'.015em',lineHeight:'1.2',color:'#00e99a'});
+    const detail=document.createElement('span');detail.className='nexus-result-banner-detail';
+    Object.assign(detail.style,{fontSize:'11px',fontWeight:'600',color:'#d0ddd6',lineHeight:'1.35',overflowWrap:'anywhere'});
+    content.append(eyebrow,title,detail);
     const badge=document.createElement('span');badge.className='nexus-result-banner-badge';
-    Object.assign(badge.style,{fontSize:'11px',fontWeight:'900',padding:'4px 8px',borderRadius:'20px',background:'rgba(0,216,137,.14)',color:'#00e89a'});
-    const detail=document.createElement('div');detail.className='nexus-result-banner-detail';
-    Object.assign(detail.style,{fontSize:'12px',color:'#d5e4dc',marginTop:'5px'});
-    head.append(title,badge);banner.append(head,detail);document.body.appendChild(banner);
+    Object.assign(badge.style,{fontSize:'9px',fontWeight:'900',letterSpacing:'.08em',padding:'5px 8px',borderRadius:'8px',background:'rgba(0,223,145,.13)',color:'#00e99a',border:'1px solid rgba(0,223,145,.2)',alignSelf:'center'});
+    banner.append(accent,icon,content,badge);document.body.appendChild(banner);
   }
-  const loss=label==='LOSS';
-  banner.style.borderColor=loss?'#ff5268':'#00d889';
-  banner.querySelector('.nexus-result-banner-title').textContent=label;
-  banner.querySelector('.nexus-result-banner-badge').textContent=loss?'LOSS':'WIN';
-  banner.querySelector('.nexus-result-banner-badge').style.color=loss?'#ff6578':'#00e89a';
-  banner.querySelector('.nexus-result-banner-badge').style.background=loss?'rgba(255,82,104,.14)':'rgba(0,216,137,.14)';
+  const loss=String(label).toUpperCase()==='LOSS';
+  const color=loss?'#ff5570':'#00e99a';
+  banner.style.borderColor=loss?'rgba(255,85,112,.38)':'rgba(0,223,145,.34)';
+  banner.querySelector('.nexus-result-banner-accent').style.background=color;
+  banner.querySelector('.nexus-result-banner-accent').style.boxShadow=loss?'0 0 12px rgba(255,85,112,.5)':'0 0 12px rgba(0,223,145,.5)';
+  const icon=banner.querySelector('.nexus-result-banner-icon');
+  icon.textContent=loss?'×':'✓';icon.style.color=color;
+  icon.style.background=loss?'rgba(255,85,112,.12)':'rgba(0,223,145,.12)';
+  icon.style.borderColor=loss?'rgba(255,85,112,.24)':'rgba(0,223,145,.22)';
+  const title=banner.querySelector('.nexus-result-banner-title');
+  title.textContent=label;title.style.color=color;
+  const badge=banner.querySelector('.nexus-result-banner-badge');
+  badge.textContent=loss?'LOSS':'WIN';badge.style.color=color;
+  badge.style.background=loss?'rgba(255,85,112,.12)':'rgba(0,223,145,.13)';
+  badge.style.borderColor=loss?'rgba(255,85,112,.24)':'rgba(0,223,145,.2)';
   const market=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'||String(row?.asset||'').toUpperCase().endsWith('-OTC')?'OTC':'MERCADO';
-  banner.querySelector('.nexus-result-banner-detail').textContent=`${String(row?.timeframe||row?.direct?.timeframe||selectedTimeframe).toUpperCase()} ${market} • ${String(row?.asset||'').toUpperCase()} • ${String(row?.direction||'').toUpperCase()}`;
+  const asset=String(row?.asset||'ATIVO').toUpperCase();
+  const timeframe=String(row?.timeframe||row?.direct?.timeframe||selectedTimeframe).toUpperCase();
+  const direction=String(row?.direction||'').toUpperCase();
+  banner.querySelector('.nexus-result-banner-detail').textContent=`${asset}  •  ${timeframe}  •  ${market}${direction?'  •  '+direction:''}`;
   banner.style.opacity='1';banner.style.transform='translate(-50%,0)';
   clearTimeout(banner._hideTimer);
-  banner._hideTimer=setTimeout(()=>{banner.style.opacity='0';banner.style.transform='translate(-50%,-12px)';},6500);
+  banner._hideTimer=setTimeout(()=>{banner.style.opacity='0';banner.style.transform='translate(-50%,-14px)';},6500);
 }
 function cloudNotifyNewHistory(rows){
   const finals=(rows||[])
