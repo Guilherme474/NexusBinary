@@ -2318,6 +2318,7 @@ const NEXUS_ACCESS_SESSION_KEY='nexusAccessFirebaseSessionV1';
 let nexusFirebaseAuth=null;
 let nexusFirebaseDb=null;
 let nexusAuthReady=false;
+let nexusAuthSettled=false;
 let nexusIsAdmin=false;
 let nexusAdminOverview=null;
 let nexusAdminOverviewAt=0;
@@ -2452,7 +2453,10 @@ async function nexusRefreshAdmin(user){
   // Compatibilidade com versões sem a ponte Cloud segura.
   if(!nexusFirebaseDb){accessPaintAccount();return false}
   try{
-    const snap=await nexusFirebaseDb.collection('admins').doc(user.uid).get();
+    const snap=await Promise.race([
+      nexusFirebaseDb.collection('admins').doc(user.uid).get(),
+      new Promise((_,reject)=>setTimeout(()=>reject(new Error('admin_firestore_timeout')),4000))
+    ]);
     const data=snap.exists?snap.data():null;
     nexusIsAdmin=!!(data&&data.role==='admin'&&data.active===true);
     window.NEXUS_IS_ADMIN=nexusIsAdmin;
@@ -2694,18 +2698,18 @@ function accessInitFirebase(){
           localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);accessPauseCloud();accessSetGate(true);accessPaintAccount();
           accessSetAuthPending(false);accessFinishBootVisual({hideGate:false});
         }
-      }finally{if(!nexusBootAwaitCloud)accessSetAuthPending(false)}
+      }finally{nexusAuthSettled=true;if(!nexusBootAwaitCloud)accessSetAuthPending(false)}
     });
     // Fallback de interface: o Firebase pode não disparar o primeiro estado em redes instáveis.
     // Não libera acesso nem altera a sessão; apenas evita o spinner infinito e mostra o login.
     setTimeout(()=>{
-      if(nexusAuthReady)return;
+      if(nexusAuthSettled)return;
       accessSetAuthPending(false);
       accessShowView('accessHome');
       accessSwitchPane('login');
       accessFinishBootVisual({hideGate:false});
       console.warn('[NEXUS Firebase] auth_state_timeout');
-    },8000);
+    },10000);
   }catch(err){
     nexusAuthReady=true;nexusFirebaseAuth=null;nexusFirebaseDb=null;accessPauseCloud();accessSetGate(true);accessSetAuthPending(false);
     accessFinishBootVisual({hideGate:false});
