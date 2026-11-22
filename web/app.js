@@ -555,16 +555,42 @@ function isRemovedHistoryRow(x){
 
   return false;
 }
+const MANUALLY_EXCLUDED_HISTORY_ENTRIES = [
+  {date:'2026-11-21',timeframe:'M1',asset:'USD/JPY-OTC',direction:'PUT',time:'19:04'},
+  {date:'2026-11-21',timeframe:'M1',asset:'USD/HKD-OTC',direction:'CALL',time:'19:08'},
+  {date:'2026-11-21',timeframe:'M1',asset:'USD/CAD-OTC',direction:'PUT',time:'19:12'},
+  {date:'2026-11-22',timeframe:'M1',asset:'USD/JPY-OTC',direction:'PUT',time:'11:04'},
+  {date:'2026-11-22',timeframe:'M1',asset:'USD/HKD-OTC',direction:'CALL',time:'11:00'},
+  {date:'2026-11-22',timeframe:'M1',asset:'USD/CAD-OTC',direction:'PUT',time:'10:40'},
+  {date:'2026-11-22',timeframe:'M1',asset:'USD/BOB-OTC',direction:'CALL',time:'10:36'},
+  {date:'2026-11-22',timeframe:'M1',asset:'USD/BDT-OTC',direction:'PUT',time:'10:32'},
+  {date:'2026-11-22',timeframe:'M5',asset:'USD/ARS-OTC',direction:'PUT',time:'03:45'},
+  {date:'2026-11-22',timeframe:'M5',asset:'USD/CLP-OTC',direction:'PUT',time:'02:55'},
+  {date:'2026-11-22',timeframe:'M5',asset:'USD/CHF-OTC',direction:'CALL',time:'02:40'}
+];
+function isManuallyExcludedHistoryRow(row){
+  const atRaw=Number(row?.entryAt||row?.direct?.entryAt||row?.createdAt||0);
+  if(!Number.isFinite(atRaw)||atRaw<=0)return false;
+  const at=atRaw<10000000000?atRaw*1000:atRaw;
+  const date=saoPauloDateKey(at);
+  const timeframe=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
+  const asset=String(row?.asset||row?.direct?.asset||row?.symbol||row?.pair||'').toUpperCase();
+  const direction=String(row?.direction||row?.direct?.direction||row?.side||'').toUpperCase();
+  const time=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(at));
+  const isOtc=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'||asset.endsWith('-OTC');
+  if(!isOtc)return false;
+  return MANUALLY_EXCLUDED_HISTORY_ENTRIES.some(x=>x.date===date&&x.timeframe===timeframe&&x.asset===asset&&x.direction===direction&&x.time===time);
+}
 function getRealHistory(){
   try{
     const rows=JSON.parse(localStorage.getItem('nexusHistoryRealV3')||'[]');
-    const clean=Array.isArray(rows)?rows.filter(x=>!isRemovedHistoryRow(x)):[];
+    const clean=Array.isArray(rows)?rows.filter(x=>!isRemovedHistoryRow(x)&&!isManuallyExcludedHistoryRow(x)):[];
     if(Array.isArray(rows)&&clean.length!==rows.length)localStorage.setItem('nexusHistoryRealV3',JSON.stringify(clean.slice(0,1000)));
     return clean;
   }catch(e){return[]}
 }
 function saveDemoHistory(h){localStorage.setItem('nexusHistoryDemoV3',JSON.stringify(h.slice(0,120)))}
-function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify(h.slice(0,1000)))}
+function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify((Array.isArray(h)?h:[]).filter(x=>!isManuallyExcludedHistoryRow(x)).slice(0,1000)))}
 function upsert(list,item){const i=list.findIndex(x=>String(x.id)===String(item.id));if(i>=0){const prev=list[i],pf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(prev?.result||'').toUpperCase()),nf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(item?.result||'').toUpperCase());if(pf&&!nf)return list;if(nf&&!pf||historyRowFreshness(item)>=historyRowFreshness(prev))list[i]={...prev,...item};}else list.unshift(item);return list;}
 function upsertDemo(item){saveDemoHistory(upsert(getDemoHistory(),item));}
 function upsertReal(item){saveRealHistory(upsert(getRealHistory(),item));}
@@ -702,7 +728,7 @@ function mergedRealHistory(){
     // Previously deleted PRICE ACTION history (19 Oct 2026) must not reappear from local caches.
     if((rawRow?.engine==='PRICE_ACTION'||rawRow?.profileKey==='M1:PRICE_ACTION') && historyRowDateKey(rawRow)==='2026-10-19')continue;
     if((rawRow?.engine==='PRICE_ACTION'||rawRow?.profileKey==='M1:PRICE_ACTION') && priceActionHistoryResetAt>0 && Number(rawRow.entryAt||rawRow.direct?.entryAt||rawRow.createdAt||0)<priceActionHistoryResetAt)continue;
-    if(isRemovedHistoryRow(rawRow))continue;
+    if(isRemovedHistoryRow(rawRow)||isManuallyExcludedHistoryRow(rawRow))continue;
     const id=String(rawRow?.id||'');
     if(!id)continue;
     const prev=byId.get(id);

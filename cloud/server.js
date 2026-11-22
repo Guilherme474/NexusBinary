@@ -5124,7 +5124,7 @@ const candlesH1 = {};
 const priceAction = require('./price-action').createPriceAction({
   file:path.join(DATA_DIR,'price-action-state.json'),clock:now,minute:candles,hour:candlesH1,
   available:()=>[...new Set(ACTIVES.values())].filter(a=>marketIsFresh(a)&&platformTradeableNow(a)),
-  trend:(asset,boundary)=>trendCandidate(scoreAsset(asset,boundary,{timeframe:"M1"})),
+  trend:(asset,boundary)=>trendCandidate(scoreAsset(asset,boundary,{timeframe:"M1",independentM1:true})),
   metadata:a=>({isOtc:!!market[a]?.isOtc,open:true,payout:market[a]?.payout??null})
 });
 function requestPaCandles(activeId,size,to,count) {
@@ -6038,7 +6038,10 @@ function userSnapshot(prefs,uid=null) {
   if(prefs.marketMode==="PRICE_ACTION")return priceActionSnapshot(uid,prefs);
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
   const today=saoPauloDateKey();
-  const profileRows=historyForProfile(rowsForDate(today),prefs);
+  const profileRows=filterManuallyExcludedHistory(
+    historyForProfile(rowsForDate(today),prefs),
+    {date:today,timeframe:prefs.timeframe,marketMode:prefs.marketMode,market:prefs.marketMode}
+  );
   const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe,prefs.marketMode),{
     timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode
   });
