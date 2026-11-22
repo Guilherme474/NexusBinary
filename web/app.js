@@ -2696,6 +2696,16 @@ function accessInitFirebase(){
         }
       }finally{if(!nexusBootAwaitCloud)accessSetAuthPending(false)}
     });
+    // Fallback de interface: o Firebase pode não disparar o primeiro estado em redes instáveis.
+    // Não libera acesso nem altera a sessão; apenas evita o spinner infinito e mostra o login.
+    setTimeout(()=>{
+      if(nexusAuthReady)return;
+      accessSetAuthPending(false);
+      accessShowView('accessHome');
+      accessSwitchPane('login');
+      accessFinishBootVisual({hideGate:false});
+      console.warn('[NEXUS Firebase] auth_state_timeout');
+    },8000);
   }catch(err){
     nexusAuthReady=true;nexusFirebaseAuth=null;nexusFirebaseDb=null;accessPauseCloud();accessSetGate(true);accessSetAuthPending(false);
     accessFinishBootVisual({hideGate:false});
