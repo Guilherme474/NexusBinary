@@ -2732,52 +2732,110 @@ accessInit();
 
 
 
-/* NEXUS Trading Manager • local persistent ledger */
+/* NEXUS Trading Manager • compound projection + Cloud history backtest */
 (()=>{
  const $=id=>document.getElementById(id);
- const money=(n,c)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:c||'BRL'}).format(Number(n)||0);
  const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+ const money=(n,c)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:c||'BRL'}).format(Number(n)||0);
+ const state={config:{initial:1000,currency:'BRL',goal:3,days:30,payout:85,risk:2}};
+ const cfgKey=()=> 'nexusTradingManagerProjectionV2:'+((typeof nexusFirebaseAuth!=='undefined'&&nexusFirebaseAuth?.currentUser?.uid)||'local');
+ const load=()=>{try{const v=JSON.parse(localStorage.getItem(cfgKey())||'null');if(v&&typeof v==='object')Object.assign(state.config,v)}catch(e){}};
+ const save=()=>{try{localStorage.setItem(cfgKey(),JSON.stringify(state.config))}catch(e){}};
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const uid=()=>((typeof nexusFirebaseAuth!=='undefined'&&nexusFirebaseAuth?.currentUser?.uid)||'local');
- const key=()=> 'nexusTradingManagerV1:'+uid();
- let state={config:{initial:0,currency:'BRL',risk:2,goal:3,stop:5,payout:85},entries:[]},editing=null;
- function load(){try{const x=JSON.parse(localStorage.getItem(key())||'null');if(x&&typeof x==='object'){state={config:{...state.config,...(x.config||{})},entries:Array.isArray(x.entries)?x.entries:[]}}}catch(e){}}
- function save(){localStorage.setItem(key(),JSON.stringify(state));}
- function cfgRead(){state.config={initial:Math.max(0,Number($('tmInitial').value)||0),currency:$('tmCurrency').value,risk:Math.max(0,Number($('tmRisk').value)||0),goal:Math.max(0,Number($('tmGoal').value)||0),stop:Math.max(0,Number($('tmStop').value)||0),payout:Math.max(0,Number($('tmPayout').value)||0)}}
- function cfgPaint(){const c=state.config;$('tmInitial').value=c.initial;$('tmCurrency').value=c.currency;$('tmRisk').value=c.risk;$('tmGoal').value=c.goal;$('tmStop').value=c.stop;$('tmPayout').value=c.payout}
- function resultValue(e){if(e.kind==='deposit')return Math.abs(e.amount);if(e.kind==='withdraw')return -Math.abs(e.amount);if(e.result==='WIN')return e.amount*e.payout/100;if(e.result==='LOSS')return -e.amount;return 0}
- function total(){return state.entries.reduce((s,e)=>s+resultValue(e),0)}
- function tradeRows(){return state.entries.filter(e=>e.kind==='trade')}
- function tradingNet(rows=tradeRows()){return rows.reduce((s,e)=>s+resultValue(e),0)}
- function filtered(){const from=$('tmFilterFrom').value,to=$('tmFilterTo').value,kind=$('tmFilterKind').value,res=$('tmFilterResult').value;return state.entries.filter(e=>(!from||e.date>=from)&&(!to||e.date<=to)&&(kind==='all'||e.kind===kind)&&(res==='all'||e.result===res)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))}
- function paint(){
-  const c=state.config,ts=tradeRows(),wins=ts.filter(e=>e.result==='WIN').length,loss=ts.filter(e=>e.result==='LOSS').length,draw=ts.filter(e=>e.result==='DRAW').length,net=tradingNet(ts),balance=c.initial+total(),turnover=ts.reduce((s,e)=>s+e.amount,0),wr=(wins+loss)?wins/(wins+loss)*100:0;
-  const day=today(),dayRows=state.entries.filter(e=>e.date===day),dayNet=tradingNet(dayRows.filter(e=>e.kind==='trade')),dayTrades=dayRows.filter(e=>e.kind==='trade'),dayGoal=c.initial*(c.goal/100),dayStop=c.initial*(c.stop/100);
-  const stats=[['SALDO ATUAL',money(balance,c.currency),net>=0?'positive':'negative'],['LUCRO / PREJUÍZO',money(net,c.currency),net>=0?'positive':'negative'],['TAXA DE ACERTO',wr.toFixed(1)+'%',''],['OPERAÇÕES',String(ts.length),''],['WINS / LOSS',wins+' / '+loss,''],['ROI SOBRE BANCA',c.initial>0?(net/c.initial*100).toFixed(2)+'%':'—','']];
-  $('tmStats').innerHTML=stats.map(x=>'<div class="tm-stat glass"><span>'+x[0]+'</span><b class="'+x[2]+'">'+x[1]+'</b></div>').join('');
-  const alert=$('tmRiskAlert');alert.hidden=true;
-  if(c.stop>0&&dayNet<=-dayStop){alert.hidden=false;alert.className='tm-risk-alert danger';alert.textContent='LIMITE DE PERDA DIÁRIA ATINGIDO • '+money(dayNet,c.currency)+'. Considere interromper as operações.'}
-  else if(c.goal>0&&dayNet>=dayGoal){alert.hidden=false;alert.className='tm-risk-alert success';alert.textContent='META DIÁRIA ALCANÇADA • '+money(dayNet,c.currency)+'.'}
-  else if(c.risk>0&&balance>0){const avg=balance*c.risk/100;alert.hidden=false;alert.className='tm-risk-alert';alert.textContent='RISCO CONFIGURADO: '+c.risk+'% • referência de '+money(avg,c.currency)+' por operação.'}
-  const rows=filtered();$('tmRows').innerHTML=rows.map(e=>{const p=resultValue(e),label=e.kind==='deposit'?'DEPÓSITO':e.kind==='withdraw'?'RETIRADA':e.result;const cls=p>0?'positive':p<0?'negative':'';return '<tr><td>'+esc(e.date)+'<small>'+esc(e.time||'—')+'</small></td><td><b>'+esc(e.kind==='trade'?(e.asset||'—'):label)+'</b><small>'+esc(e.kind==='trade'?e.direction:e.kind==='deposit'?'Entrada de banca':'Saída de banca')+'</small></td><td>'+esc(e.kind==='trade'?(e.strategy||'—'):'—')+(e.kind==='trade'?'<small>Gale '+esc(e.gale)+'</small>':'')+'</td><td>'+money(e.amount,c.currency)+'</td><td><span class="tm-pill '+(e.result==='WIN'?'positive':e.result==='LOSS'?'negative':'')+'">'+esc(label)+'</span></td><td class="'+cls+'">'+(p>0?'+':'')+money(p,c.currency)+(e.notes?'<small>'+esc(e.notes)+'</small>':'')+'</td><td><button class="tm-row-action" data-edit="'+esc(e.id)+'" type="button">Editar</button><button class="tm-row-action danger" data-delete="'+esc(e.id)+'" type="button">Excluir</button></td></tr>'}).join('');
-  $('tmEmpty').hidden=rows.length>0;
+ function configRead(){state.config.initial=Math.max(.01,Number($('tmInitial').value)||0);state.config.currency=$('tmCurrency').value;state.config.goal=Math.max(0,Number($('tmGoal').value)||0);state.config.days=Math.max(1,Math.min(1000,Math.floor(Number($('tmDays').value)||1)));state.config.payout=Math.max(1,Number($('tmBacktestPayout').value)||85);state.config.risk=Math.max(.01,Number($('tmRisk').value)||2);save()}
+ function configPaint(){const c=state.config;$('tmInitial').value=c.initial;$('tmCurrency').value=c.currency;$('tmGoal').value=c.goal;$('tmDays').value=c.days;$('tmBacktestPayout').value=c.payout;$('tmRisk').value=c.risk}
+ function projection(){
+  configRead();const c=state.config,initial=c.initial,rate=c.goal/100,days=c.days,final=initial*Math.pow(1+rate,days),gain=final-initial;
+  $('tmProjectionResult').innerHTML='<div><span>BANCA INICIAL</span><b>'+money(initial,c.currency)+'</b></div><div><span>BANCA PROJETADA</span><b class="positive">'+money(final,c.currency)+'</b></div><div><span>LUCRO ESTIMADO</span><b class="positive">+'+money(gain,c.currency)+'</b></div><div><span>CRESCIMENTO TOTAL</span><b class="positive">'+(initial?((final/initial-1)*100).toFixed(2).replace('.',','):'0,00')+'%</b></div>';
+  let balance=initial,rows='';for(let day=1;day<=days;day++){const before=balance;balance*=1+rate;rows+='<tr><td>'+day+'</td><td>'+money(balance,c.currency)+'</td><td class="positive">+'+money(balance-before,c.currency)+'</td><td class="positive">+'+money(balance-initial,c.currency)+'</td></tr>'}
+  $('tmProjectionRows').innerHTML=rows;
  }
- function resetForm(){editing=null;$('tmEntryForm').reset();$('tmDate').value=today();$('tmEntryPayout').value=state.config.payout;$('tmKind').value='trade';$('tmFormTitle').textContent='Novo lançamento';$('tmSubmit').textContent='ADICIONAR LANÇAMENTO';$('tmCancelEdit').hidden=true;kindToggle()}
- function kindToggle(){const trade=$('tmKind').value==='trade';['tmAsset','tmStrategy','tmDirection','tmEntryPayout','tmResult','tmGale'].forEach(id=>$(id).closest('label').hidden=!trade);$('tmEntryPayout').value=$('tmEntryPayout').value||state.config.payout}
- function open(){load();cfgPaint();resetForm();paint();$('tradingManagerOverlay').classList.add('open');$('tradingManagerOverlay').setAttribute('aria-hidden','false');document.body.classList.add('tm-open')}
- function close(){ $('tradingManagerOverlay').classList.remove('open');$('tradingManagerOverlay').setAttribute('aria-hidden','true');document.body.classList.remove('tm-open')}
+ function open(){load();configPaint();projection();$('tradingManagerOverlay').classList.add('open');$('tradingManagerOverlay').setAttribute('aria-hidden','false');document.body.classList.add('tm-open')}
+ function close(){$('tradingManagerOverlay').classList.remove('open');$('tradingManagerOverlay').setAttribute('aria-hidden','true');document.body.classList.remove('tm-open')}
  $('openTradingManager')?.addEventListener('click',open);$('closeTradingManager')?.addEventListener('click',close);
  $('tradingManagerOverlay')?.addEventListener('click',e=>{if(e.target===$('tradingManagerOverlay'))close()});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
- $('saveTmConfig')?.addEventListener('click',()=>{cfgRead();save();paint();toast('Configurações de gerenciamento salvas.')});
- $('tmKind')?.addEventListener('change',kindToggle);$('tmCancelEdit')?.addEventListener('click',resetForm);
- $('tmEntryForm')?.addEventListener('submit',e=>{e.preventDefault();const kind=$('tmKind').value,amount=Number($('tmAmount').value);if(!Number.isFinite(amount)||amount<=0){toast('Informe um valor válido.');return}
-  const item={id:editing||('tm_'+Date.now()+'_'+Math.random().toString(36).slice(2,7)),kind,date:$('tmDate').value||today(),time:$('tmTime').value||'',amount,payout:Number($('tmEntryPayout').value||state.config.payout),asset:$('tmAsset').value.trim(),strategy:$('tmStrategy').value.trim(),direction:$('tmDirection').value,result:kind==='trade'?$('tmResult').value:(kind==='deposit'?'DEPOSIT':'WITHDRAW'),gale:$('tmGale').value,notes:$('tmNotes').value.trim()};
-  if(editing)state.entries=state.entries.map(x=>x.id===editing?item:x);else state.entries.push(item);save();resetForm();paint();toast('Lançamento salvo com sucesso.')
+ document.querySelectorAll('[data-tm-tab]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-tm-tab]').forEach(x=>x.classList.toggle('active',x===b));$('tmProjectionPane').classList.toggle('active',b.dataset.tmTab==='projection');$('tmBacktestPane').classList.toggle('active',b.dataset.tmTab==='backtest')}));
+ ['tmInitial','tmCurrency','tmGoal','tmDays'].forEach(id=>$(id)?.addEventListener('input',projection));
+ $('tmBacktestPayout')?.addEventListener('change',()=>{configRead();});
+ $('tmRisk')?.addEventListener('change',()=>{configRead();});
+ const getPage=(offset,date)=>new Promise((resolve,reject)=>{
+  if(!window.NexusAndroid||typeof NexusAndroid.requestHistoryBackfill!=='function'){reject(new Error('A conexão Cloud do histórico não está disponível nesta versão. Atualize a página do Nexus.'));return}
+  const name='NexusManagerBacktest_'+Date.now()+'_'+Math.random().toString(36).slice(2);
+  const timer=setTimeout(()=>{delete window[name];reject(new Error('Tempo esgotado ao consultar o histórico.'))},30000);
+  window[name]=raw=>{clearTimeout(timer);delete window[name];try{const p=typeof raw==='string'?JSON.parse(raw):raw;if(p?.error)reject(new Error('Falha ao consultar o histórico Cloud.'));else resolve(p)}catch(e){reject(e)}};
+  try{NexusAndroid.requestHistoryBackfill(offset,date,name)}catch(e){clearTimeout(timer);delete window[name];reject(e)}
  });
- $('tmRows')?.addEventListener('click',e=>{const edit=e.target.closest('[data-edit]')?.dataset.edit,del=e.target.closest('[data-delete]')?.dataset.delete;if(del){if(!confirm('Excluir este lançamento?'))return;state.entries=state.entries.filter(x=>x.id!==del);save();paint();return}if(edit){const x=state.entries.find(v=>v.id===edit);if(!x)return;editing=x.id;$('tmKind').value=x.kind;$('tmDate').value=x.date;$('tmTime').value=x.time;$('tmAmount').value=x.amount;$('tmEntryPayout').value=x.payout;$('tmAsset').value=x.asset;$('tmStrategy').value=x.strategy;$('tmDirection').value=x.direction;$('tmResult').value=x.result;$('tmGale').value=x.gale;$('tmNotes').value=x.notes;kindToggle();$('tmFormTitle').textContent='Editar lançamento';$('tmSubmit').textContent='SALVAR ALTERAÇÕES';$('tmCancelEdit').hidden=false;$('tmEntryForm').scrollIntoView({behavior:'smooth',block:'start'})}});
-  ['tmFilterFrom','tmFilterTo','tmFilterKind','tmFilterResult'].forEach(id=>$(id)?.addEventListener('change',paint));
- $('tmExport')?.addEventListener('click',()=>{const rows=filtered(),head=['data','horario','tipo','ativo','estrategia','direcao','valor','retorno_percentual','resultado','gale','lucro_prejuizo','observacoes'];const data=[head,...rows.map(e=>[e.date,e.time,e.kind,e.asset,e.strategy,e.direction,e.amount,e.payout,e.result,e.gale,resultValue(e),e.notes])];const csv='\ufeff'+data.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='nexus-gerenciamento-'+today()+'.csv';a.click();URL.revokeObjectURL(url)});
- load();cfgPaint();resetForm();
+ function dateKey(ts){try{return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(ts))}catch(e){return new Date(ts).toISOString().slice(0,10)}}
+ function clock(ts){return new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(ts))}
+ function marketOf(r){return Boolean(r?.isOtc)||String(r?.market||'').toUpperCase()==='OTC'||String(r?.asset||'').toUpperCase().endsWith('-OTC')?'OTC':'REGULAR'}
+ function recoveryOf(r){return String(r?.recoveryMode||r?.strategyRecovery||'NONE').toUpperCase()}
+ function finalResult(r){return String(r?.result||r?.finalResult||'').toUpperCase()}
+ function isFinal(r){return ['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(finalResult(r))}
+ function rowTime(r){return Number(r?.entryAt||r?.direct?.entryAt||r?.createdAt||0)}
+ async function collectAllHistory(){
+  const first=await getPage(0,'');let days=[...new Set((first.availableDays||[]).map(String))].sort();if(first.date&&!days.includes(String(first.date)))days.push(String(first.date));days=[...new Set(days)].sort();
+  const all=[...(first.rows||[])];let done=1,total=Math.max(days.length,1);$('tmBacktestStatus').textContent='Carregando '+done+' de '+total+' dias…';
+  for(const day of days){if(day===String(first.date||'')){let offset=500;while(true){const p=await getPage(offset,day);all.push(...(p.rows||[]));if(!p.hasMore)break;offset=Number(p.nextOffset)||offset+500;}continue}
+   let offset=0;while(true){const p=await getPage(offset,day);all.push(...(p.rows||[]));if(!p.hasMore)break;offset=Number(p.nextOffset)||offset+500;}
+   done++;$('tmBacktestStatus').textContent='Carregando '+done+' de '+total+' dias…';
+  }
+  const byId=new Map();for(const r of all){if(!r?.id||!isFinal(r))continue;const old=byId.get(String(r.id));if(!old||Number(r.finalizedAt||r.updatedAt||0)>=Number(old.finalizedAt||old.updatedAt||0))byId.set(String(r.id),r)}
+  const bySlot=new Map();for(const r of byId.values()){
+   const tf=String(r.timeframe||r.direct?.timeframe||'M1').toUpperCase(),market=marketOf(r),at=rowTime(r),engine=String(r.engine||'STANDARD');
+   const key=[engine,tf,market,at].join('|'),old=bySlot.get(key);
+   const priority=x=>/^(M1|M5):(REGULAR|OTC)$/.test(String(x.profileKey||'').toUpperCase())?3:/BOTH/.test(String(x.profileKey||'').toUpperCase())?1:2;
+   if(!old||priority(r)>priority(old))bySlot.set(key,r);
+  }
+  return [...bySlot.values()];
+ }
+ function simulate(rows){
+  const tf=$('tmTf').value,market=$('tmMarket').value,recovery=$('tmRecovery').value,fromTime=$('tmFromTime').value||'00:00',toTime=$('tmToTime').value||'23:59',fromDate=$('tmFromDate').value,toDate=$('tmToDate').value,payout=Math.max(1,Number($('tmBacktestPayout').value)||85)/100;
+  const initial=Math.max(.01,Number($('tmInitial').value)||0),base=initial*Math.max(.01,Number($('tmRisk').value)||2)/100;
+  const start=Number(fromTime.replace(':','.')),end=Number(toTime.replace(':','.'));
+  let filtered=rows.filter(r=>{
+   const rowTf=String(r.timeframe||r.direct?.timeframe||'M1').toUpperCase(),at=rowTime(r);if(!at||rowTf!==tf)return false;
+   if(String(r.engine||'').toUpperCase()==='PRICE_ACTION')return false;
+   const mk=marketOf(r);if(market!=='ALL'&&mk!==market)return false;
+   const rec=recoveryOf(r);if(recovery!=='ALL'&&rec!==recovery)return false;
+   const d=dateKey(at),t=clock(at),n=Number(t.replace(':','.'));
+   if(fromDate&&d<fromDate||toDate&&d>toDate)return false;
+   return start<=end?(n>=start&&n<=end):(n>=start||n<=end);
+  }).sort((a,b)=>rowTime(a)-rowTime(b));
+  let wins=0,losses=0,draws=0,g1=0,g2=0,profit=0,grossWins=0,grossLoss=0;
+  const countsByDay=new Map();
+  for(const r of filtered){
+   const result=finalResult(r),rec=recoveryOf(r);let pnl=0;
+   if(result==='WIN'||result==='WIN_DIRECT'){wins++;pnl=base*payout}
+   else if(result==='WIN_G1'){wins++;g1++;pnl=base*payout}
+   else if(result==='WIN_G2'){wins++;g2++;pnl=base*payout}
+   else if(result==='LOSS'){
+    losses++;const levels=rec==='G2'?2:rec==='G1'?1:0;
+    let spent=base,target=base*payout;
+    for(let i=1;i<=levels;i++){const next=(spent+target)/payout;spent+=next}
+    pnl=-spent;
+   }else if(result==='DRAW'){draws++}
+   profit+=pnl;if(pnl>0)grossWins+=pnl;if(pnl<0)grossLoss+=Math.abs(pnl);
+   const day=dateKey(rowTime(r));const d=countsByDay.get(day)||{trades:0,wins:0,losses:0,pnl:0};d.trades++;if(result.startsWith('WIN'))d.wins++;if(result==='LOSS')d.losses++;d.pnl+=pnl;countsByDay.set(day,d);
+  }
+  const total=wins+losses+draws,winRate=(wins+losses)?wins/(wins+losses)*100:0,finalBalance=initial+profit;
+  return {filtered,wins,losses,draws,g1,g2,profit,grossWins,grossLoss,total,winRate,initial,finalBalance,base,countsByDay};
+ }
+ function paintResults(x){
+  const c=state.config.currency,fmt=(n)=>money(n,c),cls=x.profit>=0?'positive':'negative';
+  const cards=[['OPERAÇÕES ANALISADAS',x.total],['WINS',x.wins],['LOSS',x.losses],['WIN RATE',x.winRate.toFixed(1).replace('.',',')+'%'],['LUCRO / PREJUÍZO',fmt(x.profit)],['BANCA SIMULADA',fmt(x.finalBalance)]];
+  let html='<div class="tm-backtest-cards">'+cards.map((v,i)=>'<div class="tm-backtest-card"><span>'+v[0]+'</span><b class="'+(i===4||i===5?cls:'')+'">'+v[1]+'</b></div>').join('')+'</div>';
+  html+='<div class="tm-config glass"><div class="tm-config-title"><b>Detalhamento dos resultados</b><span>'+x.filtered.length+' registros finalizados • entrada-base '+fmt(x.base)+'</span></div><div class="tm-breakdown"><span>WIN direto: <b>'+x.filtered.filter(r=>['WIN','WIN_DIRECT'].includes(finalResult(r))).length+'</b></span><span>WIN Gale 1: <b>'+x.g1+'</b></span><span>WIN Gale 2: <b>'+x.g2+'</b></span><span>Empates: <b>'+x.draws+'</b></span><span>Lucros brutos: <b class="positive">'+fmt(x.grossWins)+'</b></span><span>Perdas brutas: <b class="negative">-'+fmt(x.grossLoss)+'</b></span></div></div>';
+  const days=[...x.countsByDay.entries()].sort((a,b)=>b[0].localeCompare(a[0]));
+  html+='<div class="tm-config glass"><div class="tm-config-title"><b>Resultado por dia</b><span>Horário e filtros selecionados</span></div><div class="tm-table-wrap"><table class="tm-table"><thead><tr><th>Data</th><th>Entradas</th><th>Wins</th><th>Losses</th><th>Resultado</th></tr></thead><tbody>'+days.map(([d,v])=>'<tr><td>'+d.split('-').reverse().join('/')+'</td><td>'+v.trades+'</td><td class="positive">'+v.wins+'</td><td class="negative">'+v.losses+'</td><td class="'+(v.pnl>=0?'positive':'negative')+'">'+(v.pnl>0?'+':'')+fmt(v.pnl)+'</td></tr>').join('')+'</tbody></table></div></div>';
+  if(!x.total)html+='<p class="tm-form-hint">Nenhuma operação finalizada corresponde aos filtros escolhidos. Verifique as datas, o horário e o mercado selecionado.</p>';
+  $('tmBacktestResults').innerHTML=html;
+ }
+ $('tmRunBacktest')?.addEventListener('click',async()=>{
+  const btn=$('tmRunBacktest');btn.disabled=true;$('tmBacktestStatus').textContent='Conectando ao histórico Cloud…';$('tmBacktestResults').innerHTML='';
+  try{configRead();const rows=await collectAllHistory();const result=simulate(rows);paintResults(result);$('tmBacktestStatus').textContent='Análise concluída • '+rows.length+' registros históricos consultados';}
+  catch(e){$('tmBacktestStatus').textContent=String(e.message||'Não foi possível concluir a análise.');}
+  finally{btn.disabled=false}
+ });
+ load();configPaint();projection();
 })();
-
