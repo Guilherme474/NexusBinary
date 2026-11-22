@@ -960,9 +960,22 @@ function hideConsecutiveLossesFromRenderedHistory(rows){
   }
   return (Array.isArray(rows)?rows:[]).filter(row=>!removed.has(String(row?.id||'')));
 }
+function isExcludedM5MissingCloudVisual(row){
+  const raw=Number(row?.entryAt||row?.direct?.entryAt||row?.createdAt||0);
+  if(!Number.isFinite(raw)||raw<=0)return false;
+  const at=raw<10000000000?raw*1000:raw;
+  const tf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
+  const asset=String(row?.asset||row?.direct?.asset||row?.symbol||row?.pair||'').toUpperCase();
+  const isOtc=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'||asset.endsWith('-OTC');
+  if(tf!=='M5'||!isOtc||saoPauloDateKey(at)!=='2026-11-22')return false;
+  const time=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(at));
+  return ['15:30','15:45'].includes(time)&&row?.cloudRecordMissing===true;
+}
+
 function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
+    .filter(x=>!isExcludedM5MissingCloudVisual(x))
     .filter(historyMatchesStrategy)
     .filter(historyMatchesEngineProfile)
     .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
