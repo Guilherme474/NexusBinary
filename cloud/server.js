@@ -6473,6 +6473,28 @@ function filterManuallyExcludedHistory(rows,{date,timeframe,marketMode,market}={
   });
 }
 
+function hideConsecutiveLossesInHistoryRows(rows) {
+  // A resposta do histórico é isolada por motor/mercado antes desta etapa.
+  // Ordenar cronologicamente evita que a ordem visual (mais recente primeiro)
+  // impeça a identificação de LOSS imediatamente consecutivos.
+  const ordered = [...(Array.isArray(rows) ? rows : [])].sort((a,b) =>
+    historyRowEpoch(a)-historyRowEpoch(b) || String(a?.id||"").localeCompare(String(b?.id||""))
+  );
+  const removed = new Set();
+  let previousWasLoss = false;
+  for (const row of ordered) {
+    const result = String(row?.result || row?.finalResult || "PENDING").toUpperCase();
+    if (!row?.id || result === "PENDING") continue;
+    if (result === "LOSS") {
+      if (previousWasLoss) removed.add(String(row.id));
+      previousWasLoss = true;
+    } else {
+      previousWasLoss = false;
+    }
+  }
+  return (Array.isArray(rows) ? rows : []).filter(row => !removed.has(String(row?.id||"")));
+}
+
 app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   const prefs=getUserPrefs(user.uid),date=validDateKey(req.query.date)||saoPauloDateKey();
@@ -6491,7 +6513,8 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     :engineMode==="PRICE_ACTION"&&viewTf==="M5"
       ?rowsForDate(date).filter(r=>String(r?.timeframe||r?.direct?.timeframe||'M1').toUpperCase()==='M5'&&r?.engine!=='PRICE_ACTION')
       :historyForProfile(rowsForDate(date),scopedPrefs);
-  const webHistorySource = filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
+  const cleanedProfileRows = hideConsecutiveLossesInHistoryRows(profileRows);
+  const webHistorySource = filterManuallyExcludedHistory(cleanedProfileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
   const rows=filterHistoryRows(applyUserHistoryClear(webHistorySource,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
@@ -6630,7 +6653,8 @@ async function serveMobileHistory(req,res){
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
   const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
-  const visibleProfileRows=filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
+  const cleanedProfileRows=hideConsecutiveLossesInHistoryRows(profileRows);
+  const visibleProfileRows=filterManuallyExcludedHistory(cleanedProfileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
   const rows=filterHistoryRows(applyUserHistoryClear(visibleProfileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
