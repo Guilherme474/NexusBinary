@@ -107,7 +107,7 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
       if(!c)continue;
       state.seen[asset]=boundary;
       const analysis=trend(asset,boundary);
-      if(!analysis || analysis.trendAligned!==true || !['CALL','PUT'].includes(analysis.direction))continue;
+      if(!analysis || analysis.open!==true || analysis.trendAligned!==true || !['CALL','PUT'].includes(analysis.direction))continue;
       // Direção vem do nível efetivamente rejeitado, não de alternância:
       // suporte = CALL; resistência = PUT. A tendência só confirma a entrada.
       const hits=zones(hour[asset]||[],c.from).filter(z=>{
