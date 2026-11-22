@@ -553,10 +553,13 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="glass settings-card management-launch-card"><div><span class="kicker">CONTROLE DE PERFORMANCE</span><h3>Gerenciamento de Trading</h3><p>Controle banca, risco, operações, metas e resultados em uma planilha completa.</p></div><button class="primary-btn" id="openTradingManager" type="button">ABRIR GERENCIAMENTO →</button></div>
 <div class="trading-manager-overlay" id="tradingManagerOverlay" aria-hidden="true">
  <div class="trading-manager-shell">
-  <div class="tm-head"><div><span class="kicker">NEXUS • PERFORMANCE</span><h2>Gerenciamento de Trading</h2><small>Projeção de banca e simulação do histórico real</small></div><button type="button" class="tm-close" id="closeTradingManager" aria-label="Fechar">✕</button></div>
-  <div class="tm-tabs"><button type="button" class="active" data-tm-tab="projection">PROJEÇÃO DE BANCA</button><button type="button" data-tm-tab="backtest">BACKTEST DO HISTÓRICO</button></div>
+  <div class="tm-head">
+   <div><span class="kicker">NEXUS • PERFORMANCE</span><h2>Gerenciamento de Trading</h2><small>Planejamento e progressão de banca</small></div>
+   <button type="button" class="tm-close" id="closeTradingManager" aria-label="Fechar">✕</button>
+  </div>
   <section class="tm-pane active" id="tmProjectionPane">
-   <div class="tm-config glass"><div class="tm-config-title"><b>Parâmetros da projeção</b><span>Simulação com juros compostos</span></div>
+   <div class="tm-config glass">
+    <div class="tm-config-title"><b>Parâmetros da progressão</b><span>Projeção matemática com juros compostos</span></div>
     <div class="tm-config-grid">
      <label>Banca inicial<input id="tmInitial" type="number" min="0.01" step="0.01" value="1000"></label>
      <label>Moeda<select id="tmCurrency"><option value="BRL">BRL • R$</option><option value="USD">USD • $</option><option value="EUR">EUR • €</option></select></label>
@@ -564,27 +567,11 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
      <label>Quantidade de dias<input id="tmDays" type="number" min="1" max="1000" step="1" value="30"></label>
     </div>
     <div class="tm-projection-result" id="tmProjectionResult"></div>
-    <div class="tm-table-wrap"><table class="tm-table"><thead><tr><th>Dia</th><th>Banca no início</th><th>Meta por etapa (4x)</th><th>Meta por entrada (24x)</th><th>Banca ao final</th><th>Lucro acumulado</th></tr></thead><tbody id="tmProjectionRows"></tbody></table></div>
-    <p class="tm-form-hint">Projeção matemática: considera que a meta percentual é atingida todos os dias. Não representa garantia de resultado.</p>
-   </div>
-  </section>
-  <section class="tm-pane" id="tmBacktestPane">
-   <div class="tm-config glass"><div class="tm-config-title"><b>Parâmetros do backtest</b><span>Aplicados aos resultados finalizados do histórico Cloud</span></div>
-    <div class="tm-config-grid tm-backtest-grid">
-     <label>Timeframe<select id="tmTf"><option value="M1">M1</option><option value="M5">M5</option></select></label>
-     <label>Mercado<select id="tmMarket"><option value="ALL">Mercado + OTC</option><option value="REGULAR">Somente Mercado</option><option value="OTC">Somente OTC</option></select></label>
-     <label>Recuperação<select id="tmRecovery"><option value="ALL">Todas</option><option value="NONE">Sem Gale</option><option value="G1">Gale 1</option><option value="G2">Gale 2</option></select></label>
-     <label>Horário inicial<input id="tmFromTime" type="time" value="00:00"></label>
-     <label>Horário final<input id="tmToTime" type="time" value="10:00"></label>
-     <label>Data inicial (opcional)<input id="tmFromDate" type="date"></label>
-     <label>Data final (opcional)<input id="tmToDate" type="date"></label>
-     <label>Payout considerado (%)<input id="tmBacktestPayout" type="number" min="1" max="1000" step="0.1" value="85"></label>
-     <label>Risco por entrada (% da banca inicial)<input id="tmRisk" type="number" min="0.01" max="100" step="0.1" value="2"></label>
+    <div class="tm-table-wrap">
+     <table class="tm-table"><thead><tr><th>Dia</th><th>Banca no início</th><th>Meta por etapa (4x)</th><th>Meta por entrada (24x)</th><th>Banca ao final</th><th>Lucro acumulado</th></tr></thead><tbody id="tmProjectionRows"></tbody></table>
     </div>
-    <div class="tm-form-actions"><button class="primary-btn" type="button" id="tmRunBacktest">ANALISAR HISTÓRICO COMPLETO</button><span id="tmBacktestStatus" class="tm-backtest-status">Aguardando análise</span></div>
-    <p class="tm-form-hint">O valor-base de cada entrada será calculado pelo risco percentual da banca inicial. Quando houver WIN G1/G2, a simulação considera recuperação progressiva para buscar o mesmo lucro líquido da entrada direta. LOSS considera os níveis de Gale configurados no registro.</p>
+    <p class="tm-form-hint">Projeção matemática baseada na meta diária informada. Os valores são estimativas e não representam garantia de resultado.</p>
    </div>
-   <div id="tmBacktestResults" class="tm-backtest-results"></div>
   </section>
  </div>
 </div>
