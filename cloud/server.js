@@ -2160,7 +2160,7 @@ function analyzeEntryStructure(rows, direction, atr, e9, e21, timeframe, isOtc) 
   };
 }
 
-function scoreAsset(asset, boundary, { includeLive = false, timeframe = null } = {}) {
+function scoreAsset(asset, boundary, { includeLive = false, timeframe = null, independentM1 = false } = {}) {
   const tf = String(timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
   const duration = tf === "M5" ? M5 : M1;
   // M5 usa candles nativos de 300s, como no motor v6.3.4 que gerava entradas.
@@ -2178,7 +2178,7 @@ function scoreAsset(asset, boundary, { includeLive = false, timeframe = null } =
   const volOk=atr!==null&&atrAvg!==null?atr>=atrAvg*.62:true;
   const range=Math.max(last.high-last.low,1e-10), body=Math.abs(last.close-last.open)/range;
 
-  const confirmInterval=tf==="M5"?M15:M5;
+  const confirmInterval=independentM1?M1:(tf==="M5"?M15:M5);
   const confirmRows=aggregateCandles(rawBase,confirmInterval).filter(c=>includeLive?Number(c.from)<boundary:Number(c.to)<=boundary).slice(-90);
   const cc=confirmRows.map(x=>x.close), ce9=emaLast(cc,9), ce21=emaLast(cc,21), crsi=rsiLast(cc,14);
   const confirmUp=ce9!==null&&ce21!==null&&ce9>ce21&&(crsi===null||crsi>=50);
@@ -3703,7 +3703,8 @@ function actualCandidateForRepeatGuard(candidate) {
 }
 
 function priceActionRetestCandidate(asset, boundary) {
-  const raw = scoreAsset(asset, boundary, { timeframe:"M1" });
+  // H1 Reteste calcula direcao e confirmacoes apenas no feed M1; nao herda M5 OTC.
+  const raw = scoreAsset(asset, boundary, { timeframe:"M1", independentM1:true });
   if (!raw || !trendCandidate(raw) || raw.confidence < 78 || raw.edge < 20 ||
       raw.entryQuality?.blocked === true || raw.reversalBlocked === true) return null;
   const rows = (candles[asset] || []).filter(c => c && c.confirmed !== false && Number(c.to) <= Number(boundary)).slice(-90);
@@ -3746,13 +3747,13 @@ function priceActionRetestCandidate(asset, boundary) {
   const emaAligned=direction==="CALL"?e9>e21&&(e50===null||e21>e50):e9<e21&&(e50===null||e21<e50);
   const macdAligned=Number.isFinite(mh)&&(direction==="CALL"?mh>0:mh<0);
   const rsiAligned=Number.isFinite(rsi)&&(direction==="CALL"?rsi>=50&&rsi<=68:rsi>=32&&rsi<=50);
-  const higherTfAligned=raw.trendAligned===true&&raw.confirm==="M5 OK";
-  const confirmations=[true,emaAligned,macdAligned,rsiAligned,candleAligned,higherTfAligned].filter(Boolean).length;
-  if(confirmations<5||!candleAligned||!higherTfAligned)return null;
+  const m1Confirmed=raw.trendAligned===true&&raw.confirm==="M1 OK";
+  const confirmations=[true,emaAligned,macdAligned,rsiAligned,candleAligned,m1Confirmed].filter(Boolean).length;
+  if(confirmations<5||!candleAligned||!m1Confirmed)return null;
   const meta=market[asset]||{};
   return {...raw,asset,direction,timeframe:"M1",isOtc:Boolean(meta.isOtc),payout:meta.payout??raw.payout??null,
-    trend:direction==="CALL"?"Alta":"Baixa",momentum:"RETESTE • "+confirmations+"/6 CONFLUÊNCIAS",
-    confirm:"ROMPIMENTO + RETESTE M1 • M5 CONFIRMADO",retestLevel,retestScore:confirmations*100+Number(raw.precisionRank||0),
+    trend:direction==="CALL"?"Alta":"Baixa",momentum:"RETESTE M1 • "+confirmations+"/6 CONFLUÊNCIAS",
+    confirm:"ROMPIMENTO + RETESTE + CONFIRMAÇÃO M1",retestLevel,retestScore:confirmations*100+Number(raw.precisionRank||0),
     retestConfirmations:confirmations,executionMode:"H1_RETESTE_MULTI_CONFLUENCE",settlementDurationMs:M5};
 }
 
