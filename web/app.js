@@ -618,12 +618,26 @@ function recoveryLabel(mode){
   const m=String(mode||'NONE').toUpperCase();
   return m==='G2'?'G2':m==='G1'?'G1':'SEM GALE';
 }
+function historyStageResult(stage,fallbackDirection=''){
+  if(!stage)return '';
+  const direction=String(stage.direction||fallbackDirection||'').toUpperCase();
+  const entryValue=stage.entryPrice??stage.referencePrice;
+  const exitValue=stage.exitPrice??stage.finalPrice;
+  const entry=entryValue===null||entryValue===undefined||entryValue===''?null:Number(entryValue);
+  const exit=exitValue===null||exitValue===undefined||exitValue===''?null:Number(exitValue);
+  if(['CALL','PUT'].includes(direction)&&Number.isFinite(entry)&&Number.isFinite(exit)){
+    if(entry===exit)return 'DRAW';
+    return direction==='CALL'?(exit>entry?'WIN':'LOSS'):(exit<entry?'WIN':'LOSS');
+  }
+  const saved=String(stage.result||'').toUpperCase();
+  return ['WIN','LOSS','DRAW'].includes(saved)?saved:'';
+}
 function projectHistoryForRecovery(row,recovery=selectedRecovery){
   if(!row)return row;
   const rec=String(recovery||'NONE').toUpperCase();
-  const d=String(row?.direct?.result||'').toUpperCase();
-  const g1=String(row?.g1?.result||'').toUpperCase();
-  const g2=String(row?.g2?.result||'').toUpperCase();
+  const d=historyStageResult(row.direct,row.direction);
+  const g1=historyStageResult(row.g1,row.direction);
+  const g2=historyStageResult(row.g2,row.direction);
   const original=String(row?.canonicalResult||row?.finalResult||row?.result||'PENDING').toUpperCase();
   let result='PENDING';
 
