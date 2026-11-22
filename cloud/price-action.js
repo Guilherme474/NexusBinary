@@ -64,10 +64,13 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
   try {const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(saved.history)){state={...state,...saved};if(state.operation?.status==='FINALIZED')state.operation=null;}}catch(e){if(e.code!=='ENOENT')console.error('PRICE ACTION restore:',e.message);}
   // Nunca zerar o histórico persistido do H1 Reteste durante a inicialização.
   // A migração de versão deve preservar operation, history e seen existentes.
-  // O histórico H1 é íntegro: não remover LOSS consecutivos nem registros antigos.\n  function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
-  function row(op){return {...op,timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:op.direct.expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
+  // H1 Reteste usa o perfil M5 na interface e no histórico.
+  // M1 permanece apenas como granularidade interna da confirmação do reteste.
+  state.history=state.history.map(r=>r&&typeof r==='object'?{...r,timeframe:'M5',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M5:PRICE_ACTION'}:r);
+  function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
+  function row(op){return {...op,timeframe:'M5',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M5:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:op.direct.expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
   function record(op){const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;state.history=state.history.slice(0,10000);save();}
-  function stage(asset,direction,entryAt,kind,id,zone,recoveryMode='NONE') {return {id:id+':'+kind,asset,direction,timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',stage:kind,entryAt,expiryAt:entryAt+5*M,generatedAt:clock(),recoveryMode:'NONE',durationMs:5*M,zone,confirm:`Reteste confirmado no M1 • H1 ${zone.low.toPrecision(6)}–${zone.high.toPrecision(6)}`,momentum:'Rejeição confirmada',trend:zone.type==='support'?'Suporte H1':'Resistência H1',...metadata(asset)};}
+  function stage(asset,direction,entryAt,kind,id,zone,recoveryMode='NONE') {return {id:id+':'+kind,asset,direction,timeframe:'M5',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M5:PRICE_ACTION',stage:kind,entryAt,expiryAt:entryAt+5*M,generatedAt:clock(),recoveryMode:'NONE',durationMs:5*M,zone,confirm:`Reteste confirmado no M1 • H1 ${zone.low.toPrecision(6)}–${zone.high.toPrecision(6)}`,momentum:'Rejeição confirmada',trend:zone.type==='support'?'Suporte H1':'Resistência H1',...metadata(asset)};}
   function settle(){
     const op=state.operation;if(!op)return;
     for(let i=0;i<3;i++) {
@@ -123,10 +126,10 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
     if(!candidates.length)return;
     const {asset,z,c,analysis}=candidates[0],direction=analysis.direction,id=`PA:${asset}:${boundary}`;
     const direct=stage(asset,direction,boundary,'DIRECT',id,z);direct.price=c.close;direct.trend=analysis.trend;direct.executionMode="TREND_FOLLOWING";direct.trendAligned=true;direct.touchNumber=z.touchNumber;direct.reversalGuard=analysis.reversalGuard;
-    state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'NONE',timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',status:'DIRECT',direct,g1:null,g2:null};
+    state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M5:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'NONE',timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',status:'DIRECT',direct,g1:null,g2:null};
     record(state.operation);
   }
-  function snapshot(){const op=state.operation,s=op?.status==='MG2'?op.g2:op?.status==='MG1'?op.g1:op?.direct;return {operation:op,historyResetAt:0,radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'H1 Reteste • análise M1 / expiração M5 • sem Gale',monitored:available().filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history};}
+  function snapshot(){const op=state.operation,s=op?.status==='MG2'?op.g2:op?.status==='MG1'?op.g1:op?.direct;return {operation:op,historyResetAt:0,radar:{engine:'PRICE_ACTION',timeframe:'M5',marketMode:'PRICE_ACTION',notice:'H1 Reteste • perfil M5 / expiração M5 • sem Gale',monitored:available().filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history};}
   return {tick,snapshot,get operation(){return state.operation;}};
 }
 module.exports={zones,rejection,zoneRetest,createPriceAction};
