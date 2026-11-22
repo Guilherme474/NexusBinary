@@ -305,8 +305,13 @@ function rebuildRealChart(){
 }
 function updatePriceChange(){if(points.length<2){$('priceChange').textContent='--';$('priceChange').className='';return;}const first=points[0],last=points.at(-1),change=((last-first)/first)*100;$('priceChange').textContent=`${change>=0?'+':''}${change.toFixed(2)}%`;$('priceChange').className=change>=0?'positive':'negative';}
 function drawChart(){
-  const c=$('priceChart'),dpr=Math.min(devicePixelRatio||1,2),rect=c.getBoundingClientRect();if(!rect.width)return;c.width=rect.width*dpr;c.height=140*dpr;
-  const x=c.getContext('2d');x.scale(dpr,dpr);const w=rect.width,h=140;x.clearRect(0,0,w,h);x.strokeStyle='rgba(130,160,210,.08)';x.lineWidth=1;
+  const c=$('priceChart'),dpr=Math.min(devicePixelRatio||1,2),rect=c.getBoundingClientRect();if(!rect.width)return;
+  const pixelWidth=Math.max(1,Math.round(rect.width*dpr)),pixelHeight=Math.max(1,Math.round(140*dpr));
+  // Alterar width/height limpa o canvas. Só redimensiona quando o tamanho físico realmente mudou.
+  if(c.width!==pixelWidth)c.width=pixelWidth;
+  if(c.height!==pixelHeight)c.height=pixelHeight;
+  const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);const w=rect.width,h=140;
+  x.clearRect(0,0,w,h);x.strokeStyle='rgba(130,160,210,.08)';x.lineWidth=1;
   for(let i=1;i<4;i++){x.beginPath();x.moveTo(0,(h/4)*i);x.lineTo(w,(h/4)*i);x.stroke();}if(!points.length)return;
   const min=Math.min(...points),max=Math.max(...points),span=(max-min)||1;const pts=points.map((p,i)=>({x:(i/(points.length-1))*w,y:h-18-((p-min)/span)*(h-36)}));
   const grad=x.createLinearGradient(0,0,w,0);grad.addColorStop(0,'#00e5ff');grad.addColorStop(1,'#a864ff');x.strokeStyle=grad;x.lineWidth=2;x.shadowColor='rgba(0,229,255,.35)';x.shadowBlur=10;x.beginPath();pts.forEach((p,i)=>i?x.lineTo(p.x,p.y):x.moveTo(p.x,p.y));x.stroke();x.shadowBlur=0;
