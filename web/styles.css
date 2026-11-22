@@ -725,3 +725,12 @@ body.tm-open{overflow:hidden}
 @media(max-width:360px){.tm-config-grid{grid-template-columns:1fr}.tm-head h2{font-size:20px}}
 html[data-theme="light"] .trading-manager-overlay{background:rgba(238,242,247,.88)}
 html[data-theme="light"] .tm-close{background:var(--panel);color:var(--text)}
+
+
+/* Tema claro: a navegação inferior acompanha a superfície branca do aplicativo. */
+html[data-theme="light"] #binaryBottomNav,
+html[data-theme="light"] .bottom-nav{
+  background:#fff!important;
+  border-color:var(--line)!important;
+  box-shadow:0 8px 30px rgba(40,56,80,.12)!important;
+}
