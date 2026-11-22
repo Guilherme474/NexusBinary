@@ -590,7 +590,7 @@ function getRealHistory(){
   }catch(e){return[]}
 }
 function saveDemoHistory(h){localStorage.setItem('nexusHistoryDemoV3',JSON.stringify(h.slice(0,120)))}
-function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify(h.slice(0,1000)))}
+function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify((Array.isArray(h)?h:[]).filter(x=>!isManuallyExcludedHistoryRow(x)).slice(0,1000)))}
 function upsert(list,item){const i=list.findIndex(x=>String(x.id)===String(item.id));if(i>=0){const prev=list[i],pf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(prev?.result||'').toUpperCase()),nf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(item?.result||'').toUpperCase());if(pf&&!nf)return list;if(nf&&!pf||historyRowFreshness(item)>=historyRowFreshness(prev))list[i]={...prev,...item};}else list.unshift(item);return list;}
 function upsertDemo(item){saveDemoHistory(upsert(getDemoHistory(),item));}
 function upsertReal(item){saveRealHistory(upsert(getRealHistory(),item));}
