@@ -2426,7 +2426,13 @@ async function nexusRefreshAdmin(user){
   // manter a tela inteira presa em "Verificando acesso".
   if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
     try{
-      const rawOverview=await NexusAndroid.getAdminOverview();
+      // A consulta administrativa nunca pode bloquear a inicialização da conta.
+      // Se a ponte nativa não responder, segue como conta comum e valida o acesso
+      // pelo fluxo seguro de teste/assinatura.
+      const rawOverview=await Promise.race([
+        Promise.resolve().then(()=>NexusAndroid.getAdminOverview()),
+        new Promise((_,reject)=>setTimeout(()=>reject(new Error('admin_overview_timeout')),2500))
+      ]);
       const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;
       if(overview?.ok&&overview?.admin===true){
         nexusIsAdmin=true;
