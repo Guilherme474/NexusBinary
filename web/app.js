@@ -146,14 +146,17 @@ function syncServerClock(serverTime,requestStartedAt=0,receivedAt=Date.now()){
   const monoReceived=performance.now();
   const wallStarted=Number(requestStartedAt);
   const hasRoundTrip=Number.isFinite(wallStarted)&&wallStarted>0&&wallReceived>=wallStarted&&wallReceived-wallStarted<30000;
-  const midpointWall=hasRoundTrip?wallStarted+(wallReceived-wallStarted)/2:wallReceived;
-  const sampleOffset=cloudMs-midpointWall;
-  // Filtra jitter de rede sem voltar a depender do relógio do aparelho durante a contagem.
-  serverClockOffset=serverClockSynced
-    ? serverClockOffset+(sampleOffset-serverClockOffset)*0.20
-    : sampleOffset;
-  serverClockAnchorMs=wallReceived+serverClockOffset;
+  const roundTripMs=hasRoundTrip?wallReceived-wallStarted:0;
+  const cloudAtReceive=cloudMs+roundTripMs/2;
+  // A estimativa é corrigida diretamente pelo horário do Cloud; Date.now só mede RTT.
+  // A contagem em si avança exclusivamente com performance.now().
+  const predictedNow=serverClockSynced
+    ? serverClockAnchorMs+(monoReceived-serverClockAnchorMono)
+    : cloudAtReceive;
+  const correction=serverClockSynced?(cloudAtReceive-predictedNow)*0.20:0;
+  serverClockAnchorMs=serverClockSynced?predictedNow+correction:cloudAtReceive;
   serverClockAnchorMono=monoReceived;
+  serverClockOffset=cloudAtReceive-wallReceived;
   serverClockSynced=true;
   if($('clockSkew'))$('clockSkew').textContent=`${Math.round(serverClockOffset)} ms`;
   return true;
