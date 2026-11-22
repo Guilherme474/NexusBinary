@@ -6522,11 +6522,16 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const webHistorySource = filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
   // Projetar DIRECT/G1/G2 primeiro; depois ocultar somente o segundo LOSS
   // consecutivo no resultado final efetivamente exibido para este Gale.
-  const rows=hideConsecutiveLossesInHistoryRows(filterHistoryRows(applyUserHistoryClear(webHistorySource,user.uid,date,viewTf,engineMode),{
+  const projectedRows=filterHistoryRows(applyUserHistoryClear(webHistorySource,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
-  }));
-  res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
-    hasMore:offset+limit<rows.length,stats:{...buildStats(rows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
+  });
+  const visibleRows=hideConsecutiveLossesInHistoryRows(projectedRows);
+  const visibleIds=new Set(visibleRows.map(row=>String(row?.id||"")));
+  // Informar ao cliente quais PENDINGs locais foram finalizados e ocultados
+  // pela regra de LOSS consecutivo, evitando placeholders "SEM DADOS NO CLOUD".
+  const hiddenIds=projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id));
+  res.set("Cache-Control","no-store").json({rows:visibleRows.slice(offset,offset+limit),offset,limit,total:visibleRows.length,
+    hasMore:offset+limit<visibleRows.length,hiddenIds:offset===0?hiddenIds:[],stats:{...buildStats(visibleRows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
 });
 
 app.post("/web-api/history/clear",async(req,res)=>{
