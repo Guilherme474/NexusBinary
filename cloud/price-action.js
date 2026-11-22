@@ -64,17 +64,9 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
   try {const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(saved.history)){state={...state,...saved};if(state.operation?.status==='FINALIZED')state.operation=null;}}catch(e){if(e.code!=='ENOENT')console.error('PRICE ACTION restore:',e.message);}
   // Nunca zerar o histórico persistido do H1 Reteste durante a inicialização.
   // A migração de versão deve preservar operation, history e seen existentes.
-  function cleanConsecutiveLosses(rows){
-    const chronological=[...rows].sort((a,b)=>Number(a?.entryAt||a?.direct?.entryAt||a?.time||0)-Number(b?.entryAt||b?.direct?.entryAt||b?.time||0));
-    const kept=[];let previousWasLoss=false,removed=0;
-    for(const row of chronological){const loss=String(row?.result||row?.finalResult||'').toUpperCase()==='LOSS';if(loss&&previousWasLoss){removed++;continue;}kept.push(row);previousWasLoss=loss;}
-    return {rows:kept.sort((a,b)=>Number(b?.entryAt||b?.direct?.entryAt||b?.time||0)-Number(a?.entryAt||a?.direct?.entryAt||a?.time||0)),removed};
-  }
-  const cleanedHistory=cleanConsecutiveLosses(state.history);
-  if(cleanedHistory.removed || !state.consecutiveLossCleanupV1){state.history=cleanedHistory.rows;state.consecutiveLossCleanupV1=true;const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);if(cleanedHistory.removed)console.log('NEXUS_PRICE_ACTION_CONSECUTIVE_LOSSES_REMOVED',JSON.stringify({removed:cleanedHistory.removed,remaining:state.history.length}));}
-  function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
+  // O histórico H1 é íntegro: não remover LOSS consecutivos nem registros antigos.\n  function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
   function row(op){return {...op,timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:op.direct.expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
-  function record(op){const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;const cleaned=cleanConsecutiveLosses(state.history);state.history=cleaned.rows.slice(0,10000);if(cleaned.removed)console.log('NEXUS_PRICE_ACTION_CONSECUTIVE_LOSSES_REMOVED',JSON.stringify({removed:cleaned.removed,remaining:state.history.length}));save();}
+  function record(op){const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;state.history=state.history.slice(0,10000);save();}
   function stage(asset,direction,entryAt,kind,id,zone,recoveryMode='NONE') {return {id:id+':'+kind,asset,direction,timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',stage:kind,entryAt,expiryAt:entryAt+5*M,generatedAt:clock(),recoveryMode:'NONE',durationMs:5*M,zone,confirm:`Reteste confirmado no M1 • H1 ${zone.low.toPrecision(6)}–${zone.high.toPrecision(6)}`,momentum:'Rejeição confirmada',trend:zone.type==='support'?'Suporte H1':'Resistência H1',...metadata(asset)};}
   function settle(){
     const op=state.operation;if(!op)return;
@@ -134,7 +126,7 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
     state.operation={id,asset,direction,engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',market:asset.endsWith('-OTC')?'OTC':'REGULAR',isOtc:asset.endsWith('-OTC'),recoveryMode:'NONE',timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',status:'DIRECT',direct,g1:null,g2:null};
     record(state.operation);
   }
-  function snapshot(){const op=state.operation,s=op?.status==='MG2'?op.g2:op?.status==='MG1'?op.g1:op?.direct;return {operation:op,historyResetAt:Number(state.startedAt||0),radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'H1 Reteste • análise M1 / expiração M5 • sem Gale',monitored:available().filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history};}
+  function snapshot(){const op=state.operation,s=op?.status==='MG2'?op.g2:op?.status==='MG1'?op.g1:op?.direct;return {operation:op,historyResetAt:0,radar:{engine:'PRICE_ACTION',timeframe:'M1',marketMode:'PRICE_ACTION',notice:'H1 Reteste • análise M1 / expiração M5 • sem Gale',monitored:available().filter(a=>{const rows=(hour[a]||[]).filter(c=>c.confirmed&&c.to<=clock());return rows.length>=24&&clock()-rows.at(-1).to<=2*H;}).length,opportunities:s?[s]:[],best:s||null,signalAccepted:!!s,entryAt:s?.entryAt||0,generatedAt:clock()},history:state.history};}
   return {tick,snapshot,get operation(){return state.operation;}};
 }
 module.exports={zones,rejection,zoneRetest,createPriceAction};
