@@ -943,8 +943,9 @@ function updateHistoryScoreCards(){
   }
 }
 function hideConsecutiveLossesFromRenderedHistory(rows){
-  // A lista pode combinar páginas antigas em cache local com a resposta atual do Cloud.
-  // Filtra a sequência já projetada para o Gale selecionado, sem tocar no placar do servidor.
+  // A lista pode combinar páginas Cloud com PENDINGs antigos guardados no aparelho.
+  // Um PENDING marcado como cloudRecordMissing logo após LOSS confirmado é o
+  // segundo LOSS que o Cloud já removeu; não deve virar placeholder visual.
   const ordered=[...(Array.isArray(rows)?rows:[])].sort((a,b)=>
     Number(a?.entryAt||a?.direct?.entryAt||a?.createdAt||0)-Number(b?.entryAt||b?.direct?.entryAt||b?.createdAt||0)||
     String(a?.id||'').localeCompare(String(b?.id||''))
@@ -953,7 +954,10 @@ function hideConsecutiveLossesFromRenderedHistory(rows){
   let previousWasLoss=false;
   for(const row of ordered){
     const result=String(row?.result||row?.finalResult||'PENDING').toUpperCase();
-    if(result==='PENDING')continue;
+    if(result==='PENDING'){
+      if(row?.cloudRecordMissing===true&&previousWasLoss&&row?.id)removed.add(String(row.id));
+      continue;
+    }
     if(result==='LOSS'){
       if(previousWasLoss&&row?.id)removed.add(String(row.id));
       previousWasLoss=true;
