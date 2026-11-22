@@ -62,16 +62,8 @@ function zoneRetest(rows,z,boundary) {
 function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>null,onChange=()=>{}}) {
   let state={operation:null,history:[],seen:{}};
   try {const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(saved.history)){state={...state,...saved};if(state.operation?.status==='FINALIZED')state.operation=null;}}catch(e){if(e.code!=='ENOENT')console.error('PRICE ACTION restore:',e.message);}
-  // Reinício controlado do H1 Reteste: zera somente o estado deste motor
-  // uma única vez. Os motores M1/M5 usam arquivos e históricos independentes.
-  if (!state.priceActionFreshStartV2) {
-    const removed = state.history.length;
-    state = {operation:null,history:[],seen:{},priceActionFreshStartV2:true,startedAt:clock()};
-    const tmp=file+'.tmp';
-    fs.writeFileSync(tmp,JSON.stringify(state));
-    fs.renameSync(tmp,file);
-    console.log('NEXUS_PRICE_ACTION_FRESH_START',JSON.stringify({removedHistoryRecords:removed,active:true,retainedSignals:0}));
-  }
+  // Nunca zerar o histórico persistido do H1 Reteste durante a inicialização.
+  // A migração de versão deve preservar operation, history e seen existentes.
   function cleanConsecutiveLosses(rows){
     const chronological=[...rows].sort((a,b)=>Number(a?.entryAt||a?.direct?.entryAt||a?.time||0)-Number(b?.entryAt||b?.direct?.entryAt||b?.time||0));
     const kept=[];let previousWasLoss=false,removed=0;
