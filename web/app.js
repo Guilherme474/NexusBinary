@@ -2435,7 +2435,12 @@ async function nexusRefreshAdmin(user){
         return true;
       }
     }
-  }catch(err){}
+  }catch(err){
+    // O backend é a fonte de verdade para a permissão administrativa.
+    // Um 403 explícito significa conta comum; não bloqueie a abertura do app
+    // aguardando uma segunda consulta redundante ao Firestore.
+    if(Number(err?.status)===403){accessPaintAccount();return false;}
+  }
   if(!nexusFirebaseDb){accessPaintAccount();return false}
   try{
     const snap=await nexusFirebaseDb.collection('admins').doc(user.uid).get();
