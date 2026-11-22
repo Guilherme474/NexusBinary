@@ -130,17 +130,39 @@ const qsa=q=>[...document.querySelectorAll(q)];
 const pad=n=>String(n).padStart(2,'0');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
-// Relógio visual e contagens regressivas seguem diretamente o relógio do aparelho.
-function serverNow(){return Date.now();}
-function syncServerClock(){
-  serverClockOffset=0;
-  if($('clockSkew'))$('clockSkew').textContent='0 ms';
+// O Cloud é a referência de tempo. performance.now() mantém a contagem monotônica
+// mesmo se o relógio civil do aparelho adiantar, atrasar ou for ajustado.
+let serverClockAnchorMs=0;
+let serverClockAnchorMono=0;
+let serverClockSynced=false;
+function serverNow(){
+  if(!serverClockSynced)return Date.now();
+  return serverClockAnchorMs+(performance.now()-serverClockAnchorMono);
 }
-function timeNow(ts=Date.now()){
+function syncServerClock(serverTime,requestStartedAt=0,receivedAt=Date.now()){
+  const cloudMs=Number(serverTime);
+  const wallReceived=Number(receivedAt);
+  if(!Number.isFinite(cloudMs)||cloudMs<1000000000000||!Number.isFinite(wallReceived))return false;
+  const monoReceived=performance.now();
+  const wallStarted=Number(requestStartedAt);
+  const hasRoundTrip=Number.isFinite(wallStarted)&&wallStarted>0&&wallReceived>=wallStarted&&wallReceived-wallStarted<30000;
+  const midpointWall=hasRoundTrip?wallStarted+(wallReceived-wallStarted)/2:wallReceived;
+  const sampleOffset=cloudMs-midpointWall;
+  // Filtra jitter de rede sem voltar a depender do relógio do aparelho durante a contagem.
+  serverClockOffset=serverClockSynced
+    ? serverClockOffset+(sampleOffset-serverClockOffset)*0.20
+    : sampleOffset;
+  serverClockAnchorMs=wallReceived+serverClockOffset;
+  serverClockAnchorMono=monoReceived;
+  serverClockSynced=true;
+  if($('clockSkew'))$('clockSkew').textContent=`${Math.round(serverClockOffset)} ms`;
+  return true;
+}
+function timeNow(ts=serverNow()){
   const d=new Date(Number(ts));
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
-function timeShort(ts=Date.now()){
+function timeShort(ts=serverNow()){
   const d=new Date(Number(ts));
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
@@ -198,8 +220,8 @@ function notifyResultOnce(evt,wasActive=false){
 
 function updateClock(){
   if(document.hidden)return;
-  $('clock').textContent=timeNow();
   const now=serverNow();
+  $('clock').textContent=timeNow(now);
   if(CLOUD_SOURCE_OF_TRUTH&&!cloudTransportOnline){
     $('countdown').textContent='--:--';
     $('countdownLabel').textContent='CLOUD';
