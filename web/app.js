@@ -60,6 +60,7 @@ let lastDirection='WAIT';
 let cloudTransportOnline=false;
 let cloudIqConnected=false;
 let lastCloudHistoryRenderKey='';
+let lastCloudChartRenderKey='';
 let cloudLastSnapshotAt=0;
 let cloudSnapshotReceived=false;
 let lastCloudRawSnapshot=null;
@@ -1693,6 +1694,9 @@ function cloudPaintChart(chart,op){
   const rows=Array.isArray(chart?.candles)?chart.candles:[];
   if(!asset||!stage)return;
 
+  const tail=rows.slice(-44);
+  const chartKey=asset+'|'+tail.map(c=>[c?.time??c?.timestamp??'',c?.close??''].join(':')).join('|');
+  const changed=chartKey!==lastCloudChartRenderKey;
   assetIndex=ensureAsset(asset,stage.price||rows.at(-1)?.close);
   const a=currentAsset();
   const last=rows.at(-1);
@@ -1700,10 +1704,12 @@ function cloudPaintChart(chart,op){
     a.price=Number(last.close);
     setTextStable('priceText',fmtPrice(a.price,a.name));
   }
-  points=rows.map(c=>Number(c.close)).filter(Number.isFinite).slice(-44);
+  if(!changed)return;
+  lastCloudChartRenderKey=chartKey;
+  points=tail.map(c=>Number(c.close)).filter(Number.isFinite);
   if(points.length===1)points.push(points[0]);
-  // Durante o mesmo sinal não tocamos mais na linha nome / M5 / payout.
-  // Só o preço e o gráfico recebem atualização contínua do Cloud.
+  // Snapshot idêntico não redesenha o canvas: evita disputar o thread principal
+  // com a contagem regressiva a cada atualização do Cloud.
   drawChart();
   updatePriceChange();
 }
@@ -2014,9 +2020,14 @@ function applyCloudLiveView(s,strictTf=false){
       assetIndex=ensureAsset(asset,best?.price||selectedChart.candles.at(-1)?.close);
       const a=currentAsset(),last=selectedChart.candles.at(-1);
       if(a&&last&&Number.isFinite(Number(last.close))){a.price=Number(last.close);setTextStable('priceText',fmtPrice(a.price,a.name));}
-      points=selectedChart.candles.map(c=>Number(c.close)).filter(Number.isFinite).slice(-44);
-      if(points.length===1)points.push(points[0]);
-      drawChart();updatePriceChange();
+      const tail=selectedChart.candles.slice(-44);
+      const chartKey=asset+'|'+tail.map(c=>[c?.time??c?.timestamp??'',c?.close??''].join(':')).join('|');
+      if(chartKey!==lastCloudChartRenderKey){
+        lastCloudChartRenderKey=chartKey;
+        points=tail.map(c=>Number(c.close)).filter(Number.isFinite);
+        if(points.length===1)points.push(points[0]);
+        drawChart();updatePriceChange();
+      }
     }
   }
 }
