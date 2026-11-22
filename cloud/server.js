@@ -776,7 +776,7 @@ function cleanupConsecutiveLossesAcrossEngines() {
   let files = [];
   try {
     fs.mkdirSync(HISTORY_DIR, {recursive:true});
-    files = fs.readdirSync(HISTORY_DIR).filter(name => /^\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name));
+    files = fs.readdirSync(HISTORY_DIR).filter(name => /^\d{4}-\d{2}-\d{2}\.json$/.test(name));
   } catch (err) {
     console.error("NEXUS consecutive-loss cleanup list:", err.message);
     return {removed:0,changedDays:0,removedIds:[]};
