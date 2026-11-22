@@ -514,64 +514,41 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="glass settings-card management-launch-card"><div><span class="kicker">CONTROLE DE PERFORMANCE</span><h3>Gerenciamento de Trading</h3><p>Controle banca, risco, operações, metas e resultados em uma planilha completa.</p></div><button class="primary-btn" id="openTradingManager" type="button">ABRIR GERENCIAMENTO →</button></div>
 <div class="trading-manager-overlay" id="tradingManagerOverlay" aria-hidden="true">
  <div class="trading-manager-shell">
-  <div class="tm-head"><div><span class="kicker">NEXUS • FINANCEIRO</span><h2>Gerenciamento</h2><small>Planilha profissional de trading</small></div><button type="button" class="tm-close" id="closeTradingManager" aria-label="Fechar">✕</button></div>
-  <div class="tm-config glass"><div class="tm-config-title"><b>Configurações da banca</b><span>Personalize seus parâmetros</span></div><div class="tm-config-grid">
-   <label>Saldo inicial<input id="tmInitial" type="number" min="0" step="0.01" placeholder="1000.00"></label><label>Moeda<select id="tmCurrency"><option value="BRL">BRL • R$</option><option value="USD">USD • $</option><option value="EUR">EUR • €</option></select></label>
-   <label>Risco por operação (%)<input id="tmRisk" type="number" min="0" max="100" step="0.1" value="2"></label><label>Meta diária (%)<input id="tmGoal" type="number" min="0" step="0.1" value="3"></label>
-   <label>Limite de perda diária (%)<input id="tmStop" type="number" min="0" step="0.1" value="5"></label><label>Retorno padrão (%)<input id="tmPayout" type="number" min="0" max="1000" step="0.1" value="85"></label>
-  </div><button class="ghost-btn" id="saveTmConfig" type="button">SALVAR CONFIGURAÇÕES</button></div>
-  <div class="tm-stats" id="tmStats"></div><div class="tm-risk-alert" id="tmRiskAlert" hidden></div>
-  <div class="tm-workspace">
-   <form class="tm-entry-form glass" id="tmEntryForm"><div class="tm-config-title"><b id="tmFormTitle">Novo lançamento</b><span>Registre uma operação ou movimentação</span></div>
-    <div class="tm-form-grid">
-     <label>Tipo<select id="tmKind"><option value="trade">Operação</option><option value="deposit">Depósito</option><option value="withdraw">Retirada</option></select></label><label>Data<input id="tmDate" type="date" required></label><label>Horário<input id="tmTime" type="time"></label><label>Ativo<input id="tmAsset" maxlength="32" placeholder="Ex.: EUR/USD"></label><label>Estratégia<input id="tmStrategy" maxlength="40" placeholder="Ex.: M1 OTC"></label><label>Direção<select id="tmDirection"><option value="CALL">CALL</option><option value="PUT">PUT</option></select></label><label>Valor da operação<input id="tmAmount" type="number" min="0.01" step="0.01" required placeholder="0.00"></label><label>Retorno (%)<input id="tmEntryPayout" type="number" min="0" max="1000" step="0.1"></label><label>Resultado<select id="tmResult"><option value="WIN">WIN</option><option value="LOSS">LOSS</option><option value="DRAW">EMPATE</option></select></label><label>Gale<select id="tmGale"><option value="0">Sem Gale</option><option value="1">Gale 1</option><option value="2">Gale 2</option></select></label><label class="tm-notes">Observações<input id="tmNotes" maxlength="160" placeholder="Anotações opcionais"></label>
-    </div><div class="tm-form-actions"><button class="primary-btn" type="submit" id="tmSubmit">ADICIONAR LANÇAMENTO</button><button class="ghost-btn" type="button" id="tmCancelEdit" hidden>Cancelar edição</button></div><p class="tm-form-hint" id="tmFormHint">O lucro/prejuízo será calculado automaticamente com base no resultado e retorno.</p>
-   </form>
-   <div class="tm-history glass"><div class="tm-history-head"><div><b>Histórico de lançamentos</b><span>Filtre, edite e exporte seus registros</span></div><button class="ghost-btn" id="tmExport" type="button">EXPORTAR CSV</button></div>
-    <div class="tm-filters"><label>De<input id="tmFilterFrom" type="date"></label><label>Até<input id="tmFilterTo" type="date"></label><label>Tipo<select id="tmFilterKind"><option value="all">Todos</option><option value="trade">Operações</option><option value="deposit">Depósitos</option><option value="withdraw">Retiradas</option></select></label><label>Resultado<select id="tmFilterResult"><option value="all">Todos</option><option value="WIN">WIN</option><option value="LOSS">LOSS</option><option value="DRAW">Empate</option></select></label></div>
-    <div class="tm-table-wrap"><table class="tm-table"><thead><tr><th>Data</th><th>Ativo / tipo</th><th>Estratégia</th><th>Valor</th><th>Resultado</th><th>Lucro / perda</th><th>Ações</th></tr></thead><tbody id="tmRows"></tbody></table></div><div class="tm-empty" id="tmEmpty">Nenhum lançamento encontrado. Registre sua primeira operação acima.</div>
+  <div class="tm-head"><div><span class="kicker">NEXUS • PERFORMANCE</span><h2>Gerenciamento de Trading</h2><small>Projeção de banca e simulação do histórico real</small></div><button type="button" class="tm-close" id="closeTradingManager" aria-label="Fechar">✕</button></div>
+  <div class="tm-tabs"><button type="button" class="active" data-tm-tab="projection">PROJEÇÃO DE BANCA</button><button type="button" data-tm-tab="backtest">BACKTEST DO HISTÓRICO</button></div>
+  <section class="tm-pane active" id="tmProjectionPane">
+   <div class="tm-config glass"><div class="tm-config-title"><b>Parâmetros da projeção</b><span>Simulação com juros compostos</span></div>
+    <div class="tm-config-grid">
+     <label>Banca inicial<input id="tmInitial" type="number" min="0.01" step="0.01" value="1000"></label>
+     <label>Moeda<select id="tmCurrency"><option value="BRL">BRL • R$</option><option value="USD">USD • $</option><option value="EUR">EUR • €</option></select></label>
+     <label>Meta de crescimento diário (%)<input id="tmGoal" type="number" min="0" max="100" step="0.1" value="3"></label>
+     <label>Quantidade de dias<input id="tmDays" type="number" min="1" max="1000" step="1" value="30"></label>
+    </div>
+    <div class="tm-projection-result" id="tmProjectionResult"></div>
+    <div class="tm-table-wrap"><table class="tm-table"><thead><tr><th>Dia</th><th>Banca projetada</th><th>Lucro do dia</th><th>Lucro acumulado</th></tr></thead><tbody id="tmProjectionRows"></tbody></table></div>
+    <p class="tm-form-hint">Projeção matemática: considera que a meta percentual é atingida todos os dias. Não representa garantia de resultado.</p>
    </div>
-  </div><p class="tm-disclaimer">Gerenciamento estatístico e financeiro. Não é recomendação de investimento. Os registros ficam salvos neste dispositivo e navegador.</p>
+  </section>
+  <section class="tm-pane" id="tmBacktestPane">
+   <div class="tm-config glass"><div class="tm-config-title"><b>Parâmetros do backtest</b><span>Aplicados aos resultados finalizados do histórico Cloud</span></div>
+    <div class="tm-config-grid tm-backtest-grid">
+     <label>Timeframe<select id="tmTf"><option value="M1">M1</option><option value="M5">M5</option></select></label>
+     <label>Mercado<select id="tmMarket"><option value="ALL">Mercado + OTC</option><option value="REGULAR">Somente Mercado</option><option value="OTC">Somente OTC</option></select></label>
+     <label>Recuperação<select id="tmRecovery"><option value="ALL">Todas</option><option value="NONE">Sem Gale</option><option value="G1">Gale 1</option><option value="G2">Gale 2</option></select></label>
+     <label>Horário inicial<input id="tmFromTime" type="time" value="00:00"></label>
+     <label>Horário final<input id="tmToTime" type="time" value="10:00"></label>
+     <label>Data inicial (opcional)<input id="tmFromDate" type="date"></label>
+     <label>Data final (opcional)<input id="tmToDate" type="date"></label>
+     <label>Payout considerado (%)<input id="tmBacktestPayout" type="number" min="1" max="1000" step="0.1" value="85"></label>
+     <label>Risco por entrada (% da banca inicial)<input id="tmRisk" type="number" min="0.01" max="100" step="0.1" value="2"></label>
+    </div>
+    <div class="tm-form-actions"><button class="primary-btn" type="button" id="tmRunBacktest">ANALISAR HISTÓRICO COMPLETO</button><span id="tmBacktestStatus" class="tm-backtest-status">Aguardando análise</span></div>
+    <p class="tm-form-hint">O valor-base de cada entrada será calculado pelo risco percentual da banca inicial. Quando houver WIN G1/G2, a simulação considera recuperação progressiva para buscar o mesmo lucro líquido da entrada direta. LOSS considera os níveis de Gale configurados no registro.</p>
+   </div>
+   <div id="tmBacktestResults" class="tm-backtest-results"></div>
+  </section>
  </div>
-</div><div class="glass settings-card"><h3>Aparência</h3><div class="theme-picker" role="group" aria-label="Tema do NEXUS"><button type="button" data-nexus-theme="dark" aria-pressed="true"><span aria-hidden="true">☾</span> Tema escuro</button><button type="button" data-nexus-theme="light" aria-pressed="false"><span aria-hidden="true">☀</span> Tema claro</button></div></div>
-<div class="glass settings-card toggles">
-<h3>Operação</h3>
-<div class="toggle-row"><div><b>Notificações</b><span>Entrada, G1, G2 e resultado mesmo fora da tela</span></div><label class="switch"><input checked="" id="notifToggle" type="checkbox"/><span></span></label></div>
-<div class="strategy-picker market-picker">
-<div class="strategy-picker-head"><b>Tipo de mercado</b><span>Escolha onde o NEXUS pode operar</span></div>
-<div class="segmented market-mode" id="marketModePicker" style="grid-template-columns:repeat(3,minmax(0,1fr))">
-<button class="selected" data-market-mode="REGULAR" type="button">Mercado</button>
-<button data-market-mode="OTC" type="button">OTC</button>
-<button data-market-mode="PRICE_ACTION" type="button" aria-pressed="false">H1 Reteste</button>
 </div>
-</div>
-<div class="strategy-picker">
-<div class="strategy-picker-head"><b>Timeframe</b><span>Escolha o tempo gráfico das entradas</span></div>
-<div class="segmented" id="timeframePicker">
-<button class="selected" data-strategy-tf="M1" type="button">M1</button>
-<button data-strategy-tf="M5" type="button">M5</button>
-</div>
-</div>
-<div class="strategy-picker">
-<div class="strategy-picker-head"><b>Recuperação</b><span>Escolha como o histórico deve considerar a sequência</span></div>
-<div class="segmented recovery" id="recoveryPicker">
-<button class="selected" data-recovery="NONE" type="button">Sem Gale</button>
-<button data-recovery="G1" type="button">G1</button>
-<button data-recovery="G2" type="button">G2</button>
-</div>
-</div>
-</div>
-<details class="glass advanced-settings">
-<summary>Fonte de mercado</summary>
-<div class="advanced-body">
-<div class="connection-msg" id="iqStatus">CONECTANDO AO NEXUS CLOUD…</div>
-<div class="connection-msg" id="connectionMsg">IQ Option • processamento 24h na nuvem</div>
-<div class="server-health"><span>Cloud</span><b id="clockSkew">--</b></div>
-<input hidden="" id="iqEmail"/><input hidden="" id="iqPassword"/>
-<button hidden="" id="connectIqBtn"></button><button hidden="" id="disconnectIqBtn"></button>
-</div>
-</details>
-<div hidden="" id="relayStatus"></div><input hidden="" id="relayEndpoint"/><input hidden="" id="relayClientKey"/><button hidden="" id="connectRelayBtn"></button><button hidden="" id="demoBtn"></button>
 <div class="glass settings-card nexus-account-card">
 <div class="account-card-head"><div><span class="kicker">ACESSO</span><h3>Conta NEXUS</h3></div><span class="account-preview-badge" id="nexusAccountBadge">PROTEGIDO</span></div>
 <div class="account-row"><span>Conta</span><b id="nexusAccountEmail">Conta NEXUS</b></div>
@@ -606,7 +583,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <script src="firebase-config.js"></script>
 <script src="web-shim.js?v=20261020.price-action"></script>
 <script src="history-backfill.js?v=20260925.refresh"></script>
-<script src="app.js?v=20261122.trading-manager"></script>
+<script src="app.js?v=20261122.compound-backtest"></script>
 <script src="admin-accounts.js?v=6763"></script>
 <script id="nexus-theme-controls">
 (function(){
