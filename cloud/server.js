@@ -811,7 +811,11 @@ function cleanupConsecutiveLossesAcrossEngines() {
     rows.sort((a,b) => historyRowEpoch(a)-historyRowEpoch(b) || String(a.id).localeCompare(String(b.id)));
     let previousWasLoss = false;
     for (const row of rows) {
-      const result = String(row.result || row.finalResult || "PENDING").toUpperCase();
+      // Persistir a remoção pelo resultado FINAL da estratégia, não pelo
+      // primeiro estágio DIRECT. Os motores M1/M5 executam G1; PRICE_ACTION
+      // não usa Gale. Assim um DIRECT LOSS recuperado em G1 não é apagado.
+      const recovery = String(row.engine || "").toUpperCase() === "PRICE_ACTION" ? "NONE" : "G1";
+      const result = String(projectHistoryRow(row, recovery)?.result || "PENDING").toUpperCase();
       if (result === "PENDING" || !row.id) continue;
       if (result === "LOSS") {
         if (previousWasLoss) removedIds.add(String(row.id));
