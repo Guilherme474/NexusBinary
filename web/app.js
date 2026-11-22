@@ -328,11 +328,8 @@ function paintMarketMode(){
   const pa=marketMode()==='PRICE_ACTION';
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
   if(pa){selectedTimeframe='M5';selectedRecovery='NONE';localStorage.setItem('nexusStrategyTf','M5');localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusH1RecoveryPreference','NONE');localStorage.setItem('nexusMG1','0');}
-  else if(selectedRecovery==='G2'){
-    selectedRecovery='G1';localStorage.setItem('nexusRecoveryMode','G1');localStorage.setItem('nexusRegularRecoveryPreference','G1');localStorage.setItem('nexusMG1','1');
-  }
   qsa('[data-strategy-tf]').forEach(b=>b.disabled=pa&&b.dataset.strategyTf!=='M5');
-  qsa('[data-recovery]').forEach(b=>b.disabled=pa?b.dataset.recovery!=='NONE':b.dataset.recovery==='G2');
+  qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='NONE');
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===selectedTimeframe));
   qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===selectedRecovery));
   const h1Button=document.querySelector('[data-market-mode="PRICE_ACTION"]');
@@ -1210,9 +1207,9 @@ function setStrategyTf(tf,showToast=false){
 }
 function setRecoveryMode(mode,showToast=false){
   const requested=String(mode||'NONE').toUpperCase();
-  if(requested==='G2'||(marketMode()==='PRICE_ACTION'&&requested!=='NONE'))return;
+  if(marketMode()==='PRICE_ACTION'&&requested!=='NONE')return;
   const next=marketMode()==='PRICE_ACTION'?'NONE':requested;
-  if(!['NONE','G1'].includes(next))return;
+  if(!['NONE','G1','G2'].includes(next))return;
   saveHistoryViewCache();
   selectedRecovery=next;
   localStorage.setItem('nexusRecoveryMode',next);
@@ -1258,8 +1255,8 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
     localStorage.setItem('nexusStrategyTf','M5');
     localStorage.setItem('nexusH1RecoveryPreference','NONE');
   }else{
-    selectedRecovery='G1';
-    localStorage.setItem('nexusRegularRecoveryPreference','G1');
+    selectedRecovery=String(localStorage.getItem('nexusRegularRecoveryPreference')||selectedRecovery||'G2').toUpperCase();
+    if(!['NONE','G1','G2'].includes(selectedRecovery))selectedRecovery='G2';
   }
   localStorage.setItem('nexusRecoveryMode',selectedRecovery);
   localStorage.setItem('nexusMG1',selectedRecovery==='NONE'?'0':'1');
