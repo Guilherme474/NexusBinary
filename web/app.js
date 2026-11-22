@@ -122,6 +122,7 @@ function switchHistoryViewInstant(load=true){
 let nexusOperation=null;
 const CLOUD_SOURCE_OF_TRUTH=true;
 const OPERATION_KEY='nexusActiveOperationV60';
+let lastCloudOperationStorageValue=localStorage.getItem(OPERATION_KEY);
 const LAST_FINISHED_KEY='nexusLastOperationFinishedAtV60';
 
 const $=id=>document.getElementById(id);
@@ -447,7 +448,9 @@ function renderScanner(scan){
     ? (scan.best&&scanOpportunityEligible(scan.best,scoreMin,edgeMin)?scan.best:bestEligible)
     : null;
   const best=acceptedBest||opp[0];
-  if(!demoMode&&cardHasActiveMarket()){
+  // Em produção, o gráfico é alimentado exclusivamente por cloudPaintChart().
+  // Evita que o Radar e o payload de candles redesenhem o mesmo canvas em paralelo.
+  if(!CLOUD_SOURCE_OF_TRUTH&&!demoMode&&cardHasActiveMarket()){
     const tracked=opp.find(o=>o.asset===currentAsset().name)||best;
     if(tracked&&Number.isFinite(Number(tracked.price))){
       const px=Number(tracked.price);
@@ -515,7 +518,7 @@ function cardHasActiveMarket(){
 }
 function persistActiveSignal(s){if(s?.id)localStorage.setItem('nexusActiveSignalId',String(s.id));}
 function clearPersistedActive(){localStorage.removeItem('nexusActiveSignalId');}
-function saveOperation(op){nexusOperation=op||null;if(op)localStorage.setItem(OPERATION_KEY,JSON.stringify(op));else localStorage.removeItem(OPERATION_KEY);}
+function saveOperation(op){nexusOperation=op||null;if(op){lastCloudOperationStorageValue=JSON.stringify(op);localStorage.setItem(OPERATION_KEY,lastCloudOperationStorageValue);}else{lastCloudOperationStorageValue=null;localStorage.removeItem(OPERATION_KEY);}}
 function loadOperation(){try{return JSON.parse(localStorage.getItem(OPERATION_KEY)||'null')}catch(e){return null;}}
 function operationBusy(){return Boolean(nexusOperation&&nexusOperation.status&&nexusOperation.status!=='FINAL');}
 function currentStageSignal(){if(!nexusOperation)return null;if(nexusOperation.status==='MG2')return nexusOperation.g2||null;if(nexusOperation.status==='MG1')return nexusOperation.g1||null;if(nexusOperation.status==='DIRECT')return nexusOperation.direct||null;return null;}
@@ -1978,7 +1981,11 @@ function applyCloudLiveView(s,strictTf=false){
   }
   nexusOperation=op;
   if(op){
-    localStorage.setItem(OPERATION_KEY,JSON.stringify(op));
+    const operationStorageValue=JSON.stringify(op);
+    if(operationStorageValue!==lastCloudOperationStorageValue){
+      localStorage.setItem(OPERATION_KEY,operationStorageValue);
+      lastCloudOperationStorageValue=operationStorageValue;
+    }
     const stage=op.status==='MG2'?op.g2:op.status==='MG1'?op.g1:op.direct;
     if(op.status==='WAIT_G1'||op.status==='WAIT_G2'){
       activeSignal=null;
@@ -1999,7 +2006,10 @@ function applyCloudLiveView(s,strictTf=false){
       // v6.6.6: push de sinal real é responsabilidade exclusiva do Cloud/FCM.
     }
   }else{
-    localStorage.removeItem(OPERATION_KEY);
+    if(lastCloudOperationStorageValue!==null){
+      localStorage.removeItem(OPERATION_KEY);
+      lastCloudOperationStorageValue=null;
+    }
     clearPersistedActive();
     activeSignal=null;
     lastCloudSignalPaintKey='';
