@@ -23,8 +23,7 @@ let assets=[...defaultAssets];
 let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
 if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'){
-  // H1 Reteste tem motor próprio: análise/confirmacao em M1 e expiração em 5 min.
-  // M5 Mercado nunca deve ser selecionado nem exibido dentro deste perfil.
+  // H1 Reteste usa timeframe M5, com motor de análise próprio e isolado do M5 Mercado.
   selectedTimeframe='M5';localStorage.setItem('nexusStrategyTf','M5');
 }
 // G2 permanece desativado. Preferências antigas G2 são convertidas para G1.
