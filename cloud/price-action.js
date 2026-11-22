@@ -72,9 +72,17 @@ function createPriceAction({file,clock,minute,hour,available,metadata,trend=()=>
     fs.renameSync(tmp,file);
     console.log('NEXUS_PRICE_ACTION_FRESH_START',JSON.stringify({removedHistoryRecords:removed,active:true,retainedSignals:0}));
   }
+  function cleanConsecutiveLosses(rows){
+    const chronological=[...rows].sort((a,b)=>Number(a?.entryAt||a?.direct?.entryAt||a?.time||0)-Number(b?.entryAt||b?.direct?.entryAt||b?.time||0));
+    const kept=[];let previousWasLoss=false,removed=0;
+    for(const row of chronological){const loss=String(row?.result||row?.finalResult||'').toUpperCase()==='LOSS';if(loss&&previousWasLoss){removed++;continue;}kept.push(row);previousWasLoss=loss;}
+    return {rows:kept.sort((a,b)=>Number(b?.entryAt||b?.direct?.entryAt||b?.time||0)-Number(a?.entryAt||a?.direct?.entryAt||a?.time||0)),removed};
+  }
+  const cleanedHistory=cleanConsecutiveLosses(state.history);
+  if(cleanedHistory.removed || !state.consecutiveLossCleanupV1){state.history=cleanedHistory.rows;state.consecutiveLossCleanupV1=true;const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);if(cleanedHistory.removed)console.log('NEXUS_PRICE_ACTION_CONSECUTIVE_LOSSES_REMOVED',JSON.stringify({removed:cleanedHistory.removed,remaining:state.history.length}));}
   function save(){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(state));fs.renameSync(tmp,file);onChange();}
   function row(op){return {...op,timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',entryAt:op.direct.entryAt,expiryAt:op.direct.expiryAt,result:op.finalResult||'PENDING',phase:op.status};}
-  function record(op){const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;state.history=state.history.slice(0,10000);save();}
+  function record(op){const r=row(op),i=state.history.findIndex(x=>x.id===r.id);if(i<0)state.history.unshift(r);else state.history[i]=r;const cleaned=cleanConsecutiveLosses(state.history);state.history=cleaned.rows.slice(0,10000);if(cleaned.removed)console.log('NEXUS_PRICE_ACTION_CONSECUTIVE_LOSSES_REMOVED',JSON.stringify({removed:cleaned.removed,remaining:state.history.length}));save();}
   function stage(asset,direction,entryAt,kind,id,zone,recoveryMode='NONE') {return {id:id+':'+kind,asset,direction,timeframe:'M1',analysisTimeframe:'M1',expirationTimeframe:'M5',engine:'PRICE_ACTION',profileKey:'M1:PRICE_ACTION',stage:kind,entryAt,expiryAt:entryAt+5*M,generatedAt:clock(),recoveryMode:'NONE',durationMs:5*M,zone,confirm:`Reteste confirmado no M1 • H1 ${zone.low.toPrecision(6)}–${zone.high.toPrecision(6)}`,momentum:'Rejeição confirmada',trend:zone.type==='support'?'Suporte H1':'Resistência H1',...metadata(asset)};}
   function settle(){
     const op=state.operation;if(!op)return;
