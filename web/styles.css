@@ -661,3 +661,10 @@ html[data-theme="light"] #home #signalCard .direction-badge.wait{background:#edf
   .access-hero,.access-auth,.access-trial,.access-success{background:#050505!important}
   .subscription-shell,.subscription-scroll{background:#000!important}
 }
+
+
+/* NEXUS performance: instant tab switching and lighter fixed navigation on mobile. */
+.view{animation:none!important;}
+.bottom-nav{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:rgba(8,8,8,.97)!important;}
+.nav-item{transition:color .08s ease!important;}
+.nav-item:active{transform:scale(.97);}
