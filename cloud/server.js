@@ -1750,6 +1750,23 @@ try {
   console.error("NEXUS_HISTORY_RESET_V2_FAILED",e.message);
 }
 
+// Correção pontual solicitada: remover três LOSS indevidos do M1 OTC em 21/11/2026.
+const M1_OTC_MANUAL_CORRECTION_MARKER = path.join(DATA_DIR,"nexus-m1-otc-correction-2026-11-21-1904-1912.done");
+try {
+  if (!fs.existsSync(M1_OTC_MANUAL_CORRECTION_MARKER)) {
+    const slots = [
+      Date.UTC(2026,10,21,22,4,0), // 19:04 em São Paulo (UTC-3)
+      Date.UTC(2026,10,21,22,8,0), // 19:08
+      Date.UTC(2026,10,21,22,12,0) // 19:12
+    ];
+    const corrections = slots.map(entryAt => removeHistorySlot("2026-11-21","M1","OTC",entryAt));
+    fs.writeFileSync(M1_OTC_MANUAL_CORRECTION_MARKER,JSON.stringify({date:"2026-11-21",corrections,at:Date.now()}));
+    console.log("NEXUS_M1_OTC_MANUAL_CORRECTION",JSON.stringify(corrections));
+  }
+} catch (e) {
+  console.error("NEXUS_M1_OTC_MANUAL_CORRECTION_FAILED",e.message);
+}
+
 // Invariantes do motor multiusuário: nunca permitir que estado legado deixe
 // OTC ou REGULAR desligados para todos os clientes.
 config.otc = true;
