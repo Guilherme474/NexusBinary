@@ -25,10 +25,13 @@ let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCas
 if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'){
   selectedTimeframe='M5';localStorage.setItem('nexusStrategyTf','M5');
 }
-// Regular/OTC default to G2; Price Action must not overwrite their preference.
+// G2 permanece desativado. Preferências antigas G2 são convertidas para G1.
 let selectedRecovery=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'
   ? 'NONE'
-  : (localStorage.getItem('nexusRegularRecoveryPreference')||'G2').toUpperCase();
+  : (localStorage.getItem('nexusRegularRecoveryPreference')||'G1').toUpperCase();
+if(selectedRecovery==='G2'||!['NONE','G1'].includes(selectedRecovery))selectedRecovery='G1';
+localStorage.setItem('nexusRegularRecoveryPreference',selectedRecovery);
+localStorage.setItem('nexusRecoveryMode',selectedRecovery);
 let points=[];
 let demoMode=true;
 let lastServerEventAt=0;
@@ -1209,7 +1212,7 @@ function setRecoveryMode(mode,showToast=false){
   const requested=String(mode||'NONE').toUpperCase();
   if(marketMode()==='PRICE_ACTION'&&requested!=='NONE')return;
   const next=marketMode()==='PRICE_ACTION'?'NONE':requested;
-  if(!['NONE','G1','G2'].includes(next))return;
+  if(!['NONE','G1'].includes(next))return;
   saveHistoryViewCache();
   selectedRecovery=next;
   localStorage.setItem('nexusRecoveryMode',next);
@@ -1255,8 +1258,8 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
     localStorage.setItem('nexusStrategyTf','M5');
     localStorage.setItem('nexusH1RecoveryPreference','NONE');
   }else{
-    selectedRecovery=String(localStorage.getItem('nexusRegularRecoveryPreference')||selectedRecovery||'G2').toUpperCase();
-    if(!['NONE','G1','G2'].includes(selectedRecovery))selectedRecovery='G2';
+    selectedRecovery=String(localStorage.getItem('nexusRegularRecoveryPreference')||selectedRecovery||'G1').toUpperCase();
+    if(selectedRecovery==='G2'||!['NONE','G1'].includes(selectedRecovery))selectedRecovery='G1';
   }
   localStorage.setItem('nexusRecoveryMode',selectedRecovery);
   localStorage.setItem('nexusMG1',selectedRecovery==='NONE'?'0':'1');
@@ -2058,9 +2061,10 @@ function applyCloudSnapshot(s){
     if(!localStorage.getItem('nexusRecoveryMode')){
       const rec=String(s.config.recovery||((s.config.mg1===true)?'G1':'NONE')).toUpperCase();
       if(['NONE','G1','G2'].includes(rec)){
-        selectedRecovery=rec;
-        localStorage.setItem('nexusRecoveryMode',rec);
-        localStorage.setItem('nexusMG1',rec==='NONE'?'0':'1');
+        selectedRecovery=rec==='G2'?'G1':rec;
+        localStorage.setItem('nexusRecoveryMode',selectedRecovery);
+        localStorage.setItem('nexusRegularRecoveryPreference',selectedRecovery);
+        localStorage.setItem('nexusMG1',selectedRecovery==='NONE'?'0':'1');
       }
     }
     paintMarketMode();
