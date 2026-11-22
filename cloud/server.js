@@ -6371,7 +6371,24 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     :engineMode==="PRICE_ACTION"&&viewTf==="M5"
       ?rowsForDate(date).filter(r=>String(r?.timeframe||r?.direct?.timeframe||'M1').toUpperCase()==='M5'&&r?.engine!=='PRICE_ACTION')
       :historyForProfile(rowsForDate(date),scopedPrefs);
-  const rows=filterHistoryRows(applyUserHistoryClear(profileRows,user.uid,date,viewTf,engineMode),{
+  // Explicit web-history exclusion for the three user-confirmed M1 OTC rows.
+  // Apply at the API boundary so legacy snapshots, profile merging, or stale
+  // archive copies cannot reintroduce these exact entries into the web UI/stats.
+  const webHistorySource = date === "2026-11-21" && viewTf === "M1" && (engineMode === "OTC" || viewMarket === "OTC")
+    ? profileRows.filter(row => {
+        const entryMinute = Math.floor(normalizeEpochMs(historyRowEpoch(row)) / M1);
+        const excludedMinutes = new Set([
+          Math.floor(Date.UTC(2026,10,21,22,4,0) / M1),
+          Math.floor(Date.UTC(2026,10,21,22,8,0) / M1),
+          Math.floor(Date.UTC(2026,10,21,22,12,0) / M1)
+        ]);
+        const profile = normalizedProfileKeyFromRow(row);
+        const asset = String(row?.asset || row?.symbol || row?.pair || row?.direct?.asset || "").toUpperCase();
+        const rowIsOtc = Boolean(row?.isOtc) || String(row?.market || "").toUpperCase() === "OTC" || profile === "M1:OTC" || asset.endsWith("-OTC");
+        return !(rowIsOtc && excludedMinutes.has(entryMinute));
+      })
+    : profileRows;
+  const rows=filterHistoryRows(applyUserHistoryClear(webHistorySource,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),offset,limit,total:rows.length,
