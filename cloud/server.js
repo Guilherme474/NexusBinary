@@ -5412,12 +5412,23 @@ function normalizeHistoryFilter(value, allowed, fallback) {
   return allowed.includes(v) ? v : fallback;
 }
 
+function historyStageResult(stage, fallbackDirection = "") {
+  if (!stage) return "";
+  const direction = String(stage.direction || fallbackDirection || "").toUpperCase();
+  const entry = finite(stage.entryPrice ?? stage.referencePrice);
+  const exit = finite(stage.exitPrice ?? stage.finalPrice);
+  const recalculated = tradeResult(direction, entry, exit);
+  if (recalculated) return recalculated;
+  const saved = String(stage.result || "").toUpperCase();
+  return ["WIN", "LOSS", "DRAW"].includes(saved) ? saved : "";
+}
+
 function projectHistoryRow(row, recovery = "G2") {
   if (!row) return row;
   const rec = normalizeHistoryFilter(recovery, ["NONE", "G1", "G2"], "G2");
-  const d = String(row?.direct?.result || "").toUpperCase();
-  const g1 = String(row?.g1?.result || "").toUpperCase();
-  const g2 = String(row?.g2?.result || "").toUpperCase();
+  const d = historyStageResult(row.direct, row.direction);
+  const g1 = historyStageResult(row.g1, row.direction);
+  const g2 = historyStageResult(row.g2, row.direction);
   const original = String(row?.canonicalResult || row?.finalResult || row?.result || "PENDING").toUpperCase();
   let result = "PENDING";
 
