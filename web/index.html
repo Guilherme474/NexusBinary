@@ -511,6 +511,21 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </section>
 <section class="view" id="settings">
 <div class="section-heading"><div><p class="mini-title">NEXUS</p><h2>Ajustes</h2></div></div>
+<div class="glass settings-card" id="strategySettingsCard">
+ <div class="settings-title"><div class="server-icon">⚙</div><div><b>Mercado e Time Frame</b><span>Defina o perfil de análise do Radar</span></div></div>
+ <div class="strategy-picker-head"><b>SELEÇÃO DE MERCADO</b><span>Escolha uma modalidade</span></div>
+ <div class="segmented recovery" role="group" aria-label="Seleção de mercado">
+  <button type="button" data-market-mode="REGULAR">MERCADO</button>
+  <button type="button" data-market-mode="OTC">OTC</button>
+  <button type="button" data-market-mode="PRICE_ACTION">H1 RETESTE</button>
+ </div>
+ <div class="strategy-picker-head" style="margin-top:16px"><b>TIME FRAME</b><span>M1 ou M5</span></div>
+ <div class="segmented" role="group" aria-label="Seleção de time frame">
+  <button type="button" data-strategy-tf="M1">M1</button>
+  <button type="button" data-strategy-tf="M5">M5</button>
+ </div>
+ <p class="connection-msg" id="priceActionNotice" hidden>H1 Reteste utiliza M5 e recuperação desativada.</p>
+</div>
 <div class="glass settings-card management-launch-card"><div><span class="kicker">CONTROLE DE PERFORMANCE</span><h3>Gerenciamento de Trading</h3><p>Controle banca, risco, operações, metas e resultados em uma planilha completa.</p></div><button class="primary-btn" id="openTradingManager" type="button">ABRIR GERENCIAMENTO →</button></div>
 <div class="trading-manager-overlay" id="tradingManagerOverlay" aria-hidden="true">
  <div class="trading-manager-shell">
