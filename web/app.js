@@ -2421,8 +2421,11 @@ async function nexusRefreshAdmin(user){
   localStorage.removeItem('nexusAdminV1');
   nexusAdminOverview=null;nexusAdminOverviewAt=0;
   if(!user){accessPaintAccount();return false}
-  try{
-    if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
+  // No acesso web, o endpoint seguro do Cloud é a fonte de verdade.
+  // Não aguarde uma segunda leitura do Firestore: ela pode ficar pendente e
+  // manter a tela inteira presa em "Verificando acesso".
+  if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
+    try{
       const rawOverview=await NexusAndroid.getAdminOverview();
       const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;
       if(overview?.ok&&overview?.admin===true){
@@ -2434,13 +2437,13 @@ async function nexusRefreshAdmin(user){
         void nexusLoadAdminOverview(false);
         return true;
       }
+    }catch(err){
+      console.warn('[NEXUS Admin Cloud]',err);
     }
-  }catch(err){
-    // O backend é a fonte de verdade para a permissão administrativa.
-    // Um 403 explícito significa conta comum; não bloqueie a abertura do app
-    // aguardando uma segunda consulta redundante ao Firestore.
-    if(Number(err?.status)===403){accessPaintAccount();return false;}
+    accessPaintAccount();
+    return false;
   }
+  // Compatibilidade com versões sem a ponte Cloud segura.
   if(!nexusFirebaseDb){accessPaintAccount();return false}
   try{
     const snap=await nexusFirebaseDb.collection('admins').doc(user.uid).get();
