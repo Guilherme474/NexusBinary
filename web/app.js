@@ -627,8 +627,9 @@ function projectHistoryForRecovery(row,recovery=selectedRecovery){
   const original=String(row?.canonicalResult||row?.finalResult||row?.result||'PENDING').toUpperCase();
   let result='PENDING';
 
-  // O motor sempre executa até G2. Este seletor muda somente a forma como a
-  // mesma sequência é enxergada no histórico.
+  // O motor sempre executa até G2. O placar é calculado pelas etapas
+  // realmente registradas, nunca pelo LOSS do DIRECT quando há Gale pendente.
+  const hasStageData=Boolean(d||g1||g2);
   if(d==='WIN') result='WIN_DIRECT';
   else if(d==='DRAW') result='DRAW';
   else if(d==='LOSS'){
@@ -643,9 +644,8 @@ function projectHistoryForRecovery(row,recovery=selectedRecovery){
     }
   }
 
-  // Compatibilidade com linhas antigas já finalizadas mesmo se algum estágio
-  // não tiver sido persistido completo.
-  if(result==='PENDING'&&['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(original)){
+  // Compatibilidade legada somente para registros sem qualquer etapa detalhada.
+  if(!hasStageData&&result==='PENDING'&&['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(original)){
     if(rec==='NONE') result=original==='WIN'||original==='WIN_DIRECT'?'WIN_DIRECT':original==='DRAW'?'DRAW':'LOSS';
     else if(rec==='G1') result=original==='WIN_G2'?'LOSS':original;
     else result=original;
