@@ -56,7 +56,8 @@
     const text=String(payload.text||'').trim();
     if(payload.type==='text'&&(!text||text.length>2000))throw new Error('A mensagem deve ter entre 1 e 2.000 caracteres.');
     const user=auth.currentUser;
-    const data={senderId:user.uid,senderName:(user.displayName||user.email||'Membro NEXUS').slice(0,60),senderPhoto:user.photoURL||'',type:payload.type||'text',text,createdAt:serverTime(),replyTo:payload.replyTo||null,media:payload.media||null,reactions:{},pinned:false};
+    const verifiedAdmin=await isAdmin();
+    const data={senderIsAdmin:verifiedAdmin,senderId:user.uid,senderName:(user.displayName||user.email||'Membro NEXUS').slice(0,60),senderPhoto:user.photoURL||'',type:payload.type||'text',text,createdAt:serverTime(),replyTo:payload.replyTo||null,media:payload.media||null,reactions:{},pinned:false};
     return messagesRef().add(data);
   }
   async function react(messageId,emoji){
