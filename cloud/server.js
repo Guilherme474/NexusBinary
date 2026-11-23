@@ -7148,10 +7148,21 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const visibleIds=new Set(visibleRows.map(row=>String(row?.id||"")));
   // Informar ao cliente quais PENDINGs locais foram finalizados e ocultados
   // pela regra de LOSS consecutivo, evitando placeholders "SEM DADOS NO CLOUD".
+  // Tombstones explícitos dos 13 sinais M5 pendentes informados em 23/11.
+  // Os registros já foram removidos do Cloud; estes IDs também precisam ser
+  // enviados ao cliente para invalidar cópias locais antigas que reaparecem
+  // após refresh/reconexão. O padrão do ID é o mesmo usado pelo motor M5.
+  const explicitlyPurgedM5Ids = date==="2026-11-23" && viewTf==="M5" &&
+    (engineMode==="REGULAR" || engineMode==="OTC")
+    ? EXPLICIT_M5_PENDING_REMOVALS_20261123
+        .filter(slot=>slot.market===engineMode)
+        .map(slot=>`OP-M5:${engineMode}-${slot.minute*60000}`)
+    : [];
   const hiddenIds=[...new Set([
     ...staleHistoryIds,
     ...projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id)),
-    ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket)
+    ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket),
+    ...explicitlyPurgedM5Ids
   ])];
   res.set("Cache-Control","no-store").json({rows:visibleRows.slice(offset,offset+limit),offset,limit,total:visibleRows.length,
     hasMore:offset+limit<visibleRows.length,hiddenIds:offset===0?hiddenIds:[],stats:{...buildStats(visibleRows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode,m5RegularResetAt:M5_REGULAR_ENGINE_RESET_AT,m5RegularResetDate:M5_REGULAR_ENGINE_RESET_DATE});
