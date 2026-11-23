@@ -18,6 +18,7 @@
     uid=user.uid;
     const ref=usersRef().doc(uid), snap=await ref.get();
     const profile={displayName:(user.displayName||user.email||'Membro NEXUS').slice(0,60),photoURL:user.photoURL||''};
+    if(snap.exists&&snap.data().banned===true)throw new Error('Acesso ao chat suspenso.');
     if(!snap.exists)await ref.set(Object.assign(profile,{createdAt:serverTime()}));
     else await ref.set(profile,{merge:true});
     await presenceRef().doc(uid).set({uid,displayName:profile.displayName,online:true,lastHeartbeat:serverTime(),expiresAt:firebase.firestore.Timestamp.fromMillis(Date.now()+75000)},{merge:true});
@@ -96,7 +97,7 @@
   }
   function isAdmin(){
     requireReady();
-    return usersRef().doc(uid).get().then(()=>db.collection('admins').doc(uid).get()).then(s=>!!(s.exists&&s.data().role==='admin'&&s.data().active===true));
+    return db.collection('admins').doc(uid).get().then(s=>!!(s.exists&&s.data().role==='admin'&&s.data().active===true));
   }
   window.addEventListener('online',flushQueue);
   window.NexusChatService={init,stop,subscribeMessages,subscribePresence,loadOlder,setTyping,send,react,pin,remove,ban,checkBanned,isAdmin,flushQueue,get uid(){return uid;}};
