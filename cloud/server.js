@@ -708,9 +708,10 @@ const EXPLICIT_M5_PENDING_REMOVALS_20261123 = [
   ["GBP/CHF","CALL","01:30"],["GBP/CAD","PUT","01:15"],
   ["EUR/USD","PUT","00:45"],["EUR/NZD","CALL","00:30"],
   ["EUR/JPY","PUT","00:20"],["EUR/GBP","CALL","00:10"],
-  ["EUR/GBP","CALL","00:00"]
-].map(([asset,direction,time])=>({
-  asset,direction,
+  ["EUR/GBP","CALL","00:00"],
+  ["USD/MYR","PUT","03:30","OTC"]
+].map(([asset,direction,time,market="REGULAR"])=>({
+  asset,direction,market,
   minute:Math.floor(Date.parse(`2026-11-23T${time}:00-03:00`)/60000)
 }));
 
@@ -728,14 +729,15 @@ function isExplicitM5PendingRemoval20261123(row) {
   const market=String(row.market||row.marketMode||row.direct?.market||row.direct?.marketMode||"").toUpperCase();
   const assetRaw=String(row.asset||row.direct?.asset||row.g1?.asset||row.g2?.asset||row.symbol||row.pair||"").toUpperCase();
   const isOtc=row.isOtc===true||market.includes("OTC")||assetRaw.endsWith("-OTC")||profile.includes(":OTC")||engine.includes("OTC");
-  if(isOtc||market.includes("PRICE_ACTION")||profile.includes("PRICE_ACTION")||engine.includes("PRICE_ACTION"))return false;
+  if(market.includes("PRICE_ACTION")||profile.includes("PRICE_ACTION")||engine.includes("PRICE_ACTION"))return false;
+  const rowMarketMode=isOtc?"OTC":"REGULAR";
   const asset=assetRaw.replace(/-OTC$/,"").replace(/[^A-Z0-9]/g,"");
   const direction=String(row.direction||row.direct?.direction||row.g1?.direction||row.g2?.direction||"").toUpperCase();
   const rawAt=row.entryAt||row.direct?.entryAt||row.createdAt||row.finalizedAt||row.timestamp||row.direct?.timestamp||0;
   const at=normalizeEpochMs(rawAt);
   if(!at||saoPauloDateKey(at)!=="2026-11-23")return false;
   const minute=Math.floor(at/60000);
-  return EXPLICIT_M5_PENDING_REMOVALS_20261123.some(slot=>slot.asset.replace(/[^A-Z0-9]/g,"")===asset&&slot.direction===direction&&slot.minute===minute);
+  return EXPLICIT_M5_PENDING_REMOVALS_20261123.some(slot=>slot.market===rowMarketMode&&slot.asset.replace(/[^A-Z0-9]/g,"")===asset&&slot.direction===direction&&slot.minute===minute);
 }
 
 function dailyHistoryFile(dateKey) {
