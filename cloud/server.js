@@ -2006,6 +2006,26 @@ try {
   console.error("NEXUS_M5_REGULAR_HISTORY_CLEAR_V11_FAILED",e.message);
 }
 
+// Reidrata o cutoff persistido em TODO boot. O marcador evita repetir a
+// exclusão física, mas não pode deixar os filtros HTTP sem data/horário após restart.
+try {
+  if (fs.existsSync(M5_REGULAR_FULL_RESET_MARKER)) {
+    const saved = JSON.parse(fs.readFileSync(M5_REGULAR_FULL_RESET_MARKER,"utf8"));
+    const persistedAt = Number(saved?.at || 0);
+    if (persistedAt > 0) {
+      M5_REGULAR_ENGINE_RESET_AT = persistedAt;
+      M5_REGULAR_ENGINE_RESET_DATE = saoPauloDateKey(persistedAt);
+      console.log("NEXUS_M5_REGULAR_RESET_RESTORED",JSON.stringify({
+        at:M5_REGULAR_ENGINE_RESET_AT,
+        date:M5_REGULAR_ENGINE_RESET_DATE,
+        source:"persistent_marker"
+      }));
+    }
+  }
+} catch (e) {
+  console.error("NEXUS_M5_REGULAR_RESET_RESTORE_FAILED",e.message);
+}
+
 // Reset isolado do H1 Reteste (motor PRICE_ACTION / perfil M1:PRICE_ACTION).
 // Limpa o histórico em memória e em todos os arquivos diários, além do estado
 // pendente/scan/filas do próprio motor. Nenhum outro perfil é alterado.
