@@ -2896,6 +2896,12 @@ function startG1(scan, o, decisionMeta = {}) {
   // Ex.: direto 16:05 -> fecha 16:06 -> G1 entra 16:06 e fecha 16:07.
   const g1EntryAt = Number(operation.waitG1Since || operation.direct?.expiryAt || scan.generatedAt);
   const selectedDirection = String(operation.direct?.direction || operation.direction || "").toUpperCase();
+  // O M5 Mercado tem ciclo nativo de 300s. Não usar strategyTimeframe(),
+  // que pode refletir a preferência global M1 e encurtar o Gale para 60s.
+  const isM5Regular = activeEngineKey === "M5:REGULAR" &&
+    String(operation.direct?.timeframe || "").toUpperCase() === "M5";
+  const g1Timeframe = isM5Regular ? "M5" : strategyTimeframe();
+  const g1Duration = isM5Regular ? M5 : strategyDuration();
 
   operation.status = "MG1";
   operation.g1 = {
@@ -2906,7 +2912,8 @@ function startG1(scan, o, decisionMeta = {}) {
     decisionSource: decisionMeta.source || "FIXED_DIRECT_DIRECTION",
     decisionAt: Number(decisionMeta.analyzedAt || scan.generatedAt || now()),
     decisionLatencyMs: Math.max(0, now() - g1EntryAt),
-    timeframe: strategyTimeframe(),
+    timeframe: g1Timeframe,
+    settlementDurationMs: g1Duration,
     confidence: o.confidence,
     edge: o.edge,
     payout: o.payout,
@@ -2919,7 +2926,7 @@ function startG1(scan, o, decisionMeta = {}) {
     isOtc: Boolean(o.isOtc),
     generatedAt: scan.generatedAt,
     entryAt: g1EntryAt,
-    expiryAt: g1EntryAt + strategyDuration(),
+    expiryAt: g1EntryAt + g1Duration,
     entryPrice: null,
     exitPrice: null,
     result: "PENDING"
