@@ -334,15 +334,34 @@ function updatePriceChange(){if(points.length<2){$('priceChange').textContent='-
 function drawChart(){
   const c=$('priceChart'),dpr=Math.min(devicePixelRatio||1,2),rect=c.getBoundingClientRect();if(!rect.width)return;
   const pixelWidth=Math.max(1,Math.round(rect.width*dpr)),pixelHeight=Math.max(1,Math.round(140*dpr));
-  // Alterar width/height limpa o canvas. Só redimensiona quando o tamanho físico realmente mudou.
   if(c.width!==pixelWidth)c.width=pixelWidth;
   if(c.height!==pixelHeight)c.height=pixelHeight;
   const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);const w=rect.width,h=140;
-  x.clearRect(0,0,w,h);x.strokeStyle='rgba(130,160,210,.08)';x.lineWidth=1;
-  for(let i=1;i<4;i++){x.beginPath();x.moveTo(0,(h/4)*i);x.lineTo(w,(h/4)*i);x.stroke();}if(!points.length)return;
-  const min=Math.min(...points),max=Math.max(...points),span=(max-min)||1;const pts=points.map((p,i)=>({x:(i/(points.length-1))*w,y:h-18-((p-min)/span)*(h-36)}));
-  const grad=x.createLinearGradient(0,0,w,0);grad.addColorStop(0,'#00e5ff');grad.addColorStop(1,'#a864ff');x.strokeStyle=grad;x.lineWidth=2;x.shadowColor='rgba(0,229,255,.35)';x.shadowBlur=10;x.beginPath();pts.forEach((p,i)=>i?x.lineTo(p.x,p.y):x.moveTo(p.x,p.y));x.stroke();x.shadowBlur=0;
-  const fill=x.createLinearGradient(0,0,0,h);fill.addColorStop(0,'rgba(0,229,255,.14)');fill.addColorStop(1,'rgba(0,229,255,0)');x.fillStyle=fill;x.beginPath();x.moveTo(pts[0].x,h);pts.forEach(p=>x.lineTo(p.x,p.y));x.lineTo(pts.at(-1).x,h);x.closePath();x.fill();const p=pts.at(-1);x.fillStyle='#00e5ff';x.shadowColor='#00e5ff';x.shadowBlur=10;x.beginPath();x.arc(p.x,p.y,3,0,Math.PI*2);x.fill();x.shadowBlur=0;
+  x.clearRect(0,0,w,h);x.strokeStyle='rgba(130,160,180,.10)';x.lineWidth=1;
+  for(let i=1;i<4;i++){x.beginPath();x.moveTo(0,(h/4)*i);x.lineTo(w,(h/4)*i);x.stroke();}
+  if(chartCandles.length){
+    const data=chartCandles.slice(-44);
+    const vals=data.flatMap(v=>[v.high,v.low,v.open,v.close]).filter(Number.isFinite);
+    if(!vals.length)return;
+    let min=Math.min(...vals),max=Math.max(...vals),span=max-min;
+    if(!span){const pad=Math.max(Math.abs(max)*0.0001,0.00001);min-=pad;max+=pad;span=max-min;}
+    const y=p=>h-8-((p-min)/span)*(h-16),slot=w/data.length,bodyW=Math.max(2,Math.min(9,slot*.58));
+    data.forEach((v,i)=>{
+      const cx=slot*(i+.5),up=v.close>=v.open,color=up?'#00df91':'#ff526b';
+      x.strokeStyle=color;x.fillStyle=color;x.lineWidth=1.2;
+      x.beginPath();x.moveTo(cx,y(v.high));x.lineTo(cx,y(v.low));x.stroke();
+      const top=y(Math.max(v.open,v.close)),bottom=y(Math.min(v.open,v.close));
+      x.fillRect(cx-bodyW/2,top,bodyW,Math.max(1,bottom-top));
+    });
+    return;
+  }
+  // Linha antiga fica restrita ao modo de demonstração; no Cloud sem candles reais,
+  // o painel permanece limpo em vez de fabricar movimento.
+  if(demoMode&&points.length){
+    const min=Math.min(...points),max=Math.max(...points),span=(max-min)||1;
+    const pts=points.map((p,i)=>({x:(i/(points.length-1))*w,y:h-18-((p-min)/span)*(h-36)}));
+    x.strokeStyle='#00e5ff';x.lineWidth=2;x.beginPath();pts.forEach((p,i)=>i?x.lineTo(p.x,p.y):x.moveTo(p.x,p.y));x.stroke();
+  }
 }
 function tickPrice(){if(!demoMode||!points.length)return;const a=currentAsset(),drift=lastDirection==='CALL'?.10:lastDirection==='PUT'?-.10:0,prev=points.at(-1),p=prev+(Math.random()-.5+drift)*a.vol;points.push(p);if(points.length>44)points.shift();a.price=p;$('priceText').textContent=fmtPrice(p,a.name);updatePriceChange();drawChart();}
 setInterval(tickPrice,1250);window.addEventListener('resize',drawChart);
@@ -1753,31 +1772,31 @@ function cloudScan(radar){
 }
 
 function cloudPaintChart(chart,op){
-  const chartTf=String(op?.timeframe||'').toUpperCase();
-  if(chartTf && chartTf!==selectedTimeframe)return;
+  const chartTf=String(op?.timeframe||selectedTimeframe||'M1').toUpperCase();
+  if(chartTf!==selectedTimeframe)return;
   const stage=op?.status==='MG2'?op?.g2:op?.status==='MG1'?op?.g1:op?.direct;
-  const asset=String(chart?.asset||stage?.asset||'').toUpperCase();
+  const fallback=op?.asset||stage?.asset||op?.best?.asset||op?.opportunities?.[0]?.asset;
+  const asset=String(chart?.asset||fallback||'').toUpperCase();
   const rows=Array.isArray(chart?.candles)?chart.candles:[];
-  if(!asset||!stage)return;
-
-  const tail=rows.slice(-44);
-  const chartKey=asset+'|'+tail.map(c=>[c?.time??c?.timestamp??'',c?.close??''].join(':')).join('|');
-  const changed=chartKey!==lastCloudChartRenderKey;
-  assetIndex=ensureAsset(asset,stage.price||rows.at(-1)?.close);
-  const a=currentAsset();
-  const last=rows.at(-1);
-  if(a&&last&&Number.isFinite(Number(last.close))){
-    a.price=Number(last.close);
-    setTextStable('priceText',fmtPrice(a.price,a.name));
+  if(!asset||!rows.length){
+    chartCandles=[];lastCloudChartRenderKey='';drawChart();return;
   }
-  if(!changed)return;
+  const tail=rows.slice(-44).map(v=>{
+    const open=Number(v.open),close=Number(v.close);
+    const high=Number(v.high??v.max??v.h),low=Number(v.low??v.min??v.l);
+    if(![open,close,high,low].every(Number.isFinite))return null;
+    return {open,close,high:Math.max(high,open,close),low:Math.min(low,open,close),time:v.time??v.from??v.timestamp??v.to??''};
+  }).filter(Boolean);
+  const chartKey=asset+'|'+chartTf+'|'+tail.map(v=>[v.time,v.open,v.high,v.low,v.close].join(':')).join('|');
+  assetIndex=ensureAsset(asset,stage?.price||rows.at(-1)?.close);
+  const a=currentAsset(),last=rows.at(-1);
+  if(a&&last&&Number.isFinite(Number(last.close))){
+    a.price=Number(last.close);setTextStable('priceText',fmtPrice(a.price,a.name));
+  }
+  if(chartKey===lastCloudChartRenderKey)return;
   lastCloudChartRenderKey=chartKey;
-  points=tail.map(c=>Number(c.close)).filter(Number.isFinite);
-  if(points.length===1)points.push(points[0]);
-  // Snapshot idêntico não redesenha o canvas: evita disputar o thread principal
-  // com a contagem regressiva a cada atualização do Cloud.
-  drawChart();
-  updatePriceChange();
+  chartCandles=tail;points=tail.map(v=>v.close);
+  updatePriceChange();drawChart();
 }
 
 function showCloudResultBanner(row,label){
@@ -2086,23 +2105,7 @@ function applyCloudLiveView(s,strictTf=false){
     ? ((s.charts&&Object.prototype.hasOwnProperty.call(s.charts,selectedTimeframe))?s.charts[selectedTimeframe]:null)
     : (cloudLiveByTf[selectedTimeframe]?.chart||null);
   if(op)cloudPaintChart(selectedChart,op);
-  else if(radar&&selectedChart&&Array.isArray(selectedChart.candles)&&selectedChart.candles.length){
-    const best=radar.best||radar.opportunities?.[0];
-    const asset=String(selectedChart.asset||best?.asset||'').toUpperCase();
-    if(asset){
-      assetIndex=ensureAsset(asset,best?.price||selectedChart.candles.at(-1)?.close);
-      const a=currentAsset(),last=selectedChart.candles.at(-1);
-      if(a&&last&&Number.isFinite(Number(last.close))){a.price=Number(last.close);setTextStable('priceText',fmtPrice(a.price,a.name));}
-      const tail=selectedChart.candles.slice(-44);
-      const chartKey=asset+'|'+tail.map(c=>[c?.time??c?.timestamp??'',c?.close??''].join(':')).join('|');
-      if(chartKey!==lastCloudChartRenderKey){
-        lastCloudChartRenderKey=chartKey;
-        points=tail.map(c=>Number(c.close)).filter(Number.isFinite);
-        if(points.length===1)points.push(points[0]);
-        drawChart();updatePriceChange();
-      }
-    }
-  }
+  else if(selectedChart)cloudPaintChart(selectedChart,radar||{timeframe:selectedTimeframe});
 }
 
 function paintEngineStatuses(status){
