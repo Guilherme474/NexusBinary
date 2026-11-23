@@ -4782,7 +4782,7 @@ function requestM5PendingHistory(row) {
   });
   return true;
 }
-function reconcileExpiredHistoryRows() {
+function reconcileExpiredHistoryRows(onlyM5Regular = false) {
   const t = now();
   if (t - lastHistoryReconcileAt < 1000) return false;
   lastHistoryReconcileAt = t;
@@ -4793,6 +4793,7 @@ function reconcileExpiredHistoryRows() {
   for (const row of history) {
     if (!row?.id || activeIds.has(String(row.id))) continue;
     if (String(row.result || 'PENDING').toUpperCase() !== 'PENDING') continue;
+    if (onlyM5Regular && (String(row.profileKey || '').toUpperCase() !== 'M5:REGULAR' || row.isOtc === true)) continue;
 
     const tf = String(row.timeframe || row.direct?.timeframe || 'M1').toUpperCase() === 'M5' ? 'M5' : 'M1';
     const duration = tf === 'M5' ? M5 : M1;
@@ -5404,6 +5405,8 @@ function handleHistory(root) {
     else resolveOperation();
     if (strategyTimeframe() === "M1") recoverStuckOperation();
   });
+  // M5 Mercado history responses also settle detached pending rows after lock release.
+  if (isM5History) reconcileExpiredHistoryRows(true);
 }
 
 function handleLiveCandle(msg) {
