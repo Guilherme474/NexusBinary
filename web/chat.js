@@ -87,6 +87,7 @@
   observer.observe(root,{attributes:true,attributeFilter:['class']});
   firebase.auth().onAuthStateChanged(user=>{if(user&&root.classList.contains('active'))start();else if(!user){active=false;if(unsubscribe)unsubscribe();unsubscribe=null;NexusChatService.stop();status.textContent='Entre na sua conta';}});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&root.classList.contains('active')&&!active)start();});
-  window.addEventListener('online',()=>{if(root.classList.contains('active')){active=false;start();}});\n  window.addEventListener('pageshow',()=>{if(root.classList.contains('active')){active=false;start();}});
+  window.addEventListener('online',()=>{if(root.classList.contains('active')){active=false;start();}});
+  window.addEventListener('pageshow',()=>{if(root.classList.contains('active')){active=false;start();}});
   window.addEventListener('pagehide',()=>{if(recorder){try{recorder.cancel();}catch(e){}}NexusChatService.stop();});
 })();
