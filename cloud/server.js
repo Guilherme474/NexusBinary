@@ -1912,17 +1912,21 @@ ensurePermanentEngineProfiles();
 // Recriação completa e isolada do M5 Mercado.
 // Apaga somente as linhas M5 REGULAR do dia local atual; mantém OTC, H1,
 // M1 e todos os demais dias. Também limpa estado/filas somente do perfil canônico.
-const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-full-reset-2026-11-23-v5.done");
+const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-full-reset-2026-11-23-v6.done");
 const isM5RegularHistoryRow = row => {
   if (!row || !row.id) return false;
-  const profile = String(normalizedProfileKeyFromRow(row) || row.profileKey || "").toUpperCase();
+  const rawProfile = String(row.profileKey || "").toUpperCase();
+  const profile = String(normalizedProfileKeyFromRow(row) || rawProfile).toUpperCase();
   const engine = String(row.engine || "").toUpperCase();
   const asset = String(row.asset || row.direct?.asset || "").toUpperCase();
   const tf = profile.startsWith("M5:") ? "M5" : String(row.timeframe || row.direct?.timeframe || "M1").toUpperCase();
-  const otc = row.isOtc === true || String(row.market || "").toUpperCase() === "OTC" || asset.endsWith("-OTC");
-  return tf === "M5" && !otc && engine !== "PRICE_ACTION" &&
-    !profile.includes("PRICE_ACTION") &&
-    (!profile || profile === "M5:REGULAR" || profile === "M5:BOTH");
+  const market = String(row.market || "").toUpperCase();
+  const otc = row.isOtc === true || market === "OTC" || asset.endsWith("-OTC");
+  const priceAction = engine === "PRICE_ACTION" || rawProfile.includes("PRICE_ACTION");
+  // Compatibilidade com registros antigos sem profileKey/market: M5 sem marca OTC
+  // é regular. Preservamos explicitamente OTC e Price Action/H1.
+  return tf === "M5" && !otc && !priceAction &&
+    (!profile || profile === "M5:REGULAR" || profile === "M5:BOTH" || rawProfile.startsWith("M5:REGULAR"));
 };
 try {
   if (fs.existsSync(M5_REGULAR_FULL_RESET_MARKER)) {
@@ -5856,22 +5860,10 @@ function normalizedProfileKeyFromRow(row) {
   return "";
 }
 
-function filterM5RegularHistoryAfterReset(rows, {date="",timeframe="",marketMode=""} = {}) {
+function filterM5RegularHistoryAfterReset(rows, {date=""} = {}) {
   const list = Array.isArray(rows) ? rows : [];
-  if (String(timeframe).toUpperCase() !== "M5" ||
-      String(marketMode).toUpperCase() !== "REGULAR" ||
-      !M5_REGULAR_ENGINE_RESET_DATE ||
-      String(date) !== M5_REGULAR_ENGINE_RESET_DATE) return list;
-  return list.filter(row => {
-    const profile = normalizedProfileKeyFromRow(row);
-    const rawProfile = String(row?.profileKey || "").toUpperCase();
-    const tf = profile.startsWith("M5:") || rawProfile.startsWith("M5:")
-      ? "M5" : String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
-    const asset = String(row?.asset || row?.direct?.asset || "").toUpperCase();
-    const otc = row?.isOtc === true || String(row?.market || "").toUpperCase() === "OTC" || asset.endsWith("-OTC");
-    const priceAction = String(row?.engine || "").toUpperCase() === "PRICE_ACTION" || rawProfile.includes("PRICE_ACTION");
-    return !(tf === "M5" && !otc && !priceAction);
-  });
+  if (!M5_REGULAR_ENGINE_RESET_DATE || String(date) !== M5_REGULAR_ENGINE_RESET_DATE) return list;
+  return list.filter(row => !isM5RegularHistoryRow(row));
 }
 
 function historyForProfile(rows,prefs) {
