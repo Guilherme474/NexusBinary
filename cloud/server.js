@@ -2898,7 +2898,9 @@ function startG1(scan, o, decisionMeta = {}) {
   const selectedDirection = String(operation.direct?.direction || operation.direction || "").toUpperCase();
   // O M5 Mercado tem ciclo nativo de 300s. Não usar strategyTimeframe(),
   // que pode refletir a preferência global M1 e encurtar o Gale para 60s.
-  const isM5Regular = activeEngineKey === "M5:REGULAR" &&
+  const isM5Regular = activeEngineKey === "M5" &&
+    String(operation.profileKey || "").toUpperCase() === "M5:REGULAR" &&
+    operation.isOtc !== true &&
     String(operation.direct?.timeframe || "").toUpperCase() === "M5";
   const g1Timeframe = isM5Regular ? "M5" : strategyTimeframe();
   const g1Duration = isM5Regular ? M5 : strategyDuration();
@@ -4787,7 +4789,7 @@ function requestM5PendingHistory(row) {
   for (const [stageName, stage] of [["DIRECT",row.direct],["G1",row.g1],["G2",row.g2]]) {
     if (!stage || String(stage.result || "PENDING").toUpperCase() !== "PENDING") continue;
     const entryAt = Number(stage.entryAt || 0);
-    const expiryAt = Number(stage.expiryAt || (entryAt + M5));
+    const expiryAt = entryAt + M5;
     if (!entryAt || !Number.isFinite(expiryAt) || expiryAt <= 0 || now() < expiryAt + RESULT_SETTLE_DELAY_MS) continue;
     send({
       name: "sendMessage",
@@ -4828,12 +4830,16 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     if (String(row.result || 'PENDING').toUpperCase() !== 'PENDING') continue;
     if (onlyM5Regular && (String(row.profileKey || '').toUpperCase() !== 'M5:REGULAR' || row.isOtc === true)) continue;
 
-    const tf = String(row.timeframe || row.direct?.timeframe || 'M1').toUpperCase() === 'M5' ? 'M5' : 'M1';
+    const isM5RegularRow = String(row.profileKey || '').toUpperCase() === 'M5:REGULAR' && row.isOtc !== true;
+    // O perfil M5 Mercado é a fonte de verdade para registros antigos:
+    // alguns foram gravados com timeframe M1 por causa da preferência global.
+    const tf = isM5RegularRow ? 'M5' :
+      (String(row.timeframe || row.direct?.timeframe || 'M1').toUpperCase() === 'M5' ? 'M5' : 'M1');
     const duration = tf === 'M5' ? M5 : M1;
     const store = tf === 'M5' ? candlesM5 : candles;
     const asset = row.asset || row.direct?.asset;
     const rows = store[asset] || [];
-    if (tf === 'M5' && String(row.profileKey || '').toUpperCase() === 'M5:REGULAR' && row.isOtc !== true) {
+    if (isM5RegularRow) {
       const requested = requestM5PendingHistory(row);
       const recovery = m5PendingHistoryRequests.get(String(row.id));
       if (recovery && recovery.attempts >= M5_HISTORY_RECOVERY_MAX_ATTEMPTS &&
@@ -4847,12 +4853,17 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     const settleStage = (stage) => {
       if (!stage || String(stage.result || 'PENDING').toUpperCase() !== 'PENDING') return false;
       const entryAt = Number(stage.entryAt || 0);
-      const expiryAt = Number(stage.expiryAt || (entryAt + duration));
+      const expiryAt = isM5RegularRow ? entryAt + M5 : Number(stage.expiryAt || (entryAt + duration));
       if (!entryAt || t < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
       const ref = rows.find(c => Number(c.from) === entryAt - duration);
       const out = rows.find(c => Number(c.from) === entryAt);
       if (!ref || !out) return false;
-      const confirmed = confirmedStagePrices({...stage,timeframe:tf,asset,expiryAt});
+      if (isM5RegularRow) {
+        stage.timeframe = 'M5';
+        stage.settlementDurationMs = M5;
+        stage.expiryAt = expiryAt;
+      }
+      const confirmed = confirmedStagePrices({...stage,timeframe:tf,settlementDurationMs:duration,asset,expiryAt});
       if (!confirmed) return false;
       const {entry,exit} = confirmed;
       stage.entryPrice = entry;
