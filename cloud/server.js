@@ -1912,7 +1912,7 @@ ensurePermanentEngineProfiles();
 // Recriação completa e isolada do M5 Mercado.
 // Apaga somente as linhas M5 REGULAR do dia local atual; mantém OTC, H1,
 // M1 e todos os demais dias. Também limpa estado/filas somente do perfil canônico.
-const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-full-reset-2026-11-23-v4.done");
+const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-full-reset-2026-11-23-v5.done");
 const isM5RegularHistoryRow = row => {
   if (!row || !row.id) return false;
   const profile = String(normalizedProfileKeyFromRow(row) || row.profileKey || "").toUpperCase();
@@ -2676,10 +2676,24 @@ function waitForResultData(stage) {
     recordOperation();
   }
 
-  // Candle ausente/atrasado nunca vira DRAW. Quando a operação já passou muito
-  // do prazo seguro, preservamos o registro como PENDING e liberamos somente o
-  // lock do motor. O reconciliador de histórico continua tentando confirmar o
-  // resultado quando os candles exatos chegarem.
+  // No M5 Mercado, nunca liberar o lock enquanto a etapa ainda não tiver
+  // candle confirmado. Liberar o motor aqui permitia abrir outra entrada M5
+  // enquanto a anterior continuava PENDING, criando várias linhas EM ANDAMENTO.
+  // Mantemos a mesma operação ativa e seguimos solicitando o histórico exato.
+  const isM5RegularActive =
+    activeEngineKey === "M5:REGULAR" &&
+    String(operation.profileKey || "").toUpperCase() === "M5:REGULAR" &&
+    operation.isOtc !== true &&
+    tf === "M5";
+  if (isM5RegularActive) {
+    operation.awaitingData = true;
+    operation.reason = "m5_regular_waiting_for_confirmed_result_no_overlap";
+    recordOperation();
+    return false;
+  }
+
+  // Candle ausente/atrasado nunca vira DRAW. Nos demais motores, preservamos
+  // o comportamento de liberação já existente.
   if (expiryAt > 0 && now() >= expiryAt + staleAfter) {
     const releasedId = operation.id;
     operation.awaitingData = true;
