@@ -1920,7 +1920,7 @@ ensurePermanentEngineProfiles();
 // Exclusão física pontual solicitada: M5 Mercado de 23/11/2026, 00:00–03:40
 // (horário de São Paulo). Preserva M5 OTC, M1, H1/Price Action e M5 Mercado
 // fora dessa janela. A marca persistente torna a migração idempotente.
-const M5_REGULAR_WINDOW_PURGE_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-purge-2026-11-23-0000-0340-v3.done");
+const M5_REGULAR_WINDOW_PURGE_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-purge-2026-11-23-0000-0340-v4.done");
 function m5RegularPurgeEpoch(row) {
   const candidates = [
     row?.entryAt, row?.direct?.entryAt, row?.createdAt, row?.finalizedAt,
