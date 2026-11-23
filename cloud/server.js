@@ -2918,8 +2918,14 @@ function trendCandidate(o) {
 }
 
 function directSpacingAllows(entryAt) {
-  const latest = history.filter(r => r?.profileKey === activeEngineKey)
-    .reduce((at,r)=>Math.max(at,Number(r.direct?.entryAt || r.entryAt)||0),Number(lastTimedEntryAt)||0);
+  // Linhas anteriores ao reset M5 Mercado não podem bloquear novos sinais.
+  const latest = history.filter(r =>
+    r?.profileKey === activeEngineKey &&
+    !(activeEngineKey === "M5:REGULAR" && M5_REGULAR_ENGINE_RESET_AT > 0 &&
+      Number(r.createdAt || r.direct?.generatedAt || r.direct?.entryAt || r.entryAt || 0) <= M5_REGULAR_ENGINE_RESET_AT)
+  ).reduce((at,r)=>Math.max(at,Number(r.direct?.entryAt || r.entryAt)||0),Number(lastTimedEntryAt)||0);
+  if (activeEngineKey === "M5:REGULAR" && M5_REGULAR_ENGINE_RESET_AT > 0 &&
+      Number(lastTimedEntryAt) <= M5_REGULAR_ENGINE_RESET_AT) lastTimedEntryAt = 0;
   if (currentEnginePrefs().marketMode === "PRICE_ACTION") {
     return Number.isFinite(Number(entryAt)) && (!latest || Number(entryAt) > latest);
   }
