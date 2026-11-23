@@ -4762,6 +4762,26 @@ function scanEngineTick() {
 // recebidos pelo Cloud. Isso evita que uma linha antiga permaneça "EM ANDAMENTO"
 // quando o motor já seguiu para outras operações.
 let lastHistoryReconcileAt = 0;
+const m5PendingHistoryRequests = new Map();
+const m5PendingHistoryFirstSeen = new Map();
+function requestM5PendingHistory(row) {
+  if (!row || String(row.profileKey || "").toUpperCase() !== "M5:REGULAR") return false;
+  const asset = String(row.asset || row.direct?.asset || "");
+  const activeId = Number(ASSET_TO_ID.get(asset) ?? market[asset]?.activeId);
+  const stage = row.g2 || row.g1 || row.direct;
+  const expiryAt = Number(stage?.expiryAt || (Number(stage?.entryAt) + M5));
+  if (!asset || !Number.isFinite(activeId) || !Number.isFinite(expiryAt) || expiryAt <= 0) return false;
+  const key = String(row.id);
+  const last = Number(m5PendingHistoryRequests.get(key) || 0);
+  if (now() - last < 15000 || !ws || ws.readyState !== WebSocket.OPEN) return false;
+  m5PendingHistoryRequests.set(key, now());
+  send({
+    name: "sendMessage",
+    msg: {name:"get-candles",version:"2.0",body:{active_id:activeId,size:300,to:Math.floor(expiryAt/1000),count:5}},
+    request_id: `hist5-${activeId}-pending-reconcile-${key}`
+  });
+  return true;
+}
 function reconcileExpiredHistoryRows() {
   const t = now();
   if (t - lastHistoryReconcileAt < 1000) return false;
@@ -4779,6 +4799,14 @@ function reconcileExpiredHistoryRows() {
     const store = tf === 'M5' ? candlesM5 : candles;
     const asset = row.asset || row.direct?.asset;
     const rows = store[asset] || [];
+    if (tf === 'M5' && String(row.profileKey || '').toUpperCase() === 'M5:REGULAR' && row.isOtc !== true) {
+      const day = historyRowDateKey(row);
+      if (day === '2026-11-22' || day === '2026-11-23') {
+        if (!ws || ws.readyState !== WebSocket.OPEN) continue;
+        if (!m5PendingHistoryFirstSeen.has(String(row.id))) m5PendingHistoryFirstSeen.set(String(row.id), t);
+        requestM5PendingHistory(row);
+      }
+    }
     if (!asset || !rows.length) continue;
 
     const settleStage = (stage) => {
@@ -4843,6 +4871,31 @@ function reconcileExpiredHistoryRows() {
       archiveHistoryRecord(row);
       changed = true;
     }
+  }
+
+  // One-time cleanup requested for stale M5 Mercado rows from 22–23 Nov 2026.
+  // Give the broker history endpoint time to return the exact closed M5 candles first.
+  const removeIds = new Set();
+  for (const row of history) {
+    if (!row?.id || String(row.result || 'PENDING').toUpperCase() !== 'PENDING') continue;
+    if (String(row.profileKey || '').toUpperCase() !== 'M5:REGULAR' || row.isOtc === true) continue;
+    const day = historyRowDateKey(row);
+    if (day !== '2026-11-22' && day !== '2026-11-23') continue;
+    const firstSeen = Number(m5PendingHistoryFirstSeen.get(String(row.id)) || 0);
+    if (firstSeen && t - firstSeen >= 60000) removeIds.add(String(row.id));
+  }
+  if (removeIds.size) {
+    history = history.filter(row => !removeIds.has(String(row?.id)));
+    for (const day of ['2026-11-22','2026-11-23']) {
+      const archived = readDailyHistory(day);
+      const kept = archived.filter(row => !removeIds.has(String(row?.id)));
+      if (kept.length !== archived.length) writeDailyHistory(day, kept);
+    }
+    for (const id of removeIds) {
+      m5PendingHistoryFirstSeen.delete(id);
+      m5PendingHistoryRequests.delete(id);
+    }
+    changed = true;
   }
 
   if (changed) saveState();
