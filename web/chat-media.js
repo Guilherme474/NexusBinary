@@ -15,7 +15,7 @@
     const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
     const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close&&bitmap.close();
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',0.82));if(!blob)return file;
-    const name=file.name.replace(/\\.[^.]+$/,'')+'.webp';return new File([blob],name,{type:'image/webp',lastModified:Date.now()});
+    const name=file.name.replace(/\.[^.]+$/,'')+'.webp';return new File([blob],name,{type:'image/webp',lastModified:Date.now()});
   }
   async function upload(file,onProgress){
     if(!firebase.storage)throw new Error('Firebase Storage não está disponível.');
