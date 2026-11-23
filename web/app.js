@@ -1049,11 +1049,51 @@ function isM5MarketHistoryRowInRemovalWindow(row){
   const end=Date.parse('2026-11-23T03:40:00-03:00');
   return Boolean(at&&at>=start&&at<=end);
 }
+const M5_REGULAR_PENDING_GRACE_MS = 10 * 60 * 1000;
+
+// Mantém a regra do Cloud também na camada Web para limpar PENDING antigo
+// que ainda esteja no localStorage/cache do aparelho. Não altera registros.
+function isStaleM5RegularPendingHistoryRow(row, at = serverNow()){
+  if(!row || typeof row !== 'object')return false;
+  const tf=String(row.timeframe||row.direct?.timeframe||row.interval||'').toUpperCase();
+  const profile=String(row.profileKey||row.profile||'').toUpperCase();
+  const engine=String(row.engine||row.engineKey||'').toUpperCase();
+  const asset=String(row.asset||row.symbol||row.pair||row.direct?.asset||'').toUpperCase();
+  const market=String(row.market||row.marketMode||row.direct?.market||row.direct?.marketMode||'').toUpperCase();
+  const isOtc=row.isOtc===true||market.includes('OTC')||asset.endsWith('-OTC')||
+    /(?:^|:)OTC(?:$|:)/.test(profile)||engine.includes('OTC');
+  const isPriceAction=market.includes('PRICE_ACTION')||profile.includes('PRICE_ACTION')||engine.includes('PRICE_ACTION');
+  const isM5=tf==='M5'||/^M5:/.test(profile)||/(^|[^A-Z0-9])M5([^A-Z0-9]|$)/.test(engine);
+  if(!isM5||isOtc||isPriceAction)return false;
+  const result=String(row.canonicalResult||row.finalResult||row.result||'PENDING').toUpperCase();
+  if(result!=='PENDING')return false;
+  if(String(row.status||'').toUpperCase()==='FINALIZED'||row.cloudRecordMissing===true||
+     String(row.reason||'')==='stale_operation_released_pending_reconciliation')return true;
+  const stages=[row.direct,row.g1,row.g2].filter(stage=>stage&&typeof stage==='object');
+  let latestExpiry=0;
+  for(const stage of stages){
+    const entryAt=Number(stage.entryAt||0);
+    const expiryAt=Number(stage.expiryAt||0)||(entryAt>0?entryAt+300000:0);
+    latestExpiry=Math.max(latestExpiry,expiryAt);
+  }
+  if(!latestExpiry){
+    const rawAt=row.entryAt||row.createdAt||row.timestamp||0;
+    const numericAt=Number(rawAt);
+    const entryAt=Number.isFinite(numericAt)&&numericAt>0
+      ?(numericAt<10000000000?numericAt*1000:numericAt)
+      :Date.parse(rawAt)||0;
+    latestExpiry=entryAt>0?entryAt+300000:0;
+  }
+  if(!latestExpiry)return true;
+  return Number(at)>=latestExpiry+M5_REGULAR_PENDING_GRACE_MS;
+}
+
 function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
     .filter(x=>!isExcludedM5MissingCloudVisual(x))
     .filter(x=>!isM5MarketHistoryRowInRemovalWindow(x))
+    .filter(x=>!isStaleM5RegularPendingHistoryRow(x))
     .filter(historyMatchesStrategy)
     .filter(historyMatchesEngineProfile)
     .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
