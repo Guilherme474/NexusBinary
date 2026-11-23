@@ -2135,6 +2135,39 @@ try {
   console.error("NEXUS_M5_REGULAR_WINDOW_PURGE_FAILED", e.message);
 }
 
+// Diagnóstico de origem: registrar o que realmente está persistido nos
+// arquivos diários, na memória e nos perfis M5 após loadState/migrações.
+try {
+  const diagnosticRows = [
+    ...readDailyHistory("2026-11-23").map(row => ({...row,__store:"daily"})),
+    ...history.filter(row => historyRowDateKey(row)==="2026-11-23").map(row => ({...row,__store:"memory"}))
+  ];
+  const m5Pending = diagnosticRows.filter(row => {
+    const tf = String(row.timeframe || row.direct?.timeframe || row.profileKey || row.profile || row.engine || row.engineKey || "").toUpperCase();
+    const result = String(row.result || row.finalResult || row.canonicalResult || "PENDING").toUpperCase();
+    return (tf==="M5" || tf.startsWith("M5:") || tf.includes("M5")) &&
+      ["PENDING","IN_PROGRESS","IN PROGRESS","EM_ANDAMENTO","EM ANDAMENTO",""].includes(result);
+  }).map(row => ({
+    store:row.__store,id:String(row.id||""),asset:String(row.asset||row.direct?.asset||""),
+    direction:String(row.direction||row.direct?.direction||""),timeframe:String(row.timeframe||row.direct?.timeframe||""),
+    profileKey:String(row.profileKey||row.profile||""),market:String(row.market||row.marketMode||row.direct?.market||""),
+    entryAt:row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||row.time||null,
+    result:String(row.result||row.finalResult||"PENDING"),status:String(row.status||row.phase||"")
+  })).slice(0,100);
+  const activeM5Engines = Object.entries(engines).filter(([key])=>String(key).startsWith("M5")).map(([key,state])=>({
+    key,operation:state?.operation?{id:String(state.operation.id||""),asset:String(state.operation.asset||state.operation.direct?.asset||""),
+      entryAt:state.operation.entryAt||state.operation.direct?.entryAt||state.operation.createdAt||null,
+      status:String(state.operation.status||state.operation.result||"")} : null,
+    queuedDirect:state?.queuedDirect?{id:String(state.queuedDirect.id||""),asset:String(state.queuedDirect.asset||state.queuedDirect.direct?.asset||""),
+      entryAt:state.queuedDirect.entryAt||state.queuedDirect.direct?.entryAt||state.queuedDirect.createdAt||null,
+      status:String(state.queuedDirect.status||state.queuedDirect.result||"")} : null
+  }));
+  console.log("NEXUS_M5_STATE_DIAGNOSTIC",JSON.stringify({date:"2026-11-23",dailyRows:readDailyHistory("2026-11-23").length,
+    memoryRows:history.filter(row=>historyRowDateKey(row)==="2026-11-23").length,m5Pending,activeM5Engines,at:now()}));
+} catch (e) {
+  console.error("NEXUS_M5_STATE_DIAGNOSTIC_FAILED",e.message);
+}
+
 // Reset isolado do H1 Reteste (motor PRICE_ACTION / perfil M1:PRICE_ACTION).
 // Limpa o histórico em memória e em todos os arquivos diários, além do estado
 // pendente/scan/filas do próprio motor. Nenhum outro perfil é alterado.
