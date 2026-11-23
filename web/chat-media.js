@@ -7,8 +7,20 @@
     if(file.type.startsWith('audio/'))return 'audio';
     throw new Error('Formato de mídia não suportado.');
   }
+  async function compressImage(file){
+    if(!file.type.startsWith('image/')||file.type==='image/gif'||file.size<1500000||!window.createImageBitmap)return file;
+    let bitmap;try{bitmap=await createImageBitmap(file);}catch(e){return file;}
+    const scale=Math.min(1,1920/Math.max(bitmap.width,bitmap.height));
+    if(scale===1&&file.size<2500000){bitmap.close&&bitmap.close();return file;}
+    const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close&&bitmap.close();
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',0.82));if(!blob)return file;
+    const name=file.name.replace(/\\.[^.]+$/,'')+'.webp';return new File([blob],name,{type:'image/webp',lastModified:Date.now()});
+  }
   async function upload(file,onProgress){
     if(!firebase.storage)throw new Error('Firebase Storage não está disponível.');
+    if(file.size>10*1024*1024&&file.type.startsWith('image/'))throw new Error('A imagem original ultrapassa 10 MB.');
+    file=await compressImage(file);
     const type=kind(file),limit=LIMITS[type];
     if(file.size>limit)throw new Error('Arquivo acima do limite permitido para '+type+'.');
     const allowed={image:['image/jpeg','image/png','image/webp','image/gif'],video:['video/mp4','video/webm','video/quicktime'],audio:['audio/webm','audio/mp4','audio/mpeg','audio/ogg','audio/wav']};
