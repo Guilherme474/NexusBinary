@@ -1912,21 +1912,22 @@ ensurePermanentEngineProfiles();
 // Recriação completa e isolada do M5 Mercado.
 // Apaga somente as linhas M5 REGULAR do dia local atual; mantém OTC, H1,
 // M1 e todos os demais dias. Também limpa estado/filas somente do perfil canônico.
-const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-full-reset-2026-11-23-v6.done");
+const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-full-reset-2026-11-23-v7.done");
 const isM5RegularHistoryRow = row => {
-  if (!row || !row.id) return false;
+  if (!row || typeof row !== "object") return false;
   const rawProfile = String(row.profileKey || "").toUpperCase();
   const profile = String(normalizedProfileKeyFromRow(row) || rawProfile).toUpperCase();
-  const engine = String(row.engine || "").toUpperCase();
-  const asset = String(row.asset || row.direct?.asset || "").toUpperCase();
-  const tf = profile.startsWith("M5:") ? "M5" : String(row.timeframe || row.direct?.timeframe || "M1").toUpperCase();
-  const market = String(row.market || "").toUpperCase();
+  const engine = String(row.engine || row.engineKey || "").toUpperCase();
+  const asset = String(row.asset || row.direct?.asset || row.g1?.asset || "").toUpperCase();
+  const market = String(row.market || row.marketMode || row.direct?.market || "").toUpperCase();
   const otc = row.isOtc === true || market === "OTC" || asset.endsWith("-OTC");
-  const priceAction = engine === "PRICE_ACTION" || rawProfile.includes("PRICE_ACTION");
-  // Compatibilidade com registros antigos sem profileKey/market: M5 sem marca OTC
-  // é regular. Preservamos explicitamente OTC e Price Action/H1.
-  return tf === "M5" && !otc && !priceAction &&
-    (!profile || profile === "M5:REGULAR" || profile === "M5:BOTH" || rawProfile.startsWith("M5:REGULAR"));
+  const priceAction = engine.includes("PRICE_ACTION") || rawProfile.includes("PRICE_ACTION") || market === "PRICE_ACTION";
+  const tf = profile.startsWith("M5:") ? "M5" : String(row.timeframe || row.direct?.timeframe || row.g1?.timeframe || "").toUpperCase();
+  // No histórico legado, M5 REGULAR pode não ter id nem marketMode.
+  // Identificamos pelo perfil explícito ou por M5 sem qualquer marca OTC/PA.
+  const explicitRegular = profile === "M5:REGULAR" || rawProfile.startsWith("M5:REGULAR");
+  const legacyRegular = tf === "M5" && !profile && !otc && !priceAction;
+  return !otc && !priceAction && (explicitRegular || legacyRegular);
 };
 try {
   if (fs.existsSync(M5_REGULAR_FULL_RESET_MARKER)) {
@@ -6493,10 +6494,10 @@ app.get("/api/snapshot", (req, res) => {
     cooldownUntil: 0,
     todayKey: saoPauloDateKey(),
     historyDays: listHistoryDays(),
-    history: rowsForDate(saoPauloDateKey()).slice(0, SNAPSHOT_HISTORY_LIMIT),
-    historyMeta: { retainedToday: rowsForDate(saoPauloDateKey()).length, rollingRetention: history.length, retentionLimit: HISTORY_RETENTION, snapshotLimit: SNAPSHOT_HISTORY_LIMIT },
-    stats: buildStats(rowsForDate(saoPauloDateKey())),
-    statsByStrategy: buildStatsMatrix(rowsForDate(saoPauloDateKey())),
+    history: filterM5RegularHistoryAfterReset(rowsForDate(saoPauloDateKey()),{date:saoPauloDateKey()}).slice(0, SNAPSHOT_HISTORY_LIMIT),
+    historyMeta: { retainedToday: filterM5RegularHistoryAfterReset(rowsForDate(saoPauloDateKey()),{date:saoPauloDateKey()}).length, rollingRetention: history.length, retentionLimit: HISTORY_RETENTION, snapshotLimit: SNAPSHOT_HISTORY_LIMIT },
+    stats: buildStats(filterM5RegularHistoryAfterReset(rowsForDate(saoPauloDateKey()),{date:saoPauloDateKey()})),
+    statsByStrategy: buildStatsMatrix(filterM5RegularHistoryAfterReset(rowsForDate(saoPauloDateKey()),{date:saoPauloDateKey()})),
     market,
     radar: engineData(config.timeframe).latestScan,
     radars: { M1: engineData("M1").latestScan, M5: engineData("M5").latestScan },
