@@ -1247,7 +1247,7 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   const mode = String(input.marketMode || "").toUpperCase();
   if (["M1","M5"].includes(tf)) out.timeframe = tf;
   if (["NONE","G1","G2"].includes(rec)) out.recovery = rec;
-  if (["REGULAR","OTC","PRICE_ACTION"].includes(mode)) out.marketMode = mode;
+  if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;
   else if (mode === "BOTH") out.marketMode = "REGULAR";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
   if(out.marketMode==="PRICE_ACTION")out.timeframe="M5";
@@ -1533,7 +1533,7 @@ let config = {
 
 function normalizeMarketMode(value, otcFallback = false) {
   const raw = String(value || "").toUpperCase();
-  if (["REGULAR", "OTC", "PRICE_ACTION"].includes(raw)) return raw;
+  if (["REGULAR", "OTC"].includes(raw)) return raw;
   if (raw === "BOTH") return "REGULAR";
   return "REGULAR";
 }
@@ -1644,7 +1644,7 @@ function currentEnginePrefs() {
     timeframe:strategyTimeframe(),marketMode:"REGULAR",recovery:operation?.recoveryMode || "NONE"
   };
 }
-const PERMANENT_ENGINE_MODES = ["REGULAR","OTC","PRICE_ACTION"];
+const PERMANENT_ENGINE_MODES = ["REGULAR","OTC"];
 const PERMANENT_ENGINE_TIMEFRAMES = ["M1","M5"];
 
 function ensurePermanentEngineProfiles() {
