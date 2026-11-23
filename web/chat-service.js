@@ -23,7 +23,7 @@
     auth=firebase.auth();db=firebase.firestore();
     return new Promise((resolve,reject)=>{
       const off=auth.onAuthStateChanged(async user=>{
-        if(!user){stop();resolve(false);return;}
+        if(!user){off();stop();resolve(false);return;}
         try{await ensureUser(user);off();resolve(true);}catch(e){off();reject(e);}
       });
     });
