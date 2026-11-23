@@ -475,7 +475,7 @@ html[data-theme="light"] #settings .segmented button.selected {color:#086da9 !im
 
 
 /* NEXUS LIVE CHAT — isolated interface */
-.binary-nav-set{grid-template-columns:repeat(5,minmax(0,1fr))}
+.binary-nav-set,.bot-nav-set{display:contents}.bot-nav-set[hidden]{display:none}.bottom-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.bottom-nav:has(#botNavSet:not([hidden])){grid-template-columns:repeat(4,minmax(0,1fr))}
 .chat-view.active{display:flex;flex-direction:column;min-height:calc(100dvh - 178px);height:calc(100dvh - 178px);max-height:900px;overflow:hidden;margin:0 -2px}
 .chat-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 3px 14px}
 .chat-kicker{font-size:8px;font-weight:900;letter-spacing:1.8px;color:var(--green)}
