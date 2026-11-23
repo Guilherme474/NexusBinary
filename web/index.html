@@ -512,10 +512,11 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </section>
 <section class="view chat-view" id="chatView" aria-label="Chat Geral Nexus">
   <div class="chat-heading">
-    <div><span class="chat-kicker">COMUNIDADE NEXUS</span><h2>Chat Geral</h2><p id="chatConnection">Aguardando conexão segura…</p></div>
+    <div><span class="chat-kicker">COMUNIDADE NEXUS</span><h2>Chat Geral</h2><p id="chatConnection">Aguardando conexão segura…</p><span class="chat-typing" id="chatTyping"></span></div>
     <div class="chat-online-pill"><i></i><b id="chatMemberCount">0 online</b></div>
   </div>
   <div class="chat-pinned-strip" id="chatPinnedStrip" hidden>⌖ Mensagem fixada pela administração</div>
+  <button class="chat-load-older" id="chatLoadOlder" type="button" hidden>Carregar mensagens anteriores</button>
   <div class="chat-messages" id="chatMessages" aria-live="polite"><div class="chat-empty"><b>Carregando o Chat Geral…</b><span>Conectando ao NEXUS Cloud.</span></div></div>
   <div class="chat-composer-wrap">
     <div class="chat-reply-bar" id="chatReplyBar" hidden><span id="chatReplyText"></span><button id="chatCancelReply" type="button" aria-label="Cancelar resposta">×</button></div>
