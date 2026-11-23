@@ -97,7 +97,7 @@
   }
   function isAdmin(){
     requireReady();
-    return db.collection('admin').doc(uid).get().then(s=>!!(s.exists&&s.data().role==='admin'&&s.data().active===true));
+    return db.collection('admins').doc(uid).get().then(s=>!!(s.exists&&s.data().role==='admin'&&s.data().active===true));
   }
   window.addEventListener('online',flushQueue);
   window.NexusChatService={init,stop,subscribeMessages,subscribePresence,loadOlder,setTyping,send,react,pin,remove,ban,checkBanned,isAdmin,flushQueue,get uid(){return uid;}};
