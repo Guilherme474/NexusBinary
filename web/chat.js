@@ -83,7 +83,7 @@
       if(b.dataset.ban&&confirm('Banir este membro do Chat Geral?')){await NexusChatService.ban(b.dataset.ban,true);toast('Acesso ao chat suspenso para este membro.');}
     }catch(err){toast(err.message||'Ação não concluída.');}
   });
-  const observer=new MutationObserver(()=>{if(root.classList.contains('active')&&!active)start();});
+  const observer=new MutationObserver(()=>{if(root.classList.contains('active')&&!active)start();else if(!root.classList.contains('active')&&active){active=false;if(unsubscribe)unsubscribe();unsubscribe=null;NexusChatService.stop();status.textContent='Chat pausado';}});
   observer.observe(root,{attributes:true,attributeFilter:['class']});
   firebase.auth().onAuthStateChanged(user=>{if(user&&root.classList.contains('active'))start();else if(!user){active=false;if(unsubscribe)unsubscribe();unsubscribe=null;NexusChatService.stop();status.textContent='Entre na sua conta';}});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&root.classList.contains('active')&&!active)start();});
