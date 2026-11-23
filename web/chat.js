@@ -22,7 +22,7 @@
       const replyHtml=m.replyTo?'<div class="chat-reply-preview">Respondendo a '+esc(m.replyTo.senderName||'membro')+': '+esc(m.replyTo.text||'mídia')+'</div>':'';
       const reacts=['👍','❤️','🔥','😂','👏'].map(e=>{const n=(m.reactions&&m.reactions[e]||[]).length;return n?'<button class="chat-reaction" data-react="'+e+'" data-id="'+m.id+'">'+e+' '+n+'</button>':''}).join('');
       const adminBadge=m.senderIsAdmin?'<span class="chat-admin-badge">ADMIN</span>':'';
-      const actions='<div class="chat-message-actions"><button data-reply="'+m.id+'" title="Responder">↩</button><button data-react="❤️" data-id="'+m.id+'" title="Curtir">♡</button>'+(admin?'<button data-pin="'+m.id+'" data-pinned="'+(m.pinned?'1':'0')+'">'+(m.pinned?'Desafixar':'Fixar')+'</button><button data-delete="'+m.id+'">Excluir</button>':'')+'</div>';
+      const actions='<div class="chat-message-actions"><button data-reply="'+m.id+'" title="Responder">↩</button><button data-react="❤️" data-id="'+m.id+'" title="Curtir">♡</button>'+(admin&& !mine?'<button data-ban="'+m.senderId+'">Silenciar/banir</button><button data-pin="'+m.id+'" data-pinned="'+(m.pinned?'1':'0')+'">'+(m.pinned?'Desafixar':'Fixar')+'</button><button data-delete="'+m.id+'">Excluir</button>':'')+'</div>';
       return '<article class="chat-message '+(mine?'mine':'')+(m.pinned?' pinned':'')+'" data-message="'+m.id+'"><div class="chat-avatar">'+(m.senderPhoto?'<img src="'+esc(m.senderPhoto)+'" alt="">':esc((m.senderName||'N').trim().charAt(0).toUpperCase()))+'</div><div class="chat-bubble"><div class="chat-author">'+esc(m.senderName||'Membro Nexus')+adminBadge+(m.pinned?'<span class="chat-pin-label">FIXADA</span>':'')+'</div>'+replyHtml+(m.text?'<div class="chat-text">'+esc(m.text).replace(/\n/g,'<br>')+'</div>':'')+mediaHtml+'<div class="chat-meta">'+time(m.createdAt)+'</div>'+actions+'<div class="chat-reactions">'+reacts+'</div></div></article>';
     }).join('');
     if(nearBottom)scrollBottom();
@@ -78,7 +78,7 @@
       if(b.dataset.reply)setReply(b.dataset.reply);
       if(b.dataset.react)await NexusChatService.react(b.dataset.id,b.dataset.react);
       if(b.dataset.pin)await NexusChatService.pin(b.dataset.pin,b.dataset.pinned!=='1');
-      if(b.dataset.delete&&confirm('Excluir esta mensagem?'))await NexusChatService.remove(b.dataset.delete);
+      if(b.dataset.delete&&confirm('Excluir esta mensagem?'))await NexusChatService.remove(b.dataset.delete);\n      if(b.dataset.ban&&confirm('Banir este membro do Chat Geral?')){await NexusChatService.ban(b.dataset.ban,true);toast('Acesso ao chat suspenso para este membro.');}
     }catch(err){toast(err.message||'Ação não concluída.');}
   });
   const observer=new MutationObserver(()=>{if(root.classList.contains('active')&&!active)start();});
