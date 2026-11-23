@@ -12,7 +12,7 @@
   "lang":"pt-BR",
   "icons":[
     {
-      "src":"/icon.svg",
+      "src":"/icon.svg?v=20261123.brand",
       "sizes":"any",
       "type":"image/svg+xml",
       "purpose":"any maskable"
