@@ -8,6 +8,8 @@ const ctx={assert,console,Date,document:{hidden:false},serverNow:()=>2000000,
  cloudHistoryPageLoading:false,historySelectedDate:'today',cloudTodayKey:'today',calls:0,requestMoreHistory:()=>ctx.calls++};
 vm.createContext(ctx);
 vm.runInContext(segment('function pendingHistoryLabel','function recoveryLabel')+segment('function preferHistoryRow','function resetHistoryPaging'),ctx);
+vm.runInContext(segment('const M5_REGULAR_PENDING_GRACE_MS','function renderHistory'),ctx);
+
 vm.runInContext(`{
  const pending={id:'lost',result:'PENDING',timeframe:'M1',market:'REGULAR',date:'today',entryAt:100000,direct:{entryAt:100000,expiryAt:160000,result:'PENDING'}};
  const win={...pending,result:'WIN_DIRECT',direct:{...pending.direct,result:'WIN',resultTimestamp:160000},updatedAt:200000};
@@ -28,4 +30,23 @@ vm.runInContext(`{
  assert(!rows[0].cloudRecordMissing,'empty partial response cannot mark missing');
  refreshPendingHistory();refreshPendingHistory();assert.equal(calls,1,'bounded periodic refresh');
 }` ,ctx);
+
+vm.runInContext(`{
+ const at=2000000;
+ const stale={id:'stale-m5-market',result:'PENDING',timeframe:'M5',market:'REGULAR',profileKey:'M5:REGULAR',asset:'EUR/USD',direct:{entryAt:500000,expiryAt:800000}};
+ const missing={...stale,id:'missing-cloud',cloudRecordMissing:true,direct:{entryAt:1900000,expiryAt:1950000}};
+ const recent={...stale,id:'recent-m5-market',direct:{entryAt:1500000,expiryAt:1700000}};
+ const otc={...stale,id:'m5-otc',market:'OTC',profileKey:'M5:OTC',isOtc:true};
+ const m1={...stale,id:'m1-market',timeframe:'M1',profileKey:'M1:REGULAR'};
+ const win={...stale,id:'valid-win',result:'WIN_DIRECT'};
+ assert.equal(isStaleM5RegularHistoryRow(stale,at),true,'old M5 Mercado pending is stale');
+ assert.equal(isStaleM5RegularHistoryRow(missing,at),true,'missing-cloud M5 Mercado is hidden immediately');
+ assert.equal(isStaleM5RegularHistoryRow(recent,at),false,'recent pending stays during grace window');
+ assert.equal(isStaleM5RegularHistoryRow(otc,at),false,'M5 OTC is preserved');
+ assert.equal(isStaleM5RegularHistoryRow(m1,at),false,'M1 is preserved');
+ assert.equal(isStaleM5RegularHistoryRow(win,at),false,'finalized result is preserved');
+ const filtered=filterStaleM5RegularHistory([stale,missing,recent,otc,m1,win],at);
+ assert.deepEqual(filtered.map(x=>x.id),['recent-m5-market','m5-otc','m1-market','valid-win']);
+}`,ctx);
+console.log('PASS: stale M5 Mercado rows hidden; fresh PENDING, M5 OTC, M1 and finalized results preserved');
 console.log('PASS: confirmed results win merges; delayed/missing labels; active/timeframe/market preservation; pagination safety; bounded refresh');
