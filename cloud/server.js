@@ -1664,9 +1664,10 @@ function requestedEngineKeys() {
   return ensurePermanentEngineProfiles();
 }
 function runnableEngineKeys() {
-  const keys = requestedEngineKeys();
-  for (const [key,e] of Object.entries(engines)) if(e.operation || e.queuedDirect) keys.add(key);
-  return [...keys];
+  // Executar somente perfis canônicos. Chaves legadas/sufixadas por Gale
+  // eram migradas para timeframe+mercado, mas continuavam sendo reativadas
+  // aqui e podiam rodar um segundo M5 em paralelo ao M5:REGULAR.
+  return [...requestedEngineKeys()].filter(key => Boolean(engines[key]));
 }
 function engineAcceptsNewSignals() {
   return requestedEngineKeys().has(activeEngineKey);
@@ -1868,6 +1869,7 @@ function saveState() {
   }
 }
 
+let M5_REGULAR_ENGINE_RESET_AT = 0;
 loadState();
 const AUTONOMOUS_HISTORY_RESET_MARKER = path.join(DATA_DIR,"nexus-history-reset-2026-11-21-visibility-v2.done");
 try {
@@ -1906,17 +1908,42 @@ config.mg1 = true;
 config.timeframe = "M1";
 ensurePermanentEngineProfiles();
 
-// Reset único e isolado do estado operacional M5 Mercado.
-// O histórico em memória/arquivos diários NÃO é apagado: operações pendentes
-// ficam disponíveis ao reconciliador histórico após liberar o lock do motor.
-const M5_REGULAR_ENGINE_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-engine-reset-2026-11-23-v1.done");
+// Recriação completa e isolada do M5 Mercado.
+// Apaga somente as linhas M5 REGULAR do dia local atual; mantém OTC, H1,
+// M1 e todos os demais dias. Também limpa estado/filas somente do perfil canônico.
+const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-full-reset-2026-11-23-v2.done");
+const isM5RegularHistoryRow = row => {
+  if (!row || !row.id) return false;
+  const profile = String(row.profileKey || normalizedProfileKeyFromRow(row) || "").toUpperCase();
+  const engine = String(row.engine || "").toUpperCase();
+  const asset = String(row.asset || row.direct?.asset || "").toUpperCase();
+  const tf = profile.startsWith("M5:") ? "M5" : String(row.timeframe || row.direct?.timeframe || "M1").toUpperCase();
+  const otc = row.isOtc === true || String(row.market || "").toUpperCase() === "OTC" || asset.endsWith("-OTC");
+  return tf === "M5" && !otc && engine !== "PRICE_ACTION" &&
+    !profile.includes("PRICE_ACTION") &&
+    (!profile || profile === "M5:REGULAR" || profile === "M5:BOTH");
+};
 try {
-  if (fs.existsSync(M5_REGULAR_ENGINE_RESET_MARKER)) {
-    try {
-      const marker = JSON.parse(fs.readFileSync(M5_REGULAR_ENGINE_RESET_MARKER,"utf8"));
-      M5_REGULAR_ENGINE_RESET_AT = Number(marker.at) || 0;
-    } catch (_) {}
+  if (fs.existsSync(M5_REGULAR_FULL_RESET_MARKER)) {
+    const marker = JSON.parse(fs.readFileSync(M5_REGULAR_FULL_RESET_MARKER,"utf8"));
+    M5_REGULAR_ENGINE_RESET_AT = Number(marker.at) || 0;
   } else {
+    const resetDate = saoPauloDateKey();
+    const dailyBefore = readDailyHistory(resetDate);
+    const dailyAfter = dailyBefore.filter(row => !isM5RegularHistoryRow(row));
+    const removedDaily = dailyBefore.length - dailyAfter.length;
+    if (dailyAfter.length) writeDailyHistory(resetDate,dailyAfter);
+    else {
+      const dailyFile = dailyHistoryFile(resetDate);
+      if (dailyFile && fs.existsSync(dailyFile)) fs.unlinkSync(dailyFile);
+    }
+    const removedMemory = history.filter(row =>
+      historyRowDateKey(row) === resetDate && isM5RegularHistoryRow(row)
+    ).length;
+    history = history.filter(row =>
+      !(historyRowDateKey(row) === resetDate && isM5RegularHistoryRow(row))
+    );
+
     const target = ensureProfileEngine({timeframe:"M5",marketMode:"REGULAR",recovery:"G1"});
     target.prefs = {timeframe:"M5",marketMode:"REGULAR",recovery:"G1"};
     target.operation = null;
@@ -1929,27 +1956,27 @@ try {
     target.lastOperationHistoryRequestAt = 0;
     target.lastFinalizedAt = 0;
     target.lastSequenceEndAt = 0;
+    target.lastTickAt = 0;
+    target.lastScanAt = 0;
+    target.watchdogRecoveries = 0;
     target.repeatGuard = null;
-    // Limpa apenas o alias legado M5 para impedir reativação de estado antigo.
-    if (engines.M5) {
-      engines.M5.operation = null;
-      engines.M5.queuedDirect = null;
-      engines.M5.latestScan = null;
-      engines.M5.pairRecovery = {};
-    }
+
     M5_REGULAR_ENGINE_RESET_AT = now();
-    fs.writeFileSync(M5_REGULAR_ENGINE_RESET_MARKER,JSON.stringify({
-      profile:"M5:REGULAR",timeframe:"M5",marketMode:"REGULAR",recovery:"G1",
-      historyPreserved:true,at:M5_REGULAR_ENGINE_RESET_AT
+    fs.writeFileSync(M5_REGULAR_FULL_RESET_MARKER,JSON.stringify({
+      profile:"M5:REGULAR",date:resetDate,removedDaily,removedMemory,
+      historyScope:"M5_REGULAR_ONLY",otcPreserved:true,otherEnginesPreserved:true,
+      config:{timeframe:"M5",marketMode:"REGULAR",recovery:"G1"},
+      at:M5_REGULAR_ENGINE_RESET_AT
     }));
-    console.log("NEXUS_M5_REGULAR_ENGINE_RESET",JSON.stringify({
-      profile:"M5:REGULAR",historyPreserved:true,recovery:"G1"
+    console.log("NEXUS_M5_REGULAR_FULL_RESET",JSON.stringify({
+      profile:"M5:REGULAR",date:resetDate,removedDaily,removedMemory,
+      preserved:["M5:OTC","M1:REGULAR","M1:OTC","M1:PRICE_ACTION","other-days"]
     }));
+    saveState();
   }
 } catch (e) {
-  console.error("NEXUS_M5_REGULAR_ENGINE_RESET_FAILED",e.message);
+  console.error("NEXUS_M5_REGULAR_FULL_RESET_FAILED",e.message);
 }
-saveState();
 
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
@@ -2752,7 +2779,6 @@ function directSpacingAllows(entryAt) {
   return Number.isFinite(Number(entryAt)) && (!latest || Number(entryAt)-latest >= (strategyTimeframe() === "M5" ? M5_SIGNAL_INTERVAL_MS : SIGNAL_INTERVAL_MS));
 }
 
-let M5_REGULAR_ENGINE_RESET_AT = 0;
 function recentPendingRowsForActiveProfile() {
   if (!activeEngineKey) return [];
   const tf = strategyTimeframe();
@@ -4692,25 +4718,9 @@ function m5FreshScan(boundary) {
 
   if (Number(lastTimedEntryAt) === Number(scheduledEntryAt)) return;
 
-  const autonomousCandidate = autonomousCandidateForEntry(scheduledEntryAt);
-  if (!autonomousCandidate) {
-    latestScan={event:'scan',scannerId:'NEXUS-AUTONOMOUS-ROTATION',timeframe:'M5',
-      generatedAt:now(),boundary,entryAt:scheduledEntryAt,signalAccepted:false,
-      signalRejectedReason:'no_tradeable_pair',opportunities:[]};
-    return;
-  }
-  const autonomousScan={event:'scan',scannerId:'NEXUS-AUTONOMOUS-ROTATION',
-    timeframe:'M5',generatedAt:now(),boundary,entryAt:scheduledEntryAt,
-    opportunities:[autonomousCandidate],best:autonomousCandidate,
-    signalAccepted:false,selectionMode:'AUTONOMOUS_ROTATION'};
-  if (!startDirect(autonomousScan,autonomousCandidate)) {
-    latestScan={...autonomousScan,signalRejectedReason:'direct_start_blocked'};
-    return;
-  }
-  lastTimedEntryAt=scheduledEntryAt;
-  latestScan={...autonomousScan,signalAccepted:true,signalRejectedReason:null};
-  saveState();
-  return;
+  // Seleção real do M5: candles nativos de 300s, tendência, filtros de
+  // qualidade, disponibilidade e confirmação M15. Não usar rotação sintética
+  // de pares/direções como se fosse análise do mercado.
 
   const liveAssets = [...new Set(ACTIVES.values())].filter(asset=>executionMarketAllowed({asset,isOtc:market[asset]?.isOtc}));
   let opportunities = liveAssets
