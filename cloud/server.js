@@ -2090,15 +2090,42 @@ try {
     history = history.filter(row => !isM5RegularRowInPurgeWindow(row));
     const removedMemory = memoryBefore - history.length;
 
-    for (const tf of ["M1","M5"]) {
-      const state = engines[tf];
-      if (state?.operation && isM5RegularRowInPurgeWindow(state.operation)) state.operation = null;
-      if (state?.queuedDirect && isM5RegularRowInPurgeWindow(state.queuedDirect)) state.queuedDirect = null;
+    // A limpeza anterior só verificava os aliases legados engines.M1/M5.
+    // Desde a migração multi-mercado, as operações ativas reais ficam em
+    // engines["M5:REGULAR"] e engines["M5:OTC"]; por isso podiam sobreviver
+    // ao deploy e ser restauradas novamente no próximo loadState().
+    let removedOperations = 0;
+    let removedQueuedDirect = 0;
+    const removedEngineSlots = [];
+    for (const [engineKey,state] of Object.entries(engines)) {
+      if (!state || typeof state !== "object") continue;
+      for (const field of ["operation","queuedDirect"]) {
+        const op = state[field];
+        if (!op) continue;
+        const matchesRegularWindow = isM5RegularRowInPurgeWindow({
+          ...op,
+          timeframe: op.timeframe || op.direct?.timeframe || (String(engineKey).startsWith("M5") ? "M5" : ""),
+          profileKey: op.profileKey || engineKey,
+          market: op.market || op.direct?.market || (String(engineKey).endsWith(":OTC") ? "OTC" : "REGULAR")
+        });
+        const matchesExplicitPending = isExplicitM5PendingRemoval20261123({
+          ...op,
+          timeframe: op.timeframe || op.direct?.timeframe || (String(engineKey).startsWith("M5") ? "M5" : ""),
+          profileKey: op.profileKey || engineKey,
+          market: op.market || op.direct?.market || (String(engineKey).endsWith(":OTC") ? "OTC" : "REGULAR")
+        });
+        if (!matchesRegularWindow && !matchesExplicitPending) continue;
+        state[field] = null;
+        if (field === "operation") removedOperations++;
+        else removedQueuedDirect++;
+        removedEngineSlots.push({engineKey,field,id:String(op.id || "")});
+      }
     }
     const report = {
       date:dateKey,from:"00:00",through:"03:40",timezone:"America/Sao_Paulo",
-      removedDaily,removedMemory,scannedFiles,changedFiles,at:now(),
-      preserved:["M5:OTC","M1","M5:REGULAR after 03:40","H1/PRICE_ACTION"]
+      removedDaily,removedMemory,removedOperations,removedQueuedDirect,removedEngineSlots,
+      scannedFiles,changedFiles,at:now(),
+      preserved:["M5:OTC except explicitly listed pending slots","M1","M5:REGULAR after 03:40","H1/PRICE_ACTION"]
     };
     fs.writeFileSync(M5_REGULAR_WINDOW_PURGE_MARKER,JSON.stringify(report,null,2));
     saveState();
