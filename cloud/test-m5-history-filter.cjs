@@ -22,13 +22,17 @@ const missing={...stale,id:'missing-m5-cloud',cloudRecordMissing:true,direct:{ti
 const otc={...stale,id:'m5-otc',profileKey:'M5:OTC',asset:'TEST-OTC',isOtc:true,market:'OTC'};
 const m1={...stale,id:'m1-regular',timeframe:'M1',profileKey:'M1:REGULAR',direct:{timeframe:'M1',entryAt:at-12*M1,expiryAt:at-11*M1}};
 const win={...stale,id:'valid-m5-win',result:'WIN_DIRECT'};
+const malformed={id:'malformed-m5-pending',timeframe:'M5',profileKey:'M5:REGULAR',result:'PENDING'};
+const finalizedWithoutResult={...stale,id:'finalized-without-result',status:'FINALIZED',result:'PENDING'};
 assert.equal(isStaleM5RegularPendingHistoryRow(stale,at),true);
 assert.equal(isStaleM5RegularPendingHistoryRow(missing,at),true);
 assert.equal(isStaleM5RegularPendingHistoryRow(recent,at),false);
 assert.equal(isStaleM5RegularPendingHistoryRow(otc,at),false);
 assert.equal(isStaleM5RegularPendingHistoryRow(m1,at),false);
 assert.equal(isStaleM5RegularPendingHistoryRow(win,at),false);
-const filtered=filterStaleM5RegularPendingHistory([stale,recent,missing,otc,m1,win],{timeframe:'M5',marketMode:'REGULAR'});
+assert.equal(isStaleM5RegularPendingHistoryRow(malformed,at),true);
+assert.equal(isStaleM5RegularPendingHistoryRow(finalizedWithoutResult,at),true);
+const filtered=filterStaleM5RegularPendingHistory([stale,recent,missing,otc,m1,win,malformed,finalizedWithoutResult],{timeframe:'M5',marketMode:'REGULAR'});
 assert.equal(filtered.length,4);
 assert.equal(filtered.some(x=>x.id==='stale-m5-regular'||x.id==='missing-m5-cloud'),false);
 assert.equal(filtered.some(x=>x.id==='recent-m5-regular'),true);
