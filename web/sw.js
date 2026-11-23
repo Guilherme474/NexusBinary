@@ -11,7 +11,7 @@ firebase.initializeApp({
 });
 try{firebase.messaging()}catch(e){}
 
-const CACHE='nexus-web-m5-history-cache-bust-20261123-2';
+const CACHE='nexus-web-login-click-fix-20261123-1';
 const SHELL=['/','/index.html','/styles.css','/app.js','/web-shim.js','/firebase-config.js','/manifest.webmanifest','/icon.svg'];
 self.addEventListener('install',event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).catch(()=>{}));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
