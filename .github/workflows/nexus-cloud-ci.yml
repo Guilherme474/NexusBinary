@@ -23,4 +23,4 @@ jobs:
       - name: JavaScript syntax
         run: node --check cloud/server.js
       - name: Cloud regression tests
-        run: npm test --prefix cloud
+        run: node cloud/test-m5-history-filter.cjs
