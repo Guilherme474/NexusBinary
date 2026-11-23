@@ -30,9 +30,12 @@
 
 // History-only reconciliation. No operation, signal or notification mutations.
 function mergeBackfillHistory(local, incoming, protectedIds, freshness) {
-  const map = new Map(local.filter(x=>x && x.id).map(x=>[String(x.id), x]));
+  // O backfill também precisa respeitar o filtro visual do histórico principal;
+  // caso contrário ele reinsere no cache local as linhas antigas já ocultadas.
+  const excluded = row => typeof window.isM5MarketHistoryRowInRemovalWindow === 'function' && window.isM5MarketHistoryRowInRemovalWindow(row);
+  const map = new Map(local.filter(x=>x && x.id && !excluded(x)).map(x=>[String(x.id), x]));
   for (const row of incoming) {
-    if (!row || !row.id || protectedIds.has(String(row.id))) continue;
+    if (!row || !row.id || excluded(row) || protectedIds.has(String(row.id))) continue;
     if (!['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(row.result).toUpperCase())) continue;
     const id = String(row.id), old = map.get(id);
     if (!old || freshness(row) >= freshness(old)) map.set(id, row);
