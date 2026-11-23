@@ -106,6 +106,8 @@ function saveHistoryViewCache(){
 function restoreHistoryViewCache(){
   const cached=cloudHistoryViewCache.get(historyViewKey());
   if(!cached)return false;
+  // Cache antigo também precisa passar pelo corte; não basta filtrar apenas o fetch novo.
+  cached.rows=(Array.isArray(cached.rows)?cached.rows:[]).filter(row=>!isM5MarketHistoryRowInRemovalWindow(row));
   cloudPagedHistory=cached.rows.slice();cloudHistoryPageOffset=cached.offset;cloudHistoryPageTotal=cached.total;
   cloudHistoryHasMore=cached.hasMore;cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=true;
   cloudHistoryStats=cached.stats?{...cached.stats}:null;
@@ -702,13 +704,13 @@ function isManuallyExcludedHistoryRow(row){
 function getRealHistory(){
   try{
     const rows=JSON.parse(localStorage.getItem('nexusHistoryRealV3')||'[]');
-    const clean=Array.isArray(rows)?rows.filter(x=>!isRemovedHistoryRow(x)&&!isManuallyExcludedHistoryRow(x)):[];
+    const clean=Array.isArray(rows)?rows.filter(x=>!isM5MarketHistoryRowInRemovalWindow(x)&&!isRemovedHistoryRow(x)&&!isManuallyExcludedHistoryRow(x)):[];
     if(Array.isArray(rows)&&clean.length!==rows.length)localStorage.setItem('nexusHistoryRealV3',JSON.stringify(clean.slice(0,1000)));
     return clean;
   }catch(e){return[]}
 }
 function saveDemoHistory(h){localStorage.setItem('nexusHistoryDemoV3',JSON.stringify(h.slice(0,120)))}
-function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify((Array.isArray(h)?h:[]).filter(x=>!isManuallyExcludedHistoryRow(x)).slice(0,1000)))}
+function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify((Array.isArray(h)?h:[]).filter(x=>!isM5MarketHistoryRowInRemovalWindow(x)&&!isManuallyExcludedHistoryRow(x)).slice(0,1000)))}
 function upsert(list,item){const i=list.findIndex(x=>String(x.id)===String(item.id));if(i>=0){const prev=list[i],pf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(prev?.result||'').toUpperCase()),nf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(item?.result||'').toUpperCase());if(pf&&!nf)return list;if(nf&&!pf||historyRowFreshness(item)>=historyRowFreshness(prev))list[i]={...prev,...item};}else list.unshift(item);return list;}
 function upsertDemo(item){saveDemoHistory(upsert(getDemoHistory(),item));}
 function upsertReal(item){saveRealHistory(upsert(getRealHistory(),item));}
@@ -923,6 +925,7 @@ function reconcileHistoryPagePresence(payload,rows){
   const activeIds=new Set([lastCloudRawSnapshot?.operation?.id,...Object.values(lastCloudRawSnapshot?.operations||{}).map(o=>o?.id)].filter(Boolean).map(String));
   const lower=rows.length?Math.min(...rows.map(row=>Number(row.entryAt||row.direct?.entryAt||row.createdAt||0))):Infinity;
   const mark=row=>{
+    if(isM5MarketHistoryRowInRemovalWindow(row))return null;
     if(row.result!=='PENDING'||ids.has(String(row.id))||activeIds.has(String(row.id)))return row;
     if(!historyMatchesStrategy(row)||!historyMatchesEngineProfile(row)||historyRowDateKey(row)!==payload.date)return row;
     const market=row.isOtc||row.market==='OTC'?'OTC':'REGULAR';
@@ -933,8 +936,8 @@ function reconcileHistoryPagePresence(payload,rows){
     if(serverNow()<=Number(stage.expiryAt||0)+15000)return row;
     return {...row,cloudRecordMissing:true};
   };
-  saveRealHistory(getRealHistory().map(mark));
-  cloudPagedHistory=cloudPagedHistory.map(mark);
+  saveRealHistory(getRealHistory().map(mark).filter(Boolean));
+  cloudPagedHistory=cloudPagedHistory.map(mark).filter(Boolean);
 }
 let lastPendingHistoryRefreshAt=0;
 function refreshPendingHistory(){
@@ -1026,17 +1029,18 @@ function isM5MarketHistoryRowInRemovalWindow(row){
   if(!row||typeof row!=='object')return false;
   const profile=String(row.profileKey||row.profile||'').toUpperCase();
   const engine=String(row.engine||row.engineKey||'').toUpperCase();
-  const tfRaw=String(row.timeframe||row.direct?.timeframe||'').toUpperCase().replace(/\s+/g,'');
-  const duration=Number(row.durationMs||row.direct?.durationMs||0);
-  const isM5=['M5','5M','5MIN','300S'].includes(tfRaw)||
-    /(^|[^A-Z0-9])M5([^A-Z0-9]|$)/.test(profile+' '+engine)||duration===300000;
+  const rawTf=String(row.timeframe||row.direct?.timeframe||row.interval||'').toUpperCase().replace(/\s+/g,'');
+  const duration=Number(row.durationMs||row.direct?.durationMs||row.expiryDurationMs||0);
+  // O formato legado varia: M5, 5M, 5MIN, "M5 Mercado" ou duração de 300 s.
+  const isM5=['M5','5M','5MIN','300S','M5MERCADO','M5:REGULAR'].includes(rawTf)||
+    /(^|[^A-Z0-9])M5([^A-Z0-9]|$)/.test(profile+' '+engine+' '+rawTf)||duration===300000;
   if(!isM5)return false;
   const asset=String(row.asset||row.direct?.asset||row.g1?.asset||row.g2?.asset||row.symbol||row.pair||'').toUpperCase();
   const market=String(row.market||row.marketMode||row.direct?.market||row.direct?.marketMode||'').toUpperCase();
   const isOtc=row.isOtc===true||market.includes('OTC')||asset.endsWith('-OTC')||profile.includes(':OTC')||engine.includes(':OTC');
   const isPriceAction=engine.includes('PRICE_ACTION')||profile.includes('PRICE_ACTION')||market.includes('PRICE_ACTION');
   if(isOtc||isPriceAction)return false;
-  const rawAt=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||row.generatedAt||0;
+  const rawAt=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||row.generatedAt||row.signalAt||row.startedAt||0;
   const numericAt=Number(rawAt);
   const at=Number.isFinite(numericAt)&&numericAt>0
     ?(numericAt<10000000000?numericAt*1000:numericAt)
@@ -2251,6 +2255,7 @@ function applyCloudSnapshot(s){
   // Snapshot do Cloud chega em alta frequência. Só processamos e persistimos o histórico
   // quando a lista de resultados ou as estatísticas realmente mudarem.
   const incomingHistory=(Array.isArray(s.history)?s.history:[]).filter(row=>{
+    if(isM5MarketHistoryRowInRemovalWindow(row))return false;
     if(!m5ResetDate)return true;
     const rawKey=String(row?.profileKey||'').toUpperCase();
     const tf=String(row?.timeframe||row?.direct?.timeframe||(rawKey.startsWith('M5:')?'M5':'M1')).toUpperCase();
@@ -2266,7 +2271,7 @@ function applyCloudSnapshot(s){
   const historyChanged=historyKey!==lastCloudHistoryRenderKey;
   if(historyChanged){
     lastCloudHistoryRenderKey=historyKey;
-    const rows=incomingHistory.map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
+    const rows=incomingHistory.filter(x=>!isM5MarketHistoryRowInRemovalWindow(x)).map(cloudHistoryRow).filter(x=>!isM5MarketHistoryRowInRemovalWindow(x)&&!isRemovedHistoryRow(x));
     const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
     saveRealHistory(merged);
     if(s.statsByStrategy){
