@@ -651,9 +651,7 @@ function isRemovedHistoryRow(x){
   // codificado apenas no perfil/engine e normalizar timestamps em segundos/ISO.
   const isRegularM5=tf==='M5'&&!isOtc&&!market.includes('PRICE_ACTION')&&
     !profile.includes('PRICE_ACTION')&&!engine.includes('PRICE_ACTION');
-  const m5MarketClearCutoff=Date.parse('2026-11-23T03:50:36-03:00');
-  if(isRegularM5&&at>0&&at<=m5MarketClearCutoff)return true;
-
+  // Não remover por faixa de horário: resultados WIN/DRAW do mesmo período devem permanecer.
   // Ocultar pendências M5 Mercado de 03:40 de 23/11/2026 para trás.
   const rowResult=String(x?.result||x?.finalResult||'').toUpperCase();
   const rowStatus=String(x?.status||x?.phase||x?.stage||'').toUpperCase();
