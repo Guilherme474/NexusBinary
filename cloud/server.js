@@ -4763,29 +4763,50 @@ function scanEngineTick() {
 // quando o motor já seguiu para outras operações.
 let lastHistoryReconcileAt = 0;
 const m5PendingHistoryRequests = new Map();
+const M5_HISTORY_RECOVERY_MAX_ATTEMPTS = 8;
+const M5_HISTORY_RECOVERY_WINDOW_MS = 120000;
 function requestM5PendingHistory(row) {
-  if (!row || String(row.profileKey || "").toUpperCase() !== "M5:REGULAR") return false;
+  if (!row || String(row.profileKey || "").toUpperCase() !== "M5:REGULAR" || row.isOtc === true) return false;
   const asset = String(row.asset || row.direct?.asset || "");
   const activeId = Number(ASSET_TO_ID.get(asset) ?? market[asset]?.activeId);
   if (!asset || !Number.isFinite(activeId) || !ws || ws.readyState !== WebSocket.OPEN) return false;
+  const key = String(row.id);
+  const state = m5PendingHistoryRequests.get(key) || {firstSeenAt:now(),lastRequestAt:0,attempts:0};
+  if (now() - state.lastRequestAt < 15000) {
+    m5PendingHistoryRequests.set(key,state);
+    return false;
+  }
   let requested = false;
   for (const [stageName, stage] of [["DIRECT",row.direct],["G1",row.g1],["G2",row.g2]]) {
     if (!stage || String(stage.result || "PENDING").toUpperCase() !== "PENDING") continue;
     const entryAt = Number(stage.entryAt || 0);
     const expiryAt = Number(stage.expiryAt || (entryAt + M5));
     if (!entryAt || !Number.isFinite(expiryAt) || expiryAt <= 0 || now() < expiryAt + RESULT_SETTLE_DELAY_MS) continue;
-    const key = `${row.id}:${stageName}`;
-    const last = Number(m5PendingHistoryRequests.get(key) || 0);
-    if (now() - last < 15000) continue;
-    m5PendingHistoryRequests.set(key, now());
     send({
       name: "sendMessage",
       msg: {name:"get-candles",version:"2.0",body:{active_id:activeId,size:300,to:Math.floor(expiryAt/1000),count:3}},
-      request_id: `hist5-${activeId}-pending-reconcile-${String(row.id)}-${stageName}`
+      request_id: `hist5-${activeId}-pending-reconcile-${key}-${stageName}`
     });
     requested = true;
   }
+  if (requested) {
+    state.lastRequestAt = now();
+    state.attempts = Number(state.attempts || 0) + 1;
+  }
+  m5PendingHistoryRequests.set(key,state);
   return requested;
+}
+function removeUnrecoverableM5PendingHistoryRow(row) {
+  if (!row?.id || String(row.profileKey || "").toUpperCase() !== "M5:REGULAR" || row.isOtc === true) return false;
+  const id = String(row.id);
+  history = history.filter(item => String(item?.id || "") !== id);
+  const day = historyRowDateKey(row);
+  const archived = readDailyHistory(day);
+  const kept = archived.filter(item => String(item?.id || "") !== id);
+  if (kept.length !== archived.length) writeDailyHistory(day,kept);
+  m5PendingHistoryRequests.delete(id);
+  console.warn("NEXUS M5 Mercado: registro pendente removido após esgotar recuperação histórica",id,day);
+  return true;
 }
 function reconcileExpiredHistoryRows(onlyM5Regular = false) {
   const t = now();
@@ -4806,7 +4827,13 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     const asset = row.asset || row.direct?.asset;
     const rows = store[asset] || [];
     if (tf === 'M5' && String(row.profileKey || '').toUpperCase() === 'M5:REGULAR' && row.isOtc !== true) {
-      requestM5PendingHistory(row);
+      const requested = requestM5PendingHistory(row);
+      const recovery = m5PendingHistoryRequests.get(String(row.id));
+      if (recovery && recovery.attempts >= M5_HISTORY_RECOVERY_MAX_ATTEMPTS &&
+          t - recovery.firstSeenAt >= M5_HISTORY_RECOVERY_WINDOW_MS) {
+        if (removeUnrecoverableM5PendingHistoryRow(row)) changed = true;
+        continue;
+      }
     }
     if (!asset || !rows.length) continue;
 
@@ -4870,6 +4897,7 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
 
     if (rowChanged) {
       archiveHistoryRecord(row);
+      if (String(row.result || 'PENDING').toUpperCase() !== 'PENDING') m5PendingHistoryRequests.delete(String(row.id));
       changed = true;
     }
   }
