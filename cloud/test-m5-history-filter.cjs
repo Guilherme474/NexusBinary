@@ -11,7 +11,9 @@ const context={assert,process:{env:{DATA_DIR:'/test'},on(){},exit(){}},__dirname
   setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},console:{log(){},warn(){},error(){}},
   require:n=>n==='express'?express:n==='ws'?WebSocket:n==='fs'?fakeFs:require(n)};
 vm.createContext(context);
-vm.runInContext(fs.readFileSync(path.join(__dirname,'server.js'),'utf8'),context);
+const serverSource=fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
+assert.equal((serverSource.match(/\.\.\.staleHistoryIds/g)||[]).length,2,'web and mobile APIs return stale IDs to clear local caches');
+vm.runInContext(serverSource,context);
 vm.runInContext(`
 const at=1800000000000;
 now=()=>at;
