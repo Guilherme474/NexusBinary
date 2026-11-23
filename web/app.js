@@ -1019,10 +1019,35 @@ function isExcludedM5MissingCloudVisual(row){
   return ['15:30','15:45'].includes(time)&&row?.cloudRecordMissing===true;
 }
 
+function isStalePendingM5MarketHistoryRow(row){
+  if(!row||typeof row!=='object')return false;
+  const profile=String(row.profileKey||row.profile||'').toUpperCase();
+  const engine=String(row.engine||row.engineKey||'').toUpperCase();
+  const tfRaw=String(row.timeframe||row.direct?.timeframe||'').toUpperCase();
+  const isM5=tfRaw==='M5'||/(^|[^A-Z0-9])M5([^A-Z0-9]|$)/.test(profile+' '+engine);
+  if(!isM5)return false;
+  const asset=String(row.asset||row.direct?.asset||row.symbol||row.pair||'').toUpperCase();
+  const market=String(row.market||row.marketMode||row.direct?.market||row.direct?.marketMode||'').toUpperCase();
+  const isOtc=row.isOtc===true||market.includes('OTC')||asset.endsWith('-OTC')||profile.includes(':OTC')||engine.includes(':OTC');
+  const isPriceAction=engine.includes('PRICE_ACTION')||profile.includes('PRICE_ACTION')||market.includes('PRICE_ACTION');
+  if(isOtc||isPriceAction)return false;
+  const rawAt=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||row.generatedAt||0;
+  const numericAt=Number(rawAt);
+  const at=Number.isFinite(numericAt)&&numericAt>0
+    ?(numericAt<10000000000?numericAt*1000:numericAt)
+    :Date.parse(rawAt)||0;
+  const cutoff=Date.parse('2026-11-23T03:40:00-03:00');
+  if(!at||at>cutoff)return false;
+  const result=String(row.result||row.finalResult||'PENDING').toUpperCase().replace(/[ -]/g,'_');
+  const status=String(row.status||row.phase||'').toUpperCase().replace(/[ -]/g,'_');
+  const pendingStates=['PENDING','IN_PROGRESS','EM_ANDAMENTO','WAITING','WAITING_RESULT','AGUARDANDO_RESULTADO','OPEN','ACTIVE'];
+  return pendingStates.includes(result)||pendingStates.includes(status);
+}
 function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
     .filter(x=>!isExcludedM5MissingCloudVisual(x))
+    .filter(x=>!isStalePendingM5MarketHistoryRow(x))
     .filter(historyMatchesStrategy)
     .filter(historyMatchesEngineProfile)
     .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
