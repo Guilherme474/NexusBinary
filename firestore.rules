@@ -1,0 +1,66 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function admin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin'
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
+    }
+    function notBanned() {
+      return signedIn()
+        && (!exists(/databases/$(database)/documents/chatUsers/$(request.auth.uid))
+          || get(/databases/$(database)/documents/chatUsers/$(request.auth.uid)).data.banned != true);
+    }
+    match /chatUsers/{userId} {
+      allow read: if signedIn() && notBanned();
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['displayName','photoURL','createdAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 60
+        && request.resource.data.photoURL is string
+        && request.resource.data.createdAt == request.time;
+      allow update: if admin() || (signedIn() && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','photoURL'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 60
+        && request.resource.data.photoURL is string);
+      allow delete: if admin();
+    }
+    match /chatPresence/{userId} {
+      allow read: if signedIn() && notBanned();
+      allow create, update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.displayName is string
+        && request.resource.data.online is bool
+        && request.resource.data.lastHeartbeat == request.time
+        && request.resource.data.expiresAt is timestamp;
+      allow delete: if admin() || (signedIn() && request.auth.uid == userId);
+    }
+    match /chatChannels/{channelId} {
+      allow read: if signedIn() && notBanned() && channelId == 'geral';
+      allow write: if admin();
+      match /messages/{messageId} {
+        allow read: if signedIn() && notBanned() && channelId == 'geral';
+        allow create: if signedIn() && notBanned() && channelId == 'geral'
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.senderName is string
+          && request.resource.data.senderName.size() <= 60
+          && request.resource.data.type in ['text','image','video','audio']
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.pinned == false
+          && request.resource.data.keys().hasOnly(['senderId','senderName','senderPhoto','type','text','createdAt','replyTo','media','reactions','pinned']);
+        allow update: if admin() || (signedIn() && notBanned()
+          && resource.data.senderId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+          && request.resource.data.reactions is map);
+        allow delete: if admin();
+      }
+      match /{document=**} { allow read, write: if false; }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
