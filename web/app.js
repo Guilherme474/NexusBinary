@@ -866,7 +866,7 @@ function mergedRealHistory(){
   for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
     // Filtrar o registro bruto antes de projectHistoryForRecovery alterar o resultado
     // conforme NONE/G1/G2 (ex.: LOSS no DIRECT com Gale ainda pendente).
-    if(isStalePendingM5MarketHistoryRow(rawRow))continue;
+    if(isM5MarketHistoryRowInRemovalWindow(rawRow))continue;
     if(rawRow?.engine==='PRICE_ACTION'||rawRow?.profileKey==='M1:PRICE_ACTION'){
       const date=historyRowDateKey(rawRow);
       if(date==='2026-10-19')continue;
@@ -1022,7 +1022,7 @@ function isExcludedM5MissingCloudVisual(row){
   return ['15:30','15:45'].includes(time)&&row?.cloudRecordMissing===true;
 }
 
-function isStalePendingM5MarketHistoryRow(row){
+function isM5MarketHistoryRowInRemovalWindow(row){
   if(!row||typeof row!=='object')return false;
   const profile=String(row.profileKey||row.profile||'').toUpperCase();
   const engine=String(row.engine||row.engineKey||'').toUpperCase();
@@ -1041,20 +1041,15 @@ function isStalePendingM5MarketHistoryRow(row){
   const at=Number.isFinite(numericAt)&&numericAt>0
     ?(numericAt<10000000000?numericAt*1000:numericAt)
     :Date.parse(rawAt)||0;
-  const cutoff=Date.parse('2026-11-23T03:40:00-03:00');
-  if(!at||at>cutoff)return false;
-  const finalResults=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW','FINALIZED','SETTLED'];
-  const result=String(row.canonicalResult||row.finalResult||row.result||'').toUpperCase().replace(/[ -]/g,'_');
-  if(finalResults.includes(result))return false;
-  const status=String(row.status||row.phase||row.stage||'').toUpperCase().replace(/[ -]/g,'_');
-  const pendingStates=['PENDING','IN_PROGRESS','EM_ANDAMENTO','WAITING','WAITING_RESULT','AGUARDANDO_RESULTADO','OPEN','ACTIVE','MG1','MG2','WAIT_G1','WAIT_G2','PREPARAR'];
-  return result==='PENDING'||pendingStates.includes(status);
+  const start=Date.parse('2026-11-23T00:00:00-03:00');
+  const end=Date.parse('2026-11-23T03:40:00-03:00');
+  return Boolean(at&&at>=start&&at<=end);
 }
 function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
     .filter(x=>!isExcludedM5MissingCloudVisual(x))
-    .filter(x=>!isStalePendingM5MarketHistoryRow(x))
+    .filter(x=>!isM5MarketHistoryRowInRemovalWindow(x))
     .filter(historyMatchesStrategy)
     .filter(historyMatchesEngineProfile)
     .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
@@ -2401,7 +2396,7 @@ window.NexusCloud={
         }
       }
       const rows=(Array.isArray(payload?.rows)?payload.rows:[])
-        .filter(x=>!isStalePendingM5MarketHistoryRow(x))
+        .filter(x=>!isM5MarketHistoryRowInRemovalWindow(x))
         .map(cloudHistoryRow)
         .filter(x=>!isRemovedHistoryRow(x)&&!isBeforeM5RegularReset(x));
       const hiddenIds=new Set((Array.isArray(payload?.hiddenIds)?payload.hiddenIds:[]).map(String));
