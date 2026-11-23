@@ -63,7 +63,9 @@
     }catch(e){toast(e.message||'Falha no envio da mídia.');$('chatUploadProgress').style.width='0%';status.textContent='CONECTADO AO NEXUS CLOUD';}
   }
   form.addEventListener('submit',e=>{e.preventDefault();sendText();});
-  input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,110)+'px';clearTimeout(typingTimer);typingTimer=setTimeout(()=>NexusChatService.setTyping(input.value.trim().length>0).catch(()=>{}),350);});\n  input.addEventListener('blur',()=>{clearTimeout(typingTimer);if(active)NexusChatService.setTyping(false).catch(()=>{});});\n  $('chatLoadOlder').addEventListener('click',async()=>{const b=$('chatLoadOlder'),height=list.scrollHeight;b.disabled=true;try{const older=await NexusChatService.loadOlder();render([...older,...rows],older.length===60);list.scrollTop=list.scrollHeight-height;}catch(e){toast('Não foi possível carregar mensagens anteriores.');}finally{b.disabled=false;}});
+  input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,110)+'px';clearTimeout(typingTimer);typingTimer=setTimeout(()=>NexusChatService.setTyping(input.value.trim().length>0).catch(()=>{}),350);});
+  input.addEventListener('blur',()=>{clearTimeout(typingTimer);if(active)NexusChatService.setTyping(false).catch(()=>{});});
+  $('chatLoadOlder').addEventListener('click',async()=>{const b=$('chatLoadOlder'),height=list.scrollHeight;b.disabled=true;try{const older=await NexusChatService.loadOlder();render([...older,...rows],older.length===60);list.scrollTop=list.scrollHeight-height;}catch(e){toast('Não foi possível carregar mensagens anteriores.');}finally{b.disabled=false;}});
   $('chatAttach').addEventListener('click',()=>$('chatFile').click());
   $('chatFile').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];if(f)sendFile(f);e.target.value='';});
   $('chatCancelReply').addEventListener('click',clearReply);
