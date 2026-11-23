@@ -1,14 +1,10 @@
-// H1 Reteste: interface M5, análise própria, expiração M5, no Gale.
-// One-time activation after the old UI forcibly reset PRICE_ACTION to OTC.
-if(localStorage.getItem('nexusH1RetesteActivated')!=='1'){
-  localStorage.setItem('nexusMarketMode','PRICE_ACTION');
+// H1 Reteste descontinuado: migrar instalações antigas para Mercado.
+if(String(localStorage.getItem('nexusMarketMode')||'').toUpperCase()==='PRICE_ACTION'){
+  localStorage.setItem('nexusMarketMode','REGULAR');
   localStorage.setItem('nexusOTC','0');
-  localStorage.setItem('nexusStrategyTf','M5');
-  localStorage.setItem('nexusRecoveryMode','NONE');
-  localStorage.setItem('nexusH1RecoveryPreference','NONE');
-  localStorage.setItem('nexusMG1','0');
-  localStorage.setItem('nexusH1RetesteActivated','1');
 }
+localStorage.removeItem('nexusH1RetesteActivated');
+localStorage.removeItem('nexusH1RecoveryPreference');
 const defaultAssets = [
   {name:'EUR/USD',flag:'🇪🇺🇺🇸',price:1.08452,vol:.00012},
   {name:'GBP/USD',flag:'🇬🇧🇺🇸',price:1.27184,vol:.00015},
@@ -371,7 +367,7 @@ function scoreClass(o){if(o.direction==='CALL')return'call';if(o.direction==='PU
 function opportunityEligible(o,scoreMin=82,edgeMin=14){return Boolean(o&&['CALL','PUT'].includes(String(o.direction||'').toUpperCase())&&Number(o.confidence)>=scoreMin&&Number(o.edge)>=edgeMin&&o.volatilityOk!==false&&o.spreadOk!==false&&o.sessionOk!==false&&o.newsClear!==false&&o.regimeOk!==false&&o.dataFresh!==false);}
 function marketMode(){
   const raw=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();
-  if(['REGULAR','OTC','PRICE_ACTION'].includes(raw))return raw;
+  if(['REGULAR','OTC'].includes(raw))return raw;
   if(raw==='BOTH'){
     localStorage.setItem('nexusMarketMode','REGULAR');
     localStorage.setItem('nexusOTC','0');
