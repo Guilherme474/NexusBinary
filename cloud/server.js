@@ -2898,7 +2898,7 @@ function startG1(scan, o, decisionMeta = {}) {
   const selectedDirection = String(operation.direct?.direction || operation.direction || "").toUpperCase();
   // O M5 Mercado tem ciclo nativo de 300s. Não usar strategyTimeframe(),
   // que pode refletir a preferência global M1 e encurtar o Gale para 60s.
-  const isM5Regular = activeEngineKey === "M5" &&
+  const isM5Regular = activeEngineKey === "M5:REGULAR" &&
     String(operation.profileKey || "").toUpperCase() === "M5:REGULAR" &&
     operation.isOtc !== true &&
     String(operation.direct?.timeframe || "").toUpperCase() === "M5";
