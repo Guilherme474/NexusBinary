@@ -2541,6 +2541,10 @@ function accessInitFirebase(){
     nexusFirebaseDb=firebase.firestore();
     nexusFirebaseAuth.onAuthStateChanged(async user=>{
       nexusAuthReady=true;
+      // Nunca mantenha a tela de autenticação bloqueada enquanto uma leitura
+      // secundária do Firestore/Admin aguarda resposta. O login precisa continuar clicável.
+      accessSetAuthPending(false);
+      accessFinishBootVisual({hideGate:false});
       try{
         if(user){
           accessSaveAccount({uid:user.uid,name:user.displayName||'',email:user.email||''});
