@@ -2293,7 +2293,28 @@ window.NexusCloud={
       }
       cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=true;
       lastPendingHistoryRefreshAt=Date.now();
-      const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
+      const m5RegularResetAt=Number(payload?.m5RegularResetAt||0);
+      const isBeforeM5RegularReset=row=>{
+        if(!m5RegularResetAt||!row)return false;
+        const tf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
+        const rawKey=String(row?.profileKey||'').toUpperCase();
+        const priceAction=row?.engine==='PRICE_ACTION'||rawKey.includes('PRICE_ACTION');
+        const asset=String(row?.asset||row?.direct?.asset||'').toUpperCase();
+        const otc=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'||asset.endsWith('-OTC');
+        const at=Number(row?.entryAt||row?.direct?.entryAt||row?.createdAt||0);
+        return tf==='M5'&&!otc&&!priceAction&&at>0&&at<=m5RegularResetAt;
+      };
+      if(m5RegularResetAt>0){
+        // Remove registros anteriores ao reset também dos caches locais; sem
+        // isso a tela continuava mostrando a cópia antiga mesmo após o Cloud limpar.
+        saveRealHistory(getRealHistory().filter(row=>!isBeforeM5RegularReset(row)));
+        cloudPagedHistory=cloudPagedHistory.filter(row=>!isBeforeM5RegularReset(row));
+        for(const cached of cloudHistoryViewCache.values()){
+          if(Array.isArray(cached?.rows))cached.rows=cached.rows.filter(row=>!isBeforeM5RegularReset(row));
+        }
+      }
+      const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow)
+        .filter(x=>!isRemovedHistoryRow(x)&&!isBeforeM5RegularReset(x));
       const hiddenIds=new Set((Array.isArray(payload?.hiddenIds)?payload.hiddenIds:[]).map(String));
       if(hiddenIds.size){
         saveRealHistory(getRealHistory().filter(x=>!hiddenIds.has(String(x?.id||""))));
