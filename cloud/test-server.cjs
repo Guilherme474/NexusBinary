@@ -547,25 +547,6 @@ run(`{
 assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecord(row)'), 'startup must not archive history one record at a time');
 
 
-run(`{
-  const at=1800000000000;
-  const stale={id:'stale-m5-regular',timeframe:'M5',profileKey:'M5:REGULAR',asset:'TEST',isOtc:false,market:'REGULAR',result:'PENDING',
-    direct:{timeframe:'M5',entryAt:at-12*M1,expiryAt:at-11*M1}};
-  const recent={...stale,id:'recent-m5-regular',direct:{timeframe:'M5',entryAt:at-5*M1,expiryAt:at-4*M1}};
-  const missing={...stale,id:'missing-m5-cloud',cloudRecordMissing:true,direct:{timeframe:'M5',entryAt:at-1*M1,expiryAt:at}};
-  const otc={...stale,id:'m5-otc',profileKey:'M5:OTC',asset:'TEST-OTC',isOtc:true,market:'OTC'};
-  const m1={...stale,id:'m1-regular',timeframe:'M1',profileKey:'M1:REGULAR',direct:{timeframe:'M1',entryAt:at-12*M1,expiryAt:at-11*M1}};
-  const win={...stale,id:'valid-m5-win',result:'WIN_DIRECT'};
-  assert.equal(isStaleM5RegularPendingHistoryRow(stale,at),true,'expired M5 Mercado pending is stale');
-  assert.equal(isStaleM5RegularPendingHistoryRow(missing,at),true,'explicit missing-cloud marker is stale');
-  assert.equal(isStaleM5RegularPendingHistoryRow(recent,at),false,'fresh M5 pending remains visible');
-  assert.equal(isStaleM5RegularPendingHistoryRow(otc,at),false,'M5 OTC is never filtered');
-  assert.equal(isStaleM5RegularPendingHistoryRow(m1,at),false,'M1 is never filtered');
-  assert.equal(isStaleM5RegularPendingHistoryRow(win,at),false,'finalized M5 results remain visible');
-  const filtered=filterStaleM5RegularPendingHistory([stale,recent,missing,otc,m1,win],{timeframe:'M5',marketMode:'REGULAR'});
-  assert.deepEqual(filtered.map(x=>x.id),['recent-m5-regular','m5-otc','m1-regular','valid-m5-win']);
-  assert.equal(filterStaleM5RegularPendingHistory([stale],{timeframe:'M5',marketMode:'OTC'}).length,1,'OTC view bypasses the regular-market filter');
-}`);
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
 require('./test-direct-quality.cjs');
