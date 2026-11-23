@@ -5983,6 +5983,49 @@ function filterM5RegularHistoryAfterReset(rows, {date="",timeframe="",marketMode
   });
 }
 
+const M5_PENDING_HISTORY_GRACE_MS = STALE_OPERATION_RELEASE_M5_MS;
+
+// Remove somente da resposta do histórico os PENDING antigos do M5 Mercado.
+// Não altera arquivos, placar, operação ativa, entrada, Gale ou resultado.
+function isStaleM5RegularPendingHistoryRow(row, at = now()) {
+  if (!row) return false;
+  const tf = String(row.timeframe || row.direct?.timeframe || "").toUpperCase();
+  const profile = String(row.profileKey || "").toUpperCase();
+  const engine = String(row.engine || row.engineKey || "").toUpperCase();
+  const asset = String(row.asset || row.symbol || row.pair || row.direct?.asset || "").toUpperCase();
+  const isOtc = row.isOtc === true ||
+    String(row.market || row.marketMode || row.direct?.market || "").toUpperCase() === "OTC" ||
+    asset.endsWith("-OTC") || /(?:^|:)OTC(?:$|:)/.test(profile) || engine.includes("OTC");
+  const isM5 = tf === "M5" || /^M5:/.test(profile);
+  if (!isM5 || isOtc) return false;
+
+  const result = String(row.canonicalResult || row.finalResult || row.result || "PENDING").toUpperCase();
+  if (result !== "PENDING") return false;
+  if (row.cloudRecordMissing === true ||
+      String(row.reason || "") === "stale_operation_released_pending_reconciliation") return true;
+
+  const stages = [row.direct, row.g1, row.g2].filter(stage => stage && typeof stage === "object");
+  let latestExpiry = 0;
+  for (const stage of stages) {
+    const entryAt = Number(stage.entryAt || 0);
+    const expiryAt = Number(stage.expiryAt || 0) || (entryAt > 0 ? entryAt + M5 : 0);
+    latestExpiry = Math.max(latestExpiry, expiryAt);
+  }
+  if (!latestExpiry) {
+    const entryAt = Number(row.entryAt || row.createdAt || 0);
+    latestExpiry = entryAt > 0 ? entryAt + M5 : 0;
+  }
+  return latestExpiry > 0 && Number(at) >= latestExpiry + M5_PENDING_HISTORY_GRACE_MS;
+}
+
+function filterStaleM5RegularPendingHistory(rows, {timeframe="", marketMode="", market=""} = {}) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (String(timeframe).toUpperCase() !== "M5" ||
+      String(marketMode || market).toUpperCase() === "OTC" ||
+      String(marketMode).toUpperCase() === "PRICE_ACTION") return list;
+  return list.filter(row => !isStaleM5RegularPendingHistoryRow(row));
+}
+
 function historyForProfile(rows,prefs) {
   // Recovery é somente visualização. O histórico real precisa continuar preso
   // ao ÚNICO motor timeframe+mercado da conta.
@@ -6277,7 +6320,8 @@ app.get("/api/history", async (req, res) => {
   const scoped = prefs ? historyForProfile(dayRows,prefs) : dayRows;
   // Aplicar a regra após projetar o resultado para o Gale selecionado.
   // Assim o placar e as linhas visíveis usam exatamente o mesmo conjunto.
-  const filtered = hideConsecutiveLossesInHistoryRows(filterHistoryRows(scoped, { timeframe, recovery, market: marketFilter }));
+  const historySource = filterStaleM5RegularPendingHistory(scoped, {timeframe, marketMode:marketFilter});
+  const filtered = hideConsecutiveLossesInHistoryRows(filterHistoryRows(historySource, { timeframe, recovery, market: marketFilter }));
   const rows = filtered.slice(offset, offset + limit);
   const stats = buildStats(filtered);
   res.set("Cache-Control", "no-store");
@@ -6918,9 +6962,12 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const profileRows=priceActionView
     ?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date)
     :historyForProfile(rowsForDate(date),scopedPrefs);
-  const webHistorySource = filterM5RegularHistoryAfterReset(
-    filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket}),
-    {date,timeframe:viewTf,marketMode:engineMode}
+  const webHistorySource = filterStaleM5RegularPendingHistory(
+    filterM5RegularHistoryAfterReset(
+      filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket}),
+      {date,timeframe:viewTf,marketMode:engineMode}
+    ),
+    {timeframe:viewTf,marketMode:engineMode,market:viewMarket}
   );
   // Projetar DIRECT/G1/G2 primeiro; depois ocultar somente o segundo LOSS
   // consecutivo no resultado final efetivamente exibido para este Gale.
@@ -7076,7 +7123,10 @@ async function serveMobileHistory(req,res){
   const resetScopedRows = filterM5RegularHistoryAfterReset(profileRows,{
     date,timeframe:viewTf,marketMode:engineMode
   });
-  const visibleProfileRows=filterManuallyExcludedHistory(resetScopedRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
+  const staleFilteredRows = filterStaleM5RegularPendingHistory(resetScopedRows,{
+    timeframe:viewTf,marketMode:engineMode,market:viewMarket
+  });
+  const visibleProfileRows=filterManuallyExcludedHistory(staleFilteredRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
   const projectedRows=filterHistoryRows(applyUserHistoryClear(visibleProfileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
