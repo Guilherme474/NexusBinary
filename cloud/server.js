@@ -1986,6 +1986,77 @@ try {
   console.error("NEXUS_M5_REGULAR_FULL_RESET_FAILED",e.message);
 }
 
+// Reset isolado do H1 Reteste (motor PRICE_ACTION / perfil M1:PRICE_ACTION).
+// Limpa o histórico em memória e em todos os arquivos diários, além do estado
+// pendente/scan/filas do próprio motor. Nenhum outro perfil é alterado.
+const H1_RETEST_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-h1-retest-full-reset-v1.done");
+const isH1RetestHistoryRow = row => {
+  if (!row || typeof row !== "object") return false;
+  const profile = String(row.profileKey || row.profile || "").toUpperCase();
+  const engine = String(row.engine || row.engineKey || "").toUpperCase();
+  const mode = String(row.executionMode || row.direct?.executionMode || "").toUpperCase();
+  const scanner = String(row.scannerId || row.direct?.scannerId || "").toUpperCase();
+  return profile === "M1:PRICE_ACTION" ||
+    profile === "M1:PRICE_ACTION:NONE" ||
+    engine === "PRICE_ACTION" ||
+    mode === "H1_RETESTE_MULTI_CONFLUENCE" ||
+    scanner.includes("H1-RETESTE");
+};
+try {
+  if (!fs.existsSync(H1_RETEST_FULL_RESET_MARKER)) {
+    let removedDaily = 0;
+    let changedDays = 0;
+    if (fs.existsSync(HISTORY_DIR)) {
+      for (const name of fs.readdirSync(HISTORY_DIR)) {
+        if (!/^\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name)) continue;
+        const dateKey = name.slice(0,10);
+        const before = readDailyHistory(dateKey);
+        const after = before.filter(row => !isH1RetestHistoryRow(row));
+        const removed = before.length - after.length;
+        if (!removed) continue;
+        removedDaily += removed;
+        changedDays += 1;
+        const file = dailyHistoryFile(dateKey);
+        if (after.length) writeDailyHistory(dateKey,after);
+        else if (file && fs.existsSync(file)) fs.unlinkSync(file);
+      }
+    }
+    const beforeMemory = history.length;
+    history = history.filter(row => !isH1RetestHistoryRow(row));
+    const removedMemory = beforeMemory - history.length;
+
+    const target = ensureProfileEngine({timeframe:"M1",marketMode:"PRICE_ACTION",recovery:"NONE"});
+    target.prefs = {timeframe:"M1",marketMode:"PRICE_ACTION",recovery:"NONE"};
+    target.operation = null;
+    target.queuedDirect = null;
+    target.latestScan = null;
+    target.pairRecovery = {};
+    target.lastScanBoundary = 0;
+    target.lastTimedEntryAt = 0;
+    target.lastG1PreviewAt = 0;
+    target.lastOperationHistoryRequestAt = 0;
+    target.lastFinalizedAt = 0;
+    target.lastSequenceEndAt = 0;
+    target.lastTickAt = 0;
+    target.lastScanAt = 0;
+    target.watchdogRecoveries = 0;
+    target.repeatGuard = null;
+
+    fs.writeFileSync(H1_RETEST_FULL_RESET_MARKER,JSON.stringify({
+      profile:"M1:PRICE_ACTION",removedDaily,removedMemory,changedDays,
+      preserved:["M1:REGULAR","M1:OTC","M5:REGULAR","M5:OTC"],
+      at:now()
+    }));
+    saveState();
+    console.log("NEXUS_H1_RETEST_FULL_RESET",JSON.stringify({
+      profile:"M1:PRICE_ACTION",removedDaily,removedMemory,changedDays,
+      preserved:["M1:REGULAR","M1:OTC","M5:REGULAR","M5:OTC"]
+    }));
+  }
+} catch (e) {
+  console.error("NEXUS_H1_RETEST_FULL_RESET_FAILED",e.message);
+}
+
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
 try { archiveHistoryRecordsBatch(history); } catch (e) { console.error("NEXUS history migration:", e.message); }
