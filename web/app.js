@@ -1025,30 +1025,6 @@ function isExcludedM5MissingCloudVisual(row){
   return ['15:30','15:45'].includes(time)&&row?.cloudRecordMissing===true;
 }
 
-function isM5MarketHistoryRowInRemovalWindow(row){
-  if(!row||typeof row!=='object')return false;
-  const profile=String(row.profileKey||row.profile||'').toUpperCase();
-  const engine=String(row.engine||row.engineKey||'').toUpperCase();
-  const rawTf=String(row.timeframe||row.direct?.timeframe||row.interval||'').toUpperCase().replace(/\s+/g,'');
-  const duration=Number(row.durationMs||row.direct?.durationMs||row.expiryDurationMs||0);
-  // O formato legado varia: M5, 5M, 5MIN, "M5 Mercado" ou duração de 300 s.
-  const isM5=['M5','5M','5MIN','300S','M5MERCADO','M5:REGULAR'].includes(rawTf)||
-    /(^|[^A-Z0-9])M5([^A-Z0-9]|$)/.test(profile+' '+engine+' '+rawTf)||duration===300000;
-  if(!isM5)return false;
-  const asset=String(row.asset||row.direct?.asset||row.g1?.asset||row.g2?.asset||row.symbol||row.pair||'').toUpperCase();
-  const market=String(row.market||row.marketMode||row.direct?.market||row.direct?.marketMode||'').toUpperCase();
-  const isOtc=row.isOtc===true||market.includes('OTC')||asset.endsWith('-OTC')||profile.includes(':OTC')||engine.includes(':OTC');
-  const isPriceAction=engine.includes('PRICE_ACTION')||profile.includes('PRICE_ACTION')||market.includes('PRICE_ACTION');
-  if(isOtc||isPriceAction)return false;
-  const rawAt=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||row.generatedAt||row.signalAt||row.startedAt||0;
-  const numericAt=Number(rawAt);
-  const at=Number.isFinite(numericAt)&&numericAt>0
-    ?(numericAt<10000000000?numericAt*1000:numericAt)
-    :Date.parse(rawAt)||0;
-  const start=Date.parse('2026-11-23T00:00:00-03:00');
-  const end=Date.parse('2026-11-23T03:40:00-03:00');
-  return Boolean(at&&at>=start&&at<=end);
-}
 const M5_REGULAR_PENDING_GRACE_MS = 10 * 60 * 1000;
 
 // Mantém a regra do Cloud também na camada Web para limpar PENDING antigo
@@ -1069,19 +1045,22 @@ function isStaleM5RegularPendingHistoryRow(row, at = serverNow()){
   if(result!=='PENDING')return false;
   if(String(row.status||'').toUpperCase()==='FINALIZED'||row.cloudRecordMissing===true||
      String(row.reason||'')==='stale_operation_released_pending_reconciliation')return true;
+  const toEpochMs=value=>{
+    if(value===null||value===undefined||value==='')return 0;
+    const numeric=Number(value);
+    if(Number.isFinite(numeric)&&numeric>0)return numeric<10000000000?numeric*1000:numeric;
+    const parsed=Date.parse(value);
+    return Number.isFinite(parsed)?parsed:0;
+  };
   const stages=[row.direct,row.g1,row.g2].filter(stage=>stage&&typeof stage==='object');
   let latestExpiry=0;
   for(const stage of stages){
-    const entryAt=Number(stage.entryAt||0);
-    const expiryAt=Number(stage.expiryAt||0)||(entryAt>0?entryAt+300000:0);
+    const entryAt=toEpochMs(stage.entryAt);
+    const expiryAt=toEpochMs(stage.expiryAt)||(entryAt>0?entryAt+300000:0);
     latestExpiry=Math.max(latestExpiry,expiryAt);
   }
   if(!latestExpiry){
-    const rawAt=row.entryAt||row.createdAt||row.timestamp||0;
-    const numericAt=Number(rawAt);
-    const entryAt=Number.isFinite(numericAt)&&numericAt>0
-      ?(numericAt<10000000000?numericAt*1000:numericAt)
-      :Date.parse(rawAt)||0;
+    const entryAt=toEpochMs(row.entryAt||row.createdAt||row.timestamp||row.generatedAt||row.signalAt||row.startedAt);
     latestExpiry=entryAt>0?entryAt+300000:0;
   }
   if(!latestExpiry)return true;
@@ -1092,7 +1071,6 @@ function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
     .filter(x=>!isExcludedM5MissingCloudVisual(x))
-    .filter(x=>!isM5MarketHistoryRowInRemovalWindow(x))
     .filter(x=>!isStaleM5RegularPendingHistoryRow(x))
     .filter(historyMatchesStrategy)
     .filter(historyMatchesEngineProfile)
