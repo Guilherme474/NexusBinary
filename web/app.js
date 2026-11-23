@@ -637,6 +637,16 @@ function isRemovedHistoryRow(x){
   const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
   if(at>0&&saoPauloDateKey(at)==='2026-11-21'&&at<=NEXUS_HISTORY_RESET_CUTOFF_20261121)return true;
 
+  // Limpeza M5 Mercado solicitada em 23/11/2026: descartar também cópias
+  // antigas mantidas no localStorage do WebView, sem ocultar M5 OTC.
+  const market=String(x?.market||x?.marketMode||x?.direct?.market||x?.direct?.marketMode||'').toUpperCase();
+  const profile=String(x?.profileKey||x?.profile||'').toUpperCase();
+  const asset=String(x?.asset||x?.direct?.asset||x?.symbol||x?.pair||'').toUpperCase();
+  const isRegularM5=tf==='M5'&&!isOtc&&market!=='PRICE_ACTION'&&
+    !profile.includes('PRICE_ACTION')&&!String(x?.engine||x?.engineKey||'').toUpperCase().includes('PRICE_ACTION');
+  const m5MarketClearCutoff=Date.parse('2026-11-23T03:50:36-03:00');
+  if(isRegularM5&&at>0&&at<=m5MarketClearCutoff)return true;
+
   // Limpeza pontual: M5 OTC das 14:50.
   if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
 
