@@ -28,7 +28,7 @@
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder)throw new Error('Gravação de áudio não é compatível neste navegador.');
     return navigator.mediaDevices.getUserMedia({audio:true}).then(stream=>{
       const chunks=[],rec=new MediaRecorder(stream);rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
-      rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'});onStop(new File([blob],'nexus-audio.webm',{type:blob.type}));};
+      rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());const mime=(rec.mimeType||'audio/webm').split(';')[0];const blob=new Blob(chunks,{type:mime});onStop(new File([blob],'nexus-audio.webm',{type:mime}));};
       rec.start();return {stop:()=>{if(rec.state!=='inactive')rec.stop();},cancel:()=>{if(rec.state!=='inactive')rec.stop();chunks.length=0;stream.getTracks().forEach(t=>t.stop());}};
     });
   }
