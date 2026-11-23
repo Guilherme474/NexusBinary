@@ -1921,14 +1921,18 @@ ensurePermanentEngineProfiles();
 // Apaga somente as linhas M5 REGULAR do dia local atual; mantém OTC, H1,
 // M1 e todos os demais dias. Também limpa estado/filas somente do perfil canônico.
 // Limpeza definitiva do histórico M5 Mercado de hoje, sem tocar OTC ou outros motores.
-const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-clear-2026-11-23-v10.done");
+// Limpeza isolada e definitiva de TODO o histórico M5 Mercado.
+// A limpeza percorre todos os arquivos diários e a memória, sem preservar
+// pendências M5 REGULAR; os perfis OTC, M1 e PRICE_ACTION ficam intactos.
+const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-clear-2026-11-23-v11.done");
 function isM5RegularHistoryRow(row) {
   if (!row || typeof row !== "object") return false;
   const profile = String(row.profileKey || row.profile || "").toUpperCase();
   const engine = String(row.engine || row.engineKey || "").toUpperCase();
-  const mode = String(row.market || row.marketMode || row.direct?.market || "").toUpperCase();
-  const asset = String(row.asset || row.direct?.asset || row.g1?.asset || row.g2?.asset || "").toUpperCase();
-  const isOtc = row.isOtc === true || mode === "OTC" || asset.endsWith("-OTC");
+  const mode = String(row.market || row.marketMode || row.direct?.market || row.direct?.marketMode || "").toUpperCase();
+  const asset = String(row.asset || row.symbol || row.pair || row.direct?.asset || row.g1?.asset || row.g2?.asset || "").toUpperCase();
+  const isOtc = row.isOtc === true || mode === "OTC" || asset.endsWith("-OTC") ||
+    profile.endsWith(":OTC") || engine.includes(":OTC");
   const isPriceAction = mode === "PRICE_ACTION" || profile.includes("PRICE_ACTION") ||
     engine.includes("PRICE_ACTION") || String(row.executionMode || row.direct?.executionMode || "").toUpperCase().includes("RETEST");
   const tf = String(row.timeframe || row.direct?.timeframe || row.g1?.timeframe || row.g2?.timeframe ||
@@ -1936,64 +1940,70 @@ function isM5RegularHistoryRow(row) {
   return tf === "M5" && !isOtc && !isPriceAction;
 }
 try {
-  const resetDate = saoPauloDateKey();
   if (!fs.existsSync(M5_REGULAR_FULL_RESET_MARKER)) {
+    const dates = new Set();
     let removedDaily = 0, changedDays = 0;
     if (fs.existsSync(HISTORY_DIR)) {
       for (const name of fs.readdirSync(HISTORY_DIR)) {
-        if (!/^\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name) || name.slice(0,10) !== resetDate) continue;
-        const before = readDailyHistory(resetDate);
+        // Nota: \d precisa de uma única barra no literal RegExp.
+        if (!/^\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name)) continue;
+        const dateKey = name.slice(0,10);
+        const before = readDailyHistory(dateKey);
         const after = before.filter(row => !isM5RegularHistoryRow(row));
-        removedDaily = before.length - after.length;
-        const file = dailyHistoryFile(resetDate);
-        if (removedDaily) {
-          if (after.length) writeDailyHistory(resetDate,after);
-          else if (file && fs.existsSync(file)) fs.unlinkSync(file);
-          changedDays = 1;
-        }
+        const removed = before.length - after.length;
+        if (!removed) continue;
+        dates.add(dateKey);
+        removedDaily += removed;
+        changedDays++;
+        const file = dailyHistoryFile(dateKey);
+        if (after.length) writeDailyHistory(dateKey,after);
+        else if (file && fs.existsSync(file)) fs.unlinkSync(file);
       }
     }
     const beforeMemory = history.length;
-    history = history.filter(row => !(historyRowDateKey(row) === resetDate && isM5RegularHistoryRow(row)));
+    history = history.filter(row => {
+      if (!isM5RegularHistoryRow(row)) return true;
+      const dateKey = historyRowDateKey(row);
+      dates.add(dateKey);
+      return false;
+    });
     const removedMemory = beforeMemory - history.length;
 
+    // Zera somente o motor M5 Mercado, inclusive a operação/entrada pendente.
     const target = ensureProfileEngine({timeframe:"M5",marketMode:"REGULAR",recovery:"G1"});
     target.prefs = {timeframe:"M5",marketMode:"REGULAR",recovery:"G1"};
-    target.operation = null;
-    target.queuedDirect = null;
-    target.latestScan = null;
-    target.pairRecovery = {};
-    target.repeatGuard = null;
-    target.lastScanBoundary = 0;
-    target.lastTimedEntryAt = 0;
-    target.lastG1PreviewAt = 0;
-    target.lastOperationHistoryRequestAt = 0;
-    target.lastFinalizedAt = 0;
-    target.lastSequenceEndAt = 0;
-    target.lastTickAt = 0;
-    target.lastScanAt = 0;
-    target.watchdogRecoveries = 0;
+    for (const field of ["operation","queuedDirect","latestScan","pairRecovery","repeatGuard"]) {
+      target[field] = field === "pairRecovery" ? {} : null;
+    }
+    for (const field of ["lastScanBoundary","lastTimedEntryAt","lastG1PreviewAt","lastOperationHistoryRequestAt",
+      "lastFinalizedAt","lastSequenceEndAt","lastTickAt","lastScanAt","watchdogRecoveries"]) target[field] = 0;
 
-    // Tombstone por data + timeframe + mercado impede reidratação do histórico antigo.
-    globalHistoryClears[resetDate] = {
-      clearedAt: now(), timeframe:"M5", marketMode:"REGULAR", preservedIds:[]
-    };
+    // Tombstone individual por dia impede que state.json reidrate linhas removidas.
+    const clearedAt = now();
+    for (const dateKey of dates) {
+      globalHistoryClears[dateKey] = {
+        clearedAt,timeframe:"M5",marketMode:"REGULAR",preservedIds:[]
+      };
+    }
+    // Inclui o dia atual mesmo se não havia arquivo diário correspondente.
+    const today = saoPauloDateKey();
+    globalHistoryClears[today] = {clearedAt,timeframe:"M5",marketMode:"REGULAR",preservedIds:[]};
     persistGlobalHistoryClears();
-    M5_REGULAR_ENGINE_RESET_AT = now();
-    M5_REGULAR_ENGINE_RESET_DATE = resetDate;
+    M5_REGULAR_ENGINE_RESET_AT = clearedAt;
+    M5_REGULAR_ENGINE_RESET_DATE = today;
     fs.writeFileSync(M5_REGULAR_FULL_RESET_MARKER,JSON.stringify({
-      profile:"M5:REGULAR",date:resetDate,removedDaily,removedMemory,changedDays,
-      historyScope:"M5_REGULAR_ONLY",otcPreserved:true,otherEnginesPreserved:true,
-      at:M5_REGULAR_ENGINE_RESET_AT
+      profile:"M5:REGULAR",dates:[...dates,today],removedDaily,removedMemory,changedDays,
+      historyScope:"ALL_DATES_M5_REGULAR_ONLY",pendingM5RegularCleared:true,
+      otcPreserved:true,m1Preserved:true,priceActionPreserved:true,at:clearedAt
     }));
-    console.log("NEXUS_M5_REGULAR_HISTORY_CLEAR_V9",JSON.stringify({
-      date:resetDate,removedDaily,removedMemory,changedDays,
-      preserved:["M5:OTC","M1:REGULAR","M1:OTC","PRICE_ACTION","other-days"]
+    console.log("NEXUS_M5_REGULAR_HISTORY_CLEAR_V11",JSON.stringify({
+      dates:[...dates,today],removedDaily,removedMemory,changedDays,
+      preserved:["M5:OTC","M1:REGULAR","M1:OTC","PRICE_ACTION"]
     }));
     saveState();
   }
 } catch (e) {
-  console.error("NEXUS_M5_REGULAR_HISTORY_CLEAR_V9_FAILED",e.message);
+  console.error("NEXUS_M5_REGULAR_HISTORY_CLEAR_V11_FAILED",e.message);
 }
 
 // Reset isolado do H1 Reteste (motor PRICE_ACTION / perfil M1:PRICE_ACTION).
