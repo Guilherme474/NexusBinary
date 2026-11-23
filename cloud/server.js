@@ -1905,6 +1905,44 @@ config.recovery = "G2";
 config.mg1 = true;
 config.timeframe = "M1";
 ensurePermanentEngineProfiles();
+
+// Reset único e isolado do estado operacional M5 Mercado.
+// O histórico em memória/arquivos diários NÃO é apagado: operações pendentes
+// ficam disponíveis ao reconciliador histórico após liberar o lock do motor.
+const M5_REGULAR_ENGINE_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-engine-reset-2026-11-23-v1.done");
+try {
+  if (!fs.existsSync(M5_REGULAR_ENGINE_RESET_MARKER)) {
+    const target = ensureProfileEngine({timeframe:"M5",marketMode:"REGULAR",recovery:"G1"});
+    target.prefs = {timeframe:"M5",marketMode:"REGULAR",recovery:"G1"};
+    target.operation = null;
+    target.queuedDirect = null;
+    target.latestScan = null;
+    target.pairRecovery = {};
+    target.lastScanBoundary = 0;
+    target.lastTimedEntryAt = 0;
+    target.lastG1PreviewAt = 0;
+    target.lastOperationHistoryRequestAt = 0;
+    target.lastFinalizedAt = 0;
+    target.lastSequenceEndAt = 0;
+    target.repeatGuard = null;
+    // Limpa apenas o alias legado M5 para impedir reativação de estado antigo.
+    if (engines.M5) {
+      engines.M5.operation = null;
+      engines.M5.queuedDirect = null;
+      engines.M5.latestScan = null;
+      engines.M5.pairRecovery = {};
+    }
+    fs.writeFileSync(M5_REGULAR_ENGINE_RESET_MARKER,JSON.stringify({
+      profile:"M5:REGULAR",timeframe:"M5",marketMode:"REGULAR",recovery:"G1",
+      historyPreserved:true,at:now()
+    }));
+    console.log("NEXUS_M5_REGULAR_ENGINE_RESET",JSON.stringify({
+      profile:"M5:REGULAR",historyPreserved:true,recovery:"G1"
+    }));
+  }
+} catch (e) {
+  console.error("NEXUS_M5_REGULAR_ENGINE_RESET_FAILED",e.message);
+}
 saveState();
 
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
@@ -4253,8 +4291,14 @@ function requestOperationHistory(asset) {
   if (!Number.isFinite(activeId)) return false;
 
   const isM5 = strategyTimeframe() === "M5";
+  const isM5Regular = isM5 &&
+    activeEngineKey === "M5:REGULAR" &&
+    String(operation?.profileKey || "").toUpperCase() === "M5:REGULAR" &&
+    operation?.isOtc !== true;
   const stage = operation?.g2 || operation?.g1 || operation?.direct;
-  const nowSec = Math.floor(Math.min(now(), Number(stage?.expiryAt || now()) + strategyDuration()) / 1000);
+  const nowSec = isM5Regular
+    ? Math.floor(now() / 1000)
+    : Math.floor(Math.min(now(), Number(stage?.expiryAt || now()) + strategyDuration()) / 1000);
   send({
     name: "sendMessage",
     msg: {
@@ -4264,7 +4308,7 @@ function requestOperationHistory(asset) {
         active_id: activeId,
         size: isM5 ? 300 : 60,
         to: nowSec,
-        count: isM5 ? 40 : 40
+        count: isM5Regular ? 100 : 40
       }
     },
     request_id: `${isM5 ? "hist5" : "hist"}-${activeId}-operation-recovery-${now()}`
@@ -4853,7 +4897,7 @@ function requestM5PendingHistory(row) {
   state.lastRequestAt = now();
   state.attempts = Number(state.attempts || 0) + 1;
   m5PendingHistoryRequests.set(key,state);
-  return requested;
+  return true;
 }
 function removeUnrecoverableM5PendingHistoryRow(row) {
   if (!row?.id || String(row.profileKey || "").toUpperCase() !== "M5:REGULAR" || row.isOtc === true) return false;
