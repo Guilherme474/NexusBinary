@@ -4763,24 +4763,29 @@ function scanEngineTick() {
 // quando o motor já seguiu para outras operações.
 let lastHistoryReconcileAt = 0;
 const m5PendingHistoryRequests = new Map();
-const m5PendingHistoryFirstSeen = new Map();
 function requestM5PendingHistory(row) {
   if (!row || String(row.profileKey || "").toUpperCase() !== "M5:REGULAR") return false;
   const asset = String(row.asset || row.direct?.asset || "");
   const activeId = Number(ASSET_TO_ID.get(asset) ?? market[asset]?.activeId);
-  const stage = row.g2 || row.g1 || row.direct;
-  const expiryAt = Number(stage?.expiryAt || (Number(stage?.entryAt) + M5));
-  if (!asset || !Number.isFinite(activeId) || !Number.isFinite(expiryAt) || expiryAt <= 0) return false;
-  const key = String(row.id);
-  const last = Number(m5PendingHistoryRequests.get(key) || 0);
-  if (now() - last < 15000 || !ws || ws.readyState !== WebSocket.OPEN) return false;
-  m5PendingHistoryRequests.set(key, now());
-  send({
-    name: "sendMessage",
-    msg: {name:"get-candles",version:"2.0",body:{active_id:activeId,size:300,to:Math.floor(expiryAt/1000),count:5}},
-    request_id: `hist5-${activeId}-pending-reconcile-${key}`
-  });
-  return true;
+  if (!asset || !Number.isFinite(activeId) || !ws || ws.readyState !== WebSocket.OPEN) return false;
+  let requested = false;
+  for (const [stageName, stage] of [["DIRECT",row.direct],["G1",row.g1],["G2",row.g2]]) {
+    if (!stage || String(stage.result || "PENDING").toUpperCase() !== "PENDING") continue;
+    const entryAt = Number(stage.entryAt || 0);
+    const expiryAt = Number(stage.expiryAt || (entryAt + M5));
+    if (!entryAt || !Number.isFinite(expiryAt) || expiryAt <= 0 || now() < expiryAt + RESULT_SETTLE_DELAY_MS) continue;
+    const key = `${row.id}:${stageName}`;
+    const last = Number(m5PendingHistoryRequests.get(key) || 0);
+    if (now() - last < 15000) continue;
+    m5PendingHistoryRequests.set(key, now());
+    send({
+      name: "sendMessage",
+      msg: {name:"get-candles",version:"2.0",body:{active_id:activeId,size:300,to:Math.floor(expiryAt/1000),count:3}},
+      request_id: `hist5-${activeId}-pending-reconcile-${String(row.id)}-${stageName}`
+    });
+    requested = true;
+  }
+  return requested;
 }
 function reconcileExpiredHistoryRows(onlyM5Regular = false) {
   const t = now();
@@ -4801,12 +4806,7 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     const asset = row.asset || row.direct?.asset;
     const rows = store[asset] || [];
     if (tf === 'M5' && String(row.profileKey || '').toUpperCase() === 'M5:REGULAR' && row.isOtc !== true) {
-      const day = historyRowDateKey(row);
-      if (day === '2026-11-22' || day === '2026-11-23') {
-        if (!ws || ws.readyState !== WebSocket.OPEN) continue;
-        if (!m5PendingHistoryFirstSeen.has(String(row.id))) m5PendingHistoryFirstSeen.set(String(row.id), t);
-        requestM5PendingHistory(row);
-      }
+      requestM5PendingHistory(row);
     }
     if (!asset || !rows.length) continue;
 
@@ -4874,36 +4874,7 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     }
   }
 
-  // Remove only stale pending M5 Mercado records from 22–23 Nov 2026.
-  // A regular M5 sequence (DIRECT + G1 + G2) cannot legitimately remain pending
-  // beyond 30 minutes. Keep recent sequences untouched so an active Gale can finish.
-  const staleM5Ids = new Set();
-  for (const row of history) {
-    if (!row?.id || String(row.result || 'PENDING').toUpperCase() !== 'PENDING') continue;
-    if (String(row.profileKey || '').toUpperCase() !== 'M5:REGULAR' || row.isOtc === true) continue;
-    const day = historyRowDateKey(row);
-    if (day !== '2026-11-22' && day !== '2026-11-23') continue;
-    const entryAt = Number(row.direct?.entryAt || row.entryAt || row.createdAt || 0);
-    if (entryAt > 0 && t - entryAt >= 30 * M1) staleM5Ids.add(String(row.id));
-  }
-  if (staleM5Ids.size) {
-    history = history.filter(row => !staleM5Ids.has(String(row?.id)));
-    for (const engine of Object.values(engines)) {
-      if (engine?.operation && staleM5Ids.has(String(engine.operation.id))) engine.operation = null;
-      if (engine?.queuedDirect && staleM5Ids.has(String(engine.queuedDirect.id))) engine.queuedDirect = null;
-    }
-    for (const day of ['2026-11-22','2026-11-23']) {
-      const archived = readDailyHistory(day);
-      const kept = archived.filter(row => !staleM5Ids.has(String(row?.id)));
-      if (kept.length !== archived.length) writeDailyHistory(day, kept);
-    }
-    for (const id of staleM5Ids) {
-      m5PendingHistoryFirstSeen.delete(id);
-      m5PendingHistoryRequests.delete(id);
-    }
-    changed = true;
-    console.warn(`NEXUS M5 Mercado: ${staleM5Ids.size} registros PENDING antigos removidos (22–23/11).`);
-  }
+  // Keep unresolved M5 Mercado rows in history; never delete them just because data is delayed.
 
   if (changed) saveState();
   return changed;
