@@ -34,3 +34,5 @@ jobs:
           grep -q "NEXUS_WEB_VERSION" web/web-shim.js
           grep -q "engineStatusM1" web/index.html
           grep -q "engineStatusM5" web/index.html
+      - name: History sync regression tests
+        run: node web/test-history-sync.cjs
