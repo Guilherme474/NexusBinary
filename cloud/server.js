@@ -1920,7 +1920,7 @@ ensurePermanentEngineProfiles();
 // Exclusão física pontual solicitada: M5 Mercado de 23/11/2026, 00:00–03:40
 // (horário de São Paulo). Preserva M5 OTC, M1, H1/Price Action e M5 Mercado
 // fora dessa janela. A marca persistente torna a migração idempotente.
-const M5_REGULAR_WINDOW_PURGE_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-purge-2026-11-23-0000-0340-v2.done");
+const M5_REGULAR_WINDOW_PURGE_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-purge-2026-11-23-0000-0340-v3.done");
 function m5RegularPurgeEpoch(row) {
   const candidates = [
     row?.entryAt, row?.direct?.entryAt, row?.createdAt, row?.finalizedAt,
@@ -1958,32 +1958,48 @@ function isM5RegularRowInPurgeWindow(row) {
 try {
   if (!fs.existsSync(M5_REGULAR_WINDOW_PURGE_MARKER)) {
     const dateKey = "2026-11-23";
-    const file = dailyHistoryFile(dateKey);
-    const dailyBefore = readDailyHistory(dateKey);
-    const dailyAfter = dailyBefore.filter(row => !isM5RegularRowInPurgeWindow(row));
-    const removedDaily = dailyBefore.length - dailyAfter.length;
-    if (dailyAfter.length) writeDailyHistory(dateKey, dailyAfter);
-    else if (file && fs.existsSync(file)) fs.unlinkSync(file);
-
+    let removedDaily = 0;
+    let scannedFiles = 0;
+    const changedFiles = [];
+    if (fs.existsSync(HISTORY_DIR)) {
+      for (const name of fs.readdirSync(HISTORY_DIR)) {
+        if (!/^\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name)) continue;
+        const fileDate = name.slice(0,10);
+        const file = path.join(HISTORY_DIR,name);
+        let before = [];
+        try {
+          const raw = JSON.parse(fs.readFileSync(file,"utf8"));
+          if (Array.isArray(raw)) before = raw.map(sanitizeLegacyDraw);
+        } catch (_) { continue; }
+        scannedFiles++;
+        const after = before.filter(row => !isM5RegularRowInPurgeWindow(row));
+        const removed = before.length - after.length;
+        if (!removed) continue;
+        removedDaily += removed;
+        changedFiles.push({fileDate,removed});
+        if (after.length) writeDailyHistory(fileDate,after);
+        else fs.unlinkSync(file);
+      }
+    }
     const memoryBefore = history.length;
     history = history.filter(row => !isM5RegularRowInPurgeWindow(row));
     const removedMemory = memoryBefore - history.length;
 
-    // Elimina apenas eventual operação enfileirada cujo próprio horário esteja
-    // dentro da janela antiga; operações M5 posteriores continuam intactas.
-    for (const tf of ["M1", "M5"]) {
+    for (const tf of ["M1","M5"]) {
       const state = engines[tf];
       if (state?.operation && isM5RegularRowInPurgeWindow(state.operation)) state.operation = null;
       if (state?.queuedDirect && isM5RegularRowInPurgeWindow(state.queuedDirect)) state.queuedDirect = null;
     }
-    fs.writeFileSync(M5_REGULAR_WINDOW_PURGE_MARKER, JSON.stringify({
-      date: dateKey, from: "00:00", through: "03:40", timezone: "America/Sao_Paulo",
-      removedDaily, removedMemory, at: now(),
-      preserved: ["M5:OTC", "M1", "M5:REGULAR after 03:40", "H1/PRICE_ACTION"]
-    }));
+    const report = {
+      date:dateKey,from:"00:00",through:"03:40",timezone:"America/Sao_Paulo",
+      removedDaily,removedMemory,scannedFiles,changedFiles,at:now(),
+      preserved:["M5:OTC","M1","M5:REGULAR after 03:40","H1/PRICE_ACTION"]
+    };
+    fs.writeFileSync(M5_REGULAR_WINDOW_PURGE_MARKER,JSON.stringify(report,null,2));
     saveState();
-    console.log("NEXUS_M5_REGULAR_WINDOW_PURGE", JSON.stringify({date:dateKey,removedDaily,removedMemory}));
+    console.log("NEXUS_M5_REGULAR_WINDOW_PURGE",JSON.stringify(report));
   }
+}
 } catch (e) {
   console.error("NEXUS_M5_REGULAR_WINDOW_PURGE_FAILED", e.message);
 }
