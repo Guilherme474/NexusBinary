@@ -850,6 +850,40 @@ function hideConsecutiveLossesFromRenderedHistory(rows){
   }
   return (Array.isArray(rows)?rows:[]).filter(row=>!removed.has(String(row?.id||'')));
 }
+
+const M5_REGULAR_PENDING_GRACE_MS = 10 * 60 * 1000;
+
+// Filtro único de exibição: não remove nem altera o histórico persistido.
+function isStaleM5RegularHistoryRow(row, at = serverNow()){
+  if(!row)return false;
+  const tf=String(row.timeframe||row.direct?.timeframe||'').toUpperCase();
+  const profile=String(row.profileKey||'').toUpperCase();
+  const engine=String(row.engine||row.engineKey||'').toUpperCase();
+  const asset=String(row.asset||row.symbol||row.pair||row.direct?.asset||'').toUpperCase();
+  const isOtc=row.isOtc===true||
+    String(row.market||row.marketMode||row.direct?.market||'').toUpperCase()==='OTC'||
+    asset.endsWith('-OTC')||/(?:^|:)OTC(?:$|:)/.test(profile)||engine.includes('OTC');
+  if((tf!=='M5'&&!/^M5:/.test(profile))||isOtc)return false;
+  const result=String(row.canonicalResult||row.finalResult||row.result||'PENDING').toUpperCase();
+  if(result!=='PENDING')return false;
+  if(row.cloudRecordMissing===true||
+     String(row.reason||'')==='stale_operation_released_pending_reconciliation')return true;
+  const stages=[row.direct,row.g1,row.g2].filter(stage=>stage&&typeof stage==='object');
+  let latestExpiry=0;
+  for(const stage of stages){
+    const entryAt=Number(stage.entryAt||0);
+    const expiryAt=Number(stage.expiryAt||0)||(entryAt>0?entryAt+300000:0);
+    latestExpiry=Math.max(latestExpiry,expiryAt);
+  }
+  if(!latestExpiry){
+    const entryAt=Number(row.entryAt||row.createdAt||0);
+    latestExpiry=entryAt>0?entryAt+300000:0;
+  }
+  return latestExpiry>0&&Number(at)>=latestExpiry+M5_REGULAR_PENDING_GRACE_MS;
+}
+function filterStaleM5RegularHistory(rows,at=serverNow()){
+  return (Array.isArray(rows)?rows:[]).filter(row=>!isStaleM5RegularHistoryRow(row,at));
+}
 function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
@@ -859,7 +893,8 @@ function renderHistory(){
   const scoped=historyMarketFilter==='ALL'?all:all.filter(x=>(x.isOtc||x.market==='OTC'?'OTC':'REGULAR')===historyMarketFilter);
   const finals=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'];
   // PENDING já exibido pertence ao histórico persistente do Cloud e não pode sumir só porque outro PREPARAR virou a operação ativa.
-  const visible=hideConsecutiveLossesFromRenderedHistory(scoped.filter(x=>finals.includes(String(x.result||'').toUpperCase())||String(x.result||'').toUpperCase()==='PENDING'));
+  const historyRows=filterStaleM5RegularHistory(scoped);
+  const visible=hideConsecutiveLossesFromRenderedHistory(historyRows.filter(x=>finals.includes(String(x.result||'').toUpperCase())||String(x.result||'').toUpperCase()==='PENDING'));
   const settled=visible.filter(x=>finals.includes(String(x.result||'').toUpperCase()));
   const localWinDirect=settled.filter(x=>['WIN','WIN_DIRECT'].includes(String(x.result).toUpperCase())).length,localWinG1=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G1').length,localWinG2=settled.filter(x=>String(x.result).toUpperCase()==='WIN_G2').length;
   const localWins=localWinDirect+localWinG1+localWinG2,localLosses=settled.filter(x=>String(x.result).toUpperCase()==='LOSS').length,localResolved=localWins+localLosses;
