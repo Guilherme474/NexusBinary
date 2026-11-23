@@ -1870,6 +1870,7 @@ function saveState() {
 }
 
 let M5_REGULAR_ENGINE_RESET_AT = 0;
+let M5_REGULAR_ENGINE_RESET_DATE = "";
 loadState();
 const AUTONOMOUS_HISTORY_RESET_MARKER = path.join(DATA_DIR,"nexus-history-reset-2026-11-21-visibility-v2.done");
 try {
@@ -1927,6 +1928,7 @@ try {
   if (fs.existsSync(M5_REGULAR_FULL_RESET_MARKER)) {
     const marker = JSON.parse(fs.readFileSync(M5_REGULAR_FULL_RESET_MARKER,"utf8"));
     M5_REGULAR_ENGINE_RESET_AT = Number(marker.at) || 0;
+    M5_REGULAR_ENGINE_RESET_DATE = String(marker.date || "");
   } else {
     const resetDate = saoPauloDateKey();
     const dailyBefore = readDailyHistory(resetDate);
@@ -1962,6 +1964,7 @@ try {
     target.repeatGuard = null;
 
     M5_REGULAR_ENGINE_RESET_AT = now();
+    M5_REGULAR_ENGINE_RESET_DATE = resetDate;
     fs.writeFileSync(M5_REGULAR_FULL_RESET_MARKER,JSON.stringify({
       profile:"M5:REGULAR",date:resetDate,removedDaily,removedMemory,
       historyScope:"M5_REGULAR_ONLY",otcPreserved:true,otherEnginesPreserved:true,
@@ -5839,6 +5842,24 @@ function normalizedProfileKeyFromRow(row) {
   return "";
 }
 
+function filterM5RegularHistoryAfterReset(rows, {date="",timeframe="",marketMode=""} = {}) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (String(timeframe).toUpperCase() !== "M5" ||
+      String(marketMode).toUpperCase() !== "REGULAR" ||
+      !M5_REGULAR_ENGINE_RESET_DATE ||
+      String(date) !== M5_REGULAR_ENGINE_RESET_DATE) return list;
+  return list.filter(row => {
+    const profile = normalizedProfileKeyFromRow(row);
+    const rawProfile = String(row?.profileKey || "").toUpperCase();
+    const tf = profile.startsWith("M5:") || rawProfile.startsWith("M5:")
+      ? "M5" : String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
+    const asset = String(row?.asset || row?.direct?.asset || "").toUpperCase();
+    const otc = row?.isOtc === true || String(row?.market || "").toUpperCase() === "OTC" || asset.endsWith("-OTC");
+    const priceAction = String(row?.engine || "").toUpperCase() === "PRICE_ACTION" || rawProfile.includes("PRICE_ACTION");
+    return !(tf === "M5" && !otc && !priceAction);
+  });
+}
+
 function historyForProfile(rows,prefs) {
   // Recovery é somente visualização. O histórico real precisa continuar preso
   // ao ÚNICO motor timeframe+mercado da conta.
@@ -6377,9 +6398,12 @@ function userSnapshot(prefs,uid=null) {
   if(prefs.marketMode==="PRICE_ACTION")return priceActionSnapshot(uid,prefs);
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
   const today=saoPauloDateKey();
-  const profileRows=filterManuallyExcludedHistory(
-    historyForProfile(rowsForDate(today),prefs),
-    {date:today,timeframe:prefs.timeframe,marketMode:prefs.marketMode,market:prefs.marketMode}
+  const profileRows=filterM5RegularHistoryAfterReset(
+    filterManuallyExcludedHistory(
+      historyForProfile(rowsForDate(today),prefs),
+      {date:today,timeframe:prefs.timeframe,marketMode:prefs.marketMode,market:prefs.marketMode}
+    ),
+    {date:today,timeframe:prefs.timeframe,marketMode:prefs.marketMode}
   );
   const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe,prefs.marketMode),{
     timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode
@@ -6433,7 +6457,9 @@ function userSnapshot(prefs,uid=null) {
     engineStatus:{
       M1:engineStatusForUser("M1",prefs),
       M5:engineStatusForUser("M5",prefs)
-    }
+    },
+    m5RegularResetAt:M5_REGULAR_ENGINE_RESET_AT,
+    m5RegularResetDate:M5_REGULAR_ENGINE_RESET_DATE
   };
 }
 
@@ -6769,7 +6795,10 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const profileRows=priceActionView
     ?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date)
     :historyForProfile(rowsForDate(date),scopedPrefs);
-  const webHistorySource = filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
+  const webHistorySource = filterM5RegularHistoryAfterReset(
+    filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket}),
+    {date,timeframe:viewTf,marketMode:engineMode}
+  );
   // Projetar DIRECT/G1/G2 primeiro; depois ocultar somente o segundo LOSS
   // consecutivo no resultado final efetivamente exibido para este Gale.
   const projectedRows=filterHistoryRows(applyUserHistoryClear(webHistorySource,user.uid,date,viewTf,engineMode),{
@@ -6784,7 +6813,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket)
   ])];
   res.set("Cache-Control","no-store").json({rows:visibleRows.slice(offset,offset+limit),offset,limit,total:visibleRows.length,
-    hasMore:offset+limit<visibleRows.length,hiddenIds:offset===0?hiddenIds:[],stats:{...buildStats(visibleRows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
+    hasMore:offset+limit<visibleRows.length,hiddenIds:offset===0?hiddenIds:[],stats:{...buildStats(visibleRows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode,m5RegularResetAt:M5_REGULAR_ENGINE_RESET_AT,m5RegularResetDate:M5_REGULAR_ENGINE_RESET_DATE});
 });
 
 app.post("/web-api/history/clear",async(req,res)=>{
@@ -6921,14 +6950,9 @@ async function serveMobileHistory(req,res){
   // O reset inicial do M5 Mercado também precisa valer para dados que reapareçam
   // de snapshots/estado legado: nunca servir registros anteriores ao reset.
   const m5RegularResetAt = engineMode==="REGULAR" && viewTf==="M5" ? M5_REGULAR_ENGINE_RESET_AT : 0;
-  const resetScopedRows = m5RegularResetAt > 0
-    ? profileRows.filter(row => {
-        const key=normalizedProfileKeyFromRow(row);
-        const otc=Boolean(row?.isOtc)||String(row?.market||"").toUpperCase()==="OTC"||String(row?.asset||row?.direct?.asset||"").toUpperCase().endsWith("-OTC");
-        const at=normalizeEpochMs(historyRowEpoch(row));
-        return !(key==="M5:REGULAR"&&!otc&&at<=m5RegularResetAt);
-      })
-    : profileRows;
+  const resetScopedRows = filterM5RegularHistoryAfterReset(profileRows,{
+    date,timeframe:viewTf,marketMode:engineMode
+  });
   const visibleProfileRows=filterManuallyExcludedHistory(resetScopedRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
   const projectedRows=filterHistoryRows(applyUserHistoryClear(visibleProfileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
@@ -6940,7 +6964,7 @@ async function serveMobileHistory(req,res){
     ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket)
   ])];
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),hiddenIds:offset===0?hiddenIds:[],offset,limit,total:rows.length,
-    hasMore:offset+limit<rows.length,stats:{...buildStats(rows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode,m5RegularResetAt});
+    hasMore:offset+limit<rows.length,stats:{...buildStats(rows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode,m5RegularResetAt,m5RegularResetDate:M5_REGULAR_ENGINE_RESET_DATE});
 }
 
 app.use("/mobile-api",apiAuth);
