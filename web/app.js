@@ -632,18 +632,20 @@ const REMOVED_HISTORY_REGULAR_1800_END=Date.parse('2026-09-18T23:59:59.999-03:00
 // posteriores a 14:24 (horário de Brasília), quando a nova geração começou.
 const NEXUS_HISTORY_RESET_CUTOFF_20261121=Date.parse('2026-11-21T14:23:59.999-03:00');
 function isRemovedHistoryRow(x){
-  const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
-  const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
+  const profile=String(x?.profileKey||x?.profile||'').toUpperCase();
+  const engine=String(x?.engine||x?.engineKey||'').toUpperCase();
+  const tf=String(x?.timeframe||x?.direct?.timeframe||
+    (profile.match(/^(M1|M5):/)||engine.match(/^(M1|M5):/)||profile.match(/^(M1|M5)$/)||engine.match(/^(M1|M5)$/)||[])[1]||'M1').toUpperCase();
+  const asset=String(x?.asset||x?.direct?.asset||x?.g1?.asset||x?.g2?.asset||x?.symbol||x?.pair||'').toUpperCase();
+  const market=String(x?.market||x?.marketMode||x?.direct?.market||x?.direct?.marketMode||'').toUpperCase();
+  const isOtc=Boolean(x?.isOtc)||market==='OTC'||asset.endsWith('-OTC')||profile.endsWith(':OTC')||engine.endsWith(':OTC');
   const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
   if(at>0&&saoPauloDateKey(at)==='2026-11-21'&&at<=NEXUS_HISTORY_RESET_CUTOFF_20261121)return true;
 
   // Limpeza M5 Mercado solicitada em 23/11/2026: descartar também cópias
   // antigas mantidas no localStorage do WebView, sem ocultar M5 OTC.
-  const market=String(x?.market||x?.marketMode||x?.direct?.market||x?.direct?.marketMode||'').toUpperCase();
-  const profile=String(x?.profileKey||x?.profile||'').toUpperCase();
-  const asset=String(x?.asset||x?.direct?.asset||x?.symbol||x?.pair||'').toUpperCase();
   const isRegularM5=tf==='M5'&&!isOtc&&market!=='PRICE_ACTION'&&
-    !profile.includes('PRICE_ACTION')&&!String(x?.engine||x?.engineKey||'').toUpperCase().includes('PRICE_ACTION');
+    !profile.includes('PRICE_ACTION')&&!engine.includes('PRICE_ACTION');
   const m5MarketClearCutoff=Date.parse('2026-11-23T03:50:36-03:00');
   if(isRegularM5&&at>0&&at<=m5MarketClearCutoff)return true;
 
