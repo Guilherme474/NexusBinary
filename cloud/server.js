@@ -694,7 +694,14 @@ function validDateKey(value) {
 }
 
 function historyRowEpoch(row) {
-  return Number(row?.entryAt || row?.direct?.entryAt || row?.createdAt || row?.finalizedAt || row?.timestamp || row?.direct?.timestamp || 0) || 0;
+  const raw = row?.entryAt || row?.direct?.entryAt || row?.createdAt || row?.finalizedAt || row?.timestamp || row?.time || row?.entryTime || row?.created_at || row?.finalized_at || row?.direct?.timestamp || row?.direct?.time || 0;
+  const numeric = Number(raw);
+  if (Number.isFinite(numeric) && numeric > 0) return normalizeEpochMs(numeric);
+  if (typeof raw === "string") {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
 }
 
 function historyRowDateKey(row) {
@@ -733,8 +740,10 @@ function isExplicitM5PendingRemoval20261123(row) {
   const rowMarketMode=isOtc?"OTC":"REGULAR";
   const asset=assetRaw.replace(/-OTC$/,"").replace(/[^A-Z0-9]/g,"");
   const direction=String(row.direction||row.direct?.direction||row.g1?.direction||row.g2?.direction||"").toUpperCase();
-  const rawAt=row.entryAt||row.direct?.entryAt||row.createdAt||row.finalizedAt||row.timestamp||row.direct?.timestamp||0;
-  const at=normalizeEpochMs(rawAt);
+  const rawAt=row.entryAt||row.direct?.entryAt||row.createdAt||row.finalizedAt||row.timestamp||row.time||row.entryTime||row.created_at||row.finalized_at||row.direct?.timestamp||row.direct?.time||0;
+  const numericAt=Number(rawAt);
+  const parsedAt=typeof rawAt==="string"&&!/^\\d+(\\.\\d+)?$/.test(rawAt)?Date.parse(rawAt):NaN;
+  const at=Number.isFinite(numericAt)&&numericAt>0?normalizeEpochMs(numericAt):(Number.isFinite(parsedAt)?parsedAt:0);
   if(!at||saoPauloDateKey(at)!=="2026-11-23")return false;
   const minute=Math.floor(at/60000);
   return EXPLICIT_M5_PENDING_REMOVALS_20261123.some(slot=>slot.market===rowMarketMode&&slot.asset.replace(/[^A-Z0-9]/g,"")===asset&&slot.direction===direction&&slot.minute===minute);
