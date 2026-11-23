@@ -44,7 +44,7 @@
     requireReady();
     if(stopMessages)stopMessages();
     stopMessages=messagesRef().orderBy('createdAt','desc').limit(60).onSnapshot(snap=>{
-      oldestDoc=snap.docs.length?snap.docs[snap.docs.length-1]:null;
+      if(!oldestDoc&&snap.docs.length)oldestDoc=snap.docs[snap.docs.length-1];
       const rows=snap.docs.map(d=>Object.assign({id:d.id},d.data())).reverse();
       onData(rows,snap.size===60);
     },onError||(()=>{}));
