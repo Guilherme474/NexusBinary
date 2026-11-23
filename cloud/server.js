@@ -4873,29 +4873,35 @@ function reconcileExpiredHistoryRows() {
     }
   }
 
-  // One-time cleanup requested for stale M5 Mercado rows from 22–23 Nov 2026.
-  // Give the broker history endpoint time to return the exact closed M5 candles first.
-  const removeIds = new Set();
+  // Remove only stale pending M5 Mercado records from 22–23 Nov 2026.
+  // A regular M5 sequence (DIRECT + G1 + G2) cannot legitimately remain pending
+  // beyond 30 minutes. Keep recent sequences untouched so an active Gale can finish.
+  const staleM5Ids = new Set();
   for (const row of history) {
     if (!row?.id || String(row.result || 'PENDING').toUpperCase() !== 'PENDING') continue;
     if (String(row.profileKey || '').toUpperCase() !== 'M5:REGULAR' || row.isOtc === true) continue;
     const day = historyRowDateKey(row);
     if (day !== '2026-11-22' && day !== '2026-11-23') continue;
-    const firstSeen = Number(m5PendingHistoryFirstSeen.get(String(row.id)) || 0);
-    if (firstSeen && t - firstSeen >= 60000) removeIds.add(String(row.id));
+    const entryAt = Number(row.direct?.entryAt || row.entryAt || row.createdAt || 0);
+    if (entryAt > 0 && t - entryAt >= 30 * M1) staleM5Ids.add(String(row.id));
   }
-  if (removeIds.size) {
-    history = history.filter(row => !removeIds.has(String(row?.id)));
+  if (staleM5Ids.size) {
+    history = history.filter(row => !staleM5Ids.has(String(row?.id)));
+    for (const engine of Object.values(engines)) {
+      if (engine?.operation && staleM5Ids.has(String(engine.operation.id))) engine.operation = null;
+      if (engine?.queuedDirect && staleM5Ids.has(String(engine.queuedDirect.id))) engine.queuedDirect = null;
+    }
     for (const day of ['2026-11-22','2026-11-23']) {
       const archived = readDailyHistory(day);
-      const kept = archived.filter(row => !removeIds.has(String(row?.id)));
+      const kept = archived.filter(row => !staleM5Ids.has(String(row?.id)));
       if (kept.length !== archived.length) writeDailyHistory(day, kept);
     }
-    for (const id of removeIds) {
+    for (const id of staleM5Ids) {
       m5PendingHistoryFirstSeen.delete(id);
       m5PendingHistoryRequests.delete(id);
     }
     changed = true;
+    console.warn(`NEXUS M5 Mercado: ${staleM5Ids.size} registros PENDING antigos removidos (22–23/11).`);
   }
 
   if (changed) saveState();
