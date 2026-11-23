@@ -1920,7 +1920,22 @@ ensurePermanentEngineProfiles();
 // Exclusão física pontual solicitada: M5 Mercado de 23/11/2026, 00:00–03:40
 // (horário de São Paulo). Preserva M5 OTC, M1, H1/Price Action e M5 Mercado
 // fora dessa janela. A marca persistente torna a migração idempotente.
-const M5_REGULAR_WINDOW_PURGE_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-purge-2026-11-23-0000-0340-v1.done");
+const M5_REGULAR_WINDOW_PURGE_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-purge-2026-11-23-0000-0340-v2.done");
+function m5RegularPurgeEpoch(row) {
+  const candidates = [
+    row?.entryAt, row?.direct?.entryAt, row?.createdAt, row?.finalizedAt,
+    row?.timestamp, row?.time, row?.entryTime, row?.created_at, row?.finalized_at,
+    row?.direct?.timestamp, row?.direct?.time
+  ];
+  for (const value of candidates) {
+    if (value === null || value === undefined || value === "") continue;
+    const numeric = Number(value);
+    if (Number.isFinite(numeric) && numeric > 0) return normalizeEpochMs(numeric);
+    const parsed = Date.parse(String(value));
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
+}
 function isM5RegularRowInPurgeWindow(row) {
   if (!row || typeof row !== "object") return false;
   const profile = String(row.profileKey || row.profile || "").toUpperCase();
@@ -1935,11 +1950,10 @@ function isM5RegularRowInPurgeWindow(row) {
   const tf = String(row.timeframe || row.direct?.timeframe || row.g1?.timeframe || row.g2?.timeframe ||
     (profile.startsWith("M5") || engine.startsWith("M5") ? "M5" : "")).toUpperCase();
   if (tf !== "M5") return false;
-  const rawAt = historyRowEpoch(row);
-  const at = rawAt > 0 && rawAt < 10000000000 ? rawAt * 1000 : rawAt;
+  const at = m5RegularPurgeEpoch(row);
   const startAt = Date.parse("2026-11-23T00:00:00-03:00");
   const endAt = Date.parse("2026-11-23T03:40:00-03:00");
-  return Boolean(at && historyRowDateKey(row) === "2026-11-23" && at >= startAt && at <= endAt);
+  return Boolean(at && saoPauloDateKey(at) === "2026-11-23" && at >= startAt && at <= endAt);
 }
 try {
   if (!fs.existsSync(M5_REGULAR_WINDOW_PURGE_MARKER)) {
