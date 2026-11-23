@@ -857,7 +857,7 @@ function isStaleM5RegularHistoryRow(row, at = serverNow()){
   if((tf!=='M5'&&!/^M5:/.test(profile))||isOtc)return false;
   const result=String(row.canonicalResult||row.finalResult||row.result||'PENDING').toUpperCase();
   if(result!=='PENDING')return false;
-  if(row.cloudRecordMissing===true||
+  if(String(row.status||'').toUpperCase()==='FINALIZED'||row.cloudRecordMissing===true||
      String(row.reason||'')==='stale_operation_released_pending_reconciliation')return true;
   const stages=[row.direct,row.g1,row.g2].filter(stage=>stage&&typeof stage==='object');
   let latestExpiry=0;
@@ -870,7 +870,8 @@ function isStaleM5RegularHistoryRow(row, at = serverNow()){
     const entryAt=Number(row.entryAt||row.createdAt||0);
     latestExpiry=entryAt>0?entryAt+300000:0;
   }
-  return latestExpiry>0&&Number(at)>=latestExpiry+M5_REGULAR_PENDING_GRACE_MS;
+  if(!latestExpiry)return true; // PENDING M5 sem referência temporal é inválido.
+  return Number(at)>=latestExpiry+M5_REGULAR_PENDING_GRACE_MS;
 }
 function filterStaleM5RegularHistory(rows,at=serverNow()){
   return (Array.isArray(rows)?rows:[]).filter(row=>!isStaleM5RegularHistoryRow(row,at));
