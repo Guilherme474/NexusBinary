@@ -6964,6 +6964,9 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const profileRows=priceActionView
     ?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date)
     :historyForProfile(rowsForDate(date),scopedPrefs);
+  const staleHistoryIds = engineMode==="REGULAR" && viewTf==="M5" && viewMarket!=="OTC"
+    ? profileRows.filter(row=>isStaleM5RegularPendingHistoryRow(row)).map(row=>String(row.id||"")).filter(Boolean)
+    : [];
   const webHistorySource = filterStaleM5RegularPendingHistory(
     filterM5RegularHistoryAfterReset(
       filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket}),
@@ -6981,6 +6984,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   // Informar ao cliente quais PENDINGs locais foram finalizados e ocultados
   // pela regra de LOSS consecutivo, evitando placeholders "SEM DADOS NO CLOUD".
   const hiddenIds=[...new Set([
+    ...staleHistoryIds,
     ...projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id)),
     ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket)
   ])];
@@ -7122,6 +7126,9 @@ async function serveMobileHistory(req,res){
   // O reset inicial do M5 Mercado também precisa valer para dados que reapareçam
   // de snapshots/estado legado: nunca servir registros anteriores ao reset.
   const m5RegularResetAt = engineMode==="REGULAR" && viewTf==="M5" ? M5_REGULAR_ENGINE_RESET_AT : 0;
+  const staleHistoryIds = engineMode==="REGULAR" && viewTf==="M5" && viewMarket!=="OTC"
+    ? profileRows.filter(row=>isStaleM5RegularPendingHistoryRow(row)).map(row=>String(row.id||"")).filter(Boolean)
+    : [];
   const resetScopedRows = filterM5RegularHistoryAfterReset(profileRows,{
     date,timeframe:viewTf,marketMode:engineMode
   });
