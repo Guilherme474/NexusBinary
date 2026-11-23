@@ -4835,23 +4835,23 @@ function requestM5PendingHistory(row) {
     m5PendingHistoryRequests.set(key,state);
     return false;
   }
-  let requested = false;
-  for (const [stageName, stage] of [["DIRECT",row.direct],["G1",row.g1],["G2",row.g2]]) {
-    if (!stage || String(stage.result || "PENDING").toUpperCase() !== "PENDING") continue;
-    const entryAt = Number(stage.entryAt || 0);
-    const expiryAt = entryAt + M5;
-    if (!entryAt || !Number.isFinite(expiryAt) || expiryAt <= 0 || now() < expiryAt + RESULT_SETTLE_DELAY_MS) continue;
-    send({
-      name: "sendMessage",
-      msg: {name:"get-candles",version:"2.0",body:{active_id:activeId,size:300,to:Math.floor(expiryAt/1000),count:3}},
-      request_id: `hist5-${activeId}-pending-reconcile-${key}-${stageName}`
+  const pendingStages = [["DIRECT",row.direct],["G1",row.g1],["G2",row.g2]]
+    .filter(([,stage]) => stage && String(stage.result || "PENDING").toUpperCase() === "PENDING")
+    .filter(([,stage]) => {
+      const entryAt = Number(stage.entryAt || 0);
+      return entryAt > 0 && now() >= entryAt + M5 + RESULT_SETTLE_DELAY_MS;
     });
-    requested = true;
-  }
-  if (requested) {
-    state.lastRequestAt = now();
-    state.attempts = Number(state.attempts || 0) + 1;
-  }
+  if (!pendingStages.length) return false;
+
+  // Busca uma janela ampla terminando no momento atual para incluir operações antigas.
+  // Isso evita depender da semântica inclusiva/exclusiva do timestamp de término da API.
+  send({
+    name: "sendMessage",
+    msg: {name:"get-candles",version:"2.0",body:{active_id:activeId,size:300,to:Math.floor(now()/1000),count:100}},
+    request_id: `hist5-${activeId}-pending-reconcile-${key}-BATCH`
+  });
+  state.lastRequestAt = now();
+  state.attempts = Number(state.attempts || 0) + 1;
   m5PendingHistoryRequests.set(key,state);
   return requested;
 }
