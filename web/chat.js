@@ -3,12 +3,13 @@
   const $=id=>document.getElementById(id);
   const root=$('chatView');if(!root)return;
   const list=$('chatMessages'),form=$('chatForm'),input=$('chatInput'),status=$('chatConnection'),count=$('chatMemberCount');
-  let active=false,admin=false,reply=null,recorder=null,unsubscribe=null,rows=[],lastUid=null;
+  let active=false,admin=false,reply=null,recorder=null,unsubscribe=null,rows=[],typingTimer=null;
   const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const time=v=>{const d=v&&v.toDate?v.toDate():v?new Date(v):null;return d&&!isNaN(d)?d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'…';};
   function toast(s){const el=$('toast');if(el){el.textContent=s;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2600);}}
   function scrollBottom(){list.scrollTop=list.scrollHeight;}
-  function render(items){
+  function render(items,hasMore){
+    $('chatLoadOlder').hidden=!hasMore;
     const nearBottom=list.scrollHeight-list.scrollTop-list.clientHeight<100;
     rows=items;
     const pinned=items.filter(x=>x.pinned).slice(-1)[0];const pinBar=$('chatPinnedStrip');pinBar.hidden=!pinned;if(pinned)pinBar.textContent='⌖ FIXADA • '+(pinned.senderName||'Membro')+': '+(pinned.text||'Mídia');
@@ -37,7 +38,7 @@
       $('chatAdminInfo').hidden=!admin;
       active=true;status.textContent='CONECTADO AO NEXUS CLOUD';
       unsubscribe=NexusChatService.subscribeMessages(render,()=>{status.textContent='Reconectando…';});
-      NexusChatService.subscribePresence(users=>{count.textContent=users.length+' online';});
+      NexusChatService.subscribePresence(users=>{count.textContent=users.length+' online';const typers=users.filter(x=>x.uid!==NexusChatService.uid&&x.typing&&x.typingUntil&&x.typingUntil.toMillis()>Date.now());$('chatTyping').textContent=typers.length?(typers.length===1?'Alguém está digitando…':typers.length+' pessoas estão digitando…'):'';});
     }catch(e){status.textContent='Chat indisponível';toast(e.message||'Não foi possível iniciar o chat.');}
   }
   function setReply(m){
@@ -62,7 +63,7 @@
     }catch(e){toast(e.message||'Falha no envio da mídia.');$('chatUploadProgress').style.width='0%';status.textContent='CONECTADO AO NEXUS CLOUD';}
   }
   form.addEventListener('submit',e=>{e.preventDefault();sendText();});
-  input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,110)+'px';});
+  input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,110)+'px';clearTimeout(typingTimer);typingTimer=setTimeout(()=>NexusChatService.setTyping(input.value.trim().length>0).catch(()=>{}),350);});\n  input.addEventListener('blur',()=>{clearTimeout(typingTimer);if(active)NexusChatService.setTyping(false).catch(()=>{});});\n  $('chatLoadOlder').addEventListener('click',async()=>{const b=$('chatLoadOlder'),height=list.scrollHeight;b.disabled=true;try{const older=await NexusChatService.loadOlder();render([...older,...rows],older.length===60);list.scrollTop=list.scrollHeight-height;}catch(e){toast('Não foi possível carregar mensagens anteriores.');}finally{b.disabled=false;}});
   $('chatAttach').addEventListener('click',()=>$('chatFile').click());
   $('chatFile').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];if(f)sendFile(f);e.target.value='';});
   $('chatCancelReply').addEventListener('click',clearReply);
