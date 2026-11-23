@@ -774,6 +774,36 @@ function writeDailyHistory(dateKey, rows) {
   fs.renameSync(tmp, file);
 }
 
+// Exclusão física pontual do histórico persistido: USDMYR-OTC M5 PUT 03:30
+// em 23/11/2026 (horário de São Paulo). Não remove resultados finalizados.
+const USDMYR_M5_OTC_PURGE_MARKER = path.join(DATA_DIR,"nexus-usdmyr-otc-m5-put-2026-11-23-0330.done");
+function isTargetUsdm yrPending(row) {
+  if (!isExplicitM5PendingRemoval20261123(row)) return false;
+  const asset = String(row?.asset || row?.direct?.asset || row?.g1?.asset || row?.g2?.asset || row?.symbol || row?.pair || "").toUpperCase().replace(/[^A-Z0-9]/g,"");
+  const direction = String(row?.direction || row?.direct?.direction || row?.g1?.direction || row?.g2?.direction || "").toUpperCase();
+  const epoch = normalizeEpochMs(row?.entryAt || row?.direct?.entryAt || row?.createdAt || row?.finalizedAt || row?.timestamp || row?.direct?.timestamp || 0);
+  return asset === "USDMYR" && direction === "PUT" && Boolean(epoch) &&
+    saoPauloDateKey(epoch) === "2026-11-23" && Math.floor(epoch / 60000) === Math.floor(Date.parse("2026-11-23T03:30:00-03:00") / 60000);
+}
+try {
+  if (!fs.existsSync(USDMYR_M5_OTC_PURGE_MARKER)) {
+    const date = "2026-11-23";
+    const file = dailyHistoryFile(date);
+    const before = readDailyHistory(date);
+    const removedIds = new Set(before.filter(isTargetUsdm yrPending).map(row => String(row.id)));
+    const after = before.filter(row => !removedIds.has(String(row?.id || "")));
+    if (after.length !== before.length) writeDailyHistory(date, after);
+    const memoryBefore = history.length;
+    history = history.filter(row => !isTargetUsdm yrPending(row));
+    const report = {date,asset:"USDMYR-OTC",timeframe:"M5",direction:"PUT",entryTime:"03:30",timezone:"America/Sao_Paulo",removedFromDaily:before.length-after.length,removedFromMemory:memoryBefore-history.length,remainingMatchingPending:after.filter(isTargetUsdm yrPending).length,at:now()};
+    fs.writeFileSync(USDMYR_M5_OTC_PURGE_MARKER,JSON.stringify(report,null,2));
+    saveState();
+    console.log("NEXUS_USDMYR_M5_OTC_PHYSICAL_PURGE",JSON.stringify(report));
+  }
+} catch (e) {
+  console.error("NEXUS_USDMYR_M5_OTC_PHYSICAL_PURGE_FAILED",e.message);
+}
+
 function archiveHistoryRecord(rec) {
   if (!rec?.id || isExplicitM5PendingRemoval20261123(rec)) return;
   const dateKey = historyRowDateKey(rec);
