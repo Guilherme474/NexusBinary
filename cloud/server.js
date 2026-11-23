@@ -1914,7 +1914,7 @@ ensurePermanentEngineProfiles();
 const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-full-reset-2026-11-23-v2.done");
 const isM5RegularHistoryRow = row => {
   if (!row || !row.id) return false;
-  const profile = String(row.profileKey || normalizedProfileKeyFromRow(row) || "").toUpperCase();
+  const profile = String(normalizedProfileKeyFromRow(row) || row.profileKey || "").toUpperCase();
   const engine = String(row.engine || "").toUpperCase();
   const asset = String(row.asset || row.direct?.asset || "").toUpperCase();
   const tf = profile.startsWith("M5:") ? "M5" : String(row.timeframe || row.direct?.timeframe || "M1").toUpperCase();
