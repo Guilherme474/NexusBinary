@@ -1,7 +1,7 @@
 (function(){
   'use strict';
   const CHANNEL='chatChannels/geral';
-  let db=null, auth=null, stopMessages=null, stopPresence=null, heartbeat=null, uid=null;
+  let db=null, auth=null, stopMessages=null, stopPresence=null, heartbeat=null, uid=null, oldestDoc=null;
   const memoryQueue=[];
   const queueKey=()=> 'nexus.chat.queue.'+uid;
   function readQueue(){try{return JSON.parse(localStorage.getItem(queueKey())||'[]');}catch(e){return memoryQueue.slice();}}
@@ -44,11 +44,14 @@
     requireReady();
     if(stopMessages)stopMessages();
     stopMessages=messagesRef().orderBy('createdAt','desc').limit(60).onSnapshot(snap=>{
+      oldestDoc=snap.docs.length?snap.docs[snap.docs.length-1]:null;
       const rows=snap.docs.map(d=>Object.assign({id:d.id},d.data())).reverse();
-      onData(rows);
+      onData(rows,snap.size===60);
     },onError||(()=>{}));
     return ()=>{if(stopMessages){stopMessages();stopMessages=null;}};
   }
+  async function loadOlder(){requireReady();if(!oldestDoc)return [];const snap=await messagesRef().orderBy('createdAt','desc').startAfter(oldestDoc).limit(60).get();if(snap.docs.length)oldestDoc=snap.docs[snap.docs.length-1];return snap.docs.map(d=>Object.assign({id:d.id},d.data())).reverse();}
+  async function setTyping(typing){requireReady();await presenceRef().doc(uid).set({typing:!!typing,typingUntil:firebase.firestore.Timestamp.fromMillis(Date.now()+(typing?6000:0)),lastHeartbeat:serverTime(),expiresAt:firebase.firestore.Timestamp.fromMillis(Date.now()+75000)},{merge:true});}
   function subscribePresence(onData,onError){
     requireReady();
     if(stopPresence)stopPresence();
@@ -96,5 +99,5 @@
     return usersRef().doc(uid).get().then(()=>db.collection('admins').doc(uid).get()).then(s=>!!(s.exists&&s.data().role==='admin'&&s.data().active===true));
   }
   window.addEventListener('online',flushQueue);
-  window.NexusChatService={init,stop,subscribeMessages,subscribePresence,send,react,pin,remove,ban,checkBanned,isAdmin,flushQueue,get uid(){return uid;}};
+  window.NexusChatService={init,stop,subscribeMessages,subscribePresence,loadOlder,setTyping,send,react,pin,remove,ban,checkBanned,isAdmin,flushQueue,get uid(){return uid;}};
 })();
