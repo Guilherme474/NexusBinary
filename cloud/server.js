@@ -1941,32 +1941,39 @@ let M5_REGULAR_ENGINE_RESET_DATE = "";
 loadState();
 // Exclusão física pontual do histórico persistido: USDMYR-OTC M5 PUT 03:30
 // em 23/11/2026 (horário de São Paulo). Não remove resultados finalizados.
-const USDMYR_M5_OTC_PURGE_MARKER = path.join(DATA_DIR,"nexus-usdmyr-otc-m5-put-2026-11-23-0330.done");
-function isTargetUsdmrPending(row) {
-  if (!isExplicitM5PendingRemoval20261123(row)) return false;
-  const asset = String(row?.asset || row?.direct?.asset || row?.g1?.asset || row?.g2?.asset || row?.symbol || row?.pair || "").toUpperCase().replace(/[^A-Z0-9]/g,"");
-  const direction = String(row?.direction || row?.direct?.direction || row?.g1?.direction || row?.g2?.direction || "").toUpperCase();
-  const epoch = normalizeEpochMs(row?.entryAt || row?.direct?.entryAt || row?.createdAt || row?.finalizedAt || row?.timestamp || row?.direct?.timestamp || 0);
-  return asset === "USDMYR" && direction === "PUT" && Boolean(epoch) &&
-    saoPauloDateKey(epoch) === "2026-11-23" && Math.floor(epoch / 60000) === Math.floor(Date.parse("2026-11-23T03:30:00-03:00") / 60000);
+const USDMYR_M5_OTC_PURGE_MARKER = path.join(DATA_DIR,"nexus-usdmyr-otc-m5-put-2026-11-23-0330-v2.done");
+function isTargetUsdmrRecord(row) {
+  if (!row || typeof row !== "object") return false;
+  const assetRaw = String(row.asset || row.direct?.asset || row.g1?.asset || row.g2?.asset || row.symbol || row.pair || "").toUpperCase();
+  const asset = assetRaw.replace(/[^A-Z0-9]/g,"").replace(/OTC$/,"");
+  const marketRaw = String(row.market || row.marketMode || row.direct?.market || row.direct?.marketMode || row.profileKey || row.profile || row.engine || row.engineKey || "").toUpperCase();
+  const isOtc = row.isOtc === true || marketRaw.includes("OTC") || assetRaw.includes("OTC");
+  const tfRaw = String(row.timeframe || row.direct?.timeframe || row.interval || row.profileKey || row.profile || row.engine || row.engineKey || "").toUpperCase();
+  const isM5 = tfRaw === "M5" || tfRaw.startsWith("M5:") || /(^|[^A-Z0-9])M5([^A-Z0-9]|$)/.test(tfRaw);
+  const direction = String(row.direction || row.direct?.direction || row.g1?.direction || row.g2?.direction || "").toUpperCase();
+  const rawTime = row.entryAt || row.direct?.entryAt || row.createdAt || row.finalizedAt || row.timestamp || row.time || row.entryTime || row.created_at || row.finalized_at || row.direct?.timestamp || row.direct?.time || 0;
+  let epoch = normalizeEpochMs(rawTime);
+  if (!epoch && typeof rawTime === "string" && !/^\d+(\.\d+)?$/.test(rawTime)) epoch = Date.parse(rawTime);
+  return asset === "USDMYR" && isOtc && isM5 && direction === "PUT" && Number.isFinite(epoch) &&
+    saoPauloDateKey(epoch) === "2026-11-23" &&
+    Math.floor(epoch / 60000) === Math.floor(Date.parse("2026-11-23T03:30:00-03:00") / 60000);
 }
 try {
   if (!fs.existsSync(USDMYR_M5_OTC_PURGE_MARKER)) {
     const date = "2026-11-23";
-    const file = dailyHistoryFile(date);
     const before = readDailyHistory(date);
-    const removedIds = new Set(before.filter(isTargetUsdmrPending).map(row => String(row.id)));
-    const after = before.filter(row => !removedIds.has(String(row?.id || "")));
-    if (after.length !== before.length) writeDailyHistory(date, after);
+    const matchedDaily = before.filter(isTargetUsdmrRecord);
+    const after = before.filter(row => !isTargetUsdmrRecord(row));
+    if (matchedDaily.length) writeDailyHistory(date, after);
     const memoryBefore = history.length;
-    history = history.filter(row => !isTargetUsdmrPending(row));
-    const report = {date,asset:"USDMYR-OTC",timeframe:"M5",direction:"PUT",entryTime:"03:30",timezone:"America/Sao_Paulo",removedFromDaily:before.length-after.length,removedFromMemory:memoryBefore-history.length,remainingMatchingPending:after.filter(isTargetUsdmrPending).length,at:now()};
+    history = history.filter(row => !isTargetUsdmrRecord(row));
+    const report = {date,asset:"USDMYR-OTC",timeframe:"M5",direction:"PUT",entryTime:"03:30",timezone:"America/Sao_Paulo",removedFromDaily:matchedDaily.length,removedFromMemory:memoryBefore-history.length,remainingInDaily:after.filter(isTargetUsdmrRecord).length,at:now()};
     fs.writeFileSync(USDMYR_M5_OTC_PURGE_MARKER,JSON.stringify(report,null,2));
     saveState();
-    console.log("NEXUS_USDMYR_M5_OTC_PHYSICAL_PURGE",JSON.stringify(report));
+    console.log("NEXUS_USDMYR_M5_OTC_PHYSICAL_PURGE_V2",JSON.stringify(report));
   }
 } catch (e) {
-  console.error("NEXUS_USDMYR_M5_OTC_PHYSICAL_PURGE_FAILED",e.message);
+  console.error("NEXUS_USDMYR_M5_OTC_PHYSICAL_PURGE_V2_FAILED",e.message);
 }
 
 const AUTONOMOUS_HISTORY_RESET_MARKER = path.join(DATA_DIR,"nexus-history-reset-2026-11-21-visibility-v2.done");
