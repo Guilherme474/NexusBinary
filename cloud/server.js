@@ -2008,7 +2008,7 @@ try {
     let changedDays = 0;
     if (fs.existsSync(HISTORY_DIR)) {
       for (const name of fs.readdirSync(HISTORY_DIR)) {
-        if (!/^\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name)) continue;
+        if (!/^\d{4}-\d{2}-\d{2}\.json$/.test(name)) continue;
         const dateKey = name.slice(0,10);
         const before = readDailyHistory(dateKey);
         const after = before.filter(row => !isH1RetestHistoryRow(row));
