@@ -78,7 +78,8 @@
       if(b.dataset.reply)setReply(b.dataset.reply);
       if(b.dataset.react)await NexusChatService.react(b.dataset.id,b.dataset.react);
       if(b.dataset.pin)await NexusChatService.pin(b.dataset.pin,b.dataset.pinned!=='1');
-      if(b.dataset.delete&&confirm('Excluir esta mensagem?'))await NexusChatService.remove(b.dataset.delete);\n      if(b.dataset.ban&&confirm('Banir este membro do Chat Geral?')){await NexusChatService.ban(b.dataset.ban,true);toast('Acesso ao chat suspenso para este membro.');}
+      if(b.dataset.delete&&confirm('Excluir esta mensagem?'))await NexusChatService.remove(b.dataset.delete);
+      if(b.dataset.ban&&confirm('Banir este membro do Chat Geral?')){await NexusChatService.ban(b.dataset.ban,true);toast('Acesso ao chat suspenso para este membro.');}
     }catch(err){toast(err.message||'Ação não concluída.');}
   });
   const observer=new MutationObserver(()=>{if(root.classList.contains('active')&&!active)start();});
