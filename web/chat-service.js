@@ -7,7 +7,7 @@
   function readQueue(){try{return JSON.parse(localStorage.getItem(queueKey())||'[]');}catch(e){return memoryQueue.slice();}}
   function writeQueue(q){try{localStorage.setItem(queueKey(),JSON.stringify(q));}catch(e){memoryQueue.splice(0,memoryQueue.length,...q);}}
   function makeId(){return (crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(16).slice(2)).replace(/[^a-zA-Z0-9_-]/g,'');}
-  async function flushQueue(){if(!uid||!auth?.currentUser||!navigator.onLine)return;const q=readQueue();if(!q.length)return;const left=[];for(const item of q){try{await messagesRef().doc(item.id).set(Object.assign({},item.data,{createdAt:serverTime()}));}catch(e){left.push(item);if(e.code!=='unavailable'&&e.code!=='deadline-exceeded'&&e.code!=='network-request-failed')console.warn('NEXUS chat queue:',e.code||e.message);}}writeQueue(left);}
+  async function flushQueue(){if(!uid||!auth?.currentUser||!navigator.onLine)return;const q=readQueue();if(!q.length)return;const left=[];for(const item of q){try{const verifiedAdmin=await isAdmin();await messagesRef().doc(item.id).set(Object.assign({},item.data,{senderIsAdmin:verifiedAdmin,createdAt:serverTime()}));}catch(e){left.push(item);if(e.code!=='unavailable'&&e.code!=='deadline-exceeded'&&e.code!=='network-request-failed')console.warn('NEXUS chat queue:',e.code||e.message);}}writeQueue(left);}
   const serverTime=()=>firebase.firestore.FieldValue.serverTimestamp();
   const channelRef=()=>db.doc(CHANNEL);
   const messagesRef=()=>channelRef().collection('messages');
@@ -62,11 +62,10 @@
     const text=String(payload.text||'').trim();
     if(payload.type==='text'&&(!text||text.length>2000))throw new Error('A mensagem deve ter entre 1 e 2.000 caracteres.');
     const user=auth.currentUser;
-    const verifiedAdmin=await isAdmin();
-    const data={senderIsAdmin:verifiedAdmin,senderId:user.uid,senderName:(user.displayName||user.email||'Membro NEXUS').slice(0,60),senderPhoto:user.photoURL||'',type:payload.type||'text',text,createdAt:serverTime(),replyTo:payload.replyTo||null,media:payload.media||null,reactions:{},pinned:false};
+    const data={senderIsAdmin:false,senderId:user.uid,senderName:(user.displayName||user.email||'Membro NEXUS').slice(0,60),senderPhoto:user.photoURL||'',type:payload.type||'text',text,replyTo:payload.replyTo||null,media:payload.media||null,reactions:{},pinned:false};
     const id=makeId();
     if(!navigator.onLine){const q=readQueue();q.push({id,data});writeQueue(q.slice(-40));return {id,queued:true};}
-    try{await messagesRef().doc(id).set(data);return {id,queued:false};}
+    try{data.senderIsAdmin=await isAdmin();await messagesRef().doc(id).set(Object.assign({},data,{createdAt:serverTime()}));return {id,queued:false};}
     catch(e){if(['unavailable','deadline-exceeded','network-request-failed'].includes(e.code)){const q=readQueue();q.push({id,data});writeQueue(q.slice(-40));return {id,queued:true};}throw e;}
   }
   async function react(messageId,emoji){
