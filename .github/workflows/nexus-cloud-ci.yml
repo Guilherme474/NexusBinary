@@ -1,0 +1,26 @@
+name: NEXUS Cloud CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloud/**'
+      - '.github/workflows/nexus-cloud-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cloud/**'
+      - '.github/workflows/nexus-cloud-ci.yml'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: JavaScript syntax
+        run: node --check cloud/server.js
+      - name: Cloud regression tests
+        run: npm test --prefix cloud
