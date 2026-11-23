@@ -649,6 +649,14 @@ function isRemovedHistoryRow(x){
   const m5MarketClearCutoff=Date.parse('2026-11-23T03:50:36-03:00');
   if(isRegularM5&&at>0&&at<=m5MarketClearCutoff)return true;
 
+  // Ocultar visualmente somente os M5 Mercado que ficaram pendentes
+  // antes ou às 03:40 de 23/11/2026; não afeta sinais finalizados nem OTC.
+  const rowResult=String(x?.result||x?.finalResult||'').toUpperCase();
+  const rowStatus=String(x?.status||'').toUpperCase();
+  const isPending=rowResult==='PENDING'||['PENDING','IN_PROGRESS','IN PROGRESS','EM_ANDAMENTO','EM ANDAMENTO'].includes(rowStatus);
+  const m5PendingCutoff=Date.parse('2026-11-23T03:40:00-03:00');
+  if(isRegularM5&&isPending&&at>0&&saoPauloDateKey(at)==='2026-11-23'&&at<=m5PendingCutoff)return true;
+
   // Limpeza pontual: M5 OTC das 14:50.
   if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
 
