@@ -1921,7 +1921,7 @@ ensurePermanentEngineProfiles();
 // Apaga somente as linhas M5 REGULAR do dia local atual; mantém OTC, H1,
 // M1 e todos os demais dias. Também limpa estado/filas somente do perfil canônico.
 // Limpeza definitiva do histórico M5 Mercado de hoje, sem tocar OTC ou outros motores.
-const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-clear-2026-11-23-v9.done");
+const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-clear-2026-11-23-v10.done");
 function isM5RegularHistoryRow(row) {
   if (!row || typeof row !== "object") return false;
   const profile = String(row.profileKey || row.profile || "").toUpperCase();
