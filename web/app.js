@@ -699,16 +699,49 @@ function isManuallyExcludedHistoryRow(row){
   if(!isOtc)return false;
   return MANUALLY_EXCLUDED_HISTORY_ENTRIES.some(x=>x.date===date&&x.timeframe===timeframe&&x.asset===asset&&x.direction===direction&&x.time===time);
 }
+
+const EXPLICIT_M5_PENDING_REMOVALS_20261123 = [
+  ["EUR/CAD","CALL","03:40"],["AUD/JPY","CALL","03:10"],
+  ["EUR/GBP","CALL","02:40"],["USD/CAD","CALL","02:30"],
+  ["NZD/USD","PUT","02:20"],["GBP/JPY","PUT","01:50"],
+  ["GBP/CHF","CALL","01:30"],["GBP/CAD","PUT","01:15"],
+  ["EUR/USD","PUT","00:45"],["EUR/NZD","CALL","00:30"],
+  ["EUR/JPY","PUT","00:20"],["EUR/GBP","CALL","00:10"],
+  ["EUR/GBP","CALL","00:00"]
+].map(([asset,direction,time])=>({asset,direction,minute:Math.floor(Date.parse(`2026-11-23T${time}:00-03:00`)/60000)}));
+function isExplicitM5PendingRemoval20261123(row){
+  if(!row||typeof row!=='object')return false;
+  const result=String(row.result||row.finalResult||row.canonicalResult||'PENDING').toUpperCase();
+  if(!['PENDING','IN_PROGRESS','IN PROGRESS','EM_ANDAMENTO','EM ANDAMENTO',''].includes(result))return false;
+  const status=String(row.status||row.phase||row.stage||'').toUpperCase();
+  if(['FINALIZED','WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW','EMPATE'].includes(status))return false;
+  const tf=String(row.timeframe||row.direct?.timeframe||row.interval||'').toUpperCase();
+  const profile=String(row.profileKey||row.profile||'').toUpperCase();
+  const engine=String(row.engine||row.engineKey||'').toUpperCase();
+  if(!(tf==='M5'||profile.startsWith('M5:')||/(^|[^A-Z0-9])M5([^A-Z0-9]|$)/.test(engine)))return false;
+  const market=String(row.market||row.marketMode||row.direct?.market||row.direct?.marketMode||'').toUpperCase();
+  const rawAsset=String(row.asset||row.direct?.asset||row.g1?.asset||row.g2?.asset||row.symbol||row.pair||'').toUpperCase();
+  if(row.isOtc===true||market.includes('OTC')||rawAsset.endsWith('-OTC')||profile.includes(':OTC')||engine.includes('OTC')||
+     market.includes('PRICE_ACTION')||profile.includes('PRICE_ACTION')||engine.includes('PRICE_ACTION'))return false;
+  const asset=rawAsset.replace(/-OTC$/,'').trim();
+  const direction=String(row.direction||row.direct?.direction||row.g1?.direction||row.g2?.direction||'').toUpperCase();
+  const rawAt=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||0;
+  const n=Number(rawAt);
+  const at=Number.isFinite(n)&&n>0?(n<10000000000?n*1000:n):Date.parse(rawAt)||0;
+  if(!at||saoPauloDateKey(at)!=='2026-11-23')return false;
+  const minute=Math.floor(at/60000);
+  return EXPLICIT_M5_PENDING_REMOVALS_20261123.some(slot=>slot.asset===asset&&slot.direction===direction&&slot.minute===minute);
+}
 function getRealHistory(){
   try{
     const rows=JSON.parse(localStorage.getItem('nexusHistoryRealV3')||'[]');
-    const clean=Array.isArray(rows)?rows.filter(x=>!isM5MarketHistoryRowInRemovalWindow(x)&&!isRemovedHistoryRow(x)&&!isManuallyExcludedHistoryRow(x)):[];
+    const clean=Array.isArray(rows)?rows.filter(x=>!isExplicitM5PendingRemoval20261123(x)&&!isM5MarketHistoryRowInRemovalWindow(x)&&!isRemovedHistoryRow(x)&&!isManuallyExcludedHistoryRow(x)):[];
     if(Array.isArray(rows)&&clean.length!==rows.length)localStorage.setItem('nexusHistoryRealV3',JSON.stringify(clean.slice(0,1000)));
     return clean;
   }catch(e){return[]}
 }
 function saveDemoHistory(h){localStorage.setItem('nexusHistoryDemoV3',JSON.stringify(h.slice(0,120)))}
-function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify((Array.isArray(h)?h:[]).filter(x=>!isM5MarketHistoryRowInRemovalWindow(x)&&!isManuallyExcludedHistoryRow(x)).slice(0,1000)))}
+function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify((Array.isArray(h)?h:[]).filter(x=>!isExplicitM5PendingRemoval20261123(x)&&!isM5MarketHistoryRowInRemovalWindow(x)&&!isManuallyExcludedHistoryRow(x)).slice(0,1000)))}
 function upsert(list,item){const i=list.findIndex(x=>String(x.id)===String(item.id));if(i>=0){const prev=list[i],pf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(prev?.result||'').toUpperCase()),nf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(item?.result||'').toUpperCase());if(pf&&!nf)return list;if(nf&&!pf||historyRowFreshness(item)>=historyRowFreshness(prev))list[i]={...prev,...item};}else list.unshift(item);return list;}
 function upsertDemo(item){saveDemoHistory(upsert(getDemoHistory(),item));}
 function upsertReal(item){saveRealHistory(upsert(getRealHistory(),item));}
@@ -2275,7 +2308,7 @@ function applyCloudSnapshot(s){
   // Snapshot do Cloud chega em alta frequência. Só processamos e persistimos o histórico
   // quando a lista de resultados ou as estatísticas realmente mudarem.
   const incomingHistory=(Array.isArray(s.history)?s.history:[]).filter(row=>{
-    if(isM5MarketHistoryRowInRemovalWindow(row))return false;
+    if(isExplicitM5PendingRemoval20261123(row)||isM5MarketHistoryRowInRemovalWindow(row))return false;
     if(!m5ResetDate)return true;
     const rawKey=String(row?.profileKey||'').toUpperCase();
     const tf=String(row?.timeframe||row?.direct?.timeframe||(rawKey.startsWith('M5:')?'M5':'M1')).toUpperCase();
