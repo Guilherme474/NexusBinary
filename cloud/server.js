@@ -6918,7 +6918,18 @@ async function serveMobileHistory(req,res){
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
   const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
-  const visibleProfileRows=filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
+  // O reset inicial do M5 Mercado também precisa valer para dados que reapareçam
+  // de snapshots/estado legado: nunca servir registros anteriores ao reset.
+  const m5RegularResetAt = engineMode==="REGULAR" && viewTf==="M5" ? M5_REGULAR_ENGINE_RESET_AT : 0;
+  const resetScopedRows = m5RegularResetAt > 0
+    ? profileRows.filter(row => {
+        const key=normalizedProfileKeyFromRow(row);
+        const otc=Boolean(row?.isOtc)||String(row?.market||"").toUpperCase()==="OTC"||String(row?.asset||row?.direct?.asset||"").toUpperCase().endsWith("-OTC");
+        const at=normalizeEpochMs(historyRowEpoch(row));
+        return !(key==="M5:REGULAR"&&!otc&&at<=m5RegularResetAt);
+      })
+    : profileRows;
+  const visibleProfileRows=filterManuallyExcludedHistory(resetScopedRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
   const projectedRows=filterHistoryRows(applyUserHistoryClear(visibleProfileRows,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
@@ -6929,7 +6940,7 @@ async function serveMobileHistory(req,res){
     ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket)
   ])];
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),hiddenIds:offset===0?hiddenIds:[],offset,limit,total:rows.length,
-    hasMore:offset+limit<rows.length,stats:{...buildStats(rows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode});
+    hasMore:offset+limit<rows.length,stats:{...buildStats(rows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode,m5RegularResetAt});
 }
 
 app.use("/mobile-api",apiAuth);
