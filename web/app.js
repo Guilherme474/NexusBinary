@@ -723,14 +723,14 @@ function isExplicitM5PendingRemoval20261123(row){
   const rawAsset=String(row.asset||row.direct?.asset||row.g1?.asset||row.g2?.asset||row.symbol||row.pair||'').toUpperCase();
   if(row.isOtc===true||market.includes('OTC')||rawAsset.endsWith('-OTC')||profile.includes(':OTC')||engine.includes('OTC')||
      market.includes('PRICE_ACTION')||profile.includes('PRICE_ACTION')||engine.includes('PRICE_ACTION'))return false;
-  const asset=rawAsset.replace(/-OTC$/,'').trim();
+  const asset=rawAsset.replace(/-OTC$/,'').replace(/[^A-Z0-9]/g,'');
   const direction=String(row.direction||row.direct?.direction||row.g1?.direction||row.g2?.direction||'').toUpperCase();
   const rawAt=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||0;
   const n=Number(rawAt);
   const at=Number.isFinite(n)&&n>0?(n<10000000000?n*1000:n):Date.parse(rawAt)||0;
   if(!at||saoPauloDateKey(at)!=='2026-11-23')return false;
   const minute=Math.floor(at/60000);
-  return EXPLICIT_M5_PENDING_REMOVALS_20261123.some(slot=>slot.asset===asset&&slot.direction===direction&&slot.minute===minute);
+  return EXPLICIT_M5_PENDING_REMOVALS_20261123.some(slot=>slot.asset.replace(/[^A-Z0-9]/g,"")===asset&&slot.direction===direction&&slot.minute===minute);
 }
 function getRealHistory(){
   try{
