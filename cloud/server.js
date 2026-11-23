@@ -1924,7 +1924,7 @@ ensurePermanentEngineProfiles();
 // Limpeza isolada e definitiva de TODO o histórico M5 Mercado.
 // A limpeza percorre todos os arquivos diários e a memória, sem preservar
 // pendências M5 REGULAR; os perfis OTC, M1 e PRICE_ACTION ficam intactos.
-const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-clear-2026-11-23-v11.done");
+const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-history-clear-2026-11-23-v12.done");
 function isM5RegularHistoryRow(row) {
   if (!row || typeof row !== "object") return false;
   const profile = String(row.profileKey || row.profile || "").toUpperCase();
@@ -1946,7 +1946,7 @@ try {
     if (fs.existsSync(HISTORY_DIR)) {
       for (const name of fs.readdirSync(HISTORY_DIR)) {
         // Nota: \d precisa de uma única barra no literal RegExp.
-        if (!/^\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name)) continue;
+        if (!/^\d{4}-\d{2}-\d{2}\.json$/.test(name)) continue;
         const dateKey = name.slice(0,10);
         const before = readDailyHistory(dateKey);
         const after = before.filter(row => !isM5RegularHistoryRow(row));
