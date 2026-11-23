@@ -1999,7 +1999,6 @@ try {
     saveState();
     console.log("NEXUS_M5_REGULAR_WINDOW_PURGE",JSON.stringify(report));
   }
-}
 } catch (e) {
   console.error("NEXUS_M5_REGULAR_WINDOW_PURGE_FAILED", e.message);
 }
