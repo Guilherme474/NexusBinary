@@ -1989,7 +1989,7 @@ try {
 // Reset isolado do H1 Reteste (motor PRICE_ACTION / perfil M1:PRICE_ACTION).
 // Limpa o histórico em memória e em todos os arquivos diários, além do estado
 // pendente/scan/filas do próprio motor. Nenhum outro perfil é alterado.
-const H1_RETEST_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-h1-retest-full-reset-v1.done");
+const H1_RETEST_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-h1-retest-full-reset-v2.done");
 const isH1RetestHistoryRow = row => {
   if (!row || typeof row !== "object") return false;
   const profile = String(row.profileKey || row.profile || "").toUpperCase();
