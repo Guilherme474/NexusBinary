@@ -711,6 +711,8 @@ const EXPLICIT_M5_PENDING_REMOVALS_20261123 = [
 ].map(([asset,direction,time])=>({asset,direction,minute:Math.floor(Date.parse(`2026-11-23T${time}:00-03:00`)/60000)}));
 function isExplicitM5PendingRemoval20261123(row){
   if(!row||typeof row!=='object')return false;
+  const rowId=String(row.id||'');
+  if(rowId&&EXPLICIT_M5_PENDING_REMOVALS_20261123.some(slot=>rowId===`OP-M5:REGULAR-${slot.minute*60000}`))return true;
   const result=String(row.result||row.finalResult||row.canonicalResult||'PENDING').toUpperCase();
   if(!['PENDING','IN_PROGRESS','IN PROGRESS','EM_ANDAMENTO','EM ANDAMENTO',''].includes(result))return false;
   const status=String(row.status||row.phase||row.stage||'').toUpperCase();
@@ -892,11 +894,18 @@ function currentCloudStats(){
   return cloudHistoryStats||live||null;
 }
 function mergedRealHistory(){
+  // Limpa também caches de visualização restaurados pelo PWA antigo.
+  // O filtro por ID é determinístico e não depende dos campos do registro legado.
+  cloudPagedHistory=cloudPagedHistory.filter(row=>!isExplicitM5PendingRemoval20261123(row));
+  for(const cached of cloudHistoryViewCache.values()){
+    if(Array.isArray(cached?.rows))cached.rows=cached.rows.filter(row=>!isExplicitM5PendingRemoval20261123(row));
+  }
   // Consolida primeiro por ID e depois por slot real de execução.
   // Isso remove duplicatas históricas deixadas pelo antigo perfil BOTH
   // (ex.: M1:OTC e M1:BOTH no mesmo horário) sem misturar Mercado com OTC.
   const byId=new Map();
   for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
+    if(isExplicitM5PendingRemoval20261123(rawRow))continue;
     // Filtrar o registro bruto antes de projectHistoryForRecovery alterar o resultado
     // conforme NONE/G1/G2 (ex.: LOSS no DIRECT com Gale ainda pendente).
     if(isM5MarketHistoryRowInRemovalWindow(rawRow))continue;
