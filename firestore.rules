@@ -45,6 +45,7 @@ service cloud.firestore {
         allow read: if signedIn() && notBanned() && channelId == 'geral';
         allow create: if signedIn() && notBanned() && channelId == 'geral'
           && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.senderIsAdmin == admin()
           && request.resource.data.senderName is string
           && request.resource.data.senderName.size() <= 60
           && request.resource.data.type in ['text','image','video','audio']
@@ -52,7 +53,7 @@ service cloud.firestore {
           && request.resource.data.text.size() <= 2000
           && request.resource.data.createdAt == request.time
           && request.resource.data.pinned == false
-          && request.resource.data.keys().hasOnly(['senderId','senderName','senderPhoto','type','text','createdAt','replyTo','media','reactions','pinned']);
+          && request.resource.data.keys().hasOnly(['senderIsAdmin','senderId','senderName','senderPhoto','type','text','createdAt','replyTo','media','reactions','pinned']);
         allow update: if admin() || (signedIn() && notBanned()
           && resource.data.senderId == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
