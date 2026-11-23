@@ -4483,8 +4483,58 @@ function m5FreshRecoveryCandidate(entryAt) {
   };
 }
 
+function normalizeM5RegularOperationStages() {
+  if (!operation ||
+      activeEngineKey !== 'M5:REGULAR' ||
+      String(operation.profileKey || '').toUpperCase() !== 'M5:REGULAR' ||
+      operation.isOtc === true) return false;
+
+  let changed = false;
+  for (const stage of [operation.direct, operation.g1, operation.g2]) {
+    if (!stage || !Number(stage.entryAt)) continue;
+    const expectedExpiry = Number(stage.entryAt) + M5;
+    if (String(stage.timeframe || '').toUpperCase() !== 'M5' ||
+        Number(stage.settlementDurationMs) !== M5 ||
+        Number(stage.expiryAt) !== expectedExpiry) {
+      stage.timeframe = 'M5';
+      stage.settlementDurationMs = M5;
+      stage.expiryAt = expectedExpiry;
+      changed = true;
+    }
+  }
+  if (changed) {
+    operation.awaitingData = true;
+    operation.reason = 'm5_regular_stage_timing_normalized_for_candle_reconciliation';
+    recordOperation();
+    console.warn('NEXUS M5 Mercado: etapas ativas normalizadas para candles nativos de 300s', operation.id);
+  }
+  return changed;
+}
+
 function m5FreshResolveOperation() {
-  if (!operation || !['DIRECT','MG1','MG2'].includes(operation.status)) return false;
+  if (!operation) return false;
+  normalizeM5RegularOperationStages();
+
+  // Retoma a transição caso o processo tenha reiniciado entre o LOSS direto/G1
+  // e a criação da próxima etapa. A direção original é preservada.
+  if (activeEngineKey === 'M5:REGULAR' &&
+      String(operation.profileKey || '').toUpperCase() === 'M5:REGULAR') {
+    if (operation.status === 'WAIT_G1' && !operation.g1) {
+      const at = Number(operation.waitG1Since || operation.direct?.expiryAt || 0);
+      if (at > 0) {
+        const candidate = m5FreshRecoveryCandidate(at);
+        if (candidate) startG1({generatedAt:now(),entryAt:at,timeframe:'M5'},candidate,{source:'M5_REGULAR_RECOVERY_RESUME',analyzedAt:now()});
+      }
+    } else if (operation.status === 'WAIT_G2' && !operation.g2) {
+      const at = Number(operation.waitG2Since || operation.g1?.expiryAt || 0);
+      if (at > 0) {
+        const candidate = m5FreshRecoveryCandidate(at);
+        if (candidate) startG2({generatedAt:now(),entryAt:at,timeframe:'M5'},candidate,{source:'M5_REGULAR_RECOVERY_RESUME',analyzedAt:now()});
+      }
+    }
+  }
+
+  if (!['DIRECT','MG1','MG2'].includes(operation.status)) return false;
   const stage = operation.status === 'MG2' ? operation.g2 : operation.status === 'MG1' ? operation.g1 : operation.direct;
   if (!stage || String(stage.timeframe || '').toUpperCase() !== 'M5') return false;
 
@@ -5748,7 +5798,8 @@ function historyForProfile(rows,prefs) {
   };
 
   for (const row of rows) {
-    const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
+    const legacyM5Regular = String(row?.profileKey || '').toUpperCase() === 'M5:REGULAR' && row?.isOtc !== true;
+    const rowTf = legacyM5Regular ? 'M5' : String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
     if (rowTf !== tf) continue;
 
     const rowKey = normalizedProfileKeyFromRow(row);
@@ -5775,7 +5826,8 @@ function filterHistoryRows(rows = history, filters = {}) {
   const recovery = normalizeHistoryFilter(filters.recovery, ["ALL", "NONE", "G1", "G2"], "ALL");
   const marketFilter = normalizeHistoryFilter(filters.market, ["ALL", "REGULAR", "OTC"], "ALL");
   const base = rows.filter(row => {
-    const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
+    const legacyM5Regular = String(row?.profileKey || '').toUpperCase() === 'M5:REGULAR' && row?.isOtc !== true;
+    const rowTf = legacyM5Regular ? 'M5' : String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
     const rowMarket = (row?.isOtc || String(row?.market || "").toUpperCase() === "OTC") ? "OTC" : "REGULAR";
     return (tf === "ALL" || rowTf === tf) && (marketFilter === "ALL" || rowMarket === marketFilter);
   });
