@@ -1,20 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="silver" gradientUnits="userSpaceOnUse" x1="10" x2="45" y1="10" y2="55">
-      <stop offset="0" stop-color="#fff"/>
-      <stop offset=".5" stop-color="#cbd3db"/>
-      <stop offset="1" stop-color="#657280"/>
-    </linearGradient>
-    <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="25" x2="62" y1="25" y2="62">
-      <stop offset="0" stop-color="#27baff"/>
-      <stop offset=".55" stop-color="#087cff"/>
-      <stop offset="1" stop-color="#2544d8"/>
-    </linearGradient>
-  </defs>
-  <rect width="1024" height="1024" rx="150" fill="#000"/>
-  <g transform="translate(160 160) scale(9.7777777778)">
-    <path d="M13 56V21L28 12L48 25V37L28 24L24 27V56Z" fill="url(#silver)"/>
-    <path d="M24 37L44 50L51 46V19L59 25V54L44 63L24 50Z" fill="url(#blue)"/>
-    <path d="M24 27L28 24L44 35V46L24 33Z" fill="#0b1724"/>
-  </g>
+<defs>
+ <linearGradient id="silver" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#d7e0e6"/><stop offset="1" stop-color="#788692"/></linearGradient>
+ <linearGradient id="green" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5aff43"/><stop offset=".5" stop-color="#00e83b"/><stop offset="1" stop-color="#008b27"/></linearGradient>
+ <filter id="glow"><feGaussianBlur stdDeviation="12" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="1024" height="1024" rx="512" fill="#020403"/>
+<circle cx="512" cy="512" r="456" fill="none" stroke="#00ef35" stroke-width="17" filter="url(#glow)"/>
+<g opacity=".95" stroke="#00ef35" fill="url(#green)" stroke-width="10">
+ <path d="M156 535v-92h36v92zM164 443v-75M225 505V337h36v168zM243 337v-76M769 526V386h36v140zM787 386v-82M835 480V326h36v154zM853 326v-80M896 445V286h36v159zM914 286v-83" />
+</g>
+<g transform="translate(285 218) scale(6.8)">
+ <path d="M13 56V21L28 12L48 25V37L28 24L24 27V56Z" fill="url(#silver)"/>
+ <path d="M24 37L44 50L51 46V19L59 25V54L44 63L24 50Z" fill="url(#green)"/>
+ <path d="M24 27L28 24L44 35V46L24 33Z" fill="#07110a"/>
+</g>
+<text x="512" y="795" text-anchor="middle" font-family="Arial,sans-serif" font-size="116" font-weight="800" letter-spacing="5" fill="url(#silver)">NE<tspan fill="#00e83b">X</tspan>US</text>
+<text x="512" y="855" text-anchor="middle" font-family="Arial,sans-serif" font-size="38" font-weight="600" letter-spacing="13" fill="#e8f0eb">BINARY INTELLIGENCE</text>
 </svg>
