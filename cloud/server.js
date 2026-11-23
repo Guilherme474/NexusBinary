@@ -1989,16 +1989,15 @@ try {
 // Reset isolado do H1 Reteste (motor PRICE_ACTION / perfil M1:PRICE_ACTION).
 // Limpa o histórico em memória e em todos os arquivos diários, além do estado
 // pendente/scan/filas do próprio motor. Nenhum outro perfil é alterado.
-const H1_RETEST_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-h1-retest-full-reset-v2.done");
+const H1_RETEST_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-h1-retest-full-reset-v3.done");
 const isH1RetestHistoryRow = row => {
   if (!row || typeof row !== "object") return false;
   const profile = String(row.profileKey || row.profile || "").toUpperCase();
   const engine = String(row.engine || row.engineKey || "").toUpperCase();
   const mode = String(row.executionMode || row.direct?.executionMode || "").toUpperCase();
   const scanner = String(row.scannerId || row.direct?.scannerId || "").toUpperCase();
-  return profile === "M1:PRICE_ACTION" ||
-    profile === "M1:PRICE_ACTION:NONE" ||
-    engine === "PRICE_ACTION" ||
+  return profile.includes(":PRICE_ACTION") ||
+    engine.includes("PRICE_ACTION") ||
     mode === "H1_RETESTE_MULTI_CONFLUENCE" ||
     scanner.includes("H1-RETESTE");
 };
@@ -2025,22 +2024,37 @@ try {
     history = history.filter(row => !isH1RetestHistoryRow(row));
     const removedMemory = beforeMemory - history.length;
 
-    const target = ensureProfileEngine({timeframe:"M1",marketMode:"PRICE_ACTION",recovery:"NONE"});
-    target.prefs = {timeframe:"M1",marketMode:"PRICE_ACTION",recovery:"NONE"};
-    target.operation = null;
-    target.queuedDirect = null;
-    target.latestScan = null;
-    target.pairRecovery = {};
-    target.lastScanBoundary = 0;
-    target.lastTimedEntryAt = 0;
-    target.lastG1PreviewAt = 0;
-    target.lastOperationHistoryRequestAt = 0;
-    target.lastFinalizedAt = 0;
-    target.lastSequenceEndAt = 0;
-    target.lastTickAt = 0;
-    target.lastScanAt = 0;
-    target.watchdogRecoveries = 0;
-    target.repeatGuard = null;
+    const priceActionKeys = new Set(
+      Object.entries(engines)
+        .filter(([key,value]) => String(key).toUpperCase().includes(":PRICE_ACTION") ||
+          String(value?.prefs?.marketMode || "").toUpperCase() === "PRICE_ACTION")
+        .map(([key]) => key)
+    );
+    priceActionKeys.add("M1:PRICE_ACTION");
+    for (const key of priceActionKeys) {
+      const target = engines[key] || ensureProfileEngine({
+        timeframe:key.startsWith("M5") ? "M5" : "M1",
+        marketMode:"PRICE_ACTION",recovery:"NONE"
+      });
+      target.prefs = {
+        timeframe:key.startsWith("M5") ? "M5" : "M1",
+        marketMode:"PRICE_ACTION",recovery:"NONE"
+      };
+      target.operation = null;
+      target.queuedDirect = null;
+      target.latestScan = null;
+      target.pairRecovery = {};
+      target.lastScanBoundary = 0;
+      target.lastTimedEntryAt = 0;
+      target.lastG1PreviewAt = 0;
+      target.lastOperationHistoryRequestAt = 0;
+      target.lastFinalizedAt = 0;
+      target.lastSequenceEndAt = 0;
+      target.lastTickAt = 0;
+      target.lastScanAt = 0;
+      target.watchdogRecoveries = 0;
+      target.repeatGuard = null;
+    }
 
     fs.writeFileSync(H1_RETEST_FULL_RESET_MARKER,JSON.stringify({
       profile:"M1:PRICE_ACTION",removedDaily,removedMemory,changedDays,
