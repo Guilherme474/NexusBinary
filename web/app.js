@@ -2176,9 +2176,45 @@ function applyCloudSnapshot(s){
     historySelectedDate=cloudTodayKey;cloudHistoryStats=null;resetHistoryPaging();
   }
   syncHistoryDateUi();
+  // O reset M5 Mercado precisa limpar também o placar e os caches locais,
+  // não apenas a página paginada do histórico.
+  const m5ResetDate=String(s.m5RegularResetDate||'');
+  const m5ResetAt=Number(s.m5RegularResetAt||0);
+  if(m5ResetDate){
+    const isOldM5Regular=row=>{
+      if(!row)return false;
+      const date=historyRowDateKey(row);
+      const rawKey=String(row.profileKey||'').toUpperCase();
+      const tf=String(row.timeframe||row.direct?.timeframe||(rawKey.startsWith('M5:')?'M5':'M1')).toUpperCase();
+      const asset=String(row.asset||row.direct?.asset||'').toUpperCase();
+      const otc=Boolean(row.isOtc)||String(row.market||'').toUpperCase()==='OTC'||asset.endsWith('-OTC');
+      const priceAction=row.engine==='PRICE_ACTION'||rawKey.includes('PRICE_ACTION');
+      return date===m5ResetDate&&tf==='M5'&&!otc&&!priceAction&&
+        (!m5ResetAt||Number(row.entryAt||row.direct?.entryAt||row.createdAt||0)<=m5ResetAt);
+    };
+    saveRealHistory(getRealHistory().filter(row=>!isOldM5Regular(row)));
+    cloudPagedHistory=cloudPagedHistory.filter(row=>!isOldM5Regular(row));
+    for(const cached of cloudHistoryViewCache.values()){
+      if(Array.isArray(cached?.rows))cached.rows=cached.rows.filter(row=>!isOldM5Regular(row));
+    }
+    cloudStatsMatrix=s.statsByStrategy||null;
+    cloudHistoryStats=null;
+    cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey,asOf:Number(s.time)||0};
+    resetHistoryPaging();
+  }
   // Snapshot do Cloud chega em alta frequência. Só processamos e persistimos o histórico
   // quando a lista de resultados ou as estatísticas realmente mudarem.
-  const incomingHistory=Array.isArray(s.history)?s.history:[];
+  const incomingHistory=(Array.isArray(s.history)?s.history:[]).filter(row=>{
+    if(!m5ResetDate)return true;
+    const rawKey=String(row?.profileKey||'').toUpperCase();
+    const tf=String(row?.timeframe||row?.direct?.timeframe||(rawKey.startsWith('M5:')?'M5':'M1')).toUpperCase();
+    const asset=String(row?.asset||row?.direct?.asset||'').toUpperCase();
+    const otc=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'||asset.endsWith('-OTC');
+    const pa=row?.engine==='PRICE_ACTION'||rawKey.includes('PRICE_ACTION');
+    const date=historyRowDateKey(row);
+    const at=Number(row?.entryAt||row?.direct?.entryAt||row?.createdAt||0);
+    return !(date===m5ResetDate&&tf==='M5'&&!otc&&!pa&&(!m5ResetAt||at<=m5ResetAt));
+  });
   const historyKey=incomingHistory.map(x=>[x?.id,x?.result,x?.resultAt,x?.updatedAt,x?.stage].join(':')).join('|')
     +'#'+JSON.stringify(s.statsByStrategy||null)+'#'+cloudTodayKey;
   const historyChanged=historyKey!==lastCloudHistoryRenderKey;
