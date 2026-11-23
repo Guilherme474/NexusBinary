@@ -39,13 +39,17 @@ vm.runInContext(`{
  const otc={...stale,id:'m5-otc',market:'OTC',profileKey:'M5:OTC',isOtc:true};
  const m1={...stale,id:'m1-market',timeframe:'M1',profileKey:'M1:REGULAR'};
  const win={...stale,id:'valid-win',result:'WIN_DIRECT'};
+ const malformed={id:'malformed-m5-pending',timeframe:'M5',profileKey:'M5:REGULAR',result:'PENDING'};
+ const finalizedWithoutResult={...stale,id:'finalized-without-result',status:'FINALIZED',result:'PENDING'};
  assert.equal(isStaleM5RegularHistoryRow(stale,at),true,'old M5 Mercado pending is stale');
  assert.equal(isStaleM5RegularHistoryRow(missing,at),true,'missing-cloud M5 Mercado is hidden immediately');
  assert.equal(isStaleM5RegularHistoryRow(recent,at),false,'recent pending stays during grace window');
  assert.equal(isStaleM5RegularHistoryRow(otc,at),false,'M5 OTC is preserved');
  assert.equal(isStaleM5RegularHistoryRow(m1,at),false,'M1 is preserved');
  assert.equal(isStaleM5RegularHistoryRow(win,at),false,'finalized result is preserved');
- const filtered=filterStaleM5RegularHistory([stale,missing,recent,otc,m1,win],at);
+ assert.equal(isStaleM5RegularHistoryRow(malformed,at),true,'M5 PENDING without timestamps is invalid');
+ assert.equal(isStaleM5RegularHistoryRow(finalizedWithoutResult,at),true,'FINALIZED without result is invalid');
+ const filtered=filterStaleM5RegularHistory([stale,missing,recent,otc,m1,win,malformed,finalizedWithoutResult],at);
  assert.deepEqual(filtered.map(x=>x.id),['recent-m5-market','m5-otc','m1-market','valid-win']);
 }`,ctx);
 console.log('PASS: stale M5 Mercado rows hidden; fresh PENDING, M5 OTC, M1 and finalized results preserved');
