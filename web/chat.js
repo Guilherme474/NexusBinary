@@ -5,6 +5,7 @@
   const list=$('chatMessages'),form=$('chatForm'),input=$('chatInput'),status=$('chatConnection'),count=$('chatMemberCount');
   let active=false,admin=false,reply=null,recorder=null,unsubscribe=null,rows=[],typingTimer=null;
   const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function safeMediaUrl(value){try{const u=new URL(String(value||''));return u.protocol==='https:'&&u.hostname==='firebasestorage.googleapis.com'&&u.pathname.startsWith('/v0/b/nexus-binary.firebasestorage.app/o/chat%2Fgeral%2F')?u.href:'';}catch(e){return '';}}
   const time=v=>{const d=v&&v.toDate?v.toDate():v?new Date(v):null;return d&&!isNaN(d)?d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'…';};
   function toast(s){const el=$('toast');if(el){el.textContent=s;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2600);}}
   function scrollBottom(){list.scrollTop=list.scrollHeight;}
@@ -16,11 +17,11 @@
     if(!items.length){list.innerHTML='<div class="chat-empty"><b>O Chat Geral está pronto.</b><span>Envie a primeira mensagem da comunidade Nexus.</span></div>';return;}
     list.innerHTML=items.map(m=>{
       const mine=m.senderId===firebase.auth().currentUser?.uid;
-      const media=m.media&&m.media.url?m.media:null;
+      const media=m.media&&m.media.url?m.media:null,mediaUrl=media?safeMediaUrl(media.url):'';
       let mediaHtml='';
-      if(media){if(media.kind==='image')mediaHtml='<a href="'+esc(media.url)+'" target="_blank" rel="noopener"><img class="chat-media-image" src="'+esc(media.url)+'" alt="'+esc(media.name)+'" loading="lazy"></a>';
-      else if(media.kind==='video')mediaHtml='<video class="chat-media-video" controls preload="metadata" src="'+esc(media.url)+'"></video>';
-      else mediaHtml='<audio class="chat-media-audio" controls preload="metadata" src="'+esc(media.url)+'"></audio>';}
+      if(media&&mediaUrl){if(media.kind==='image')mediaHtml='<a href="'+esc(mediaUrl)+'" target="_blank" rel="noopener"><img class="chat-media-image" src="'+esc(mediaUrl)+'" alt="'+esc(media.name)+'" loading="lazy"></a>';
+      else if(media.kind==='video')mediaHtml='<video class="chat-media-video" controls preload="metadata" src="'+esc(mediaUrl)+'"></video>';
+      else if(media.kind==='audio')mediaHtml='<audio class="chat-media-audio" controls preload="metadata" src="'+esc(mediaUrl)+'"></audio>';}
       const replyHtml=m.replyTo?'<div class="chat-reply-preview">Respondendo a '+esc(m.replyTo.senderName||'membro')+': '+esc(m.replyTo.text||'mídia')+'</div>':'';
       const reacts=['👍','❤️','🔥','😂','👏'].map(e=>{const n=(m.reactions&&m.reactions[e]||[]).length;return n?'<button class="chat-reaction" data-react="'+e+'" data-id="'+m.id+'">'+e+' '+n+'</button>':''}).join('');
       const adminBadge=m.senderIsAdmin?'<span class="chat-admin-badge">ADMIN</span>':'';
@@ -39,7 +40,7 @@
       active=true;status.textContent='CONECTADO AO NEXUS CLOUD';
       unsubscribe=NexusChatService.subscribeMessages(render,()=>{status.textContent='Reconectando…';});
       NexusChatService.subscribePresence(users=>{count.textContent=users.length+' online';const typers=users.filter(x=>x.uid!==NexusChatService.uid&&x.typing&&x.typingUntil&&x.typingUntil.toMillis()>Date.now());$('chatTyping').textContent=typers.length?(typers.length===1?'Alguém está digitando…':typers.length+' pessoas estão digitando…'):'';});
-    }catch(e){status.textContent='Chat indisponível';toast(e.message||'Não foi possível iniciar o chat.');}
+    }catch(e){const banned=String(e.message||'').includes('suspenso');status.textContent=banned?'ACESSO SUSPENSO':'Chat indisponível';input.disabled=banned;toast(e.message||'Não foi possível iniciar o chat.');}
   }
   function setReply(m){
     const row=rows.find(x=>x.id===m);if(!row)return;
@@ -55,12 +56,13 @@
     catch(e){input.value=value;toast(e.message||'Falha ao enviar.');}
   }
   async function sendFile(file){
+    let uploaded=null;
     try{
       status.textContent='ENVIANDO MÍDIA…';
-      const media=await NexusChatMedia.upload(file,p=>{$('chatUploadProgress').style.width=Math.round(p*100)+'%';});
+      const media=uploaded=await NexusChatMedia.upload(file,p=>{$('chatUploadProgress').style.width=Math.round(p*100)+'%';});
       await NexusChatService.send({type:media.kind,text:'',media,replyTo:reply});clearReply();
       $('chatUploadProgress').style.width='0%';status.textContent='CONECTADO AO NEXUS CLOUD';scrollBottom();
-    }catch(e){toast(e.message||'Falha no envio da mídia.');$('chatUploadProgress').style.width='0%';status.textContent='CONECTADO AO NEXUS CLOUD';}
+    }catch(e){if(uploaded&&uploaded.path&&firebase.storage)firebase.storage().ref(uploaded.path).delete().catch(()=>{});toast(e.message||'Falha no envio da mídia.');$('chatUploadProgress').style.width='0%';status.textContent='CONECTADO AO NEXUS CLOUD';}
   }
   form.addEventListener('submit',e=>{e.preventDefault();sendText();});
   input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,110)+'px';clearTimeout(typingTimer);typingTimer=setTimeout(()=>NexusChatService.setTyping(input.value.trim().length>0).catch(()=>{}),350);});
