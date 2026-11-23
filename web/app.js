@@ -634,26 +634,29 @@ const NEXUS_HISTORY_RESET_CUTOFF_20261121=Date.parse('2026-11-21T14:23:59.999-03
 function isRemovedHistoryRow(x){
   const profile=String(x?.profileKey||x?.profile||'').toUpperCase();
   const engine=String(x?.engine||x?.engineKey||'').toUpperCase();
-  const tf=String(x?.timeframe||x?.direct?.timeframe||
-    (profile.match(/^(M1|M5):/)||engine.match(/^(M1|M5):/)||profile.match(/^(M1|M5)$/)||engine.match(/^(M1|M5)$/)||[])[1]||'M1').toUpperCase();
+  const rawTf=String(x?.timeframe||x?.direct?.timeframe||'').toUpperCase();
+  const tf=rawTf==='M5'||/(^|[^A-Z0-9])M5([^A-Z0-9]|$)/.test(profile+' '+engine)?'M5':
+    rawTf==='M1'||/(^|[^A-Z0-9])M1([^A-Z0-9]|$)/.test(profile+' '+engine)?'M1':rawTf||'M1';
   const asset=String(x?.asset||x?.direct?.asset||x?.g1?.asset||x?.g2?.asset||x?.symbol||x?.pair||'').toUpperCase();
   const market=String(x?.market||x?.marketMode||x?.direct?.market||x?.direct?.marketMode||'').toUpperCase();
-  const isOtc=Boolean(x?.isOtc)||market==='OTC'||asset.endsWith('-OTC')||profile.endsWith(':OTC')||engine.endsWith(':OTC');
-  const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
+  const isOtc=x?.isOtc===true||market.includes('OTC')||asset.endsWith('-OTC')||profile.includes(':OTC')||engine.includes(':OTC');
+  const rawAt=x?.entryAt||x?.direct?.entryAt||x?.createdAt||x?.timestamp||0;
+  const numericAt=Number(rawAt);
+  const at=Number.isFinite(numericAt)&&numericAt>0?(numericAt<10000000000?numericAt*1000:numericAt):Date.parse(rawAt)||0;
   if(at>0&&saoPauloDateKey(at)==='2026-11-21'&&at<=NEXUS_HISTORY_RESET_CUTOFF_20261121)return true;
 
-  // Limpeza M5 Mercado solicitada em 23/11/2026: descartar também cópias
-  // antigas mantidas no localStorage do WebView, sem ocultar M5 OTC.
-  const isRegularM5=tf==='M5'&&!isOtc&&market!=='PRICE_ACTION'&&
+  // M5 Mercado: reconhecer também registros legados cujo timeframe esteja
+  // codificado apenas no perfil/engine e normalizar timestamps em segundos/ISO.
+  const isRegularM5=tf==='M5'&&!isOtc&&!market.includes('PRICE_ACTION')&&
     !profile.includes('PRICE_ACTION')&&!engine.includes('PRICE_ACTION');
   const m5MarketClearCutoff=Date.parse('2026-11-23T03:50:36-03:00');
   if(isRegularM5&&at>0&&at<=m5MarketClearCutoff)return true;
 
-  // Ocultar visualmente somente os M5 Mercado que ficaram pendentes
-  // antes ou às 03:40 de 23/11/2026; não afeta sinais finalizados nem OTC.
+  // Ocultar pendências M5 Mercado de 03:40 de 23/11/2026 para trás.
   const rowResult=String(x?.result||x?.finalResult||'').toUpperCase();
-  const rowStatus=String(x?.status||'').toUpperCase();
-  const isPending=rowResult==='PENDING'||['PENDING','IN_PROGRESS','IN PROGRESS','EM_ANDAMENTO','EM ANDAMENTO'].includes(rowStatus);
+  const rowStatus=String(x?.status||x?.phase||x?.stage||'').toUpperCase();
+  const isPending=['PENDING','IN_PROGRESS','IN PROGRESS','EM_ANDAMENTO','EM ANDAMENTO'].includes(rowResult)||
+    ['PENDING','IN_PROGRESS','IN PROGRESS','EM_ANDAMENTO','EM ANDAMENTO'].includes(rowStatus);
   const m5PendingCutoff=Date.parse('2026-11-23T03:40:00-03:00');
   if(isRegularM5&&isPending&&at>0&&saoPauloDateKey(at)==='2026-11-23'&&at<=m5PendingCutoff)return true;
 
