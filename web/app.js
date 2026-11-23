@@ -1025,6 +1025,10 @@ function isExcludedM5MissingCloudVisual(row){
   return ['15:30','15:45'].includes(time)&&row?.cloudRecordMissing===true;
 }
 
+// Compatibilidade com caminhos antigos de cache/sincronização: não excluir por horário.
+// A remoção de M5 Mercado pendente é feita exclusivamente pelo filtro de estado abaixo.
+function isM5MarketHistoryRowInRemovalWindow(){return false;}
+
 const M5_REGULAR_PENDING_GRACE_MS = 10 * 60 * 1000;
 
 // Mantém a regra do Cloud também na camada Web para limpar PENDING antigo
