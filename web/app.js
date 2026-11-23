@@ -2326,7 +2326,7 @@ async function nexusRefreshAdmin(user){
   }catch(err){}
   if(!nexusFirebaseDb){accessPaintAccount();return false}
   try{
-    const snap=await nexusFirebaseDb.collection('admins').doc(user.uid).get();
+    const snap=await nexusFirebaseDb.collection('admin').doc(user.uid).get();
     const data=snap.exists?snap.data():null;
     nexusIsAdmin=!!(data&&data.role==='admin'&&data.active===true);
     window.NEXUS_IS_ADMIN=nexusIsAdmin;
