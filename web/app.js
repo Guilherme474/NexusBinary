@@ -34,6 +34,7 @@ if(selectedRecovery==='G2'||!['NONE','G1'].includes(selectedRecovery))selectedRe
 localStorage.setItem('nexusRegularRecoveryPreference',selectedRecovery);
 localStorage.setItem('nexusRecoveryMode',selectedRecovery);
 let points=[];
+let chartCandles=[];
 let demoMode=true;
 let lastServerEventAt=0;
 let serverClockOffset=0;
