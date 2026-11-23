@@ -1911,7 +1911,7 @@ ensurePermanentEngineProfiles();
 // Recriação completa e isolada do M5 Mercado.
 // Apaga somente as linhas M5 REGULAR do dia local atual; mantém OTC, H1,
 // M1 e todos os demais dias. Também limpa estado/filas somente do perfil canônico.
-const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-full-reset-2026-11-23-v2.done");
+const M5_REGULAR_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-full-reset-2026-11-23-v3.done");
 const isM5RegularHistoryRow = row => {
   if (!row || !row.id) return false;
   const profile = String(normalizedProfileKeyFromRow(row) || row.profileKey || "").toUpperCase();
