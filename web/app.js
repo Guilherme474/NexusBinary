@@ -3042,7 +3042,7 @@ function accessInit(){
   $('accessTrialSignupBtn')?.addEventListener('click',()=>{accessShowView('accessHome');accessSwitchPane('signup');setTimeout(()=>$('accessSignupName')?.focus(),80);});
   $('accessGoLogin')?.addEventListener('click',()=>accessSwitchPane('login'));
   $('accessCreateBtn')?.addEventListener('click',accessCreateAccount);
-  $('accessLoginBtn')?.addEventListener('click',accessLogin);
+  // O botão de login usa onclick direto no HTML para não depender da inicialização dos demais listeners.
   $('accessForgot')?.addEventListener('click',accessForgotPassword);
   $('accessTrialBack')?.addEventListener('click',()=>{accessShowView('accessHome');accessSwitchPane('signup')});
   $('accessTrialLogin')?.addEventListener('click',()=>{accessShowView('accessHome');accessSwitchPane('login')});
