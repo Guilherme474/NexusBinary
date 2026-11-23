@@ -6001,7 +6001,8 @@ function isStaleM5RegularPendingHistoryRow(row, at = now()) {
 
   const result = String(row.canonicalResult || row.finalResult || row.result || "PENDING").toUpperCase();
   if (result !== "PENDING") return false;
-  if (row.cloudRecordMissing === true ||
+  if (String(row.status || "").toUpperCase() === "FINALIZED" ||
+      row.cloudRecordMissing === true ||
       String(row.reason || "") === "stale_operation_released_pending_reconciliation") return true;
 
   const stages = [row.direct, row.g1, row.g2].filter(stage => stage && typeof stage === "object");
@@ -6015,7 +6016,8 @@ function isStaleM5RegularPendingHistoryRow(row, at = now()) {
     const entryAt = Number(row.entryAt || row.createdAt || 0);
     latestExpiry = entryAt > 0 ? entryAt + M5 : 0;
   }
-  return latestExpiry > 0 && Number(at) >= latestExpiry + M5_PENDING_HISTORY_GRACE_MS;
+  if (!latestExpiry) return true; // PENDING M5 sem qualquer referência temporal é registro inválido.
+  return Number(at) >= latestExpiry + M5_PENDING_HISTORY_GRACE_MS;
 }
 
 function filterStaleM5RegularPendingHistory(rows, {timeframe="", marketMode="", market=""} = {}) {
