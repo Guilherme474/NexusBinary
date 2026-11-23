@@ -2746,7 +2746,7 @@ async function nexusRefreshAdmin(user){
   if(nexusFirebaseDb){
     try{
       const snap=await Promise.race([
-        nexusFirebaseDb.collection('admins').doc(user.uid).get(),
+        nexusFirebaseDb.collection('admin').doc(user.uid).get(),
         new Promise((_,reject)=>setTimeout(()=>reject(new Error('admin_firestore_timeout')),4000))
       ]);
       const data=snap.exists?snap.data():null;
