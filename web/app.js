@@ -2326,7 +2326,7 @@ async function nexusRefreshAdmin(user){
   }catch(err){}
   if(!nexusFirebaseDb){accessPaintAccount();return false}
   try{
-    const snap=await nexusFirebaseDb.collection('admins').doc(user.uid).get();
+    const snap=await nexusFirebaseDb.collection('admin').doc(user.uid).get();
     const data=snap.exists?snap.data():null;
     nexusIsAdmin=!!(data&&data.role==='admin'&&data.active===true);
     window.NEXUS_IS_ADMIN=nexusIsAdmin;
@@ -2541,6 +2541,10 @@ function accessInitFirebase(){
     nexusFirebaseDb=firebase.firestore();
     nexusFirebaseAuth.onAuthStateChanged(async user=>{
       nexusAuthReady=true;
+      // Nunca mantenha a tela de autenticação bloqueada enquanto uma leitura
+      // secundária do Firestore/Admin aguarda resposta. O login precisa continuar clicável.
+      accessSetAuthPending(false);
+      accessFinishBootVisual({hideGate:false});
       try{
         if(user){
           accessSaveAccount({uid:user.uid,name:user.displayName||'',email:user.email||''});
