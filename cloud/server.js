@@ -5992,10 +5992,18 @@ function normalizedProfileKeyFromRow(row) {
   return "";
 }
 
-function filterM5RegularHistoryAfterReset(rows, {date=""} = {}) {
+function filterM5RegularHistoryAfterReset(rows, {date="",timeframe="",marketMode=""} = {}) {
   const list = Array.isArray(rows) ? rows : [];
-  if (!M5_REGULAR_ENGINE_RESET_DATE || String(date) !== M5_REGULAR_ENGINE_RESET_DATE) return list;
-  return list.filter(row => !isM5RegularHistoryRow(row));
+  // O reset limpa o passado, mas jamais pode esconder sinais gerados depois dele.
+  // Aplicar somente na visualização M5 Mercado; OTC e demais motores não entram.
+  if (String(timeframe).toUpperCase() !== "M5" ||
+      String(marketMode).toUpperCase() !== "REGULAR" ||
+      !(Number(M5_REGULAR_ENGINE_RESET_AT) > 0)) return list;
+  return list.filter(row => {
+    if (!isM5RegularHistoryRow(row)) return true;
+    const rowAt = normalizeEpochMs(historyRowEpoch(row));
+    return rowAt > Number(M5_REGULAR_ENGINE_RESET_AT);
+  });
 }
 
 function historyForProfile(rows,prefs) {
