@@ -107,7 +107,7 @@ function restoreHistoryViewCache(){
   const cached=cloudHistoryViewCache.get(historyViewKey());
   if(!cached)return false;
   // Cache antigo também precisa passar pelo corte; não basta filtrar apenas o fetch novo.
-  cached.rows=(Array.isArray(cached.rows)?cached.rows:[]).filter(row=>!isM5MarketHistoryRowInRemovalWindow(row));
+  cached.rows=Array.isArray(cached.rows)?cached.rows:[];
   cloudPagedHistory=cached.rows.slice();cloudHistoryPageOffset=cached.offset;cloudHistoryPageTotal=cached.total;
   cloudHistoryHasMore=cached.hasMore;cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=true;
   cloudHistoryStats=cached.stats?{...cached.stats}:null;
