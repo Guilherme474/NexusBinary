@@ -7142,6 +7142,7 @@ async function serveMobileHistory(req,res){
   const rows=hideConsecutiveLossesInHistoryRows(projectedRows);
   const visibleIds=new Set(rows.map(row=>String(row?.id||"")));
   const hiddenIds=[...new Set([
+    ...staleHistoryIds,
     ...projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id)),
     ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket)
   ])];
