@@ -1911,7 +1911,12 @@ ensurePermanentEngineProfiles();
 // ficam disponíveis ao reconciliador histórico após liberar o lock do motor.
 const M5_REGULAR_ENGINE_RESET_MARKER = path.join(DATA_DIR,"nexus-m5-regular-engine-reset-2026-11-23-v1.done");
 try {
-  if (!fs.existsSync(M5_REGULAR_ENGINE_RESET_MARKER)) {
+  if (fs.existsSync(M5_REGULAR_ENGINE_RESET_MARKER)) {
+    try {
+      const marker = JSON.parse(fs.readFileSync(M5_REGULAR_ENGINE_RESET_MARKER,"utf8"));
+      M5_REGULAR_ENGINE_RESET_AT = Number(marker.at) || 0;
+    } catch (_) {}
+  } else {
     const target = ensureProfileEngine({timeframe:"M5",marketMode:"REGULAR",recovery:"G1"});
     target.prefs = {timeframe:"M5",marketMode:"REGULAR",recovery:"G1"};
     target.operation = null;
@@ -1932,9 +1937,10 @@ try {
       engines.M5.latestScan = null;
       engines.M5.pairRecovery = {};
     }
+    M5_REGULAR_ENGINE_RESET_AT = now();
     fs.writeFileSync(M5_REGULAR_ENGINE_RESET_MARKER,JSON.stringify({
       profile:"M5:REGULAR",timeframe:"M5",marketMode:"REGULAR",recovery:"G1",
-      historyPreserved:true,at:now()
+      historyPreserved:true,at:M5_REGULAR_ENGINE_RESET_AT
     }));
     console.log("NEXUS_M5_REGULAR_ENGINE_RESET",JSON.stringify({
       profile:"M5:REGULAR",historyPreserved:true,recovery:"G1"
@@ -2746,6 +2752,7 @@ function directSpacingAllows(entryAt) {
   return Number.isFinite(Number(entryAt)) && (!latest || Number(entryAt)-latest >= (strategyTimeframe() === "M5" ? M5_SIGNAL_INTERVAL_MS : SIGNAL_INTERVAL_MS));
 }
 
+let M5_REGULAR_ENGINE_RESET_AT = 0;
 function recentPendingRowsForActiveProfile() {
   if (!activeEngineKey) return [];
   const tf = strategyTimeframe();
@@ -2755,6 +2762,8 @@ function recentPendingRowsForActiveProfile() {
     .filter(row =>
       row &&
       String(row.profileKey || "") === String(activeEngineKey) &&
+      !(activeEngineKey === "M5:REGULAR" && M5_REGULAR_ENGINE_RESET_AT > 0 &&
+        Number(row.createdAt || row.direct?.generatedAt || row.direct?.entryAt || 0) <= M5_REGULAR_ENGINE_RESET_AT) &&
       String(row.result || "PENDING").toUpperCase() === "PENDING" &&
       !["FINALIZED","CANCELLED"].includes(String(row.status || "").toUpperCase()) &&
       Number(row.createdAt || row.direct?.generatedAt || row.direct?.entryAt || 0) >= cutoff &&
