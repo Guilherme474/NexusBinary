@@ -2001,6 +2001,8 @@ function resetLiveVisualForTimeframe(tf){
   lastCloudSignalPaintKey='';
   entryPulseDone=false;
   points=[];
+  chartCandles=[];
+  lastCloudChartRenderKey='';
   $('timeframe').textContent=tf;
   $('scannerTf').textContent=tf;
   $('expiryText').textContent=expiryLabelForTf(tf);
@@ -2106,6 +2108,7 @@ function applyCloudLiveView(s,strictTf=false){
     : (cloudLiveByTf[selectedTimeframe]?.chart||null);
   if(op)cloudPaintChart(selectedChart,op);
   else if(selectedChart)cloudPaintChart(selectedChart,radar||{timeframe:selectedTimeframe});
+  else{chartCandles=[];points=[];lastCloudChartRenderKey='';drawChart();}
 }
 
 function paintEngineStatuses(status){
