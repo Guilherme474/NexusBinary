@@ -1,7 +1,7 @@
 (function(){
   'use strict';
   const CHANNEL='chatChannels/geral';
-  let db=null, auth=null, stopMessages=null, stopPresence=null, heartbeat=null, uid=null;
+  let db=null, auth=null, stopMessages=null, stopPresence=null, heartbeat=null, uid=null;\n  const memoryQueue=[];\n  const queueKey=()=> 'nexus.chat.queue.'+uid;\n  function readQueue(){try{return JSON.parse(localStorage.getItem(queueKey())||'[]');}catch(e){return memoryQueue.slice();}}\n  function writeQueue(q){try{localStorage.setItem(queueKey(),JSON.stringify(q));}catch(e){memoryQueue.splice(0,memoryQueue.length,...q);}}\n  function makeId(){return (crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(16).slice(2)).replace(/[^a-zA-Z0-9_-]/g,'');}\n  async function flushQueue(){if(!uid||!auth?.currentUser||!navigator.onLine)return;const q=readQueue();if(!q.length)return;const left=[];for(const item of q){try{await messagesRef().doc(item.id).set(Object.assign({},item.data,{createdAt:serverTime()}));}catch(e){left.push(item);if(e.code!=='unavailable'&&e.code!=='deadline-exceeded'&&e.code!=='network-request-failed')console.warn('NEXUS chat queue:',e.code||e.message);}}writeQueue(left);}
   const serverTime=()=>firebase.firestore.FieldValue.serverTimestamp();
   const channelRef=()=>db.doc(CHANNEL);
   const messagesRef=()=>channelRef().collection('messages');
@@ -24,7 +24,7 @@
     return new Promise((resolve,reject)=>{
       const off=auth.onAuthStateChanged(async user=>{
         if(!user){off();stop();resolve(false);return;}
-        try{await ensureUser(user);off();resolve(true);}catch(e){off();reject(e);}
+        try{await ensureUser(user);off();flushQueue();resolve(true);}catch(e){off();reject(e);}
       });
     });
   }
@@ -58,7 +58,7 @@
     const user=auth.currentUser;
     const verifiedAdmin=await isAdmin();
     const data={senderIsAdmin:verifiedAdmin,senderId:user.uid,senderName:(user.displayName||user.email||'Membro NEXUS').slice(0,60),senderPhoto:user.photoURL||'',type:payload.type||'text',text,createdAt:serverTime(),replyTo:payload.replyTo||null,media:payload.media||null,reactions:{},pinned:false};
-    return messagesRef().add(data);
+    const id=makeId();\n    if(!navigator.onLine){const q=readQueue();q.push({id,data});writeQueue(q.slice(-40));return {id,queued:true};}\n    try{await messagesRef().doc(id).set(data);return {id,queued:false};}\n    catch(e){if(['unavailable','deadline-exceeded','network-request-failed'].includes(e.code)){const q=readQueue();q.push({id,data});writeQueue(q.slice(-40));return {id,queued:true};}throw e;}
   }
   async function react(messageId,emoji){
     requireReady();
@@ -87,5 +87,5 @@
     requireReady();
     return usersRef().doc(uid).get().then(()=>db.collection('admins').doc(uid).get()).then(s=>!!(s.exists&&s.data().role==='admin'&&s.data().active===true));
   }
-  window.NexusChatService={init,stop,subscribeMessages,subscribePresence,send,react,pin,remove,ban,checkBanned,isAdmin,get uid(){return uid;}};
+  window.addEventListener('online',flushQueue);\n  window.NexusChatService={init,stop,subscribeMessages,subscribePresence,send,react,pin,remove,ban,checkBanned,isAdmin,flushQueue,get uid(){return uid;}};
 })();
