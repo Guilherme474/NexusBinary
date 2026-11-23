@@ -510,11 +510,32 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </div>
 <div class="risk-note"><b>Aviso</b><span>Scores e resultados anteriores não garantem resultado futuro.</span></div>
 </section>
+<section class="view chat-view" id="chatView" aria-label="Chat Geral Nexus">
+  <div class="chat-heading">
+    <div><span class="chat-kicker">COMUNIDADE NEXUS</span><h2>Chat Geral</h2><p id="chatConnection">Aguardando conexão segura…</p></div>
+    <div class="chat-online-pill"><i></i><b id="chatMemberCount">0 online</b></div>
+  </div>
+  <div class="chat-pinned-strip" id="chatPinnedStrip" hidden>⌖ Mensagem fixada pela administração</div>
+  <div class="chat-messages" id="chatMessages" aria-live="polite"><div class="chat-empty"><b>Carregando o Chat Geral…</b><span>Conectando ao NEXUS Cloud.</span></div></div>
+  <div class="chat-composer-wrap">
+    <div class="chat-reply-bar" id="chatReplyBar" hidden><span id="chatReplyText"></span><button id="chatCancelReply" type="button" aria-label="Cancelar resposta">×</button></div>
+    <div class="chat-upload-track"><i id="chatUploadProgress"></i></div>
+    <div class="chat-composer">
+      <button class="chat-tool" id="chatAttach" type="button" aria-label="Anexar foto ou vídeo">＋</button>
+      <input id="chatFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" hidden>
+      <textarea id="chatInput" rows="1" maxlength="2000" placeholder="Escreva uma mensagem…" aria-label="Mensagem"></textarea>
+      <button class="chat-tool chat-record" id="chatRecord" type="button" aria-label="Gravar áudio">🎙</button>
+      <button class="chat-send" id="chatSend" type="submit" form="chatForm" aria-label="Enviar mensagem">➤</button>
+    </div>
+    <form id="chatForm" class="chat-form"><span id="chatAdminInfo" hidden>ADMIN • MODERAÇÃO ATIVA</span><small>Respeite a comunidade. Nunca compartilhe dados pessoais.</small></form>
+  </div>
+</section>
 </main>
 <nav class="bottom-nav" id="binaryBottomNav">
 <div class="binary-nav-set" id="binaryNavSet">
 <button class="nav-item active" data-view="home"><svg viewbox="0 0 24 24"><path d="M3 11 12 4l9 7v9H4z"></path><path d="M9 20v-6h6v6"></path></svg><span>Radar</span></button>
 <button class="nav-item" data-view="history"><svg viewbox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"></path></svg><span>Histórico</span></button>
+<button class="nav-item" data-view="chat"><svg viewbox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l-2 2v-9.5A7.5 7.5 0 0 1 10.5 4h2A7.5 7.5 0 0 1 20 11.5Z"></path><path d="M8 11h8M8 14h5"></path></svg><span>Chat</span></button>
 <button class="nav-item" data-view="settings"><svg viewbox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z"></path><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21h-4v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3v-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3h4v.1a1.7 1.7 0 0 0 1.1 1.6 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.16.36.46.7.8.9.34.2.72.3 1.1.3h.1v4h-.1a1.7 1.7 0 0 0-1.9.8Z"></path></svg><span>Ajustes</span></button>
 <button class="nav-item" data-view="nexusBot"><svg viewbox="0 0 24 24"><path d="M8 7V5a4 4 0 0 1 8 0v2"></path><rect x="4" y="7" width="16" height="13" rx="3"></rect><path d="M8 12h.01M16 12h.01M8 16h8"></path></svg><span>NEXUS BOT</span></button>
 </div>
@@ -531,11 +552,15 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
 <script src="firebase-config.js"></script>
 <script src="web-shim.js?v=20261020.price-action"></script>
 <script src="history-backfill.js?v=20260925.refresh"></script>
 <script src="app.js?v=20261123.brand-refresh"></script>
 <script src="admin-accounts.js?v=6763"></script>
+<script src="chat-media.js?v=20261123.1"></script>
+<script src="chat-service.js?v=20261123.1"></script>
+<script src="chat.js?v=20261123.1"></script>
 <script id="nexus-theme-controls">
 (function(){
   var buttons=document.querySelectorAll('[data-nexus-theme]');
