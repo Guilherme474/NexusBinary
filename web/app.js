@@ -864,6 +864,9 @@ function mergedRealHistory(){
   // (ex.: M1:OTC e M1:BOTH no mesmo horário) sem misturar Mercado com OTC.
   const byId=new Map();
   for(const rawRow of [...cloudPagedHistory,...getRealHistory()]){
+    // Filtrar o registro bruto antes de projectHistoryForRecovery alterar o resultado
+    // conforme NONE/G1/G2 (ex.: LOSS no DIRECT com Gale ainda pendente).
+    if(isStalePendingM5MarketHistoryRow(rawRow))continue;
     if(rawRow?.engine==='PRICE_ACTION'||rawRow?.profileKey==='M1:PRICE_ACTION'){
       const date=historyRowDateKey(rawRow);
       if(date==='2026-10-19')continue;
@@ -1023,10 +1026,12 @@ function isStalePendingM5MarketHistoryRow(row){
   if(!row||typeof row!=='object')return false;
   const profile=String(row.profileKey||row.profile||'').toUpperCase();
   const engine=String(row.engine||row.engineKey||'').toUpperCase();
-  const tfRaw=String(row.timeframe||row.direct?.timeframe||'').toUpperCase();
-  const isM5=tfRaw==='M5'||/(^|[^A-Z0-9])M5([^A-Z0-9]|$)/.test(profile+' '+engine);
+  const tfRaw=String(row.timeframe||row.direct?.timeframe||'').toUpperCase().replace(/\s+/g,'');
+  const duration=Number(row.durationMs||row.direct?.durationMs||0);
+  const isM5=['M5','5M','5MIN','300S'].includes(tfRaw)||
+    /(^|[^A-Z0-9])M5([^A-Z0-9]|$)/.test(profile+' '+engine)||duration===300000;
   if(!isM5)return false;
-  const asset=String(row.asset||row.direct?.asset||row.symbol||row.pair||'').toUpperCase();
+  const asset=String(row.asset||row.direct?.asset||row.g1?.asset||row.g2?.asset||row.symbol||row.pair||'').toUpperCase();
   const market=String(row.market||row.marketMode||row.direct?.market||row.direct?.marketMode||'').toUpperCase();
   const isOtc=row.isOtc===true||market.includes('OTC')||asset.endsWith('-OTC')||profile.includes(':OTC')||engine.includes(':OTC');
   const isPriceAction=engine.includes('PRICE_ACTION')||profile.includes('PRICE_ACTION')||market.includes('PRICE_ACTION');
@@ -1038,10 +1043,12 @@ function isStalePendingM5MarketHistoryRow(row){
     :Date.parse(rawAt)||0;
   const cutoff=Date.parse('2026-11-23T03:40:00-03:00');
   if(!at||at>cutoff)return false;
-  const result=String(row.result||row.finalResult||'PENDING').toUpperCase().replace(/[ -]/g,'_');
-  const status=String(row.status||row.phase||'').toUpperCase().replace(/[ -]/g,'_');
-  const pendingStates=['PENDING','IN_PROGRESS','EM_ANDAMENTO','WAITING','WAITING_RESULT','AGUARDANDO_RESULTADO','OPEN','ACTIVE'];
-  return pendingStates.includes(result)||pendingStates.includes(status);
+  const finalResults=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW','FINALIZED','SETTLED'];
+  const result=String(row.canonicalResult||row.finalResult||row.result||'').toUpperCase().replace(/[ -]/g,'_');
+  if(finalResults.includes(result))return false;
+  const status=String(row.status||row.phase||row.stage||'').toUpperCase().replace(/[ -]/g,'_');
+  const pendingStates=['PENDING','IN_PROGRESS','EM_ANDAMENTO','WAITING','WAITING_RESULT','AGUARDANDO_RESULTADO','OPEN','ACTIVE','MG1','MG2','WAIT_G1','WAIT_G2','PREPARAR'];
+  return result==='PENDING'||pendingStates.includes(status);
 }
 function renderHistory(){
   updateHistoryScoreCards();
@@ -2393,7 +2400,9 @@ window.NexusCloud={
           if(Array.isArray(cached?.rows))cached.rows=cached.rows.filter(row=>!isBeforeM5RegularReset(row));
         }
       }
-      const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow)
+      const rows=(Array.isArray(payload?.rows)?payload.rows:[])
+        .filter(x=>!isStalePendingM5MarketHistoryRow(x))
+        .map(cloudHistoryRow)
         .filter(x=>!isRemovedHistoryRow(x)&&!isBeforeM5RegularReset(x));
       const hiddenIds=new Set((Array.isArray(payload?.hiddenIds)?payload.hiddenIds:[]).map(String));
       if(hiddenIds.size){
