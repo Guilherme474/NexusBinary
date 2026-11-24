@@ -1,6 +1,6 @@
 {
   "id": "/",
-  "name": "NEXUS Binary",
+  "name": "NEXUS BINARY",
   "short_name": "NEXUS",
   "description": "NEXUS Binary Intelligence",
   "start_url": "/",
@@ -12,7 +12,7 @@
   "lang": "pt-BR",
   "icons": [
     {
-      "src": "/icon.svg",
+      "src": "/icon.svg?v=nexus-original-logo-20261124",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
