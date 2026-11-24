@@ -12,9 +12,9 @@
   "lang": "pt-BR",
   "icons": [
     {
-      "src": "/icon.svg?v=nexus-logo-hd-20261124",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/nexus-round.webp?v=20261124-brand-2",
+      "sizes": "320x320",
+      "type": "image/webp",
       "purpose": "any maskable"
     }
   ]

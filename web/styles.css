@@ -735,10 +735,12 @@ html[data-theme="light"] .bottom-nav{
   box-shadow:0 8px 30px rgba(40,56,80,.12)!important;
 }
 
-/* Official supplied NEXUS logo: preserve its original square proportions. */
-.access-auth-brand{display:flex;align-items:center;justify-content:center;width:min(76vw,300px);height:auto;margin:0 auto 8px}
-.access-auth-brand .access-auth-logo{display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:contain;border:0;border-radius:0;box-shadow:noneimage-rendering:auto;}
-.brand-wrap{display:flex;align-items:center;gap:0}
-.nexus-full-logo{display:block;width:76px;height:76px;max-width:22vw;object-fit:contain;flex:0 0 auto}
-.brand-mark,.access-auth-brand-copy{display:none!important}
-@media(max-width:430px){.nexus-full-logo{width:68px;height:68px}}
+/* Identidade visual oficial: símbolo redondo no app e wordmark horizontal na tela de carregamento. */
+.access-auth-brand{display:flex;align-items:center;justify-content:center;width:auto;height:auto;margin:0 auto 8px}
+.access-auth-brand .access-auth-logo{display:block;width:min(72vw,250px);height:auto;aspect-ratio:1000/430;object-fit:contain;border:0;border-radius:0;box-shadow:none;image-rendering:auto}
+.brand-wrap{display:flex;align-items:center;gap:10px}
+.nexus-full-logo{display:block;width:68px;height:68px;max-width:20vw;object-fit:contain;flex:0 0 auto;border-radius:50%}
+.brand-mark{display:grid!important;width:48px;height:48px;border-radius:50%;overflow:hidden;flex:0 0 auto}
+.brand-mark img{width:100%;height:100%;object-fit:cover;border-radius:50%;filter:none}
+.access-auth-brand-copy{display:none!important}
+@media(max-width:430px){.nexus-full-logo{width:60px;height:60px}.brand-mark{width:44px;height:44px}}
