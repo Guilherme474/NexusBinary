@@ -763,3 +763,40 @@ html[data-theme="light"] .bottom-nav{
 .access-auth-brand .access-auth-logo{display:block!important;width:108px!important;height:108px!important;max-width:30vw!important;aspect-ratio:1/1!important;object-fit:contain!important;object-position:center!important;border:0!important;border-radius:50%!important;box-shadow:0 0 22px rgba(0,230,118,.14)!important;image-rendering:auto!important}
 .nexus-loading-lockup{display:none!important}
 @media(max-width:430px){.brand-mark{width:44px!important;height:44px!important;min-width:44px}.access-auth-brand .access-auth-logo{width:104px!important;height:104px!important}}
+
+
+/* Logo oficial: mesmo emblema redondo, nítido e proporcional no radar e na verificação. */
+#accessAuthLoading .access-auth-logo{
+  width:88px!important;
+  height:88px!important;
+  max-width:24vw!important;
+  aspect-ratio:1/1!important;
+  object-fit:contain!important;
+  object-position:center!important;
+  border:0!important;
+  border-radius:50%!important;
+  box-shadow:0 0 18px rgba(0,230,118,.14)!important;
+  image-rendering:auto!important;
+}
+#accessAuthLoading .access-auth-brand{margin:0 auto 22px!important}
+#accessAuthLoading .access-auth-spinner{margin-top:0}
+.brand-mark{
+  width:44px!important;height:44px!important;min-width:44px!important;
+  border-radius:50%!important;overflow:hidden!important;
+  background:transparent!important;border:0!important;box-shadow:none!important;
+}
+.brand-mark img{
+  display:block!important;width:100%!important;height:100%!important;
+  object-fit:contain!important;object-position:center!important;
+  border-radius:50%!important;filter:none!important;
+}
+.nexus-full-logo{
+  width:48px!important;height:48px!important;max-width:48px!important;
+  object-fit:contain!important;object-position:center!important;
+  border-radius:50%!important;image-rendering:auto!important;
+}
+@media(max-width:430px){
+  #accessAuthLoading .access-auth-logo{width:88px!important;height:88px!important}
+  .brand-mark{width:44px!important;height:44px!important;min-width:44px!important}
+  .nexus-full-logo{width:48px!important;height:48px!important}
+}
