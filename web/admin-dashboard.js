@@ -5,7 +5,60 @@ const date=v=>{const n=Number(v||0);return n?new Date(n).toLocaleString('pt-BR')
 const day=v=>{const n=Number(v||0);return n?new Date(n).toLocaleDateString('en-CA'):''};
 let authUser=null,verified=false,root=null,active='overview',data=null,notices=[];
 async function request(path,method='GET',body){if(!authUser)throw Error('Faça login novamente.');const t=await authUser.getIdToken(),r=await fetch(API+path,{method,headers:{Authorization:'Bearer '+t,'Content-Type':'application/json','X-Request-Id':crypto.randomUUID?crypto.randomUUID():String(Date.now())},body:body?JSON.stringify(body):undefined,cache:'no-store'});let p={};try{p=await r.json()}catch(_){}if(!r.ok)throw Error(p.error||('HTTP '+r.status));return p;}
-function styles(){if(document.getElementById('nxAdminStyle'))return;const s=document.createElement('style');s.id='nxAdminStyle';s.textContent=".nx-admin-launch{margin:12px 0}.nx-admin-launch button,.nx-admin-btn{border:1px solid rgba(22,157,255,.45);background:linear-gradient(135deg,rgba(22,157,255,.16),rgba(120,89,255,.12));color:var(--text,#fff);border-radius:12px;padding:12px 14px;font-weight:800;cursor:pointer}.nx-admin-launch button{width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center}.nx-admin-overlay{position:fixed;inset:0;z-index:99999;background:#05070d;color:#eaf1fb;display:none;overflow:auto;padding:env(safe-area-inset-top) 12px calc(20px + env(safe-area-inset-bottom));font:14px system-ui,sans-serif}.nx-admin-overlay.open{display:block}.nx-admin-shell{max-width:1100px;margin:0 auto}.nx-admin-top{position:sticky;top:0;z-index:2;background:rgba(5,7,13,.96);backdrop-filter:blur(12px);padding:14px 0;border-bottom:1px solid #202a39;display:flex;justify-content:space-between;align-items:center;gap:10px}.nx-admin-top h2{font-size:18px;margin:0}.nx-admin-muted{color:#93a3b8;font-size:12px}.nx-admin-close{border:1px solid #34445a;background:#111b29;color:#eaf1fb;border-radius:10px;padding:9px 12px}.nx-admin-tabs{display:flex;gap:7px;overflow:auto;padding:12px 0}.nx-admin-tabs button{white-space:nowrap;border:1px solid #26364b;background:#0d1521;color:#aab9cd;border-radius:10px;padding:9px 12px}.nx-admin-tabs button.active{color:#fff;border-color:#168fe5;background:#102b45}.nx-admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:10px 0 16px}.nx-admin-card,.nx-admin-panel{background:#0c1420;border:1px solid #202e40;border-radius:14px;padding:14px;margin-bottom:12px}.nx-admin-card span{display:block;color:#91a2b8;font-size:11px}.nx-admin-card b{display:block;font-size:24px;margin-top:6px}.nx-admin-panel h3{font-size:15px;margin:0 0 12px}.nx-admin-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid #1b2939}.nx-admin-row:first-of-type{border-top:0}.nx-admin-actions{display:flex;gap:6px;flex-wrap:wrap}.nx-admin-btn{font-size:11px;padding:8px 10px}.nx-admin-btn.danger{border-color:#853b4a;background:#32151d;color:#ff9aaa}.nx-admin-btn.good{border-color:#176d54;background:#102a24;color:#75e0b5}.nx-admin-field{display:grid;gap:5px;margin:9px 0;color:#9aabc0;font-size:11px}.nx-admin-field input,.nx-admin-field select,.nx-admin-search{width:100%;box-sizing:border-box;background:#080f19;border:1px solid #29394d;color:#eef5ff;border-radius:9px;padding:10px;font:13px system-ui}.nx-admin-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}.nx-admin-search{margin:8px 0 12px}.nx-admin-status{font-size:10px;border-radius:20px;padding:5px 8px;background:#1b2b40;color:#b9d5f5;white-space:nowrap}.nx-admin-status.ACTIVE,.nx-admin-status.PLAN_ACTIVE,.nx-admin-status.TRIAL{color:#7be1b7}.nx-admin-status.EXPIRED,.nx-admin-status.PLAN_EXPIRED{color:#ff9aa7}.nx-admin-empty{padding:18px;text-align:center;color:#8da0b7}.nx-admin-error{color:#ff9aa7;padding:10px 0;font-size:12px}.nx-admin-ok{color:#7be1b7;padding:10px 0;font-size:12px}.nx-admin-table-wrap{overflow:auto}.nx-admin-table{width:100%;border-collapse:collapse;min-width:620px;font-size:12px}.nx-admin-table th,.nx-admin-table td{text-align:left;padding:9px;border-bottom:1px solid #1b2939;vertical-align:middle}.nx-admin-table th{color:#91a2b8;font-size:10px}.nx-admin-table td small{display:block;color:#91a2b8;margin-top:3px}.nx-admin-note{font-size:11px;color:#91a2b8;line-height:1.5}.nx-admin-overlay [hidden]{display:none!important}";document.head.appendChild(s);}
+function styles(){
+  if(document.getElementById('nxAdminStyle'))return;
+  const s=document.createElement('style');
+  s.id='nxAdminStyle';
+  s.textContent=`
+    .nx-admin-launch{margin:12px 0}
+    .nx-admin-launch button,.nx-admin-btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:12px;padding:12px 14px;font-weight:800;cursor:pointer;transition:border-color .18s,background .18s,color .18s}
+    .nx-admin-launch button{width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;border-color:rgba(0,230,118,.35);background:linear-gradient(135deg,var(--panel),var(--panel2))}
+    .nx-admin-launch button b{color:var(--green)}
+    .nx-admin-overlay{position:fixed;inset:0;z-index:99999;background:var(--bg);color:var(--text);display:none;overflow:auto;padding:env(safe-area-inset-top) 12px calc(20px + env(safe-area-inset-bottom));font:14px system-ui,sans-serif;color-scheme:inherit}
+    .nx-admin-overlay.open{display:block}
+    .nx-admin-shell{max-width:1100px;margin:0 auto}
+    .nx-admin-top{position:sticky;top:0;z-index:2;background:var(--bg);background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(12px);padding:14px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .nx-admin-top h2{font-size:18px;margin:0;color:var(--text)}
+    .nx-admin-muted{color:var(--muted);font-size:12px}
+    .nx-admin-close{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:9px 12px;cursor:pointer}
+    .nx-admin-tabs{display:flex;gap:7px;overflow:auto;padding:12px 0}
+    .nx-admin-tabs button{white-space:nowrap;border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:10px;padding:9px 12px;cursor:pointer}
+    .nx-admin-tabs button.active{color:var(--green);border-color:var(--green);background:var(--panel2);box-shadow:0 0 0 1px color-mix(in srgb,var(--green) 16%,transparent)}
+    .nx-admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:10px 0 16px}
+    .nx-admin-card,.nx-admin-panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;color:var(--text)}
+    .nx-admin-card span{display:block;color:var(--muted);font-size:11px}
+    .nx-admin-card b{display:block;font-size:24px;margin-top:6px;color:var(--text)}
+    .nx-admin-panel h3{font-size:15px;margin:0 0 12px;color:var(--text)}
+    .nx-admin-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+    .nx-admin-row:first-of-type{border-top:0}
+    .nx-admin-actions{display:flex;gap:6px;flex-wrap:wrap}
+    .nx-admin-btn{font-size:11px;padding:8px 10px}
+    .nx-admin-btn:hover,.nx-admin-close:hover{border-color:var(--green)}
+    .nx-admin-btn.danger{border-color:rgba(255,77,125,.42);background:color-mix(in srgb,var(--red) 12%,var(--panel));color:var(--red)}
+    .nx-admin-btn.good{border-color:color-mix(in srgb,var(--green) 48%,var(--line));background:color-mix(in srgb,var(--green) 12%,var(--panel));color:var(--green)}
+    .nx-admin-field{display:grid;gap:5px;margin:9px 0;color:var(--muted);font-size:11px}
+    .nx-admin-field input,.nx-admin-field select,.nx-admin-search{width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:10px;font:13px system-ui}
+    .nx-admin-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+    .nx-admin-search{margin:8px 0 12px}
+    .nx-admin-status{font-size:10px;border-radius:20px;padding:5px 8px;background:var(--panel2);color:var(--muted);white-space:nowrap;border:1px solid var(--line)}
+    .nx-admin-status.ACTIVE,.nx-admin-status.PLAN_ACTIVE,.nx-admin-status.TRIAL{color:var(--green)}
+    .nx-admin-status.EXPIRED,.nx-admin-status.PLAN_EXPIRED{color:var(--red)}
+    .nx-admin-empty{padding:18px;text-align:center;color:var(--muted)}
+    .nx-admin-error{color:var(--red);padding:10px 0;font-size:12px}
+    .nx-admin-ok{color:var(--green);padding:10px 0;font-size:12px}
+    .nx-admin-table-wrap{overflow:auto}
+    .nx-admin-table{width:100%;border-collapse:collapse;min-width:620px;font-size:12px;color:var(--text)}
+    .nx-admin-table th,.nx-admin-table td{text-align:left;padding:9px;border-bottom:1px solid var(--line);vertical-align:middle}
+    .nx-admin-table th{color:var(--muted);font-size:10px}
+    .nx-admin-table td small{display:block;color:var(--muted);margin-top:3px}
+    .nx-admin-note{font-size:11px;color:var(--muted);line-height:1.5}
+    .nx-admin-overlay [hidden]{display:none!important}
+    html[data-theme="light"] .nx-admin-overlay{color-scheme:light}
+    html:not([data-theme="light"]) .nx-admin-overlay{color-scheme:dark}
+    @media(max-width:560px){.nx-admin-top h2{font-size:16px}.nx-admin-tabs button{padding:9px 10px}.nx-admin-card,.nx-admin-panel{padding:12px}}
+  `;
+  document.head.appendChild(s);
+}
 function mount(){if(document.getElementById('nxAdminLaunch'))return;const card=document.querySelector('.nexus-account-card');if(!card)return;styles();const launch=document.createElement('div');launch.className='nx-admin-launch';launch.id='nxAdminLaunch';launch.hidden=true;launch.innerHTML='<button type="button"><span>PAINEL ADMINISTRATIVO<br><small class="nx-admin-muted">Usuários • Assinaturas • Dispositivos • Cloud</small></span><b>ABRIR →</b></button>';card.appendChild(launch);launch.querySelector('button').onclick=open;root=document.createElement('div');root.className='nx-admin-overlay';root.id='nxAdminOverlay';root.innerHTML='<div class="nx-admin-shell"><header class="nx-admin-top"><div><h2>NEXUS • ADMIN</h2><div class="nx-admin-muted" id="nxAdminSubtitle">Verificando permissões…</div></div><button class="nx-admin-close" id="nxAdminClose">FECHAR ✕</button></header><nav class="nx-admin-tabs" id="nxAdminTabs"><button data-tab="overview" class="active">Visão geral</button><button data-tab="users">Usuários</button><button data-tab="subscriptions">Assinaturas</button><button data-tab="devices">Dispositivos</button><button data-tab="monitoring">Monitoramento</button><button data-tab="notifications">Comunicados</button></nav><main id="nxAdminContent"></main></div>';document.body.appendChild(root);root.querySelector('#nxAdminClose').onclick=close;root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));}
 function close(){root?.classList.remove('open');}
 function hide(){verified=false;const l=document.getElementById('nxAdminLaunch');if(l)l.hidden=true;close();}
