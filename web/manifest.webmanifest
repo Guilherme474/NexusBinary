@@ -1,21 +1,21 @@
 {
-  "id":"/",
-  "name":"NEXUS Binary",
-  "short_name":"NEXUS",
-  "description":"NEXUS Binary Intelligence",
-  "start_url":"/",
-  "scope":"/",
-  "display":"standalone",
-  "orientation":"portrait",
-  "background_color":"#000000",
-  "theme_color":"#000000",
-  "lang":"pt-BR",
-  "icons":[
+  "id": "/",
+  "name": "NEXUS Binary",
+  "short_name": "NEXUS",
+  "description": "NEXUS Binary Intelligence",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "lang": "pt-BR",
+  "icons": [
     {
-      "src":"/icon.svg",
-      "sizes":"any",
-      "type":"image/svg+xml",
-      "purpose":"any maskable"
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
     }
   ]
 }
