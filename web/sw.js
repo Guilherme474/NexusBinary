@@ -11,8 +11,8 @@ firebase.initializeApp({
 });
 try{firebase.messaging()}catch(e){}
 
-const CACHE='nexus-round-splash-20261124-4';
-const SHELL=['/','/index.html','/styles.css','/app.js','/web-shim.js','/firebase-config.js','/manifest.webmanifest','/icon.svg','/nexus-round.webp','/nexus-wordmark.webp'];
+const CACHE='nexus-logo-clean-20261124-1';
+const SHELL=['/','/index.html','/styles.css','/app.js','/web-shim.js','/firebase-config.js','/manifest.webmanifest','/icon.svg','/icon.svg?v=20261124-logo-clean-1','/icon.svg?v=20261124-logo-clean-1'];
 self.addEventListener('install',event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).catch(()=>{}));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',event=>{
