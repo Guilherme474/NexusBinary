@@ -754,3 +754,12 @@ html[data-theme="light"] .bottom-nav{
 .nexus-loading-lockup strong{display:block;color:#fff;font-size:clamp(42px,12vw,64px);font-weight:950;letter-spacing:2px;line-height:1;white-space:nowrap}
 .nexus-loading-lockup .loading-x{color:#00e676}
 .nexus-loading-lockup .loading-dot{color:#00e676}
+
+
+/* Identidade final: símbolo redondo pequeno no cabeçalho e também na tela de verificação. */
+.brand-mark{width:48px!important;height:48px!important;min-width:48px;border-radius:50%!important;overflow:hidden!important;display:grid!important;place-items:center!important;background:rgba(0,12,7,.9)!important;border:1px solid rgba(0,230,118,.55)!important;box-shadow:0 0 16px rgba(0,230,118,.16)!important}
+.brand-mark img{display:block!important;width:100%!important;height:100%!important;object-fit:contain!important;object-position:center!important;border-radius:50%!important;filter:none!important}
+.access-auth-brand{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:auto!important;margin:0 auto 30px!important}
+.access-auth-brand .access-auth-logo{display:block!important;width:108px!important;height:108px!important;max-width:30vw!important;aspect-ratio:1/1!important;object-fit:contain!important;object-position:center!important;border:0!important;border-radius:50%!important;box-shadow:0 0 22px rgba(0,230,118,.14)!important;image-rendering:auto!important}
+.nexus-loading-lockup{display:none!important}
+@media(max-width:430px){.brand-mark{width:44px!important;height:44px!important;min-width:44px}.access-auth-brand .access-auth-logo{width:104px!important;height:104px!important}}
