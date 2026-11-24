@@ -4,7 +4,7 @@
   "private": true,
   "main": "server.js",
   "scripts": {
-    "start": "node -r ./rollback-preserve.js -r ./admin-accounts.js -r ./trial-guard.js -r ./ws-error-guard.js server.js",
+    "start": "node -r ./rollback-preserve.js -r ./admin-accounts.js -r ./admin-dashboard.js -r ./trial-guard.js -r ./ws-error-guard.js server.js",
     "test": "node test-server.cjs"
   },
   "engines": {
@@ -14,6 +14,5 @@
     "express": "^5.1.0",
     "ws": "^8.18.0"
   },
-  "nexusDeployRevision": "2026-10-01-commercial-four-engines-repair"
+  "nexusDeployRevision": "2026-11-24-admin-dashboard"
 }
-
