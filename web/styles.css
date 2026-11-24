@@ -737,7 +737,7 @@ html[data-theme="light"] .bottom-nav{
 
 /* Official supplied NEXUS logo: preserve its original square proportions. */
 .access-auth-brand{display:flex;align-items:center;justify-content:center;width:min(76vw,300px);height:auto;margin:0 auto 8px}
-.access-auth-brand .access-auth-logo{display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:contain;border:0;border-radius:0;box-shadow:none}
+.access-auth-brand .access-auth-logo{display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:contain;border:0;border-radius:0;box-shadow:noneimage-rendering:auto;}
 .brand-wrap{display:flex;align-items:center;gap:0}
 .nexus-full-logo{display:block;width:76px;height:76px;max-width:22vw;object-fit:contain;flex:0 0 auto}
 .brand-mark,.access-auth-brand-copy{display:none!important}
