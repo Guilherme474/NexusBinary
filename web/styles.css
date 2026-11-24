@@ -744,3 +744,13 @@ html[data-theme="light"] .bottom-nav{
 .brand-mark img{width:100%;height:100%;object-fit:cover;border-radius:50%;filter:none}
 .access-auth-brand-copy{display:none!important}
 @media(max-width:430px){.nexus-full-logo{width:60px;height:60px}.brand-mark{width:44px;height:44px}}
+
+
+/* Correção de marca: não cortar o emblema no cabeçalho; splash em vetor tipográfico nítido. */
+.brand-mark{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:50%!important;overflow:hidden!important}
+.brand-mark img{display:block;width:100%;height:100%;object-fit:contain!important;object-position:center!important;border-radius:50%!important;filter:none!important}
+.access-auth-brand.nexus-loading-lockup{width:auto!important;height:auto!important;display:flex!important;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;margin:0 auto 34px!important;max-width:max-content}
+.nexus-loading-lockup .loading-kicker{display:block;color:#00e676;font-size:clamp(11px,3.1vw,16px);font-weight:850;letter-spacing:3px;line-height:1.2;white-space:nowrap}
+.nexus-loading-lockup strong{display:block;color:#fff;font-size:clamp(42px,12vw,64px);font-weight:950;letter-spacing:2px;line-height:1;white-space:nowrap}
+.nexus-loading-lockup .loading-x{color:#00e676}
+.nexus-loading-lockup .loading-dot{color:#00e676}
