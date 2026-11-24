@@ -7012,6 +7012,72 @@ app.get("/web-api/admin/overview",async(req,res)=>{
   });
 });
 
+// NEXUS announcements: persistent Cloud inbox, independent from signal push.
+const NEXUS_NOTICES_FILE=path.join(DATA_DIR,"nexus-announcements.json");
+let nexusNoticeState={items:[],readBy:{}};
+try{
+  if(fs.existsSync(NEXUS_NOTICES_FILE)){
+    const saved=JSON.parse(fs.readFileSync(NEXUS_NOTICES_FILE,"utf8"));
+    if(saved&&typeof saved==="object"){
+      nexusNoticeState={items:Array.isArray(saved.items)?saved.items:[],readBy:saved.readBy&&typeof saved.readBy==="object"?saved.readBy:{}};
+    }
+  }
+}catch(err){console.error("NEXUS NOTICES load:",err.message);}
+function persistNexusNotices(){
+  fs.mkdirSync(DATA_DIR,{recursive:true});
+  const tmp=NEXUS_NOTICES_FILE+".tmp";
+  fs.writeFileSync(tmp,JSON.stringify(nexusNoticeState,null,2));
+  fs.renameSync(tmp,NEXUS_NOTICES_FILE);
+}
+function activeNexusNotices(){
+  return nexusNoticeState.items.filter(item=>item&&!item.archivedAt).sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0));
+}
+function nexusUnreadCount(uid,items=activeNexusNotices()){
+  const read=new Set(Array.isArray(nexusNoticeState.readBy[String(uid||"")])?nexusNoticeState.readBy[String(uid||"")]:[]);
+  return items.reduce((total,item)=>total+(read.has(String(item.id))?0:1),0);
+}
+app.get("/web-api/admin/notifications",async(req,res)=>{
+  const user=await requireAdminUser(req,res);if(!user)return;
+  res.set("Cache-Control","no-store").json({ok:true,items:activeNexusNotices()});
+});
+app.post("/web-api/admin/notifications",async(req,res)=>{
+  const user=await requireAdminUser(req,res);if(!user)return;
+  const title=String(req.body?.title||"").trim().slice(0,100);
+  const message=String(req.body?.message||"").trim().slice(0,1000);
+  const kind=["info","success","warning"].includes(String(req.body?.kind||"").toLowerCase())?String(req.body.kind).toLowerCase():"info";
+  if(!title||!message)return res.status(400).json({ok:false,error:"title_and_message_required"});
+  const item={id:crypto.randomUUID(),title,message,kind,createdAt:now(),createdBy:String(user.uid||""),archivedAt:0};
+  nexusNoticeState.items=[item,...nexusNoticeState.items].slice(0,1000);
+  persistNexusNotices();
+  res.set("Cache-Control","no-store").status(201).json({ok:true,item});
+});
+app.delete("/web-api/admin/notifications/:id",async(req,res)=>{
+  const user=await requireAdminUser(req,res);if(!user)return;
+  const id=String(req.params.id||"");
+  const item=nexusNoticeState.items.find(entry=>String(entry?.id||"")===id);
+  if(!item)return res.status(404).json({ok:false,error:"notice_not_found"});
+  item.archivedAt=now();
+  persistNexusNotices();
+  res.set("Cache-Control","no-store").json({ok:true});
+});
+app.get("/web-api/notifications",async(req,res)=>{
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const items=activeNexusNotices();
+  const readIds=Array.isArray(nexusNoticeState.readBy[String(user.uid)])?nexusNoticeState.readBy[String(user.uid)]:[];
+  res.set("Cache-Control","no-store").json({ok:true,items,readIds,unreadCount:nexusUnreadCount(user.uid,items)});
+});
+app.post("/web-api/notifications/:id/read",async(req,res)=>{
+  const user=await requireFirebaseUser(req,res);if(!user)return;
+  const id=String(req.params.id||"");
+  if(!activeNexusNotices().some(item=>String(item.id)===id))return res.status(404).json({ok:false,error:"notice_not_found"});
+  const uid=String(user.uid),read=Array.isArray(nexusNoticeState.readBy[uid])?[...nexusNoticeState.readBy[uid]]:[];
+  if(!read.includes(id))read.push(id);
+  nexusNoticeState.readBy[uid]=read;
+  persistNexusNotices();
+  const items=activeNexusNotices();
+  res.set("Cache-Control","no-store").json({ok:true,unreadCount:nexusUnreadCount(uid,items)});
+});
+
 app.get("/web-api/snapshot",requireCommercialAccess,serveUserSnapshot);
 app.post("/web-api/rescan",requireCommercialAccess,rescanForUser);
 app.post("/web-api/config",saveUserConfig);
