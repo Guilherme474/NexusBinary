@@ -68,6 +68,10 @@ function authHeaders(){
 }
 async function api(path,method='GET',body){
   const headers=await authHeaders();
+  if(!['GET','HEAD','OPTIONS'].includes(String(method||'GET').toUpperCase())){
+    const requestId=globalThis.crypto?.randomUUID?.()||('nx-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
+    headers['X-Request-ID']=requestId;
+  }
   const response=await fetch(path,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
   let payload={};try{payload=await response.json();}catch(_){}
   if(!response.ok)throw new Error(payload.error||('HTTP '+response.status));
@@ -95,7 +99,7 @@ function render(){
     if(read){const status=document.createElement('span');status.className='nx-notice-read';status.textContent='LIDO';card.appendChild(status);}
     else{
       const action=document.createElement('button');action.type='button';action.className='nx-notice-mark';action.textContent='Marcar como lido';
-      action.addEventListener('click',async()=>{action.disabled=true;action.textContent='Salvando…';await markRead(id);});
+      action.addEventListener('click',async()=>{action.disabled=true;action.textContent='Salvando…';const saved=await markRead(id);if(!saved){action.disabled=false;action.textContent='Tentar novamente';}});
       card.appendChild(action);
     }
     list.appendChild(card);
@@ -119,11 +123,16 @@ async function load(){
   try{await loadPromise;}finally{loadPromise=null;}
 }
 async function markRead(id){
-  if(!id||readIds.has(id))return;
+  if(!id)return false;
+  if(readIds.has(id))return true;
   try{
     const payload=await api('/web-api/notifications/'+encodeURIComponent(id)+'/read','POST',{});
     readIds.add(id);setCount(payload.unreadCount);render();
-  }catch(_){/* Mantém como não lido se o servidor não confirmar. */}
+    return true;
+  }catch(error){
+    console.warn('NEXUS notice mark-read failed:',error?.message||error);
+    return false;
+  }
 }
 function open(){
   opened=true;const layer=document.getElementById('nxNoticeCenter');if(layer)layer.classList.add('open');
