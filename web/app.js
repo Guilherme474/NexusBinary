@@ -1558,19 +1558,35 @@ function sendBotNavigation(target){
   const w=nexusBotFrameWindow();if(!w)return;
   w.postMessage({type:'NEXUS_BOT_NAV',target:target},'*');
 }
+let nexusHistoryPrefetchScheduled=false;
+function scheduleNexusHistoryPrefetch(){
+  if(nexusHistoryPrefetchScheduled||cloudHistoryPageLoadedOnce||cloudHistoryPageLoading)return;
+  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function')return;
+  if(typeof nexusCloudSessionAuthorized==='function'&&!nexusCloudSessionAuthorized())return;
+  nexusHistoryPrefetchScheduled=true;
+  const run=()=>{
+    nexusHistoryPrefetchScheduled=false;
+    if(cloudHistoryPageLoadedOnce||cloudHistoryPageLoading||demoMode)return;
+    if(typeof nexusCloudSessionAuthorized==='function'&&!nexusCloudSessionAuthorized())return;
+    requestMoreHistory(false);
+  };
+  if('requestIdleCallback' in window)window.requestIdleCallback(run,{timeout:1600});
+  else setTimeout(run,650);
+}
 function activateBinaryView(viewName){
   const view=$(viewName);
   qsa('#binaryNavSet .nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view===viewName));
   qsa('.view').forEach(v=>v.classList.toggle('active',v===view));
   const inBot=viewName==='nexusBot';
   setBinaryNavMode(inBot);
-  // A mudança visual acontece no próprio toque; tarefas mais pesadas ficam para o próximo frame.
+  // A troca de tela é apenas visual: não desmonta componentes nem reinicia serviços.
   window.scrollTo(0,0);
+  if(viewName==='history'&&!cloudHistoryPageLoadedOnce)scheduleNexusHistoryPrefetch();
   window.requestAnimationFrame(()=>{
     if(viewName==='history'){
-      // Reutilizar a página já carregada; atualizar em segundo plano apenas
-      // quando ainda não há dados ou quando o cache passou de 60 segundos.
-      renderHistory();
+      // O histórico já é renderizado quando o Cloud entrega os dados.
+      // Evita ordenar e reconstruir centenas de linhas em cada retorno à aba.
+      if(!cloudHistoryPageLoadedOnce)renderHistory();
       if(!cloudHistoryPageLoadedOnce||Date.now()-lastPendingHistoryRefreshAt>60000)requestMoreHistory(true);
     }
     if(viewName==='home')drawChart();
@@ -2426,6 +2442,8 @@ window.NexusCloud={
     try{
       if(!nexusCloudSessionAuthorized()){accessPauseCloud();return;}
       applyCloudSnapshot(payload);
+      // Antecipar a primeira página do histórico enquanto o usuário está no Radar.
+      scheduleNexusHistoryPrefetch();
     }catch(e){console.log('NEXUS Cloud UI:',e.message);}
   },
   onHistoryCleared(payload){
