@@ -750,9 +750,14 @@ function isExplicitM5PendingRemoval20261123(row) {
 }
 
 const EXPLICIT_SIGNAL_REMOVALS_20261125 = [
-  { asset: "USD/CLP-OTC", direction: "CALL", time: "01:24", result: "LOSS" },
-  { asset: "AUD/CHF-OTC", direction: "PUT", time: "01:20", result: "DRAW" },
-  { asset: "AUD/CAD-OTC", direction: "CALL", time: "01:16", result: "LOSS" }
+  // OTC removals requested earlier.
+  { asset: "USD/CLP-OTC", direction: "CALL", time: "01:24", result: "LOSS", market: "OTC" },
+  { asset: "AUD/CHF-OTC", direction: "PUT", time: "01:20", result: "DRAW", market: "OTC" },
+  { asset: "AUD/CAD-OTC", direction: "CALL", time: "01:16", result: "LOSS", market: "OTC" },
+  // Regular M1 removals requested on 25/11/2026.
+  { asset: "USD/JPY", direction: "CALL", time: "00:28", result: "LOSS", market: "REGULAR" },
+  { asset: "USD/CHF", direction: "PUT", time: "00:24", result: "DRAW", market: "REGULAR" },
+  { asset: "GBP/USD", direction: "CALL", time: "00:12", result: "LOSS", market: "REGULAR" }
 ];
 
 function isExplicitSignalRemoval20261125(row) {
@@ -768,8 +773,10 @@ function isExplicitSignalRemoval20261125(row) {
   const market = String(row.market || row.marketMode || row.direct?.market || row.direct?.marketMode || "").toUpperCase();
   const isOtc = row.isOtc === true || market.includes("OTC") || asset.endsWith("-OTC");
   const result = String(row.result || row.finalResult || row.canonicalResult || "").toUpperCase();
-  return timeframe === "M1" && isOtc && EXPLICIT_SIGNAL_REMOVALS_20261125.some(item =>
-    item.asset === asset && item.direction === direction && item.time === time && item.result === result
+  const rowMarket = isOtc ? "OTC" : "REGULAR";
+  return timeframe === "M1" && EXPLICIT_SIGNAL_REMOVALS_20261125.some(item =>
+    item.market === rowMarket && item.asset === asset && item.direction === direction &&
+    item.time === time && item.result === result
   );
 }
 
