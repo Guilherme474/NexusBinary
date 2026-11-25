@@ -24,6 +24,8 @@ function styles(){
     '.nx-notice-item{display:block;width:100%;text-align:left;padding:13px;margin:0 0 8px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:13px;background:var(--panel2,rgba(255,255,255,.035));color:var(--text,#f4f7fb);cursor:pointer}',
     '.nx-notice-item.unread{border-color:color-mix(in srgb,var(--green,#21c987) 55%,var(--line,rgba(255,255,255,.12)));background:color-mix(in srgb,var(--green,#21c987) 7%,var(--panel2,rgba(255,255,255,.035)))}',
     '.nx-notice-item:disabled{cursor:default;opacity:.78}',
+    '.nx-notice-mark{display:inline-flex;align-items:center;justify-content:center;margin-top:12px;padding:8px 12px;border:1px solid var(--green,#21c987);border-radius:8px;background:rgba(33,201,135,.12);color:#fff;font-size:11px;font-weight:800;cursor:pointer}',
+    '.nx-notice-mark:disabled{opacity:.65;cursor:wait}',
     '.nx-notice-item-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}',
     '.nx-notice-kind{font-size:9px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;padding:4px 7px;border-radius:999px;background:rgba(125,145,170,.13);color:var(--muted,#91a0b5)}',
     '.nx-notice-kind.success{color:var(--green,#21c987);background:rgba(33,201,135,.12)}',
@@ -82,19 +84,22 @@ function render(){
   if(!items.length){const empty=document.createElement('div');empty.className='nx-notice-empty';empty.textContent='Nenhum comunicado no momento.';list.appendChild(empty);return;}
   for(const item of items){
     const id=String(item.id||''),read=readIds.has(id);
-    const button=document.createElement('button');button.type='button';button.className='nx-notice-item'+(read?'':' unread');button.disabled=read;
+    const card=document.createElement('article');card.className='nx-notice-item'+(read?'':' unread');
     const top=document.createElement('span');top.className='nx-notice-item-top';
     const kind=document.createElement('span');kind.className='nx-notice-kind '+String(item.kind||'info');kind.textContent=item.kind==='success'?'Atualização':item.kind==='warning'?'Atenção':'Informação';
     const date=document.createElement('span');date.className='nx-notice-date';date.textContent=formatDate(item.createdAt);
     top.append(kind,date);
     const title=document.createElement('span');title.className='nx-notice-title';title.textContent=escText(item.title);
     const message=document.createElement('span');message.className='nx-notice-message';message.textContent=escText(item.message);
-    button.append(top,title,message);
-    if(read){const status=document.createElement('span');status.className='nx-notice-read';status.textContent='LIDO';button.appendChild(status);}
-    button.addEventListener('click',()=>markRead(id));
-    list.appendChild(button);
-  }
-}
+    card.append(top,title,message);
+    if(read){const status=document.createElement('span');status.className='nx-notice-read';status.textContent='LIDO';card.appendChild(status);}
+    else{
+      const action=document.createElement('button');action.type='button';action.className='nx-notice-mark';action.textContent='Marcar como lido';
+      action.addEventListener('click',async()=>{action.disabled=true;action.textContent='Salvando…';await markRead(id);});
+      card.appendChild(action);
+    }
+    list.appendChild(card);
+  }}
 async function load(){
   if(!authUser)return;
   if(loadPromise)return loadPromise;
@@ -112,8 +117,6 @@ async function load(){
     }finally{loading=false;}
   })();
   try{await loadPromise;}finally{loadPromise=null;}
-  // Só marca os avisos depois que a lista mais recente chegou do servidor.
-  if(opened)await markAllRead();
 }
 async function markRead(id){
   if(!id||readIds.has(id))return;
@@ -121,11 +124,6 @@ async function markRead(id){
     const payload=await api('/web-api/notifications/'+encodeURIComponent(id)+'/read','POST',{});
     readIds.add(id);setCount(payload.unreadCount);render();
   }catch(_){/* Mantém como não lido se o servidor não confirmar. */}
-}
-async function markAllRead(){
-  // Abrir a central significa que a pessoa já visualizou os comunicados disponíveis.
-  const pending=items.filter(item=>{const id=String(item.id||'');return id&&!readIds.has(id);});
-  for(const item of pending)await markRead(String(item.id));
 }
 function open(){
   opened=true;const layer=document.getElementById('nxNoticeCenter');if(layer)layer.classList.add('open');
