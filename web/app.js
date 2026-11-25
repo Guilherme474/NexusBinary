@@ -1126,10 +1126,16 @@ function isExplicitRemovedSignal20261125(row){
   const market=String(row.market||row.marketMode||row.direct?.market||row.direct?.marketMode||'').toUpperCase();
   const isOtc=row.isOtc===true||market.includes('OTC')||asset.endsWith('-OTC');
   const result=String(row.result||row.finalResult||row.canonicalResult||'').toUpperCase();
-  return timeframe==='M1'&&isOtc&&(
+  if(timeframe!=='M1')return false;
+  if(isOtc)return (
     (asset==='USD/CLP-OTC'&&direction==='CALL'&&time==='01:24'&&result==='LOSS')||
     (asset==='AUD/CHF-OTC'&&direction==='PUT'&&time==='01:20'&&result==='DRAW')||
     (asset==='AUD/CAD-OTC'&&direction==='CALL'&&time==='01:16'&&result==='LOSS')
+  );
+  return (
+    (asset==='USD/JPY'&&direction==='CALL'&&time==='00:28'&&result==='LOSS')||
+    (asset==='USD/CHF'&&direction==='PUT'&&time==='00:24'&&(result==='DRAW'||result==='EMPATE'))||
+    (asset==='GBP/USD'&&direction==='CALL'&&time==='00:12'&&result==='LOSS')
   );
 }
 
