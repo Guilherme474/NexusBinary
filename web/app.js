@@ -1396,7 +1396,7 @@ function setMode(real,msg){
   $('feedLabel').textContent=real?'IQ OPTION':'DEMO LOCAL';$('feedLabel').className=real?'feed-live':'feed-off';
   $('feedHealth').textContent=real?'ONLINE':'DEMO';$('feedHealth').className=real?'feed-live':'feed-off';
   $('accuracyLabel').textContent=real?'Precisão registrada':'Precisão demo';$('accuracySource').textContent=real?'Resultados IQ Option':'Simulação local';
-  $('chartLabel').textContent=real?'PREÇO • IQ OPTION':'PREÇO • DEMO';$('clearHistory').textContent=real?'Limpar dia':'Limpar demo';$('clearHistory').disabled=false;
+  $('chartLabel').textContent=real?'PREÇO • TEMPO REAL':'PREÇO • DEMO';$('clearHistory').textContent=real?'Limpar dia':'Limpar demo';$('clearHistory').disabled=false;
   $('scoreDescription').textContent=real?'Média dos sinais reais concluídos.':'Média dos sinais simulados concluídos.';
   if(real){
     clearInterval(demoScanTimer);
