@@ -2616,19 +2616,22 @@ function closeSubscriptionScreen(){
   document.body.classList.remove('subscription-open');
 }
 function subscriptionSelectPlan(plan,price){
-  const labels={
-    monthly:'Mensal',
-    quarterly:'Trimestral',
-    annual:'Anual'
+  const plans={
+    monthly:{label:'Mensal',days:30,price:89.90},
+    quarterly:{label:'Trimestral',days:90,price:239.90},
+    annual:{label:'Anual',days:365,price:749.90}
   };
+  const selected=plans[String(plan||'')];
+  if(!selected){toast('Plano inválido');return;}
   try{
     localStorage.setItem('nexusSelectedPlanV1',JSON.stringify({
-      plan:String(plan||''),
-      price:Number(price||0),
+      plan:String(plan),
+      price:selected.price,
+      durationDays:selected.days,
       selectedAt:Date.now()
     }));
   }catch(e){}
-  toast(`Plano ${labels[plan]||plan} selecionado • pagamento será conectado na próxima etapa`);
+  toast(`Plano ${selected.label} selecionado • ${selected.days} dias de acesso`);
 }
 
 // ── NEXUS v6.6.2 • Access & Trial + Firebase Authentication + Admin ──────
