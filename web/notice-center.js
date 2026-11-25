@@ -116,9 +116,15 @@ async function markRead(id){
     readIds.add(id);setCount(payload.unreadCount);render();
   }catch(_){/* Mantém como não lido se o servidor não confirmar. */}
 }
+async function markAllRead(){
+  // Abrir a central significa que a pessoa já visualizou os comunicados disponíveis.
+  const pending=items.filter(item=>{const id=String(item.id||'');return id&&!readIds.has(id);});
+  for(const item of pending)await markRead(String(item.id));
+}
 function open(){
   opened=true;const layer=document.getElementById('nxNoticeCenter');if(layer)layer.classList.add('open');
-  bell.setAttribute('aria-expanded','true');render();void load();
+  bell.setAttribute('aria-expanded','true');render();
+  void load().then(()=>{if(opened)void markAllRead();});
 }
 function close(){
   opened=false;const layer=document.getElementById('nxNoticeCenter');if(layer)layer.classList.remove('open');
