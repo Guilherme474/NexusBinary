@@ -2,7 +2,7 @@
 'use strict';
 const bell=document.getElementById('bellBtn');
 if(!bell)return;
-let authUser=null,items=[],readIds=new Set(),unreadCount=0,loading=false,opened=false;
+let authUser=null,items=[],readIds=new Set(),unreadCount=0,loading=false,loadPromise=null,opened=false;
 const escText=value=>String(value??'');
 function styles(){
   if(document.getElementById('nxNoticeCenterStyle'))return;
@@ -96,18 +96,24 @@ function render(){
   }
 }
 async function load(){
-  if(!authUser||loading)return;
+  if(!authUser)return;
+  if(loadPromise)return loadPromise;
   loading=true;
-  try{
-    const payload=await api('/web-api/notifications');
-    items=Array.isArray(payload.items)?payload.items:[];
-    readIds=new Set(Array.isArray(payload.readIds)?payload.readIds.map(String):[]);
-    setCount(payload.unreadCount);
-    if(opened)render();
-  }catch(error){
-    if(opened){const list=document.getElementById('nxNoticeList');if(list){list.replaceChildren();const el=document.createElement('div');el.className='nx-notice-error';el.textContent='Não foi possível carregar os comunicados. Toque no sino para tentar novamente.';list.appendChild(el);}}
-    setCount(0);
-  }finally{loading=false;}
+  loadPromise=(async()=>{
+    try{
+      const payload=await api('/web-api/notifications');
+      items=Array.isArray(payload.items)?payload.items:[];
+      readIds=new Set(Array.isArray(payload.readIds)?payload.readIds.map(String):[]);
+      setCount(payload.unreadCount);
+      if(opened)render();
+    }catch(error){
+      if(opened){const list=document.getElementById('nxNoticeList');if(list){list.replaceChildren();const el=document.createElement('div');el.className='nx-notice-error';el.textContent='Não foi possível carregar os comunicados. Toque no sino para tentar novamente.';list.appendChild(el);}}
+      setCount(0);
+    }finally{loading=false;}
+  })();
+  try{await loadPromise;}finally{loadPromise=null;}
+  // Só marca os avisos depois que a lista mais recente chegou do servidor.
+  if(opened)await markAllRead();
 }
 async function markRead(id){
   if(!id||readIds.has(id))return;
@@ -124,7 +130,7 @@ async function markAllRead(){
 function open(){
   opened=true;const layer=document.getElementById('nxNoticeCenter');if(layer)layer.classList.add('open');
   bell.setAttribute('aria-expanded','true');render();
-  void load().then(()=>{if(opened)void markAllRead();});
+  void load();
 }
 function close(){
   opened=false;const layer=document.getElementById('nxNoticeCenter');if(layer)layer.classList.remove('open');
