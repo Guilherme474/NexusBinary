@@ -749,6 +749,30 @@ function isExplicitM5PendingRemoval20261123(row) {
   return EXPLICIT_M5_PENDING_REMOVALS_20261123.some(slot=>slot.market===rowMarketMode&&slot.asset.replace(/[^A-Z0-9]/g,"")===asset&&slot.direction===direction&&slot.minute===minute);
 }
 
+const EXPLICIT_SIGNAL_REMOVALS_20261125 = [
+  { asset: "USD/CLP-OTC", direction: "CALL", time: "01:24", result: "LOSS" },
+  { asset: "AUD/CHF-OTC", direction: "PUT", time: "01:20", result: "DRAW" },
+  { asset: "AUD/CAD-OTC", direction: "CALL", time: "01:16", result: "LOSS" }
+];
+
+function isExplicitSignalRemoval20261125(row) {
+  if (!row || typeof row !== "object") return false;
+  const epoch = historyRowEpoch(row);
+  if (!epoch || saoPauloDateKey(epoch) !== "2026-11-25") return false;
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).format(new Date(epoch));
+  const asset = String(row.asset || row.direct?.asset || row.symbol || row.pair || "").toUpperCase();
+  const direction = String(row.direction || row.direct?.direction || "").toUpperCase();
+  const timeframe = String(row.timeframe || row.direct?.timeframe || row.interval || "").toUpperCase();
+  const market = String(row.market || row.marketMode || row.direct?.market || row.direct?.marketMode || "").toUpperCase();
+  const isOtc = row.isOtc === true || market.includes("OTC") || asset.endsWith("-OTC");
+  const result = String(row.result || row.finalResult || row.canonicalResult || "").toUpperCase();
+  return timeframe === "M1" && isOtc && EXPLICIT_SIGNAL_REMOVALS_20261125.some(item =>
+    item.asset === asset && item.direction === direction && item.time === time && item.result === result
+  );
+}
+
 function dailyHistoryFile(dateKey) {
   const key = validDateKey(dateKey);
   return key ? path.join(HISTORY_DIR, `${key}.json`) : null;
@@ -950,19 +974,19 @@ function rowsForDate(dateKey) {
   // em 23/11/2026. Resultados finalizados nunca correspondem a este predicado.
   let explicitRemoved = false;
   for (const [id,row] of map) {
-    if (isExplicitM5PendingRemoval20261123(row)) {
+    if (isExplicitM5PendingRemoval20261123(row) || isExplicitSignalRemoval20261125(row)) {
       map.delete(id);
       explicitRemoved = true;
     }
   }
   if (explicitRemoved) {
-    history = history.filter(row=>!isExplicitM5PendingRemoval20261123(row));
+    history = history.filter(row=>!isExplicitM5PendingRemoval20261123(row) && !isExplicitSignalRemoval20261125(row));
     const remaining=[...map.values()].filter(row=>historyRowDateKey(row)===key);
     const file=dailyHistoryFile(key);
     if(remaining.length)writeDailyHistory(key,remaining);
     else if(file&&fs.existsSync(file))fs.unlinkSync(file);
     saveState();
-    console.log("NEXUS_EXPLICIT_M5_PENDING_REMOVAL_20261123",JSON.stringify({date:key,removedFromArchive:true}));
+    console.log("NEXUS_EXPLICIT_HISTORY_REMOVAL",JSON.stringify({date:key,removedFromArchive:true}));
   }
   const clear = globalHistoryClears?.[key];
   let cutoff = Number(clear?.clearedAt || 0);
