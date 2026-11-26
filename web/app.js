@@ -2741,7 +2741,7 @@ function subscriptionSelectPlan(plan,price){
 const NEXUS_ACCESS_ACCOUNT_KEY='nexusAccessFirebaseAccountV1';
 const NEXUS_ACCESS_TRIAL_PREFIX='nexusAccessTrialV1:';
 const NEXUS_ACCESS_SESSION_KEY='nexusAccessFirebaseSessionV1';
-let nexusFirebaseAuth=null;
+var nexusFirebaseAuth=null;
 let nexusFirebaseDb=null;
 let nexusAuthReady=false;
 let nexusAuthSettled=false;
