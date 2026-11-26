@@ -7271,13 +7271,15 @@ function filterManuallyExcludedHistory(rows,{date,timeframe,marketMode,market}={
     const asset=String(row?.asset||row?.symbol||row?.pair||row?.direct?.asset||"").toUpperCase();
     const direction=String(row?.direction||row?.side||row?.direct?.direction||row?.direct?.side||"").toUpperCase();
     const epoch=normalizeEpochMs(historyRowEpoch(row));
-    const localTime=nexusEntryTime(epoch);
-    const rowDate=historyRowDateKey(row);
+    const rawTime=row?.entryTime??row?.entry_time??row?.time??row?.direct?.entryTime??row?.direct?.time??"";
+    const timeMatch=typeof rawTime==="string" ? rawTime.match(/(?:^|T)(\\d{1,2}:\\d{2})/) : null;
+    const localTime=timeMatch ? timeMatch[1].padStart(5,"0") : nexusEntryTime(epoch);
     const isOtc=Boolean(row?.isOtc)||String(row?.market||"").toUpperCase()==="OTC"||asset.endsWith("-OTC");
     if(!isOtc)return true;
+    // O endpoint já entrega rows isoladas pela data solicitada; comparar o horário
+    // e timeframe evita falhas por formatos diferentes de ativo/direção/timestamp.
     return !MANUALLY_EXCLUDED_HISTORY_ENTRIES.some(x=>
-      x.date===String(date||"") && x.date===String(rowDate||"") &&
-      x.timeframe===rowTf && x.asset===asset && x.direction===direction && x.time===localTime
+      x.date===String(date||"") && x.timeframe===rowTf && x.time===localTime
     );
   });
 }
