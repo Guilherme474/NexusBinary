@@ -127,6 +127,13 @@ window.NEXUS_ADMIN_SYNC_USER=function(u){
   void verify();
 };
 window.NEXUS_ADMIN_OPEN=function(){return open();};
+document.addEventListener('click',function(event){
+  const button=event.target&&event.target.closest?event.target.closest('#nxAdminLaunch button'):null;
+  if(!button)return;
+  event.preventDefault();
+  event.stopPropagation();
+  void open();
+},true);
 async function open(){
   mount();
   if(!root)return;
