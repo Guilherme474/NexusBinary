@@ -7327,9 +7327,11 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const staleHistoryIds = engineMode==="REGULAR" && viewTf==="M5" && viewMarket!=="OTC"
     ? profileRows.filter(row=>isStaleM5RegularPendingHistoryRow(row)).map(row=>String(row.id||"")).filter(Boolean)
     : [];
+  const manualFilteredRows=filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
+  const manuallyExcludedIds=profileRows.filter(row=>!manualFilteredRows.includes(row)).map(row=>String(row?.id||"")).filter(Boolean);
   const webHistorySource = filterStaleM5RegularPendingHistory(
     filterM5RegularHistoryAfterReset(
-      filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket}),
+      manualFilteredRows,
       {date,timeframe:viewTf,marketMode:engineMode}
     ),
     {timeframe:viewTf,marketMode:engineMode,market:viewMarket}
@@ -7355,6 +7357,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     : [];
   const hiddenIds=[...new Set([
     ...staleHistoryIds,
+    ...manuallyExcludedIds,
     ...projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id)),
     ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket),
     ...explicitlyPurgedM5Ids
