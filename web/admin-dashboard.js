@@ -91,7 +91,29 @@ function styles(){
   `;
   document.head.appendChild(s);
 }
-function mount(){if(document.getElementById('nxAdminLaunch'))return;const card=document.querySelector('.nexus-account-card');if(!card)return;styles();const launch=document.createElement('div');launch.className='nx-admin-launch';launch.id='nxAdminLaunch';launch.hidden=true;launch.innerHTML='<button type="button"><span>PAINEL ADMINISTRATIVO<br><small class="nx-admin-muted">Usuários • Assinaturas • Dispositivos • Cloud</small></span><b>ABRIR →</b></button>';card.appendChild(launch);launch.querySelector('button').onclick=open;root=document.createElement('div');root.className='nx-admin-overlay';root.id='nxAdminOverlay';root.innerHTML='<div class="nx-admin-shell"><header class="nx-admin-top"><div><h2>NEXUS • ADMIN</h2><div class="nx-admin-muted" id="nxAdminSubtitle">Verificando permissões…</div></div><button class="nx-admin-close" id="nxAdminClose">FECHAR ✕</button></header><nav class="nx-admin-tabs" id="nxAdminTabs"><button data-tab="overview" class="active">Visão geral</button><button data-tab="users">Usuários</button><button data-tab="subscriptions">Assinaturas</button><button data-tab="devices">Dispositivos</button><button data-tab="monitoring">Monitoramento</button><button data-tab="notifications">Comunicados</button><button data-tab="audit">Auditoria</button></nav><main id="nxAdminContent"></main></div>';document.body.appendChild(root);root.querySelector('#nxAdminClose').onclick=close;root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));}
+function mount(){
+  styles();
+  let launch=document.getElementById('nxAdminLaunch');
+  const card=document.querySelector('.nexus-account-card');
+  if(!launch&&card){
+    launch=document.createElement('div');
+    launch.className='nx-admin-launch';
+    launch.id='nxAdminLaunch';
+    launch.hidden=true;
+    launch.innerHTML='<button type="button"><span>PAINEL ADMINISTRATIVO<br><small class="nx-admin-muted">Usuários • Assinaturas • Dispositivos • Cloud</small></span><b>ABRIR →</b></button>';
+    card.appendChild(launch);
+    launch.querySelector('button').onclick=open;
+  }
+  if(!root||!document.getElementById('nxAdminOverlay')){
+    root=document.createElement('div');
+    root.className='nx-admin-overlay';
+    root.id='nxAdminOverlay';
+    root.innerHTML='<div class="nx-admin-shell"><header class="nx-admin-top"><div><h2>NEXUS • ADMIN</h2><div class="nx-admin-muted" id="nxAdminSubtitle">Verificando permissões…</div></div><button class="nx-admin-close" id="nxAdminClose">FECHAR ✕</button></header><nav class="nx-admin-tabs" id="nxAdminTabs"><button data-tab="overview" class="active">Visão geral</button><button data-tab="users">Usuários</button><button data-tab="subscriptions">Assinaturas</button><button data-tab="devices">Dispositivos</button><button data-tab="monitoring">Monitoramento</button><button data-tab="notifications">Comunicados</button><button data-tab="audit">Auditoria</button></nav><main id="nxAdminContent"></main></div>';
+    document.body.appendChild(root);
+    root.querySelector('#nxAdminClose').onclick=close;
+    root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+  }
+}
 function close(){root?.classList.remove('open');}
 function hide(){verified=false;const l=document.getElementById('nxAdminLaunch');if(l)l.hidden=true;close();}
 async function verify(){try{await request('/overview');verified=true;mount();const launch=document.getElementById('nxAdminLaunch');if(launch)launch.hidden=false;if(root?.querySelector('#nxAdminSubtitle'))root.querySelector('#nxAdminSubtitle').textContent='Acesso administrativo autorizado';return true;}catch(e){verified=false;const launch=document.getElementById('nxAdminLaunch');if(launch&&String(authUser?.email||'').trim().toLowerCase()==='guilhermeferreira2819@gmail.com')launch.hidden=false;if(root?.querySelector('#nxAdminSubtitle'))root.querySelector('#nxAdminSubtitle').textContent='Falha ao validar o Cloud: '+String(e.message||e);return false;}}
