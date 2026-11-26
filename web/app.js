@@ -1149,6 +1149,34 @@ function isExplicitOtcRemovedSignal20261126(row){
   return timeframe==='M5'&&isOtc&&(asset==='EUR/USD-OTC'||asset==='EURUSD-OTC'||asset==='EUR/USD')&&direction==='CALL'&&time==='10:15';
 }
 
+function isExplicitOtcLossRemoved20261126(row){
+  if(!row||typeof row!=='object')return false;
+  const raw=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||row.time||0;
+  const numeric=Number(raw);
+  const at=Number.isFinite(numeric)&&numeric>0?(numeric<10000000000?numeric*1000:numeric):Date.parse(raw);
+  if(!Number.isFinite(at)||at<=0)return false;
+  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));
+  if(date!=='2026-11-26')return false;
+  const time=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at));
+  const asset=String(row.asset||row.direct?.asset||row.symbol||row.pair||'').toUpperCase();
+  const direction=String(row.direction||row.direct?.direction||'').toUpperCase();
+  const rawTf=String(row.timeframe||row.direct?.timeframe||row.interval||'').toUpperCase();
+  const profile=String(row.profileKey||row.profile||row.engine||'').toUpperCase();
+  const timeframe=rawTf||(/(^|[^A-Z0-9])M5([^A-Z0-9]|$)/.test(profile)?'M5':'');
+  const market=String(row.market||row.marketMode||row.direct?.market||row.direct?.marketMode||'').toUpperCase();
+  const isOtc=row.isOtc===true||market.includes('OTC')||asset.endsWith('-OTC');
+  const result=String(row.result||row.finalResult||row.canonicalResult||row.direct?.result||'').toUpperCase();
+  if(timeframe!=='M5'||!isOtc||result!=='LOSS')return false;
+  const removed=[
+    ['GBP/CHF-OTC','CALL','19:05'],
+    ['AUD/NZD-OTC','CALL','18:40'],
+    ['GBP/NZD-OTC','CALL','17:55'],
+    ['AUD/JPY-OTC','PUT','17:30'],
+    ['GBP/CAD-OTC','CALL','16:35']
+  ];
+  return removed.some(([a,d,t])=>asset===a&&direction===d&&time===t);
+}
+
 function isExplicitRemovedSignal20261125(row){
   if(!row||typeof row!=='object')return false;
   const raw=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||row.time||0;
@@ -1185,7 +1213,7 @@ function isExplicitRemovedSignal20261125(row){
 function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
-    .filter(x=>!isExplicitRemovedSignal20261125(x)&&!isExplicitRemovedSignal20261126(x)&&!isExplicitOtcRemovedSignal20261126(x))
+    .filter(x=>!isExplicitRemovedSignal20261125(x)&&!isExplicitRemovedSignal20261126(x)&&!isExplicitOtcRemovedSignal20261126(x)&&!isExplicitOtcLossRemoved20261126(x))
     .filter(x=>!isExcludedM5MissingCloudVisual(x))
     .filter(x=>!isStaleM5RegularPendingHistoryRow(x))
     .filter(historyMatchesStrategy)
@@ -2421,7 +2449,7 @@ function applyCloudSnapshot(s){
   const historyChanged=historyKey!==lastCloudHistoryRenderKey;
   if(historyChanged){
     lastCloudHistoryRenderKey=historyKey;
-    const rows=incomingHistory.filter(x=>!isM5MarketHistoryRowInRemovalWindow(x)).map(cloudHistoryRow).filter(x=>!isM5MarketHistoryRowInRemovalWindow(x)&&!isRemovedHistoryRow(x));
+    const rows=incomingHistory.filter(x=>!isM5MarketHistoryRowInRemovalWindow(x)&&!isExplicitOtcLossRemoved20261126(x)).map(cloudHistoryRow).filter(x=>!isM5MarketHistoryRowInRemovalWindow(x)&&!isRemovedHistoryRow(x)&&!isExplicitOtcLossRemoved20261126(x));
     const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
     saveRealHistory(merged);
     if(s.statsByStrategy){
