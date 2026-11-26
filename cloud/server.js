@@ -5839,7 +5839,7 @@ function handleHistory(root) {
   const match = m5Match || m1Match || chartMatch;
   if (!match) return;
 
-  const activeId = Number(match[1]);
+  const activeId = Number(chartMatch ? chartMatch[2] : match[1]);
   const asset = ACTIVES.get(activeId);
   if (!asset) return;
 
@@ -6808,8 +6808,8 @@ function radarForUser(scanState, prefs) {
 }
 
 function userSnapshot(prefs,uid=null) {
-  requestChartCandleRefresh(prefs);
   if(prefs.marketMode==="PRICE_ACTION")return priceActionSnapshot(uid,prefs);
+  requestChartCandleRefresh(prefs);
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
   const today=saoPauloDateKey();
   const profileRows=filterM5RegularHistoryAfterReset(
