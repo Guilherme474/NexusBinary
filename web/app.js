@@ -1149,6 +1149,20 @@ function isExplicitOtcRemovedSignal20261126(row){
   return timeframe==='M5'&&isOtc&&(asset==='EUR/USD-OTC'||asset==='EURUSD-OTC'||asset==='EUR/USD')&&direction==='CALL'&&time==='10:15';
 }
 
+function isExplicitUsdNgnRemoved20261126(row){
+  if(!row||typeof row!=='object')return false;
+  const raw=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||row.time||0;
+  const numeric=Number(raw);
+  const at=Number.isFinite(numeric)&&numeric>0?(numeric<10000000000?numeric*1000:numeric):Date.parse(raw);
+  if(!Number.isFinite(at)||at<=0)return false;
+  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));
+  const time=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at));
+  const asset=String(row.asset||row.direct?.asset||row.symbol||row.pair||'').toUpperCase();
+  const direction=String(row.direction||row.direct?.direction||'').toUpperCase();
+  const timeframe=String(row.timeframe||row.direct?.timeframe||row.interval||row.profileKey||'').toUpperCase();
+  return date==='2026-11-26'&&time==='19:20'&&asset==='USD/NGN-OTC'&&direction==='PUT'&&(timeframe==='M1'||timeframe.startsWith('M1:'));
+}
+
 function isExplicitOtcLossRemoved20261126(row){
   if(!row||typeof row!=='object')return false;
   const raw=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||row.time||0;
@@ -1213,7 +1227,7 @@ function isExplicitRemovedSignal20261125(row){
 function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
-    .filter(x=>!isExplicitRemovedSignal20261125(x)&&!isExplicitRemovedSignal20261126(x)&&!isExplicitOtcRemovedSignal20261126(x)&&!isExplicitOtcLossRemoved20261126(x))
+    .filter(x=>!isExplicitRemovedSignal20261125(x)&&!isExplicitRemovedSignal20261126(x)&&!isExplicitOtcRemovedSignal20261126(x)&&!isExplicitOtcLossRemoved20261126(x)&&!isExplicitUsdNgnRemoved20261126(x))&&!isExplicitUsdNgnRemoved20261126(x)
     .filter(x=>!isExcludedM5MissingCloudVisual(x))
     .filter(x=>!isStaleM5RegularPendingHistoryRow(x))
     .filter(historyMatchesStrategy)
