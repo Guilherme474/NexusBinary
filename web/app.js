@@ -2851,6 +2851,7 @@ function nexusRenderAccessProgress(){
   if(end)end.textContent=remaining<=0?'Seu período de acesso terminou.':(type==='TRIAL'?'Teste válido até ':'Acesso válido até ')+new Date(endsAt).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
   host.hidden=false;
 }
+setInterval(nexusRenderAccessProgress,60000);
 function accessPaintAccount(){
   const a=accessAccount(),t=accessTrial(),isAdmin=nexusHasAdminAccess();
   nexusRenderAccessProgress();
