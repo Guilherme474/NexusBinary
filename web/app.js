@@ -2817,8 +2817,43 @@ async function nexusRefreshAdmin(user){
   return false;
 }
 function nexusHasAdminAccess(){return nexusIsAdmin===true}
+async function nexusRefreshCommercialEntitlement(user){
+  try{
+    const token=await user.getIdToken();
+    const response=await fetch('/web-api/access/entitlement',{headers:{Authorization:'Bearer '+token,'Cache-Control':'no-store'},cache:'no-store'});
+    if(!response.ok)return null;
+    const payload=await response.json(),r=payload?.access||{};
+    if(r.allowed===true&&Number(r.endsAt||0)>0){
+      const accessType=String(r.type||'TRIAL').toUpperCase();
+      const days=accessType==='TRIAL'?2:(/365/.test(String(r.plan||''))?365:/90/.test(String(r.plan||''))?90:30);
+      const endsAt=Number(r.endsAt),startedAt=Number(r.startedAt||endsAt-days*86400000);
+      localStorage.setItem(accessTrialKey(user.uid),JSON.stringify({uid:user.uid,startedAt,endsAt,server:true,accessType,plan:String(r.plan||'')}));
+      localStorage.setItem(NEXUS_ACCESS_SESSION_KEY,'1');
+      accessPaintAccount();
+    }else{
+      localStorage.removeItem(accessTrialKey(user.uid));
+      localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);
+    }
+    return r;
+  }catch(e){console.warn('[NEXUS entitlement]',e);return null}
+}
+function nexusRenderAccessProgress(){
+  const host=$('nexusAccessProgress');if(!host)return;
+  const t=accessTrial(),type=String(t?.accessType||'').toUpperCase(),endsAt=Number(t?.endsAt||0);
+  if(nexusHasAdminAccess()||!t?.server||!endsAt){host.hidden=true;return}
+  const daysFromPlan=/365/.test(String(t.plan||''))?365:/90/.test(String(t.plan||''))?90:type==='TRIAL'?2:30;
+  const startedAt=Number(t.startedAt||endsAt-daysFromPlan*86400000),total=Math.max(1,endsAt-startedAt),remaining=Math.max(0,endsAt-Date.now());
+  const days=Math.ceil(remaining/86400000),pct=Math.max(0,Math.min(100,remaining/total*100));
+  const title=$('nexusAccessProgressTitle'),count=$('nexusAccessProgressDays'),fill=$('nexusAccessProgressFill'),end=$('nexusAccessProgressEnd');
+  if(title)title.textContent=type==='TRIAL'?'Seu período de teste':'Seu acesso Premium';
+  if(count)count.textContent=remaining<=0?'Expirado':days===1?'1 dia restante':days+' dias restantes';
+  if(fill)fill.style.width=pct.toFixed(2)+'%';
+  if(end)end.textContent=remaining<=0?'Seu período de acesso terminou.':(type==='TRIAL'?'Teste válido até ':'Acesso válido até ')+new Date(endsAt).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
+  host.hidden=false;
+}
 function accessPaintAccount(){
   const a=accessAccount(),t=accessTrial(),isAdmin=nexusHasAdminAccess();
+  nexusRenderAccessProgress();
   const accessType=String(t?.accessType||'').toUpperCase();
   const premium=accessType==='SUBSCRIPTION';
   if($('nexusAccountEmail'))$('nexusAccountEmail').textContent=a?.email||'Conta NEXUS';
@@ -3031,6 +3066,7 @@ function accessInitFirebase(){
             nexusStartCloudTokenRefresh(user);
           }catch(e){}
           const isAdmin=await nexusRefreshAdmin(user);
+          if(!isAdmin)await nexusRefreshCommercialEntitlement(user);
           const t=accessTrial();
           if(isAdmin){accessUnlock({silent:true});return}
           try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}
