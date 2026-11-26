@@ -5835,14 +5835,15 @@ function handleHistory(root) {
   const requestId = String(root.request_id || "");
   const m5Match = requestId.match(/^hist5-(\d+)-/);
   const m1Match = requestId.match(/^hist-(\d+)-/);
-  const match = m5Match || m1Match;
+  const chartMatch = requestId.match(/^chart([15])-(\d+)-/);
+  const match = m5Match || m1Match || chartMatch;
   if (!match) return;
 
   const activeId = Number(match[1]);
   const asset = ACTIVES.get(activeId);
   if (!asset) return;
 
-  const isM5History = Boolean(m5Match);
+  const isM5History = Boolean(m5Match) || chartMatch?.[1] === "5";
   const rows = Array.isArray(root.msg?.candles)
     ? root.msg.candles
     : Array.isArray(root.msg?.data)
@@ -6325,6 +6326,47 @@ function engineStatusForUser(tf, prefs) {
   };
 }
 
+const chartRefreshRequests = new Map();
+
+function requestChartCandleRefresh(prefs) {
+  if (!connected || !ws || ws.readyState !== WebSocket.OPEN) return;
+  const tf = String(prefs?.timeframe || config.timeframe || "M1").toUpperCase() === "M5" ? "M5" : "M1";
+  const state = engineData(tf, prefs);
+  const asset = state.operation?.asset
+    || state.latestScan?.best?.asset
+    || (Array.isArray(state.latestScan?.opportunities) ? state.latestScan.opportunities[0]?.asset : null);
+  if (!asset) return;
+
+  const activeId = Number(ASSET_TO_ID.get(asset) ?? market[asset]?.activeId);
+  if (!Number.isFinite(activeId)) return;
+  const interval = tf === "M5" ? M5 : M1;
+  const currentFrom = Math.floor(now() / interval) * interval;
+  const store = tf === "M5" ? candlesM5 : candles;
+  const latest = (store[asset] || []).at(-1);
+  if (Number(latest?.from) >= currentFrom) return;
+
+  // Reconsulta somente o ativo que alimenta o gráfico e somente enquanto
+  // a vela corrente ainda não chegou. Isso não participa da lógica de sinais.
+  const key = `${tf}:${asset}:${currentFrom}`;
+  const requestedAt = Number(chartRefreshRequests.get(key) || 0);
+  const timestamp = now();
+  if (timestamp - currentFrom > 25000 || timestamp - requestedAt < 1200) return;
+  chartRefreshRequests.set(key, timestamp);
+  if (chartRefreshRequests.size > 80) {
+    for (const [k, at] of chartRefreshRequests) if (timestamp - at > 10 * 60 * 1000) chartRefreshRequests.delete(k);
+  }
+
+  send({
+    name: "sendMessage",
+    msg: {
+      name: "get-candles",
+      version: "2.0",
+      body: { active_id: activeId, size: interval / 1000, to: Math.floor(timestamp / 1000), count: 3 }
+    },
+    request_id: `chart${tf === "M5" ? "5" : "1"}-${activeId}-${currentFrom}`
+  });
+}
+
 function snapshotChart(tf = config.timeframe, prefs = null) {
   const state = engineData(tf, prefs);
   const opAsset = state.operation?.asset || null;
@@ -6766,6 +6808,7 @@ function radarForUser(scanState, prefs) {
 }
 
 function userSnapshot(prefs,uid=null) {
+  requestChartCandleRefresh(prefs);
   if(prefs.marketMode==="PRICE_ACTION")return priceActionSnapshot(uid,prefs);
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
   const today=saoPauloDateKey();
