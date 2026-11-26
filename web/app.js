@@ -1133,7 +1133,9 @@ function isExplicitRemovedSignal20261125(row){
     (asset==='AUD/CAD-OTC'&&direction==='CALL'&&time==='01:16'&&result==='LOSS')||
     (asset==='USD/NGN-OTC'&&direction==='CALL'&&time==='20:44'&&result==='LOSS')||
     (asset==='USD/MXN-OTC'&&direction==='CALL'&&time==='20:36'&&result==='LOSS')||
-    (asset==='USD/HKD-OTC'&&direction==='CALL'&&time==='20:28'&&result==='LOSS')
+    (asset==='USD/HKD-OTC'&&direction==='CALL'&&time==='20:28'&&result==='LOSS')||
+    (asset==='USD/VND-OTC'&&direction==='PUT'&&time==='21:04'&&result==='LOSS')||
+    (asset==='USD/SAR-OTC'&&direction==='CALL'&&time==='20:52'&&result==='LOSS')
   );
   return (
     (asset==='USD/JPY'&&direction==='CALL'&&time==='00:28'&&result==='LOSS')||
