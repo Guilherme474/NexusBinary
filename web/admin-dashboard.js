@@ -127,7 +127,23 @@ window.NEXUS_ADMIN_SYNC_USER=function(u){
   void verify();
 };
 window.NEXUS_ADMIN_OPEN=function(){return open();};
-async function open(){if(!verified)await verify();if(!verified)return;root.classList.add('open');show('overview');}
+async function open(){
+  mount();
+  if(!root)return;
+  root.classList.add('open');
+  const subtitle=root.querySelector('#nxAdminSubtitle');
+  const content=root.querySelector('#nxAdminContent');
+  if(content)content.innerHTML='<div class="nx-admin-empty">Validando acesso administrativo no Cloud…</div>';
+  if(subtitle)subtitle.textContent='Validando permissões…';
+  const ok=verified||await verify();
+  if(!ok){
+    const message=subtitle?.textContent||'Não foi possível validar o acesso administrativo.';
+    if(content)content.innerHTML='<section class="nx-admin-panel"><h3>Não foi possível abrir o painel</h3><div class="nx-admin-error">'+esc(message)+'</div><p class="nx-admin-note">A tela foi aberta, mas o servidor não confirmou a autorização. Nenhum dado administrativo foi carregado.</p><button class="nx-admin-btn good" id="nxAdminRetry">TENTAR NOVAMENTE</button></section>';
+    content?.querySelector('#nxAdminRetry')?.addEventListener('click',()=>{verified=false;void open();});
+    return;
+  }
+  await show('overview');
+}
 async function show(tab){active=tab;root.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));const el=root.querySelector('#nxAdminContent');el.innerHTML='<div class="nx-admin-empty">Carregando dados seguros…</div>';try{if(tab==='overview'){const a=await Promise.all([request('/dashboard'),request('/monitoring')]);data=a[0];el.innerHTML=overview(data,a[1]);}else if(tab==='users'||tab==='subscriptions'||tab==='devices'){data=data||await request('/dashboard');el.innerHTML=tab==='users'?usersView(data):tab==='subscriptions'?subsView(data):devicesView(data);}else if(tab==='monitoring'){el.innerHTML=monitorView(await request('/monitoring'));}else if(tab==='audit'){el.innerHTML=auditView(await request('/audit?limit=100'));}else{notices=(await request('/notifications')).items||[];el.innerHTML=noticeView();}bind(el);}catch(e){el.innerHTML='<section class="nx-admin-panel"><div class="nx-admin-error">'+esc(e.message)+'</div><button class="nx-admin-btn" data-reload>TENTAR NOVAMENTE</button></section>';el.querySelector('[data-reload]').onclick=()=>show(tab);}}
 function card(a,b){return '<div class="nx-admin-card"><span>'+esc(a)+'</span><b>'+esc(b)+'</b></div>';}
 function overview(d,m){const c=d.counts||{};return '<div class="nx-admin-grid">'+card('Contas cadastradas',c.total||0)+card('Planos ativos',c.active||0)+card('Testes ativos',c.trial||0)+card('Expirados',c.expired||0)+card('Bloqueados',c.blocked||0)+card('Dispositivos',(d.devices||[]).length)+'</div><section class="nx-admin-panel"><h3>Estado do ecossistema</h3><div class="nx-admin-row"><span>NEXUS Cloud</span><b class="nx-admin-status">'+(m.cloud?'ONLINE':'INDISPONÍVEL')+'</b></div><div class="nx-admin-row"><span>Uptime</span><b>'+esc(Math.floor(m.uptime||0))+' s</b></div><div class="nx-admin-row"><span>Verificado em</span><b>'+date(m.checkedAt)+'</b></div><p class="nx-admin-note">Consulta somente o Cloud e o Firebase. Não altera motores, radar ou histórico.</p></section>';}
