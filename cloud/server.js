@@ -7072,6 +7072,7 @@ app.post("/web-api/session/end",async(req,res)=>{
   securityLog("session_revoked_by_user",req,{uidHash:crypto.createHash("sha256").update(user.uid).digest("hex").slice(0,12)});
   res.set("Cache-Control","no-store").json({ok:true,revokedBefore});
 });
+app.post("/web-api/admin/access/invalidate/:uid",async(req,res)=>{const user=await requireAdminUser(req,res);if(!user)return;const uid=String(req.params.uid||"").trim();if(!uid)return res.status(400).json({ok:false,error:"invalid_uid"});commercialAccessCache.delete(uid);res.set("Cache-Control","no-store").json({ok:true,uid});});
 app.get("/web-api/admin/overview",async(req,res)=>{
   const user=await requireAdminUser(req,res);if(!user)return;
   let accountsTotal=null,countAvailable=true;
