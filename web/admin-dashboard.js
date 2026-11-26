@@ -141,6 +141,7 @@ async function open(){
   if(content)content.innerHTML='<div class="nx-admin-empty">Validando acesso administrativo no Cloud…</div>';
   if(subtitle)subtitle.textContent='Validando permissões…';
   const ok=verified||await verify();
+  if(ok&&subtitle)subtitle.textContent='Acesso administrativo autorizado';
   if(!ok){
     const message=subtitle?.textContent||'Não foi possível validar o acesso administrativo.';
     if(content)content.innerHTML='<section class="nx-admin-panel"><h3>Não foi possível abrir o painel</h3><div class="nx-admin-error">'+esc(message)+'</div><p class="nx-admin-note">A tela foi aberta, mas o servidor não confirmou a autorização. Nenhum dado administrativo foi carregado.</p><button class="nx-admin-btn good" id="nxAdminRetry">TENTAR NOVAMENTE</button></section>';
