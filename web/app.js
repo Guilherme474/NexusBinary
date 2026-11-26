@@ -1185,7 +1185,7 @@ function isExplicitRemovedSignal20261125(row){
 function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
-    .filter(x=>!isExplicitRemovedSignal20261125(x)&&!isExplicitRemovedSignal20261126(x))
+    .filter(x=>!isExplicitRemovedSignal20261125(x)&&!isExplicitRemovedSignal20261126(x)&&!isExplicitOtcRemovedSignal20261126(x))
     .filter(x=>!isExcludedM5MissingCloudVisual(x))
     .filter(x=>!isStaleM5RegularPendingHistoryRow(x))
     .filter(historyMatchesStrategy)
