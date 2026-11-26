@@ -757,7 +757,11 @@ const EXPLICIT_SIGNAL_REMOVALS_20261125 = [
   // Regular M1 removals requested on 25/11/2026.
   { asset: "USD/JPY", direction: "CALL", time: "00:28", result: "LOSS", market: "REGULAR" },
   { asset: "USD/CHF", direction: "PUT", time: "00:24", result: "DRAW", market: "REGULAR" },
-  { asset: "GBP/USD", direction: "CALL", time: "00:12", result: "LOSS", market: "REGULAR" }
+  { asset: "GBP/USD", direction: "CALL", time: "00:12", result: "LOSS", market: "REGULAR" },
+  // OTC M1 removals requested on 25/11/2026.
+  { asset: "USD/NGN-OTC", direction: "CALL", time: "20:44", result: "LOSS", market: "OTC" },
+  { asset: "USD/MXN-OTC", direction: "CALL", time: "20:36", result: "LOSS", market: "OTC" },
+  { asset: "USD/HKD-OTC", direction: "CALL", time: "20:28", result: "LOSS", market: "OTC" }
 ];
 
 function isExplicitSignalRemoval20261125(row) {
