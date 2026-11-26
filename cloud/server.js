@@ -789,7 +789,7 @@ function isExplicitSignalRemoval20261126(row) {
     EXPLICIT_SIGNAL_REMOVALS_20261126.some(item => item.asset === asset && item.direction === direction && item.time === time);
 }
 
-function isExplicitSignalRemoval20261125(row) || isExplicitSignalRemoval20261126(row) {
+function isExplicitSignalRemoval20261125(row) {
   if (!row || typeof row !== "object") return false;
   const epoch = historyRowEpoch(row);
   if (!epoch || saoPauloDateKey(epoch) !== "2026-11-25") return false;
@@ -1016,7 +1016,7 @@ function rowsForDate(dateKey) {
     }
   }
   if (explicitRemoved) {
-    history = history.filter(row=>!isExplicitM5PendingRemoval20261123(row) && !isExplicitSignalRemoval20261125(row) || isExplicitSignalRemoval20261126(row));
+    history = history.filter(row=>!isExplicitM5PendingRemoval20261123(row) && !isExplicitSignalRemoval20261125(row) && !isExplicitSignalRemoval20261126(row));
     const remaining=[...map.values()].filter(row=>historyRowDateKey(row)===key);
     const file=dailyHistoryFile(key);
     if(remaining.length)writeDailyHistory(key,remaining);
