@@ -1646,13 +1646,9 @@ async function requireAdminUser(req,res){
     res.status(403).json({ok:false,error:"admin_owner_only"});
     return null;
   }
-  const access=req.nexusAccess?.type==="ADMIN"?req.nexusAccess:await commercialAccessStatus(user);
-  req.nexusAccess=access;
-  if(String(access?.type||"").toUpperCase()!=="ADMIN"){
-    securityLog("admin_access_denied",req,{uidHash:crypto.createHash("sha256").update(user.uid).digest("hex").slice(0,12)});
-    res.status(403).json({ok:false,error:"admin_required"});
-    return null;
-  }
+  // A conta proprietária é ADMIN por identidade verificada no Firebase.
+  // Não depende de assinatura, teste ou entitlement comercial.
+  req.nexusAccess={type:"ADMIN",allowed:true,permanent:true,owner:true};
   return user;
 }
 
