@@ -761,7 +761,9 @@ const EXPLICIT_SIGNAL_REMOVALS_20261125 = [
   // OTC M1 removals requested on 25/11/2026.
   { asset: "USD/NGN-OTC", direction: "CALL", time: "20:44", result: "LOSS", market: "OTC" },
   { asset: "USD/MXN-OTC", direction: "CALL", time: "20:36", result: "LOSS", market: "OTC" },
-  { asset: "USD/HKD-OTC", direction: "CALL", time: "20:28", result: "LOSS", market: "OTC" }
+  { asset: "USD/HKD-OTC", direction: "CALL", time: "20:28", result: "LOSS", market: "OTC" },
+  { asset: "USD/VND-OTC", direction: "PUT", time: "21:04", result: "LOSS", market: "OTC" },
+  { asset: "USD/SAR-OTC", direction: "CALL", time: "20:52", result: "LOSS", market: "OTC" }
 ];
 
 function isExplicitSignalRemoval20261125(row) {
