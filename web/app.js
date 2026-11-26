@@ -2802,6 +2802,7 @@ async function nexusLoadAdminOverview(force=false){
   }
 }
 async function nexusRefreshAdmin(user){
+  try{if(typeof window.NEXUS_ADMIN_SYNC_USER==='function')window.NEXUS_ADMIN_SYNC_USER(user||null)}catch(e){}
   nexusIsAdmin=false;
   window.NEXUS_IS_ADMIN=false;
   localStorage.removeItem('nexusAdminV1');
