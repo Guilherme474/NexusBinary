@@ -43,7 +43,7 @@ function styles(){
     .nx-admin-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
     .nx-admin-search{margin:8px 0 12px}
     .nx-admin-status{font-size:10px;border-radius:20px;padding:5px 8px;background:var(--panel2);color:var(--muted);white-space:nowrap;border:1px solid var(--line)}
-    .nx-admin-status.ACTIVE,.nx-admin-status.PLAN_ACTIVE,.nx-admin-status.TRIAL{color:var(--green)}
+    .nx-admin-status.ACTIVE,.nx-admin-status.PLAN_ACTIVE{color:#f2c14e;border-color:rgba(242,193,78,.38);background:rgba(242,193,78,.09);font-weight:700}\n    .nx-admin-status.TRIAL{color:#fff;border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.045)}
     .nx-admin-status.EXPIRED,.nx-admin-status.PLAN_EXPIRED{color:var(--red)}
     .nx-admin-empty{padding:18px;text-align:center;color:var(--muted)}
     .nx-admin-error{color:var(--red);padding:10px 0;font-size:12px}
@@ -75,7 +75,7 @@ function styles(){
     .nx-admin-sub-identity{min-width:0;display:grid;gap:4px}
     .nx-admin-sub-identity b{font-size:13px;color:var(--text);overflow-wrap:anywhere}
     .nx-admin-sub-identity span{font-size:12px;color:var(--green);overflow-wrap:anywhere}
-    .nx-admin-sub-identity small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+    .nx-admin-sub-identity small{font-size:10px;color:#fff;opacity:.9;overflow-wrap:anywhere}
     .nx-admin-sub-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
     .nx-admin-sub-meta>div{padding:9px;border-radius:9px;background:var(--panel);border:1px solid var(--line);min-width:0}
     .nx-admin-sub-meta small,.nx-admin-sub-meta b{display:block}
