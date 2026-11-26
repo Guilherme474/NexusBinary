@@ -2870,6 +2870,13 @@ function accessPaintAccount(){
     $('nexusAccountBadge').classList.toggle('is-admin',isAdmin);
   }
   const clearBtn=$('clearHistory');if(clearBtn){clearBtn.hidden=!isAdmin;if(!isAdmin)clearBtn.disabled=true;}
+  const adminLaunch=$('nxAdminLaunch');
+  if(adminLaunch){
+    adminLaunch.hidden=!isAdmin;
+    adminLaunch.style.display=isAdmin?'block':'none';
+    const adminButton=adminLaunch.querySelector('button');
+    if(adminButton)adminButton.onclick=()=>{if(typeof window.NEXUS_ADMIN_OPEN==='function')window.NEXUS_ADMIN_OPEN();};
+  }
   const adminAccountsRow=$('nexusAdminAccountsRow');if(adminAccountsRow)adminAccountsRow.hidden=!isAdmin;
   if(!isAdmin&&$('nexusAdminAccountsTotal'))$('nexusAdminAccountsTotal').textContent='—';
   if(isAdmin&&nexusAdminOverview&&$('nexusAdminAccountsTotal')){
