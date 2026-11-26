@@ -1552,7 +1552,7 @@ async function commercialAccessStatus(user){
     const activeFlag=subDoc?.active===true||["active","trialing"].includes(subStatus);
     const endsAt=subscriptionEndAt(subDoc);
     if(activeFlag&&(!endsAt||endsAt>nowMs)){
-      const value={allowed:true,type:"SUBSCRIPTION",plan:String(subDoc?.plan||subDoc?.product||"PREMIUM"),endsAt};
+      const value={allowed:true,type:"SUBSCRIPTION",plan:String(subDoc?.plan||subDoc?.product||"PREMIUM"),startedAt:Number(subDoc?.startedAt||0),endsAt};
       commercialAccessCache.set(uid,{value,expiresAt:nowMs+COMMERCIAL_ACCESS_CACHE_MS,staleUntil:nowMs+COMMERCIAL_ACCESS_STALE_MS});
       return value;
     }
