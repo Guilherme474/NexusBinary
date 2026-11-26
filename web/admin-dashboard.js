@@ -96,7 +96,7 @@ function mount(){
   const launch=document.getElementById('nxAdminLaunch');
   if(launch){
     const button=launch.querySelector('button');
-    if(button)button.onclick=open;
+    if(button){button.type='button';button.onclick=function(event){if(event){event.preventDefault();event.stopPropagation();}return window.NEXUS_ADMIN_OPEN();};}
   }
   if(!root||!document.getElementById('nxAdminOverlay')){
     root=document.createElement('div');
@@ -108,7 +108,7 @@ function mount(){
     root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));
   }
 }
-function close(){root?.classList.remove('open');}
+function close(){if(root){root.classList.remove('open');root.style.display='none';}}
 function hide(){verified=false;const l=document.getElementById('nxAdminLaunch');if(l)l.hidden=true;close();}
 async function verify(){try{await request('/overview');verified=true;mount();const launch=document.getElementById('nxAdminLaunch');if(launch)launch.hidden=false;if(root?.querySelector('#nxAdminSubtitle'))root.querySelector('#nxAdminSubtitle').textContent='Acesso administrativo autorizado';return true;}catch(e){verified=false;const launch=document.getElementById('nxAdminLaunch');if(launch&&String(authUser?.email||'').trim().toLowerCase()==='guilhermeferreira2819@gmail.com')launch.hidden=false;if(root?.querySelector('#nxAdminSubtitle'))root.querySelector('#nxAdminSubtitle').textContent='Falha ao validar o Cloud: '+String(e.message||e);return false;}}
 window.NEXUS_ADMIN_SYNC_USER=function(u){
@@ -127,16 +127,14 @@ window.NEXUS_ADMIN_SYNC_USER=function(u){
   void verify();
 };
 window.NEXUS_ADMIN_OPEN=function(){return open();};
-document.addEventListener('click',function(event){
-  const button=event.target&&event.target.closest?event.target.closest('#nxAdminLaunch button'):null;
-  if(!button)return;
-  event.preventDefault();
-  event.stopPropagation();
-  void open();
-},true);
+// A abertura é acionada exclusivamente pelo botão, sem interceptador global em capture.
+
 async function open(){
+  if(!authUser){try{authUser=window.firebase?.auth?.()?.currentUser||null;}catch(_){}}
   mount();
   if(!root)return;
+  root.hidden=false;
+  root.style.display='block';
   root.classList.add('open');
   const subtitle=root.querySelector('#nxAdminSubtitle');
   const content=root.querySelector('#nxAdminContent');
