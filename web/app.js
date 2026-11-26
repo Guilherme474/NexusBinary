@@ -2815,6 +2815,7 @@ async function nexusRefreshAdmin(user){
     if(!response.ok){accessPaintAccount();return false}
     const overview=await response.json();
     if(!(overview?.ok&&overview?.admin===true)){accessPaintAccount();return false}
+    try{if(typeof window.NEXUS_ADMIN_SYNC_USER==='function')window.NEXUS_ADMIN_SYNC_USER(user)}catch(e){}
     nexusIsAdmin=true;window.NEXUS_IS_ADMIN=true;
     localStorage.setItem('nexusAdminV1','1');
     nexusAdminOverview=overview;nexusAdminOverviewAt=Date.now();
