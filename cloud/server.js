@@ -1640,6 +1640,12 @@ async function requireCommercialAccess(req,res,next){
 }
 async function requireAdminUser(req,res){
   const user=await requireFirebaseUser(req,res);if(!user)return null;
+  const email=String(user.decoded?.email||"").trim().toLowerCase();
+  if(email!=="guilhermeferreira2819@gmail.com"){
+    securityLog("admin_access_denied",req,{uidHash:crypto.createHash("sha256").update(user.uid).digest("hex").slice(0,12),reason:"owner_only"});
+    res.status(403).json({ok:false,error:"admin_owner_only"});
+    return null;
+  }
   const access=req.nexusAccess?.type==="ADMIN"?req.nexusAccess:await commercialAccessStatus(user);
   req.nexusAccess=access;
   if(String(access?.type||"").toUpperCase()!=="ADMIN"){
