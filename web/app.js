@@ -1131,6 +1131,24 @@ function isExplicitRemovedSignal20261126(row){
     (asset==='AUD/USD'&&direction==='CALL'&&time==='11:20');
 }
 
+
+function isExplicitOtcRemovedSignal20261126(row){
+  if(!row||typeof row!=='object')return false;
+  const raw=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||row.time||0;
+  const numeric=Number(raw);
+  const at=Number.isFinite(numeric)&&numeric>0?(numeric<10000000000?numeric*1000:numeric):Date.parse(raw);
+  if(!Number.isFinite(at)||at<=0)return false;
+  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));
+  if(date!=='2026-11-26')return false;
+  const time=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at));
+  const asset=String(row.asset||row.direct?.asset||row.symbol||row.pair||'').toUpperCase();
+  const direction=String(row.direction||row.direct?.direction||'').toUpperCase();
+  const timeframe=String(row.timeframe||row.direct?.timeframe||row.interval||'').toUpperCase();
+  const market=String(row.market||row.marketMode||row.direct?.market||row.direct?.marketMode||'').toUpperCase();
+  const isOtc=row.isOtc===true||market.includes('OTC')||asset.endsWith('-OTC');
+  return timeframe==='M5'&&isOtc&&(asset==='EUR/USD-OTC'||asset==='EURUSD-OTC'||asset==='EUR/USD')&&direction==='CALL'&&time==='10:15';
+}
+
 function isExplicitRemovedSignal20261125(row){
   if(!row||typeof row!=='object')return false;
   const raw=row.entryAt||row.direct?.entryAt||row.createdAt||row.timestamp||row.time||0;
