@@ -7272,7 +7272,7 @@ function filterManuallyExcludedHistory(rows,{date,timeframe,marketMode,market}={
     const direction=String(row?.direction||row?.side||row?.direct?.direction||row?.direct?.side||"").toUpperCase();
     const epoch=normalizeEpochMs(historyRowEpoch(row));
     const rawTime=row?.entryTime??row?.entry_time??row?.time??row?.direct?.entryTime??row?.direct?.time??"";
-    const timeMatch=typeof rawTime==="string" ? rawTime.match(/(?:^|T)(\\d{1,2}:\\d{2})/) : null;
+    const timeMatch=typeof rawTime==="string" ? rawTime.match(/(?:^|T)(\d{1,2}:\d{2})/) : null;
     const localTime=timeMatch ? timeMatch[1].padStart(5,"0") : nexusEntryTime(epoch);
     const isOtc=Boolean(row?.isOtc)||String(row?.market||"").toUpperCase()==="OTC"||asset.endsWith("-OTC");
     if(!isOtc)return true;
