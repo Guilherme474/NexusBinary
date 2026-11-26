@@ -2807,52 +2807,19 @@ async function nexusRefreshAdmin(user){
   localStorage.removeItem('nexusAdminV1');
   nexusAdminOverview=null;nexusAdminOverviewAt=0;
   if(!user){accessPaintAccount();return false}
-  const acceptOverview=overview=>{
-    if(!(overview?.ok&&overview?.admin===true))return false;
+  // A Cloud confirma o único proprietário do painel; não aceitar admins legados no cliente.
+  try{
+    const token=await user.getIdToken(true);
+    const response=await fetch('/web-api/admin/overview',{headers:{Authorization:'Bearer '+token,'Cache-Control':'no-store'},cache:'no-store'});
+    if(!response.ok){accessPaintAccount();return false}
+    const overview=await response.json();
+    if(!(overview?.ok&&overview?.admin===true)){accessPaintAccount();return false}
     nexusIsAdmin=true;window.NEXUS_IS_ADMIN=true;
     localStorage.setItem('nexusAdminV1','1');
     nexusAdminOverview=overview;nexusAdminOverviewAt=Date.now();
     accessPaintAccount();void nexusLoadAdminOverview(false);
     return true;
-  };
-  // O Cloud é a fonte de verdade para o perfil administrativo.
-  try{
-    const token=await user.getIdToken();
-    const response=await fetch('/web-api/admin/overview',{headers:{Authorization:'Bearer '+token,'Cache-Control':'no-store'},cache:'no-store'});
-    if(response.ok){
-      const overview=await response.json();
-      if(acceptOverview(overview))return true;
-    }
-  }catch(err){console.warn('[NEXUS Admin Cloud]',err)}
-  // Compatibilidade com a ponte nativa e instalações anteriores.
-  if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
-    try{
-      const raw=await Promise.race([
-        Promise.resolve().then(()=>NexusAndroid.getAdminOverview()),
-        new Promise((_,reject)=>setTimeout(()=>reject(new Error('admin_overview_timeout')),2500))
-      ]);
-      const overview=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;
-      if(acceptOverview(overview))return true;
-    }catch(err){console.warn('[NEXUS Admin bridge]',err)}
-  }
-  // Compatibilidade com o cadastro administrativo legado no Firestore.
-  if(nexusFirebaseDb){
-    try{
-      const snap=await Promise.race([
-        nexusFirebaseDb.collection('admins').doc(user.uid).get(),
-        new Promise((_,reject)=>setTimeout(()=>reject(new Error('admin_firestore_timeout')),4000))
-      ]);
-      const data=snap.exists?snap.data():null;
-      nexusIsAdmin=!!(data&&data.role==='admin'&&data.active===true);
-      window.NEXUS_IS_ADMIN=nexusIsAdmin;
-      if(nexusIsAdmin)localStorage.setItem('nexusAdminV1','1');
-      accessPaintAccount();
-      if(nexusIsAdmin)void nexusLoadAdminOverview(true);
-      return nexusIsAdmin;
-    }catch(err){console.warn('[NEXUS Admin Firestore]',err)}
-  }
-  accessPaintAccount();
-  return false;
+  }catch(err){console.warn('[NEXUS Admin Cloud]',err);accessPaintAccount();return false}
 }
 function nexusHasAdminAccess(){return nexusIsAdmin===true}
 async function nexusRefreshCommercialEntitlement(user){
@@ -3178,7 +3145,6 @@ function accessInit(){
   $('accessTrialLogin')?.addEventListener('click',()=>{accessShowView('accessHome');accessSwitchPane('login')});
   $('accessActivateTrial')?.addEventListener('click',accessActivateTrial);
   $('accessViewPlans')?.addEventListener('click',openSubscriptionScreen);
-  $('manageSubscriptionBtn')?.addEventListener('click',openSubscriptionScreen);
   $('subscriptionBack')?.addEventListener('click',closeSubscriptionScreen);
   $('subscriptionOverlay')?.addEventListener('click',e=>{if(e.target===$('subscriptionOverlay'))closeSubscriptionScreen()});
   qsa('.subscription-plan-btn').forEach(btn=>btn.addEventListener('click',()=>subscriptionSelectPlan(btn.dataset.plan,btn.dataset.price)));
