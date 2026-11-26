@@ -93,16 +93,10 @@ function styles(){
 }
 function mount(){
   styles();
-  let launch=document.getElementById('nxAdminLaunch');
-  const card=document.querySelector('.nexus-account-card');
-  if(!launch&&card){
-    launch=document.createElement('div');
-    launch.className='nx-admin-launch';
-    launch.id='nxAdminLaunch';
-    launch.hidden=true;
-    launch.innerHTML='<button type="button"><span>PAINEL ADMINISTRATIVO<br><small class="nx-admin-muted">Usuários • Assinaturas • Dispositivos • Cloud</small></span><b>ABRIR →</b></button>';
-    card.appendChild(launch);
-    launch.querySelector('button').onclick=open;
+  const launch=document.getElementById('nxAdminLaunch');
+  if(launch){
+    const button=launch.querySelector('button');
+    if(button)button.onclick=open;
   }
   if(!root||!document.getElementById('nxAdminOverlay')){
     root=document.createElement('div');
