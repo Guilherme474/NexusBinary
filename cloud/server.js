@@ -7267,7 +7267,8 @@ const MANUALLY_EXCLUDED_HISTORY_ENTRIES = [
 function filterManuallyExcludedHistory(rows,{date,timeframe,marketMode,market}={}){
   if(String(marketMode||"").toUpperCase()!=="OTC" && String(market||"").toUpperCase()!=="OTC")return rows;
   return rows.filter(row=>{
-    const rowTf=String(row?.timeframe||row?.direct?.timeframe||"M1").toUpperCase();
+    const profileKey=String(row?.profileKey||row?.direct?.profileKey||"").toUpperCase();
+    const rowTf=String(row?.timeframe||row?.direct?.timeframe||profileKey.split(":")[0]||"M1").toUpperCase();
     if(rowTf!==String(timeframe||"M1").toUpperCase())return true;
     const asset=String(row?.asset||row?.symbol||row?.pair||row?.direct?.asset||"").toUpperCase();
     const direction=String(row?.direction||row?.side||row?.direct?.direction||row?.direct?.side||"").toUpperCase();
