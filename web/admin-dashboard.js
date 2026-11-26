@@ -140,7 +140,7 @@ el.querySelectorAll('[data-archive]').forEach(b=>b.onclick=async()=>{if(!confirm
 el.querySelector('[data-refresh]')?.addEventListener('click',()=>show('monitoring'));
 }
 async function reloadTab(){data=await request('/dashboard');await show(active);}
-function startAuth(){if(!window.firebase?.auth)return false;window.firebase.auth().onAuthStateChanged(async u=>{authUser=u||null;if(!u){hide();return;}await verify();});return true;}
+function startAuth(){try{if(!window.firebase?.auth)return false;const auth=window.firebase.auth();if(!auth||typeof auth.onAuthStateChanged!=='function')return false;auth.onAuthStateChanged(async u=>{authUser=u||null;if(!u){hide();return;}await verify();});return true;}catch(e){return false;}}
 if(!startAuth()){const timer=setInterval(()=>{if(startAuth())clearInterval(timer);},500);}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
 })();
