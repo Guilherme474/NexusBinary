@@ -10,10 +10,12 @@ function styles(){
   const s=document.createElement('style');
   s.id='nxAdminStyle';
   s.textContent=`
-    .nx-admin-launch{margin:12px 0}
-    .nx-admin-launch button,.nx-admin-btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:12px;padding:12px 14px;font-weight:800;cursor:pointer;transition:border-color .18s,background .18s,color .18s}
-    .nx-admin-launch button{width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;border-color:rgba(0,230,118,.35);background:linear-gradient(135deg,var(--panel),var(--panel2))}
-    .nx-admin-launch button b{color:var(--green)}
+    .nx-admin-launch{margin:8px 0}
+    .nx-admin-launch button,.nx-admin-btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:12px;padding:9px 11px;font-weight:800;cursor:pointer;transition:border-color .18s,background .18s,color .18s}
+    .nx-admin-launch button{width:100%;min-height:64px;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px;border-color:rgba(0,230,118,.35);background:linear-gradient(135deg,var(--panel),var(--panel2))}
+    .nx-admin-launch button span{font-size:14px;line-height:1.25}
+    .nx-admin-launch button small{font-size:10px;line-height:1.25}
+    .nx-admin-launch button b{color:var(--green);font-size:14px;white-space:nowrap}
     .nx-admin-overlay{position:fixed;inset:0;z-index:99999;background:var(--bg);color:var(--text);display:none;overflow:auto;padding:env(safe-area-inset-top) 12px calc(20px + env(safe-area-inset-bottom));font:14px system-ui,sans-serif;color-scheme:inherit}
     .nx-admin-overlay.open{display:block}
     .nx-admin-shell{max-width:1100px;margin:0 auto}
