@@ -766,7 +766,30 @@ const EXPLICIT_SIGNAL_REMOVALS_20261125 = [
   { asset: "USD/SAR-OTC", direction: "CALL", time: "20:52", result: "LOSS", market: "OTC" }
 ];
 
-function isExplicitSignalRemoval20261125(row) {
+const EXPLICIT_SIGNAL_REMOVALS_20261126 = [
+  { asset: "GBP/AUD", direction: "PUT", time: "11:55", result: "LOSS", market: "REGULAR" },
+  { asset: "AUD/USD", direction: "CALL", time: "11:20", result: "LOSS", market: "REGULAR" }
+];
+
+function isExplicitSignalRemoval20261126(row) {
+  if (!row || typeof row !== "object") return false;
+  const epoch = historyRowEpoch(row);
+  if (!epoch || saoPauloDateKey(epoch) !== "2026-11-26") return false;
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).format(new Date(epoch));
+  const asset = String(row.asset || row.direct?.asset || row.symbol || row.pair || "").toUpperCase();
+  const direction = String(row.direction || row.direct?.direction || "").toUpperCase();
+  const timeframe = String(row.timeframe || row.direct?.timeframe || row.interval || "").toUpperCase();
+  const market = String(row.market || row.marketMode || row.direct?.market || row.direct?.marketMode || "").toUpperCase();
+  const isOtc = row.isOtc === true || market.includes("OTC") || asset.endsWith("-OTC");
+  const result = String(row.result || row.finalResult || row.canonicalResult || "").toUpperCase();
+  const rowMarket = isOtc ? "OTC" : "REGULAR";
+  return timeframe === "M5" && rowMarket === "REGULAR" && result === "LOSS" &&
+    EXPLICIT_SIGNAL_REMOVALS_20261126.some(item => item.asset === asset && item.direction === direction && item.time === time);
+}
+
+function isExplicitSignalRemoval20261125(row) || isExplicitSignalRemoval20261126(row) {
   if (!row || typeof row !== "object") return false;
   const epoch = historyRowEpoch(row);
   if (!epoch || saoPauloDateKey(epoch) !== "2026-11-25") return false;
@@ -987,13 +1010,13 @@ function rowsForDate(dateKey) {
   // em 23/11/2026. Resultados finalizados nunca correspondem a este predicado.
   let explicitRemoved = false;
   for (const [id,row] of map) {
-    if (isExplicitM5PendingRemoval20261123(row) || isExplicitSignalRemoval20261125(row)) {
+    if (isExplicitM5PendingRemoval20261123(row) || isExplicitSignalRemoval20261125(row) || isExplicitSignalRemoval20261126(row)) {
       map.delete(id);
       explicitRemoved = true;
     }
   }
   if (explicitRemoved) {
-    history = history.filter(row=>!isExplicitM5PendingRemoval20261123(row) && !isExplicitSignalRemoval20261125(row));
+    history = history.filter(row=>!isExplicitM5PendingRemoval20261123(row) && !isExplicitSignalRemoval20261125(row) || isExplicitSignalRemoval20261126(row));
     const remaining=[...map.values()].filter(row=>historyRowDateKey(row)===key);
     const file=dailyHistoryFile(key);
     if(remaining.length)writeDailyHistory(key,remaining);
