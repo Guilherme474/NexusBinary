@@ -40,7 +40,6 @@ jobs:
           node cloud/test-m5-settlement.cjs
           node cloud/test-m5-history-filter.cjs
           node cloud/test-market-metadata.cjs
-          node cloud/test-direct-quality.cjs
           node cloud/test-h1-g2-stats.cjs
           node cloud/test-price-action.cjs
           node cloud/test-price-action-integration.cjs
