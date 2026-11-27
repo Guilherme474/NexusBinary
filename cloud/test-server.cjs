@@ -169,7 +169,7 @@ run(`{
   testTime+=M1;
   candles['TEST-OTC'].push({from:stage.expiryAt,to:stage.expiryAt+M1,close:7,confirmed:true});
   const at2=Math.floor(testTime/M1)*M1+M1;
-  assert(startDirect({generatedAt:testTime,entryAt:at2,timeframe:'M1'},candidate('TEST-OTC')));
+  assert(startDirect({generatedAt:testTime,entryAt:at2,timeframe:'M1'},candidate('TEST-OTC')),JSON.stringify({activeEngineKey,enginePrefs:currentEnginePrefs(),timed:lastTimedEntryAt,sequence:lastSequenceEndAt,repeatGuard,spacing:directSpacingAllows(at2),market:executionMarketAllowed(candidate('TEST-OTC')),trend:!!trendCandidate(candidate('TEST-OTC')),repeat:repeatGuardAllows(candidate('TEST-OTC'),testTime),history:history.filter(r=>r.profileKey===activeEngineKey).map(r=>({id:r.id,result:r.result,entry:r.direct?.entryAt}))}));
   const staleId=operation.id;
   candles['TEST-OTC']=[];
   testTime=operation.direct.expiryAt+STALE_OPERATION_RELEASE_M1_MS+OPERATION_DATA_TIMEOUT_MS+1;
