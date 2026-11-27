@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),os=require('node:os');
 const source=fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
 function fn(name){const a=source.indexOf('function '+name+'('),b=source.indexOf('\nfunction ',a+1);assert(a>=0);return source.slice(a,b);}
-const context={history:[],finite(v){if(v===null||v===undefined||v==='')return null;const n=Number(v);return Number.isFinite(n)?n:null;},tradeResult(direction,entry,exit){entry=this.finite(entry);exit=this.finite(exit);const d=String(direction||'').toUpperCase();if(!['CALL','PUT'].includes(d)||entry===null||exit===null)return null;if(entry===exit)return 'DRAW';return d==='CALL'?(exit>entry?'WIN':'LOSS'):(exit<entry?'WIN':'LOSS');}};vm.createContext(context);
+const context={history:[],finite(v){if(v===null||v===undefined||v==='')return null;const n=Number(v);return Number.isFinite(n)?n:null;},tradeResult(direction,entry,exit){entry=finite(entry);exit=finite(exit);const d=String(direction||'').toUpperCase();if(!['CALL','PUT'].includes(d)||entry===null||exit===null)return null;if(entry===exit)return 'DRAW';return d==='CALL'?(exit>entry?'WIN':'LOSS'):(exit<entry?'WIN':'LOSS');}};vm.createContext(context);
 vm.runInContext(fn('buildStats')+fn('normalizeHistoryFilter')+fn('historyStageResult')+fn('projectHistoryRow'),context);
 const outcomes=['WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW','PENDING'];
 const stats=context.buildStats(outcomes.map(result=>({result})));
