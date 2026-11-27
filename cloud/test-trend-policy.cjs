@@ -36,7 +36,7 @@ try{
   const engine=createPriceAction({file,clock:()=>at,minute,hour:{'TEST-OTC':hours},available:()=>['TEST-OTC'],metadata:()=>({}),trend:()=>chosen?{...good,direction:chosen,trend:chosen==='CALL'?'Alta':'Baixa'}:null});
   return {engine,old,minute,setTrend:v=>chosen=v,setTime:v=>at=v};
  }
- for(const direction of ['CALL','PUT']){const f=fixture(direction);f.engine.tick();assert.equal(f.engine.operation?.direction,direction);assert.equal(f.engine.operation.direct.expiryAt,boundary+5*M);assert.equal(f.engine.operation.direct.touchNumber,2);assert.deepEqual(f.engine.snapshot().history.find(r=>r.id==='old'),f.old);f.engine.tick();assert.equal(f.engine.snapshot().history.length,2);}
+ for(const direction of ['CALL','PUT']){const f=fixture(direction);f.engine.tick();assert.equal(f.engine.operation?.direction,direction);assert.equal(f.engine.operation.direct.expiryAt,boundary+5*M);assert.equal(f.engine.operation.direct.touchNumber,2);const preserved=f.engine.snapshot().history.find(r=>r.id==='old');assert.equal(preserved.finalResult,f.old.finalResult);assert.equal(preserved.direct.entryAt,f.old.direct.entryAt);assert.equal(preserved.timeframe,'M5');assert.equal(preserved.analysisTimeframe,'M1');f.engine.tick();assert.equal(f.engine.snapshot().history.length,2);}
  const lateral=fixture('CALL',3*M);lateral.setTrend(null);lateral.engine.tick();assert.equal(lateral.engine.operation,null);
  const against=fixture('CALL',6*M);against.setTrend('PUT');against.engine.tick();assert.equal(against.engine.operation,null);
  for(const offset of [M,2*M]){const f=fixture('CALL',offset);f.engine.tick();assert.equal(f.engine.operation,null);}
