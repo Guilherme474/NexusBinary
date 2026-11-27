@@ -17,7 +17,7 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-h1-g2-'));
 try{
  const file=path.join(root,'H1.json');let clock=at;
  const direct={asset:'TEST-OTC',direction:'CALL',entryAt:at,expiryAt:at+5*M,zone:{type:'support',low:99,high:101},recoveryMode:'NONE'};
- const op={id:'op-h1',asset:'TEST-OTC',direction:'CALL',engine:'PRICE_ACTION',status:'DIRECT',direct,recoveryMode:'NONE'};
+ const op={id:'op-h1',asset:'TEST-OTC',direction:'CALL',engine:'PRICE_ACTION',status:'DIRECT',direct,g1:null,g2:null,recoveryMode:'NONE'};
  const legacy={id:'legacy',asset:'EUR/THB-OTC',engine:'PRICE_ACTION',status:'FINALIZED',direct:{entryAt:Date.parse('2026-10-20T03:07:00Z')},result:'LOSS'};
  fs.writeFileSync(file,JSON.stringify({history:[legacy],operation:op,seen:{}}));
  const candles=[],opts={file,clock:()=>clock,minute:{'TEST-OTC':candles},hour:{},available:()=>[],metadata:()=>({})};
