@@ -523,6 +523,26 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
     <p class="tm-form-hint">Payout estimado de 85%. Se o mínimo da sua corretora for maior que a entrada calculada, este gerenciamento não se encaixa; adapte o valor das entradas.</p>
    </div>
   </section>
+  <section class="tm-journal glass" aria-labelledby="tmJournalTitle">
+   <div class="tm-journal-head"><div><span class="kicker">RESULTADOS REAIS</span><h3 id="tmJournalTitle">Diário de operações</h3><p>Registre o que aconteceu em cada dia. Os modelos Conservador e Agressivo são apenas referências.</p></div></div>
+   <div class="tm-journal-stats" id="tmJournalStats"></div>
+   <div class="tm-journal-form">
+    <div class="tm-journal-form-title"><b>Registrar resultado do dia</b><span>Um registro por data; você pode editar depois.</span></div>
+    <div class="tm-journal-grid">
+     <label>Data<input id="tmJournalDate" type="date"></label>
+     <label>Status do dia<select id="tmJournalStatus"><option value="operated">Operou normalmente</option><option value="stop-win">STOP WIN</option><option value="stop-loss">STOP LOSS</option><option value="no-trade">Não operou</option></select></label>
+     <label>Lucro do dia<input id="tmJournalProfit" type="number" min="0" step="0.01" placeholder="0,00"></label>
+     <label>Prejuízo do dia<input id="tmJournalLoss" type="number" min="0" step="0.01" placeholder="0,00"></label>
+     <label>Quantidade de operações<input id="tmJournalOperations" type="number" min="0" step="1" value="0"></label>
+     <label>Observações<input id="tmJournalNote" type="text" maxlength="180" placeholder="Ex.: respeitei meu limite"></label>
+    </div>
+    <div class="tm-journal-actions"><button type="button" class="primary-btn" id="tmJournalSave">SALVAR DIA</button><button type="button" class="ghost-btn" id="tmJournalClear">LIMPAR CAMPOS</button></div>
+    <p class="tm-form-hint">Informe lucro e prejuízo separadamente. O resultado líquido é calculado automaticamente: lucro menos prejuízo.</p>
+   </div>
+   <div class="tm-journal-history-head"><b>Histórico diário</b><label>Filtrar mês<input id="tmJournalMonth" type="month"></label></div>
+   <div class="tm-table-wrap"><table class="tm-table tm-journal-table"><thead><tr><th>Data</th><th>Status</th><th>Lucro</th><th>Prejuízo</th><th>Resultado líquido</th><th>Operações</th><th></th></tr></thead><tbody id="tmJournalRows"></tbody></table></div>
+   <p class="tm-form-hint" id="tmJournalEmpty">Nenhum dia registrado neste mês.</p>
+  </section>
  </div>
 </div>
 <div class="glass settings-card nexus-account-card">
