@@ -19,11 +19,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: JavaScript syntax
-        run: node --check cloud/server.js
+        run: |
+          node --check cloud/server.js
+          node --check cloud/rollback-preserve.js
+          node --check cloud/admin-accounts.js
+          node --check cloud/admin-dashboard.js
+          node --check cloud/trial-guard.js
+          node --check cloud/ws-error-guard.js
+          node --check cloud/bot-relay.js
+          node --check cloud/device-proof.js
+          node --check cloud/price-action.js
       - name: Cloud regression tests
-        run: node cloud/test-m5-history-filter.cjs
+        run: |
+          node cloud/test-m5-history-filter.cjs
+          node cloud/test-server.cjs
       - name: Web history regression tests
         run: |
           node --check web/app.js
