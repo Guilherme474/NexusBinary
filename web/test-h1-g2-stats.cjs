@@ -16,5 +16,5 @@ ctx.cloudHistoryStats={winDirect:4,asOf:300};assert.equal(ctx.currentCloudStats(
 ctx.historySelectedDate='2026-10-19';assert.equal(ctx.currentCloudStats().winDirect,4);
 ctx.cloudHistoryStats=null;assert.equal(ctx.currentCloudStats(),null);
 assert(!source.includes("if(marketMode()==='PRICE_ACTION' && next==='G2')return"));
-assert(fs.readFileSync(path.join(__dirname,'index.html'),'utf8').includes('>H1 Reteste</button>'));
+const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');assert(html.includes('id="priceActionNotice"')&&html.includes('H1 Reteste opera sem Gale.'));assert(!html.includes('data-recovery="G2"'),'H1 Reteste must not expose G2');
 console.log('PASS: recovery projections, stale scoreboard rejection, date isolation and H1 M5 no-Gale UI');
