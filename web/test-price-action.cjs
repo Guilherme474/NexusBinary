@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const src=fs.readFileSync(__dirname+'/app.js','utf8');
-const body=src.slice(src.indexOf("qsa('[data-market-mode]').forEach(b=>b.onclick"),src.indexOf("$('notifToggle').checked="));
+const start=src.indexOf("qsa('[data-market-mode]').forEach(b=>b.onclick"),end=src.indexOf("const notifToggleEl=$('notifToggle');",start);const body=src.slice(start,end);
 const store=new Map(),buttons=['REGULAR','OTC','PRICE_ACTION'].map(m=>({dataset:{marketMode:m}}));
 const noop=()=>{};
 const context={assert,localStorage:{setItem:(k,v)=>store.set(k,v)},$:id=>id==='notifToggle'?{checked:true}:null,qsa:s=>s==='[data-market-mode]'?buttons:[],
