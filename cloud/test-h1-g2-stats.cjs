@@ -23,7 +23,7 @@ try{
   fs.writeFileSync(file,JSON.stringify({history:[hidden],operation:op,seen:{},priceActionHistoryInvertedV1:true,priceActionReverseHistoryV2:true}));
   const candles=[];
   const opts={file,clock:()=>clock,minute:{'TEST-OTC':candles},hour:{},available:()=>[],metadata:()=>({})};
-  let engine=createPriceAction(opts);assert.equal(engine.snapshot().history.length,0);assert.equal(JSON.parse(fs.readFileSync(file)).history.length,1);
+  let engine=createPriceAction(opts);assert.equal(engine.snapshot().history.length,1,'legacy Price Action history remains visible in its isolated profile');assert.equal(JSON.parse(fs.readFileSync(file)).history.length,1,'restart never deletes legacy history');
   function settle(index,open,close){const start=at+index*3*M;candles.push({from:start,to:start+M,open,close:open,confirmed:true},{from:start+2*M,to:start+3*M,open,close,confirmed:true});clock=start+3*M;engine.tick();}
   settle(0,100,99);assert.equal(engine.operation.status,'MG1');assert.equal(engine.snapshot().history.filter(r=>r.id===op.id).length,1);
   settle(1,99,98);
@@ -34,5 +34,5 @@ try{
   const row=engine.snapshot().history[0];assert.equal(row.result,'WIN_G2');assert.equal(row.expiryAt,at+9*M);assert.equal(row.g1.result,'LOSS');assert.equal(row.g2.result,'WIN');
   assert.equal(context.projectHistoryRow(row,'NONE').result,'LOSS');assert.equal(context.projectHistoryRow(row,'G1').result,'LOSS');assert.equal(context.projectHistoryRow(row,'G2').result,'WIN_G2');
  }
- console.log('PASS: H1 G2 lifecycle/restart, legacy G1, hidden-row preservation, stats and recovery projections');
+ console.log('PASS: H1 G2 lifecycle/restart, legacy G1, legacy-history preservation, stats and recovery projections');
 }finally{fs.rmSync(root,{recursive:true,force:true});}
