@@ -38,3 +38,12 @@ jobs:
           grep -q "NEXUS_WEB_VERSION" web/web-shim.js
           grep -q "engineStatusM1" web/index.html
           grep -q "engineStatusM5" web/index.html
+
+      - name: Web bridge and history regression tests
+        run: |
+          node web/test-history-sync.cjs
+          node web/test-bridge-repair.cjs
+          node web/test-h1-g2-stats.cjs
+          node web/test-price-action.cjs
+          node --test web/tests/refresh.test.cjs
+          node web/test-server-compression.cjs
