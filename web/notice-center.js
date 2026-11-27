@@ -20,6 +20,9 @@ function styles(){
     '.nx-notice-head strong{display:block;font-size:13px;letter-spacing:.08em}',
     '.nx-notice-head small{display:block;margin-top:4px;color:var(--muted,#91a0b5);font-size:11px}',
     '.nx-notice-close{border:1px solid var(--line,rgba(255,255,255,.12));background:transparent;color:var(--text,#f4f7fb);border-radius:9px;width:32px;height:32px;font-size:18px;cursor:pointer}',
+    '.nx-notice-mark-all{border:1px solid var(--green,#21c987);background:rgba(33,201,135,.1);color:var(--text,#fff);border-radius:8px;padding:7px 9px;font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap}',
+    '.nx-notice-mark-all:disabled{opacity:.55;cursor:wait}',
+    '.nx-notice-mark-all[hidden]{display:none!important}',
     '.nx-notice-list{padding:10px;overflow:auto;overscroll-behavior:contain}',
     '.nx-notice-item{display:block;width:100%;text-align:left;padding:13px;margin:0 0 8px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:13px;background:var(--panel2,rgba(255,255,255,.035));color:var(--text,#f4f7fb);cursor:pointer}',
     '.nx-notice-item.unread{border-color:color-mix(in srgb,var(--green,#21c987) 55%,var(--line,rgba(255,255,255,.12)));background:color-mix(in srgb,var(--green,#21c987) 7%,var(--panel2,rgba(255,255,255,.035)))}',
@@ -47,9 +50,9 @@ function mount(){
   let layer=document.getElementById('nxNoticeCenter');
   if(!layer){
     layer=document.createElement('div');layer.className='nx-notice-layer';layer.id='nxNoticeCenter';
-    layer.innerHTML='<div class="nx-notice-backdrop" data-notice-close></div><section class="nx-notice-panel" role="dialog" aria-modal="true" aria-labelledby="nxNoticeTitle"><header class="nx-notice-head"><div><strong id="nxNoticeTitle">CENTRAL DE AVISOS</strong><small>Comunicados oficiais do NEXUS</small></div><button type="button" class="nx-notice-close" aria-label="Fechar" data-notice-close>×</button></header><div class="nx-notice-list" id="nxNoticeList"><div class="nx-notice-empty">Carregando comunicados…</div></div></section>';
+    layer.innerHTML='<div class="nx-notice-backdrop" data-notice-close></div><section class="nx-notice-panel" role="dialog" aria-modal="true" aria-labelledby="nxNoticeTitle"><header class="nx-notice-head"><div><strong id="nxNoticeTitle">CENTRAL DE AVISOS</strong><small>Comunicados oficiais do NEXUS</small></div><div style="display:flex;align-items:center;gap:7px"><button type="button" class="nx-notice-mark-all" data-notice-mark-all>MARCAR TODOS COMO LIDOS</button><button type="button" class="nx-notice-close" aria-label="Fechar" data-notice-close>×</button></div></header><div class="nx-notice-list" id="nxNoticeList"><div class="nx-notice-empty">Carregando comunicados…</div></div></section>';
     document.body.appendChild(layer);
-    layer.addEventListener('click',event=>{if(event.target.closest('[data-notice-close]'))close();});
+    layer.addEventListener('click',event=>{if(event.target.closest('[data-notice-close]'))close();if(event.target.closest('[data-notice-mark-all]')){event.preventDefault();void markAllRead();}});
   }
   bell.setAttribute('aria-haspopup','dialog');
   bell.setAttribute('aria-controls','nxNoticeCenter');
@@ -83,6 +86,7 @@ function formatDate(value){
 }
 function render(){
   const list=document.getElementById('nxNoticeList');if(!list)return;
+  const markAll=document.querySelector('[data-notice-mark-all]');if(markAll)markAll.hidden=unreadCount===0;
   list.replaceChildren();
   if(!authUser){const empty=document.createElement('div');empty.className='nx-notice-empty';empty.textContent='Entre na sua conta para visualizar os comunicados.';list.appendChild(empty);return;}
   if(!items.length){const empty=document.createElement('div');empty.className='nx-notice-empty';empty.textContent='Nenhum comunicado no momento.';list.appendChild(empty);return;}
@@ -121,6 +125,16 @@ async function load(){
     }finally{loading=false;}
   })();
   try{await loadPromise;}finally{loadPromise=null;}
+}
+async function markAllRead(){
+  const pending=items.filter(item=>{const id=String(item.id||'');return id&&!readIds.has(id);});
+  if(!pending.length){setCount(0);render();return;}
+  const button=document.querySelector('[data-notice-mark-all]');
+  if(button){button.disabled=true;button.textContent='SALVANDO…';}
+  let failed=0;
+  for(const item of pending){if(!await markRead(String(item.id)))failed++;}
+  if(button){button.disabled=false;button.textContent=failed?'TENTAR NOVAMENTE':'TODOS LIDOS';}
+  if(failed===0){setCount(0);render();}
 }
 async function markRead(id){
   if(!id)return false;
