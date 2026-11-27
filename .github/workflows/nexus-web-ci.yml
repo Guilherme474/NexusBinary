@@ -2,12 +2,12 @@ name: NEXUS Web CI
 
 on:
   push:
-    branches: [nexus-web]
+    branches: [nexus-web-destination, nexus-web-maintenance-ci]
     paths:
       - 'web/**'
       - '.github/workflows/nexus-web-ci.yml'
   pull_request:
-    branches: [nexus-web]
+    branches: [nexus-web-destination]
     paths:
       - 'web/**'
       - '.github/workflows/nexus-web-ci.yml'
@@ -19,13 +19,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: JavaScript syntax
         run: |
+          node --check web/server.cjs
           node --check web/app.js
           node --check web/web-shim.js
-          node --check web/sw.js
           node --check web/history-backfill.js
+          node --check web/admin-accounts.js
+          node --check web/admin-dashboard.js
+          node --check web/notice-center.js
+          node --check web/sw.js
       - name: Required Web files
         run: |
           test -s web/index.html
@@ -34,3 +38,12 @@ jobs:
           grep -q "NEXUS_WEB_VERSION" web/web-shim.js
           grep -q "engineStatusM1" web/index.html
           grep -q "engineStatusM5" web/index.html
+
+      - name: Web bridge and history regression tests
+        run: |
+          node web/test-history-sync.cjs
+          node web/test-bridge-repair.cjs
+          node web/test-h1-g2-stats.cjs
+          node web/test-price-action.cjs
+          node --test web/tests/refresh.test.cjs
+          node web/test-server-compression.cjs

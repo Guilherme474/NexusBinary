@@ -179,7 +179,6 @@ function originalSignalSummary(){
   return `${d.asset}${dir?` • ${dir}`:''} • ${timeShort(d.entryAt)} • ${tf}`;
 }
 function tfMs(tf){return tfSeconds(tf)*1000;}
-function tfMinutes(tf){return Math.max(1,Math.round(tfSeconds(tf)/60));}
 function formatCountdown(ms){
   const total=Math.max(0,Math.ceil(ms/1000));
   const m=Math.floor(total/60),s=total%60;
@@ -209,18 +208,6 @@ function notifySignalOnce(s){
            `Entrada ${timeShort(s.entryAt)}`);
   }
 }
-function notifyResultOnce(evt,wasActive=false){
-  if(!evt?.id||evt.result==='VOID')return;
-  const resultAt=Number(evt.resultTimestamp||evt.timestamp||0);
-  // Resultado recuperado ao reabrir o app não dispara notificação atrasada.
-  if(!wasActive || !Number.isFinite(resultAt) || Math.abs(serverNow()-resultAt)>90000)return;
-  const key=`${evt.id}:${evt.result}`,saved=localStorage.getItem('nexusLastNotifiedResultId');
-  if(saved===key)return;
-  localStorage.setItem('nexusLastNotifiedResultId',key);
-  notify(`NEXUS • ${evt.result}${evt.stage==='MG2'?' • MG2':evt.stage==='MG1'?' • MG1':''}`,
-         `${evt.asset} ${evt.timeframe||'M1'} • ${evt.direction} • ${fmtPrice(evt.entryPrice,evt.asset)} → ${fmtPrice(evt.exitPrice,evt.asset)}`);
-}
-
 function updateClock(){
   if(document.hidden)return;
   const now=serverNow();
@@ -379,7 +366,6 @@ function marketMode(){
 }
 
 function otcEnabled(){return marketMode()==='OTC';}
-function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
   const pa=marketMode()==='PRICE_ACTION';
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
@@ -1330,19 +1316,12 @@ function compactToScan(raw,meta={}){
   const timingReason=age>maxAge?'stale_scan':entryAt-serverNow()<MIN_LEAD_REAL?'insufficient_lead_time':null;
   return {event:'scan',scannerId:'TV-CLOUDFLARE-v4.2',timeframe,generatedAt,entryAt,deadlineAt:entryAt-MIN_LEAD_REAL,expiryBars,monitored:opportunities.length,opportunities,minScore:MIN_SCORE_REAL,minEdge:MIN_EDGE_REAL,signalRejectedReason:timingReason,receivedAt:Number(meta.receivedAt)||Date.now(),postedAt:Number(meta.postedAt)||Date.now()};
 }
-function priceAtScanTime(scan,o,target){
-  if(!o||!Number.isFinite(target))return null;const d=tfMs(scan.timeframe);
-  if(Math.abs(scan.generatedAt-target)<=1800)return Number(o.price);
-  if(Math.abs((scan.generatedAt-d)-target)<=1800&&Number.isFinite(Number(o.prevPrice)))return Number(o.prevPrice);
-  return null;
-}
 function completedReal(){return getRealHistory().filter(x=>['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(x.result||'').toUpperCase()));}
 function realLossStreak(){let n=0;for(const x of completedReal()){if(String(x.result).toUpperCase()==='LOSS')n++;else break;}return n;}
 function signalsToday(){const now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime();return getRealHistory().filter(x=>Number(x.generatedAt||0)>=start&&String(x.result||'').toUpperCase()!=='PENDING').length;}
 function engineGate(){if(Date.now()<breakerUntil)return{ok:false,reason:'circuit_breaker'};if(signalsToday()>=MAX_SIGNALS_PER_DAY)return{ok:false,reason:'daily_signal_limit'};return{ok:true};}
 function directCooldownActive(){const last=Number(localStorage.getItem(LAST_FINISHED_KEY)||0);return last>0&&serverNow()-last<SIGNAL_COOLDOWN_MS;}
 function updateBreaker(){if(realLossStreak()>=MAX_LOSS_STREAK){breakerUntil=Date.now()+BREAKER_MS;localStorage.setItem('nexusBreakerUntil',String(breakerUntil));}}
-function hasOpenReal(){return operationBusy();}
 function findOpp(scan,asset,direction=null){return scan.opportunities.find(o=>o.asset===asset&&(!direction||o.direction===direction));}
 function latestEligibleBoundary(){let boundary=0;for(const asset of eligibleMarketAssets()){const last=(iqCandles[asset]||[]).at(-1);const from=Number(last?.from)||0;if(from>boundary)boundary=from;}return boundary;}
 function rescanMarketNow(){
@@ -1462,16 +1441,6 @@ function connectRelay(isRetry=false){
   stopRelayPolling();
   pollRelay();
   relayPollTimer=setInterval(pollRelay,1800);
-}
-function initRelay(){
-  const saved=localStorage.getItem('nexusRelayEndpoint')||'';
-  const savedKey=localStorage.getItem('nexusRelayClientKey')||'';
-  if($('relayEndpoint'))$('relayEndpoint').value=saved;
-  if($('relayClientKey'))$('relayClientKey').value=savedKey;
-  if(/^https:\/\//i.test(saved)&&savedKey){
-    setDisconnected('Conectando à Ponte NEXUS…');
-    setTimeout(()=>connectRelay(true),250);
-  }
 }
 function setMode(real,msg){
   demoMode=!real;
