@@ -3249,7 +3249,7 @@ accessInit();
  const journalEscape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const journalToday=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
  function journalLoad(){
-  try{const v=JSON.parse(localStorage.getItem(journalKey())||'[]');journalState.records=Array.isArray(v)?v.filter(x=>x&&/^\\d{4}-\\d{2}-\\d{2}$/.test(x.date)).map(x=>({date:x.date,status:['operated','stop-win','stop-loss','no-trade'].includes(x.status)?x.status:'operated',profit:Math.max(0,Number(x.profit)||0),loss:Math.max(0,Number(x.loss)||0),operations:Math.max(0,Math.floor(Number(x.operations)||0)),note:String(x.note||'').slice(0,180)})):[]}catch(e){journalState.records=[]}
+  try{const v=JSON.parse(localStorage.getItem(journalKey())||'[]');journalState.records=Array.isArray(v)?v.filter(x=>x&&/^\d{4}-\d{2}-\d{2}$/.test(x.date)).map(x=>({date:x.date,status:['operated','stop-win','stop-loss','no-trade'].includes(x.status)?x.status:'operated',profit:Math.max(0,Number(x.profit)||0),loss:Math.max(0,Number(x.loss)||0),operations:Math.max(0,Math.floor(Number(x.operations)||0)),note:String(x.note||'').slice(0,180)})):[]}catch(e){journalState.records=[]}
  }
  function journalPersist(){try{localStorage.setItem(journalKey(),JSON.stringify(journalState.records))}catch(e){toast('Não foi possível salvar no dispositivo. Verifique o espaço disponível.');}}
  function journalStatusLabel(s){return ({operated:'Operou', 'stop-win':'STOP WIN','stop-loss':'STOP LOSS','no-trade':'Sem operação'})[s]||'Operou'}
@@ -3282,7 +3282,7 @@ accessInit();
  }
  function journalSave(){
   const date=$('tmJournalDate').value,status=$('tmJournalStatus').value,profit=Number($('tmJournalProfit').value||0),loss=Number($('tmJournalLoss').value||0),operations=Number($('tmJournalOperations').value||0);
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)){toast('Informe uma data válida.');return}
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Informe uma data válida.');return}
   if(!['operated','stop-win','stop-loss','no-trade'].includes(status)||![profit,loss,operations].every(Number.isFinite)||profit<0||loss<0||operations<0||!Number.isInteger(operations)){toast('Confira os valores informados.');return}
   const record={date,status,profit,loss,operations,note:$('tmJournalNote').value.trim().slice(0,180)};
   const index=journalState.records.findIndex(r=>r.date===date);
