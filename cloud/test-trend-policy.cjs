@@ -10,7 +10,8 @@ for(const override of [{trendAligned:false},{direction:'WAIT'},{dataFresh:false}
 ctx.history=[{profileKey:'M1:OTC',direct:{entryAt:600000}},{profileKey:'M5:REGULAR',direct:{entryAt:1800000}}];
 assert.equal(ctx.directSpacingAllows(779999),false);assert.equal(ctx.directSpacingAllows(780000),true);
 ctx.lastSequenceEndAt=600000;assert.equal(ctx.m5FreshNextEntryAt(600000),900000);assert.equal(ctx.m5FreshNextEntryAt(1200000),1500000);
-assert(!source.includes('directInverseCandidate'));assert(source.includes('trend:(asset,boundary)=>trendCandidate(scoreAsset(asset,boundary,{timeframe:"M1"}))'));
+assert(!source.includes('directInverseCandidate'));assert(source.includes('scoreAsset(asset,boundary,{timeframe:"M1",independentM1:true})'));
+assert(source.includes('return trendCandidate({...scored,open:tradeability.available,payout:tradeability.payout??scored.payout})'));
 ctx.strategyTimeframe=()=>"M5";
 assert.equal(ctx.directSpacingAllows(1199999),false);assert.equal(ctx.directSpacingAllows(1200000),true);
 ctx.lastTimedEntryAt=600000;ctx.lastSequenceEndAt=900000;assert.equal(ctx.m5FreshNextEntryAt(900000),1200000);
