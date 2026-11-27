@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const path=require('node:path');
-const app={use(){},disable(){},get(){},post(){},listen(){}};
+const app={use(){},disable(){},get(){},post(){},delete(){},listen(){}};
 const express=()=>app;express.json=()=>()=>{};
 class WebSocket {static OPEN=1;}
 const fakeFs={existsSync:()=>false,mkdirSync(){},readFileSync(){throw Error('ENOENT')},writeFileSync(){},renameSync(){},readdirSync:()=>[],unlinkSync(){}};
