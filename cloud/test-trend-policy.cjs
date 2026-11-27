@@ -39,7 +39,7 @@ try{
  for(const direction of ['CALL','PUT']){const f=fixture(direction);f.engine.tick();assert.equal(f.engine.operation?.direction,direction);assert.equal(f.engine.operation.direct.expiryAt,boundary+5*M);assert.equal(f.engine.operation.direct.touchNumber,2);const preserved=f.engine.snapshot().history.find(r=>r.id==='old');assert.equal(preserved.finalResult,f.old.finalResult);assert.equal(preserved.direct.entryAt,f.old.direct.entryAt);assert.equal(preserved.timeframe,'M5');assert.equal(preserved.analysisTimeframe,'M1');f.engine.tick();assert.equal(f.engine.snapshot().history.length,2);}
  const lateral=fixture('CALL',3*M);lateral.setTrend(null);lateral.engine.tick();assert.equal(lateral.engine.operation,null);
  const against=fixture('CALL',6*M);against.setTrend('PUT');against.engine.tick();assert.equal(against.engine.operation,null);
- for(const offset of [M,2*M]){const f=fixture('CALL',offset);f.engine.tick();assert.equal(f.engine.operation,null);}
+ for(const offset of [M,2*M]){const f=fixture('CALL',offset);f.engine.tick();assert.equal(f.engine.operation?.direction,'CALL');assert.equal(f.engine.operation.direct.expiryAt,boundary+offset+5*M);}
  const third=fixture('CALL',9*M);Object.assign(third.minute['TEST-OTC'].at(-4),{low:100,high:102,close:101});third.engine.tick();assert.equal(third.engine.operation?.direct.touchNumber,3);
  const fourth=fixture('CALL',12*M);for(const n of [-4,-7])Object.assign(fourth.minute['TEST-OTC'].at(n),{low:100,high:102,close:101});fourth.engine.tick();assert.equal(fourth.engine.operation,null);
  const z={type:'support',low:99,high:101,lastTouch:boundary-H,touches:1};
