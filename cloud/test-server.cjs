@@ -168,8 +168,8 @@ run(`{
   // Missing candle never becomes DRAW; stale lock is released as PENDING.
   testTime+=M1;
   candles['TEST-OTC'].push({from:stage.expiryAt,to:stage.expiryAt+M1,close:7,confirmed:true});
-  const at2=Math.floor(testTime/M1)*M1+M1;
-  assert(startDirect({generatedAt:testTime,entryAt:at2,timeframe:'M1'},candidate('TEST-OTC')),JSON.stringify({activeEngineKey,enginePrefs:currentEnginePrefs(),timed:lastTimedEntryAt,sequence:lastSequenceEndAt,repeatGuard,spacing:directSpacingAllows(at2),market:executionMarketAllowed(candidate('TEST-OTC')),trend:!!trendCandidate(candidate('TEST-OTC')),repeat:repeatGuardAllows(candidate('TEST-OTC'),testTime),history:history.filter(r=>r.profileKey===activeEngineKey).map(r=>({id:r.id,result:r.result,entry:r.direct?.entryAt}))}));
+  const at2=Math.max(Math.floor(testTime/M1)*M1+M1,at+SIGNAL_INTERVAL_MS);
+  assert(startDirect({generatedAt:testTime,entryAt:at2,timeframe:'M1'},candidate('TEST-OTC')));
   const staleId=operation.id;
   candles['TEST-OTC']=[];
   testTime=operation.direct.expiryAt+STALE_OPERATION_RELEASE_M1_MS+OPERATION_DATA_TIMEOUT_MS+1;
