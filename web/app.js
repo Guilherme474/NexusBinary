@@ -3251,7 +3251,7 @@ accessInit();
  function journalLoad(){
   try{const v=JSON.parse(localStorage.getItem(journalKey())||'[]');journalState.records=Array.isArray(v)?v.filter(x=>x&&/^\d{4}-\d{2}-\d{2}$/.test(x.date)).map(x=>({date:x.date,status:['operated','stop-win','stop-loss','no-trade'].includes(x.status)?x.status:'operated',profit:Math.max(0,Number(x.profit)||0),loss:Math.max(0,Number(x.loss)||0),operations:Math.max(0,Math.floor(Number(x.operations)||0)),note:String(x.note||'').slice(0,180)})):[]}catch(e){journalState.records=[]}
  }
- function journalPersist(){try{localStorage.setItem(journalKey(),JSON.stringify(journalState.records))}catch(e){toast('Não foi possível salvar no dispositivo. Verifique o espaço disponível.');}}
+ function journalPersist(){try{localStorage.setItem(journalKey(),JSON.stringify(journalState.records));return true}catch(e){toast('Não foi possível salvar no dispositivo. Verifique o espaço disponível.');return false}}
  function journalStatusLabel(s){return ({operated:'Operou', 'stop-win':'STOP WIN','stop-loss':'STOP LOSS','no-trade':'Sem operação'})[s]||'Operou'}
  function journalPaint(){
   const month=$('tmJournalMonth')?.value||journalToday().slice(0,7);
@@ -3287,7 +3287,7 @@ accessInit();
   const record={date,status,profit,loss,operations,note:$('tmJournalNote').value.trim().slice(0,180)};
   const index=journalState.records.findIndex(r=>r.date===date);
   if(index>=0)journalState.records[index]=record;else journalState.records.push(record);
-  journalPersist();$('tmJournalMonth').value=date.slice(0,7);journalPaint();toast('Resultado do dia salvo.');journalClear();
+  if(!journalPersist())return;$('tmJournalMonth').value=date.slice(0,7);journalPaint();toast('Resultado do dia salvo.');journalClear();
  }
  function journalEdit(date){
   const r=journalState.records.find(x=>x.date===date);if(!r)return;
@@ -3314,7 +3314,7 @@ accessInit();
  $('tmJournalRows')?.addEventListener('click',e=>{
   const edit=e.target.closest('[data-tm-edit]'),del=e.target.closest('[data-tm-delete]');
   if(edit)journalEdit(edit.dataset.tmEdit);
-  if(del){const date=del.dataset.tmDelete;if(!confirm('Excluir o registro de '+date.split('-').reverse().join('/')+'?'))return;journalState.records=journalState.records.filter(r=>r.date!==date);journalPersist();journalPaint();toast('Registro excluído.');}
+  if(del){const date=del.dataset.tmDelete;if(!confirm('Excluir o registro de '+date.split('-').reverse().join('/')+'?'))return;const previous=journalState.records;journalState.records=previous.filter(r=>r.date!==date);if(!journalPersist()){journalState.records=previous;return}journalPaint();toast('Registro excluído.');}
  });
  $('openTradingManager')?.addEventListener('click',open);
  $('closeTradingManager')?.addEventListener('click',close);
