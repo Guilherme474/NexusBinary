@@ -2,7 +2,7 @@ name: NEXUS Cloud CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, nexus-cloud-maintenance-ci]
     paths:
       - 'cloud/**'
       - '.github/workflows/nexus-cloud-ci.yml'
@@ -19,11 +19,38 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: JavaScript syntax
-        run: node --check cloud/server.js
-      - name: Cloud regression tests
-        run: node cloud/test-m5-history-filter.cjs
+        run: |
+          node --check cloud/server.js
+          node --check cloud/account-device-bind.js
+          node --check cloud/history-audit.js
+          node --check cloud/web-gateway.js
+          node --check cloud/rollback-preserve.js
+          node --check cloud/admin-accounts.js
+          node --check cloud/admin-dashboard.js
+          node --check cloud/trial-guard.js
+          node --check cloud/ws-error-guard.js
+          node --check cloud/bot-relay.js
+          node --check cloud/device-proof.js
+          node --check cloud/price-action.js
+      - name: Cloud engine and data regression tests
+        run: |
+          node cloud/test-m1-settlement.cjs
+          node cloud/test-m5-settlement.cjs
+          node cloud/test-m5-history-filter.cjs
+          node cloud/test-market-metadata.cjs
+          node cloud/test-h1-g2-stats.cjs
+          node cloud/test-price-action.cjs
+          node cloud/test-price-action-integration.cjs
+          node cloud/test-trend-policy.cjs
+      - name: Cloud integration and security tests
+        run: |
+          node cloud/test-bot-relay.cjs
+          node cloud/test-device-proof.cjs
+          node cloud/test-server.cjs
+          node cloud/test-repair.cjs
+          node cloud/test-rollback-preserve.cjs
       - name: Web history regression tests
         run: |
           node --check web/app.js

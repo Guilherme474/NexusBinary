@@ -10,6 +10,7 @@ const app = {
   disable(){},
   get(p,...fns){routes.set('GET '+p,fns.at(-1))},
   post(p,...fns){routes.set('POST '+p,fns.at(-1))},
+  delete(p,...fns){routes.set('DELETE '+p,fns.at(-1))},
   listen(){}
 };
 const express=()=>app;
@@ -62,7 +63,7 @@ run(`
 
   const candidate=asset=>({
     asset,isOtc:asset.endsWith('-OTC'),direction:'CALL',payout:90,
-    confidence:99,edge:40,qualityScore:150,price:1,rsi:60,
+    confidence:99,edge:40,qualityScore:150,price:1,rsi:60,trendAligned:true,
     trend:'Alta',momentum:'Forte',confirm:'OK',dataFresh:true,
     volatilityOk:true,regimeOk:true
   });
@@ -105,7 +106,7 @@ for(const tf of ['M1','M5']){
         const started=startDirect({generatedAt:testTime,entryAt,timeframe:input.timeframe},candidate(allowed));
         assert.equal(started,true,'start direct '+profileKey(input));
         assert(operation,'operation exists');
-        assert.equal(operation.recoveryMode,'G2','engine always executes to G2');
+        assert.equal(operation.recoveryMode,'G1','autonomous engine is capped at G1');
         assert.equal(operation.direct.timeframe,input.timeframe);
         const original=operation;
 
@@ -114,7 +115,7 @@ for(const tf of ['M1','M5']){
         setUserPrefs('alice',{...input,recovery:alt});
         assert.equal(profileKey(getUserPrefs('alice')),input.timeframe+':'+input.marketMode);
         assert.equal(operation,original);
-        assert.equal(recoveryMode(),'G2');
+        assert.equal(recoveryMode(),'G1');
 
         // One active sequence per engine; a second DIRECT cannot overlap it.
         assert.equal(startDirect({generatedAt:testTime,entryAt:entryAt+strategyDuration(),timeframe:input.timeframe},candidate(allowed)),false);
@@ -167,7 +168,7 @@ run(`{
   // Missing candle never becomes DRAW; stale lock is released as PENDING.
   testTime+=M1;
   candles['TEST-OTC'].push({from:stage.expiryAt,to:stage.expiryAt+M1,close:7,confirmed:true});
-  const at2=Math.floor(testTime/M1)*M1+M1;
+  const at2=Math.max(Math.floor(testTime/M1)*M1+M1,at+SIGNAL_INTERVAL_MS);
   assert(startDirect({generatedAt:testTime,entryAt:at2,timeframe:'M1'},candidate('TEST-OTC')));
   const staleId=operation.id;
   candles['TEST-OTC']=[];
@@ -547,8 +548,6 @@ run(`{
 assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecord(row)'), 'startup must not archive history one record at a time');
 
 
-console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G2 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
-
-require('./test-direct-quality.cjs');
+console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G1 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
 

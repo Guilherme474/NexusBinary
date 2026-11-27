@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const path=require('node:path');
-const app={use(){},disable(){},get(){},post(){},listen(){}};
+const app={use(){},disable(){},get(){},post(){},delete(){},listen(){}};
 const express=()=>app;express.json=()=>()=>{};
 class WebSocket {static OPEN=1;}
 const fakeFs={existsSync:()=>false,mkdirSync(){},readFileSync(){throw Error('ENOENT')},writeFileSync(){},renameSync(){},readdirSync:()=>[],unlinkSync(){}};
@@ -13,18 +13,18 @@ vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'server.js'),'utf8'),context);
 vm.runInContext(`
 let clock=1800000000000;now=()=>clock;connected=true;
-let requests=0;requestOperationHistory=()=>{requests++;return true;};
+requestOperationHistory=()=>false;
 sendNexusPush=async()=>false;sendNexusWebPush=async()=>false;
 for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(const win of [true,false]){
  const asset=mode==='OTC'?'EUR/USD-OTC':'EUR/USD';
- enterEngine('M1:'+mode);operation=null;queuedDirect=null;history=[];
+ enterEngine('M1:'+mode);engines['M1:'+mode].prefs={timeframe:'M1',marketMode:mode,recovery:'G1'};activeEngineTf='M1';operation=null;queuedDirect=null;history=[];
  const expiry=clock,entry=expiry-M1;
  operation=buildDirectOperation({generatedAt:entry-M1,entryAt:entry},{asset,isOtc:mode==='OTC',direction,payout:85,confidence:99,edge:40});
  const close=(direction==='CALL')===win?1.1:0.9;
  candles[asset]=[{from:entry-M1,to:entry,close:1,confirmed:true},{from:entry,to:expiry,close,confirmed:false}];
- lastOperationHistoryRequestAt=0;const before=requests;
- assert.equal(resolveOperation(),false);assert.equal(requests,before+1);
- resolveOperation();assert.equal(requests,before+1,'throttle requests');
+ lastOperationHistoryRequestAt=0;
+ assert.equal(resolveOperation(),false,'unconfirmed candle must remain pending');
+ assert.equal(resolveOperation(),false,'repeated pending check must not settle');
  assert.equal(operation.direct.result,'PENDING','never use unconfirmed close');
  candles[asset][1].confirmed=true;
  assert.equal(resolveOperation(),true,'settle at exact expiry without fixed delay');

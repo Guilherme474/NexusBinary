@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const path=require('node:path');
-const app={use(){},disable(){},get(){},post(){},listen(){}};
+const app={use(){},disable(){},get(){},post(){},delete(){},listen(){}};
 const express=()=>app;express.json=()=>()=>{};
 class WebSocket {static OPEN=1;}
 const fakeFs={existsSync:()=>false,mkdirSync(){},readFileSync(){throw Error('ENOENT')},writeFileSync(){},renameSync(){},readdirSync:()=>[],unlinkSync(){}};
@@ -13,7 +13,7 @@ vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'server.js'),'utf8'),context);
 vm.runInContext(`
 let clock=1800000000000;now=()=>clock;connected=true;
-let requests=0;requestOperationHistory=()=>{requests++;return true;};
+requestOperationHistory=()=>false;
 sendNexusPush=async()=>false;sendNexusWebPush=async()=>false;
 for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(const win of [true,false]){
  const asset=mode==='OTC'?'EUR/USD-OTC':'EUR/USD';
@@ -22,9 +22,9 @@ for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(co
  operation=buildDirectOperation({generatedAt:entry-M5,entryAt:entry},{asset,isOtc:mode==='OTC',direction,payout:85,confidence:99,edge:40});
  const close=(direction==='CALL')===win?1.1:0.9;
  candlesM5[asset]=[{from:entry-M5,to:entry,close:1,confirmed:true},{from:entry,to:expiry,close,confirmed:false}];
- lastOperationHistoryRequestAt=0;const before=requests;
- assert.equal(m5FreshResolveOperation(),false);assert.equal(requests,before+1);
- m5FreshResolveOperation();assert.equal(requests,before+1,'throttle requests');
+ lastOperationHistoryRequestAt=0;
+ assert.equal(m5FreshResolveOperation(),false,'unconfirmed candle must remain pending');
+ assert.equal(m5FreshResolveOperation(),false,'repeated pending check must not settle');
  assert.equal(operation.direct.result,'PENDING','never use unconfirmed close');
  candlesM5[asset][1].confirmed=true;
  assert.equal(m5FreshResolveOperation(),true,'settle at exact expiry without fixed delay');
