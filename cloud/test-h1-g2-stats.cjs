@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const source=fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
 function fn(name){const a=source.indexOf('function '+name+'('),b=source.indexOf('\nfunction ',a+1);assert(a>=0);return source.slice(a,b);}
 const context={history:[]};vm.createContext(context);
-vm.runInContext(fn('buildStats')+fn('normalizeHistoryFilter')+fn('projectHistoryRow'),context);
+vm.runInContext(fn('finite')+fn('tradeResult')+fn('buildStats')+fn('normalizeHistoryFilter')+fn('historyStageResult')+fn('projectHistoryRow'),context);
 const outcomes=['WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW','PENDING'];
 const stats=context.buildStats(outcomes.map(result=>({result})));
 assert.equal(stats.resolved,4);assert.equal(stats.total,5);assert.equal(stats.accuracy,75);assert.equal(stats.draws,1);
