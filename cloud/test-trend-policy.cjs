@@ -4,7 +4,7 @@ const source=fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
 function fn(name){const a=source.indexOf('function '+name+'(');assert(a>=0);const b=source.indexOf('\nfunction ',a+1);return source.slice(a,b<0?source.length:b);}
 const ctx={history:[],activeEngineKey:'M1:OTC',lastTimedEntryAt:0,SIGNAL_INTERVAL_MS:180000,M5:300000,M5_SIGNAL_INTERVAL_MS:600000,strategyTimeframe:()=>"M1",currentEnginePrefs:()=>({marketMode:'REGULAR'}),lastSequenceEndAt:0};
 vm.createContext(ctx);vm.runInContext(fn('trendCandidate')+fn('directSpacingAllows')+fn('m5FreshNextEntryAt'),ctx);
-const good={direction:'CALL',trendAligned:true,dataFresh:true,regimeOk:true,volatilityOk:true,reversalGuard:{blocked:false,riskScore:2},confidence:87,precisionRank:80,score:90,entryQuality:{blocked:false}};
+const good={open:true,direction:'CALL',trendAligned:true,dataFresh:true,regimeOk:true,volatilityOk:true,reversalGuard:{blocked:false,riskScore:2},confidence:87,precisionRank:80,score:90,entryQuality:{blocked:false}};
 for(const direction of ['CALL','PUT']){const c=ctx.trendCandidate({...good,direction});assert.equal(c.direction,direction);assert.equal(c.confidence,87);assert.equal(c.reversalGuard,good.reversalGuard);}
 for(const override of [{trendAligned:false},{direction:'WAIT'},{dataFresh:false},{reversalBlocked:true},{reversalGuard:{blocked:true}},{regimeOk:false},{volatilityOk:false}])assert.equal(ctx.trendCandidate({...good,...override}),null);
 ctx.history=[{profileKey:'M1:OTC',direct:{entryAt:600000}},{profileKey:'M5:REGULAR',direct:{entryAt:1800000}}];
