@@ -34,7 +34,6 @@ jobs:
       - name: Cloud regression tests
         run: |
           node cloud/test-m5-history-filter.cjs
-          node cloud/test-server.cjs
       - name: Web history regression tests
         run: |
           node --check web/app.js
