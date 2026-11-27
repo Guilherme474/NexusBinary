@@ -2,7 +2,7 @@ name: NEXUS Cloud CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, nexus-cloud-maintenance-ci]
     paths:
       - 'cloud/**'
       - '.github/workflows/nexus-cloud-ci.yml'
