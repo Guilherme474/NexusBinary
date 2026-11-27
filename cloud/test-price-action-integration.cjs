@@ -16,7 +16,9 @@ assert.equal(normalizeUserPrefs({marketMode:'PRICE_ACTION',timeframe:'M5',recove
 assert.equal(normalizeUserPrefs({marketMode:'PRICE_ACTION'}).recovery,'NONE');
 const snap=userSnapshot({marketMode:'PRICE_ACTION',timeframe:'M1',recovery:'G1'});
 assert.equal(snap.config.marketMode,'PRICE_ACTION');
-assert.equal(snap.radar.notice,'Gráfico Blitz');
+assert.equal(snap.config.timeframe,'M5');
+assert.equal(snap.config.recovery,'NONE');
+assert.equal(snap.radar.notice,'H1 Reteste • perfil M5 / expiração M5 • sem Gale');
 assert.equal(snap.operation,null);
 assert.equal(snap.history.length,0);
 assert.equal(runnableEngineKeys().includes('M1:PRICE_ACTION'),false);
