@@ -3260,11 +3260,14 @@ accessInit();
   const sum=(list,k)=>list.reduce((n,r)=>n+(Number(r[k])||0),0);
   const profit=sum(rows,'profit'),loss=sum(rows,'loss'),net=profit-loss,ops=sum(rows,'operations');
   const days=rows.length,stopsWin=rows.filter(r=>r.status==='stop-win').length,stopsLoss=rows.filter(r=>r.status==='stop-loss').length;
+  const positiveDays=rows.filter(r=>r.profit-r.loss>0).length,negativeDays=rows.filter(r=>r.profit-r.loss<0).length;
+  const currentBalance=(Number(state.config.initial)||0)+net;
   $('tmJournalStats').innerHTML=[
    ['LUCRO ACUMULADO','<b class="positive">+'+journalMoney(profit)+'</b>'],
    ['PREJUÍZO ACUMULADO','<b class="negative">−'+journalMoney(loss)+'</b>'],
    ['RESULTADO LÍQUIDO','<b class="'+(net>=0?'positive':'negative')+'">'+(net>0?'+':'')+journalMoney(net)+'</b>'],
-   ['DIAS REGISTRADOS','<b>'+days+'</b>'],
+   ['BANCA ATUAL (BASE + RESULTADOS)','<b>'+journalMoney(currentBalance)+'</b>'],
+   ['DIAS POSITIVOS / NEGATIVOS','<b>'+positiveDays+' / '+negativeDays+'</b>'],
    ['STOP WIN / STOP LOSS','<b>'+stopsWin+' / '+stopsLoss+'</b>'],
    ['OPERAÇÕES REGISTRADAS','<b>'+ops+'</b>']
   ].map(([label,value])=>'<div><span>'+label+'</span>'+value+'</div>').join('');
@@ -3317,5 +3320,5 @@ accessInit();
  $('closeTradingManager')?.addEventListener('click',close);
  $('tradingManagerOverlay')?.addEventListener('click',e=>{if(e.target===$('tradingManagerOverlay'))close()});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
- ['tmInitial','tmCurrency','tmGoal','tmDays'].forEach(id=>$(id)?.addEventListener('input',projection));
+ ['tmInitial','tmCurrency','tmGoal','tmDays'].forEach(id=>$(id)?.addEventListener('input',()=>{projection();journalPaint()}));
 })();
