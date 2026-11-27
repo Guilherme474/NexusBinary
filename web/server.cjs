@@ -2,7 +2,7 @@
 const http=require('node:http'),https=require('node:https'),fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
 // Keep the existing Cloud and its persistent data; expose it through the official site.
 const upstream=new URL('https://nexusbinary-production-c905d936.up.railway.app');
-const assets=new Set(['index.html','styles.css','app.js','web-shim.js','history-backfill.js','admin-accounts.js','admin-dashboard.js','notice-center.js','firebase-config.js','manifest.webmanifest','icon.svg','sw.js']);
+const assets=new Set(['index.html','styles.css','app.js','web-shim.js','history-backfill.js','admin-accounts.js','admin-dashboard.js','notice-center.js','trading-journal-enhancements.js','firebase-config.js','manifest.webmanifest','icon.svg','sw.js']);
 const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
 function acceptsGzip(value){
   let explicit=null,wildcard=false;
