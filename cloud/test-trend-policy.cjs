@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),os=require('node:os'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
 function fn(name){const a=source.indexOf('function '+name+'(');assert(a>=0);const b=source.indexOf('\nfunction ',a+1);return source.slice(a,b<0?source.length:b);}
-const ctx={history:[],activeEngineKey:'M1:OTC',lastTimedEntryAt:0,SIGNAL_INTERVAL_MS:180000,M5:300000,M5_SIGNAL_INTERVAL_MS:600000,strategyTimeframe:()=>"M1",lastSequenceEndAt:0};
+const ctx={history:[],activeEngineKey:'M1:OTC',lastTimedEntryAt:0,SIGNAL_INTERVAL_MS:180000,M5:300000,M5_SIGNAL_INTERVAL_MS:600000,strategyTimeframe:()=>"M1",currentEnginePrefs:()=>({marketMode:'REGULAR'}),lastSequenceEndAt:0};
 vm.createContext(ctx);vm.runInContext(fn('trendCandidate')+fn('directSpacingAllows')+fn('m5FreshNextEntryAt'),ctx);
 const good={direction:'CALL',trendAligned:true,dataFresh:true,regimeOk:true,volatilityOk:true,reversalGuard:{blocked:false,riskScore:2},confidence:87};
 for(const direction of ['CALL','PUT']){const c=ctx.trendCandidate({...good,direction});assert.equal(c.direction,direction);assert.equal(c.confidence,87);assert.equal(c.reversalGuard,good.reversalGuard);}
