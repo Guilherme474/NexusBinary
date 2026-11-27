@@ -10,6 +10,7 @@ const app = {
   disable(){},
   get(p,...fns){routes.set('GET '+p,fns.at(-1))},
   post(p,...fns){routes.set('POST '+p,fns.at(-1))},
+  delete(p,...fns){routes.set('DELETE '+p,fns.at(-1))},
   listen(){}
 };
 const express=()=>app;
