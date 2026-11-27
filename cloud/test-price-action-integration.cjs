@@ -13,7 +13,7 @@ vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'server.js'),'utf8'),context);
 vm.runInContext(`
 assert.equal(normalizeUserPrefs({marketMode:'PRICE_ACTION',timeframe:'M5',recovery:'G2'}).timeframe,'M5');
-assert.equal(normalizeUserPrefs({marketMode:'PRICE_ACTION'}).recovery,'G1');
+assert.equal(normalizeUserPrefs({marketMode:'PRICE_ACTION'}).recovery,'NONE');
 const snap=userSnapshot({marketMode:'PRICE_ACTION',timeframe:'M1',recovery:'G1'});
 assert.equal(snap.config.marketMode,'PRICE_ACTION');
 assert.equal(snap.radar.notice,'Gráfico Blitz');
