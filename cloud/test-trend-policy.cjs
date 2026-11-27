@@ -26,7 +26,7 @@ try{
   let at=boundary+offset;
   const mirror=c=>direction==='PUT'?{...c,open:210-c.open,close:210-c.close,high:210-c.low,low:210-c.high}:c;
   const hours=Array.from({length:40},(_,i)=>mirror({from:boundary-(41-i)*H,to:boundary-(40-i)*H,open:105,close:105,high:110,low:i===20?100:101,confirmed:true}));
-  const candle=mirror({from:at-M,to:at,open:100.8,close:101,high:102,low:100,confirmed:true});
+  const candle=mirror({from:at-M,to:at,open:100.8,close:101.2,high:101.8,low:100,confirmed:true});
   const file=path.join(dir,direction+offset+'.json');
   const old={id:'old',engine:'PRICE_ACTION',status:'FINALIZED',direct:{entryAt:boundary-12*M},finalResult:'LOSS'};
   fs.writeFileSync(file,JSON.stringify({history:[old],operation:null,seen:{},priceActionHistoryInvertedV1:true,priceActionReverseHistoryV2:true}));
