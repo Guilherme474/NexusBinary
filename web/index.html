@@ -599,14 +599,24 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <script id="nexus-theme-controls">
 (function(){
   var buttons=document.querySelectorAll('[data-nexus-theme]');
+  var botOrigin='https://nexusbot-production-1f9af617.up.railway.app';
+  function syncBotTheme(theme){
+    var frame=document.getElementById('nexusBotFrame');
+    if(!frame||!frame.contentWindow)return;
+    try{frame.contentWindow.postMessage({type:'NEXUS_THEME',theme:theme==='light'?'light':'dark'},botOrigin);}catch(e){}
+  }
   function apply(theme){
     theme=theme==='light'?'light':'dark';
     document.documentElement.dataset.theme=theme;
-    document.querySelector('meta[name="theme-color"]').content=theme==='light'?'#f0f2f5':'#05070d';
+    var meta=document.querySelector('meta[name="theme-color"]');
+    if(meta)meta.content=theme==='light'?'#f0f2f5':'#05070d';
     buttons.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.nexusTheme===theme));});
+    syncBotTheme(theme);
   }
   buttons.forEach(function(b){b.addEventListener('click',function(){apply(b.dataset.nexusTheme);try{localStorage.setItem('nexus.ui.theme',b.dataset.nexusTheme);}catch(e){}});});
   window.addEventListener('storage',function(e){if(e.key==='nexus.ui.theme')apply(e.newValue);});
+  var frame=document.getElementById('nexusBotFrame');
+  if(frame)frame.addEventListener('load',function(){syncBotTheme(document.documentElement.dataset.theme);});
   apply(document.documentElement.dataset.theme);
 })();
 </script>

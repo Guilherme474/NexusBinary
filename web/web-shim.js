@@ -305,10 +305,11 @@
 
 // Auth bridge is independent of the native snapshot adapter above.
 (function(){
-  const BOT_ORIGIN='https://nexusbot-production-31309910.up.railway.app';
+  const BOT_ORIGIN='https://nexusbot-production-1f9af617.up.railway.app';
   const BINARY_ORIGINS=new Set([
     'https://nexusbinary.up.railway.app',
-    'https://nexusbinary-web-production.up.railway.app'
+    'https://nexusbinary-web-production.up.railway.app',
+    'https://nexusbinary-web-production-750bbaa3.up.railway.app'
   ]);
   if(!BINARY_ORIGINS.has(location.origin))return;
   const pending=new Set();
