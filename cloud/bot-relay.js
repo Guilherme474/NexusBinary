@@ -4,7 +4,8 @@ function createBotRelay({url,token,fetchImpl=globalThis.fetch,clock=Date.now,log
   const seen=new Map();
   let endpoint;
   try{endpoint=new URL(url);}catch(_){endpoint=null;}
-  const configured=endpoint?.origin==='https://nexus-bot-production-6b40.up.railway.app'&&endpoint.pathname==='/api/signal'&&!endpoint.username&&!endpoint.password&&!endpoint.search&&Boolean(token);
+  const allowedEndpoint=endpoint&&(endpoint.origin==='https://nexus-bot-production-6b40.up.railway.app'||(endpoint.protocol==='http:'&&endpoint.hostname==='nexusbot.railway.internal'&&endpoint.port==='8080'));
+  const configured=Boolean(allowedEndpoint&&endpoint.pathname==='/api/signal'&&!endpoint.username&&!endpoint.password&&!endpoint.search&&token);
   const market=value=>value==='OTC'?'OTC':value==='REGULAR'?'MERCADO':null;
   const identity=e=>`OP-${e.profileKey}-${Number(e.entryAt)}`;
   async function deliver(kind,body,deadline){
