@@ -619,7 +619,14 @@ const REMOVED_HISTORY_REGULAR_1800_END=Date.parse('2026-09-18T23:59:59.999-03:00
 // O histórico do aparelho, cache paginado e backfill só podem exibir entradas
 // posteriores a 14:24 (horário de Brasília), quando a nova geração começou.
 const NEXUS_HISTORY_RESET_CUTOFF_20261121=Date.parse('2026-11-21T14:23:59.999-03:00');
+// IDs removidos explicitamente do histórico global em 29/11/2026.
+const REMOVED_HISTORY_IDS_20261129=new Set([
+  'OP-M1:OTC-1795924080000', // 00:48 CAD/JPY-OTC PUT
+  'OP-M1:OTC-1795923360000', // 00:36 AUD/NZD-OTC CALL
+  'OP-M1:OTC-1795922640000'  // 00:24 AUD/CAD-OTC PUT
+]);
 function isRemovedHistoryRow(x){
+  if(x?.id!=null&&REMOVED_HISTORY_IDS_20261129.has(String(x.id)))return true;
   const profile=String(x?.profileKey||x?.profile||'').toUpperCase();
   const engine=String(x?.engine||x?.engineKey||'').toUpperCase();
   const rawTf=String(x?.timeframe||x?.direct?.timeframe||'').toUpperCase();
@@ -880,6 +887,14 @@ function currentCloudStats(){
   return cloudHistoryStats||live||null;
 }
 function mergedRealHistory(){
+  // Expurga cópias antigas dos três IDs em memória, armazenamento e cache de visão.
+  const keepRemovedIds=row=>!REMOVED_HISTORY_IDS_20261129.has(String(row?.id||''));
+  cloudPagedHistory=cloudPagedHistory.filter(keepRemovedIds);
+  const savedRealHistory=getRealHistory();
+  if(savedRealHistory.some(row=>!keepRemovedIds(row)))saveRealHistory(savedRealHistory.filter(keepRemovedIds));
+  for(const cached of cloudHistoryViewCache.values()){
+    if(Array.isArray(cached?.rows))cached.rows=cached.rows.filter(keepRemovedIds);
+  }
   // Limpa também caches de visualização restaurados pelo PWA antigo.
   // O filtro por ID é determinístico e não depende dos campos do registro legado.
   cloudPagedHistory=cloudPagedHistory.filter(row=>!isExplicitM5PendingRemoval20261123(row));
