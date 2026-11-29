@@ -1318,7 +1318,7 @@ function refreshMarketAggregate(asset) {
   if (!m) return;
   const products = Object.values(m.products || {});
   const listed = products.filter(p => p?.listedNow === true);
-  const open = listed.filter(p => p?.open === true);
+  const open = listed.filter(p => p?.open === true && IQ_M1_M5_PRODUCT_PRIORITY.includes(String(p?.instrumentType || "")));
   const best = open
     .filter(p => knownPayout(p) !== null)
     .sort(compareIqProducts)[0] || null;
