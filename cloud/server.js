@@ -1301,9 +1301,10 @@ function ensureProductState(asset, instrumentType) {
   return market[asset].products[type];
 }
 
-// Para M1/M5, turbo-option é o produto binário de curta duração da IQ Option.
-// A preferência é por produto, não pelo maior payout: Binária -> Digital -> Blitz.
-// binary-option de prazo longo não autoriza automaticamente uma entrada M1/M5.
+// Para M1/M5 na IQ Option, turbo-option representa a binária de curta duração.
+// Digital é fallback. Blitz permanece inelegível até a integração confirmar no
+// catálogo o vencimento exato e o adapter conseguir enviar/acompanhar essa ordem.
+// binary-option de prazo longo nunca autoriza automaticamente uma entrada M1/M5.
 const IQ_M1_M5_PRODUCT_PRIORITY = ["turbo-option", "digital-option"];
 function compareIqProducts(a, b) {
   const ai=IQ_M1_M5_PRODUCT_PRIORITY.indexOf(String(a?.instrumentType||""));
@@ -4021,7 +4022,7 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
   // operacional do REGULAR, como já era no motor estável anterior.
   if(!m.isOtc){
     const hasCatalogueEvidence=products.some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
-    if(!hasCatalogueEvidence){
+    if(!hasCatalogueEvidence && regularFeedPayoutOk(m)){
       m.availableInstrumentTypes=["regular-live-feed"];
       m.preferredInstrumentType="regular-live-feed";
       return true;
@@ -4048,6 +4049,10 @@ function productTradeabilityDiagnostic(product, { coverRecovery = false, timefra
 
   if (!product) {
     out.reason = "missing_product";
+    return out;
+  }
+  if (!IQ_M1_M5_PRODUCT_PRIORITY.includes(out.instrumentType)) {
+    out.reason = "unsupported_product_for_m1_m5";
     return out;
   }
   if (!out.listedNow) {
@@ -4142,7 +4147,7 @@ function assetTradeabilityDiagnostic(asset, timeframe = "M1", { coverRecovery = 
 
   if(!result.isOtc){
     const hasCatalogueEvidence=products.some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
-    if(!hasCatalogueEvidence){
+    if(!hasCatalogueEvidence && regularFeedPayoutOk(m)){
       result.usable=true;
       result.reason="regular_live_feed_fallback";
       result.availableInstrumentTypes=["regular-live-feed"];
@@ -4227,6 +4232,12 @@ function knownPayout(meta) {
   if (raw === null || raw === undefined || raw === "") return null;
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
+}
+
+function regularFeedPayoutOk(meta) {
+  const payout=knownPayout(meta);
+  const age=now()-Number(meta?.payoutUpdatedAt||0);
+  return payout!==null && payout>=MIN_PAYOUT && Number.isFinite(age) && age>=0 && age<=MARKET_META_MAX_AGE_MS;
 }
 
 function scheduleWindowOpen(meta, atMs = now()) {
