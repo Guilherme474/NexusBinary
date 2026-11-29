@@ -1301,6 +1301,18 @@ function ensureProductState(asset, instrumentType) {
   return market[asset].products[type];
 }
 
+// Para M1/M5, turbo-option é o produto binário de curta duração da IQ Option.
+// A preferência é por produto, não pelo maior payout: Binária -> Digital -> Blitz.
+// binary-option de prazo longo não autoriza automaticamente uma entrada M1/M5.
+const IQ_M1_M5_PRODUCT_PRIORITY = ["turbo-option", "digital-option", "blitz-option"];
+function compareIqProducts(a, b) {
+  const ai=IQ_M1_M5_PRODUCT_PRIORITY.indexOf(String(a?.instrumentType||""));
+  const bi=IQ_M1_M5_PRODUCT_PRIORITY.indexOf(String(b?.instrumentType||""));
+  const ar=ai<0?IQ_M1_M5_PRODUCT_PRIORITY.length:ai;
+  const br=bi<0?IQ_M1_M5_PRODUCT_PRIORITY.length:bi;
+  return ar-br || (Number(b?.payout)||0)-(Number(a?.payout)||0);
+}
+
 function refreshMarketAggregate(asset) {
   const m = market[asset];
   if (!m) return;
@@ -1309,7 +1321,7 @@ function refreshMarketAggregate(asset) {
   const open = listed.filter(p => p?.open === true);
   const best = open
     .filter(p => knownPayout(p) !== null)
-    .sort((a,b)=>(Number(b.payout)||0)-(Number(a.payout)||0))[0] || null;
+    .sort(compareIqProducts)[0] || null;
 
   m.listedNow = listed.length > 0;
   m.open = open.length > 0;
@@ -2808,8 +2820,9 @@ function eligible(o, g1 = false) {
     if (payout === null || payout < MIN_PAYOUT) return false;
   } else {
     if (!regularModeEnabled()) return false;
-    // REGULAR: somente mercado oficialmente aberto + feed recente.
-    if (o.open !== true) return false;
+    // REGULAR também exige payout real conhecido e acima do mínimo configurado.
+    // Feed vivo, por si só, nunca transforma payout ausente/zero em autorização.
+    if (o.open !== true || payout === null || payout < MIN_PAYOUT) return false;
   }
   if (!["CALL", "PUT"].includes(o.direction)) return false;
   if (o.volatilityOk === false || o.regimeOk === false || o.dataFresh === false) return false;
@@ -3990,7 +4003,7 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
   const products=Object.values(m.products||{});
   const available=products.filter(p=>productTradeableNow(p,{coverRecovery,timeframe:tf}));
   if(available.length){
-    const best=available.slice().sort((a,b)=>(Number(b.payout)||0)-(Number(a.payout)||0))[0];
+    const best=available.slice().sort(compareIqProducts)[0];
     m.payout=Number(best.payout);
     m.preferredInstrumentType=best.instrumentType;
     m.availableInstrumentTypes=available.map(p=>p.instrumentType);
@@ -4890,7 +4903,7 @@ function m5FreshCandidate(asset, boundary, options = {}) {
   if (!isOtc && !regularModeEnabled()) return null;
 
   const payout = knownPayout(meta);
-  if (payout !== null && payout < MIN_PAYOUT) return null;
+  if (payout === null || payout < MIN_PAYOUT) return null;
 
   const confirmOk = direction === 'CALL' ? confirmUp : confirmDown;
   const volatilityOk = atr > 0 && (atrAvg <= 0 || atr >= atrAvg * 0.65);
@@ -5856,7 +5869,7 @@ function priceActionTradeability(asset) {
   if(!m || !Number.isFinite(Number(m.activeId)) || !marketIsFresh(asset))return {available:false,payout:null};
   const products=Object.values(m.products||{}).filter(p=>productTradeableNow(p,{timeframe:"M1"}));
   if(products.length){
-    const best=products.slice().sort((a,b)=>(Number(b.payout)||0)-(Number(a.payout)||0))[0];
+    const best=products.slice().sort(compareIqProducts)[0];
     return {available:true,payout:knownPayout(best)};
   }
   const hasCatalogueEvidence=Object.values(m.products||{}).some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
