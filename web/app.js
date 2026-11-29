@@ -537,7 +537,15 @@ const REMOVED_HISTORY_M5_OTC_1450=Date.parse('2026-09-16T14:50:00-03:00');
 const REMOVED_HISTORY_M1_REGULAR_CUTOFF=Date.parse('2026-09-16T12:06:59.999-03:00');
 const REMOVED_HISTORY_REGULAR_1800_START=Date.parse('2026-09-18T18:00:00-03:00');
 const REMOVED_HISTORY_REGULAR_1800_END=Date.parse('2026-09-18T23:59:59.999-03:00');
+// Linhas finalizadas removidas do histórico global do Cloud em 29/11/2026 (job de remoção exata).
+// Cópias antigas em localStorage/cache de visão/backfill nunca podem voltar a ser exibidas.
+const REMOVED_HISTORY_IDS=new Set([
+  'OP-M1:OTC-1795924080000', // 00:48 CAD/JPY-OTC PUT M1 OTC LOSS
+  'OP-M1:OTC-1795923360000', // 00:36 AUD/NZD-OTC CALL M1 OTC LOSS
+  'OP-M1:OTC-1795922640000'  // 00:24 AUD/CAD-OTC PUT M1 OTC LOSS
+]);
 function isRemovedHistoryRow(x){
+  if(x&&x.id!=null&&REMOVED_HISTORY_IDS.has(String(x.id)))return true;
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
   const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
@@ -784,6 +792,37 @@ function reconcileHistoryPagePresence(payload,rows){
   };
   saveRealHistory(getRealHistory().map(mark));
   cloudPagedHistory=cloudPagedHistory.map(mark);
+}
+// O Cloud é a fonte canônica. A primeira página de uma visão (offset 0) lista todas as
+// linhas finalizadas atuais da data/escopo; qualquer cópia local FINALIZADA dentro dessa
+// janela que o Cloud não devolve mais (removida/oculta) é descartada do localStorage e do
+// estado em memória. Linhas recém-finalizadas (ainda não arquivadas) e as ativas ficam.
+const HISTORY_RECONCILE_GRACE_MS=180000;
+function reconcileFinalizedHistoryWithCloud(payload,rows){
+  if(Number(payload?.offset||0)!==0||!payload?.date||!Array.isArray(payload.rows)||payload.error)return 0;
+  if(marketMode()==='PRICE_ACTION')return 0;
+  const finals=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'];
+  const ids=new Set(rows.map(row=>String(row.id)));
+  const activeIds=new Set([nexusOperation?.id,activeSignal?.id,activeSignal?.parentId,lastCloudRawSnapshot?.operation?.id,...Object.values(lastCloudRawSnapshot?.operations||{}).map(o=>o?.id)].filter(Boolean).map(String));
+  const entryOf=row=>Number(row.entryAt||row.direct?.entryAt||row.createdAt||0);
+  const lower=rows.length?Math.min(...rows.map(entryOf)):Infinity;
+  const stale=row=>{
+    if(!row?.id||ids.has(String(row.id))||activeIds.has(String(row.id)))return false;
+    if(!finals.includes(String(row.result||'').toUpperCase()))return false;
+    if(!historyMatchesStrategy(row)||!historyMatchesEngineProfile(row)||historyRowDateKey(row)!==payload.date)return false;
+    const market=row.isOtc||row.market==='OTC'||String(row.asset||'').toUpperCase().endsWith('-OTC')?'OTC':'REGULAR';
+    if(historyMarketFilter!=='ALL'&&historyMarketFilter!==market)return false;
+    if(payload.hasMore&&(!rows.length||entryOf(row)<=lower))return false; // pode estar em páginas seguintes
+    const stage=row.g2||row.g1||row.direct||row;
+    const settledAt=Math.max(historyRowFreshness(row),Number(stage.expiryAt||0),entryOf(row));
+    return serverNow()-settledAt>HISTORY_RECONCILE_GRACE_MS;
+  };
+  const local=getRealHistory(),keepLocal=local.filter(row=>!stale(row));
+  const before=cloudPagedHistory.length,keepPaged=cloudPagedHistory.filter(row=>!stale(row));
+  const dropped=(local.length-keepLocal.length)+(before-keepPaged.length);
+  if(local.length!==keepLocal.length)saveRealHistory(keepLocal);
+  if(before!==keepPaged.length)cloudPagedHistory=keepPaged;
+  return dropped;
 }
 let lastPendingHistoryRefreshAt=0;
 function refreshPendingHistory(){
@@ -2117,6 +2156,7 @@ window.NexusCloud={
       const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
       const map=new Map(cloudPagedHistory.map(x=>[String(x.id),x]));for(const r of rows){const old=map.get(String(r.id));if(!old||preferHistoryRow(r,old))map.set(String(r.id),r);}cloudPagedHistory=[...map.values()];
       reconcileHistoryPagePresence(payload,rows);
+      try{reconcileFinalizedHistoryWithCloud(payload,rows);}catch(e){console.log('NEXUS history reconcile:',e.message);}
       cloudHistoryPageOffset=Number(payload?.offset||0)+(payload?.rows||[]).length;
       cloudHistoryPageTotal=Number(payload?.total||0);
       cloudHistoryHasMore=Boolean(payload?.hasMore);
