@@ -7384,7 +7384,21 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
         .filter(slot=>slot.market===engineMode)
         .map(slot=>`OP-M5:${engineMode}-${slot.minute*60000}`)
     : [];
+  // Propagar os tombstones ao cliente para invalidar também cópias locais antigas.
+  let explicitlyRemovedHistoryIds = [];
+  if (date === "2026-11-29") {
+    try {
+      const removalMarker = path.join(DATA_DIR, "nexus-history-row-removal-20261129-5-m1-otc-loss.done");
+      if (fs.existsSync(removalMarker)) {
+        const saved = JSON.parse(fs.readFileSync(removalMarker, "utf8"));
+        explicitlyRemovedHistoryIds = Array.isArray(saved?.removedIds) ? saved.removedIds.map(String) : [];
+      }
+    } catch (err) {
+      console.error("NEXUS_HISTORY_TOMBSTONES_RESPONSE_FAILED", err.message);
+    }
+  }
   const hiddenIds=[...new Set([
+    ...explicitlyRemovedHistoryIds,
     ...staleHistoryIds,
     ...manuallyExcludedIds,
     ...projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id)),
