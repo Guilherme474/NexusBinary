@@ -1304,7 +1304,7 @@ function ensureProductState(asset, instrumentType) {
 // Para M1/M5, turbo-option é o produto binário de curta duração da IQ Option.
 // A preferência é por produto, não pelo maior payout: Binária -> Digital -> Blitz.
 // binary-option de prazo longo não autoriza automaticamente uma entrada M1/M5.
-const IQ_M1_M5_PRODUCT_PRIORITY = ["turbo-option", "digital-option", "blitz-option"];
+const IQ_M1_M5_PRODUCT_PRIORITY = ["turbo-option", "digital-option"];
 function compareIqProducts(a, b) {
   const ai=IQ_M1_M5_PRODUCT_PRIORITY.indexOf(String(a?.instrumentType||""));
   const bi=IQ_M1_M5_PRODUCT_PRIORITY.indexOf(String(b?.instrumentType||""));
@@ -3977,6 +3977,9 @@ function scheduleCoversRange(meta, startMs, endMs) {
 
 function productTradeableNow(product, { coverRecovery = false, timeframe = strategyTimeframe() } = {}) {
   if (!product || product.listedNow !== true || product.open !== true) return false;
+  // Não autoriza produtos fora da matriz M1/M5 validada. Blitz só poderá entrar
+  // como fallback quando o catálogo informar explicitamente a expiração exata.
+  if (!IQ_M1_M5_PRODUCT_PRIORITY.includes(String(product.instrumentType || ""))) return false;
   const metaAge=now()-Number(product.metaUpdatedAt||0);
   if(!Number.isFinite(metaAge)||metaAge<0||metaAge>MARKET_META_MAX_AGE_MS)return false;
   const payout=knownPayout(product);
