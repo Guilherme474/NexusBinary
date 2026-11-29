@@ -5,6 +5,7 @@ const path = require("path");
 const crypto = require("crypto");
 const https = require("https");
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
+const { createHistoryRowRemoval } = require("./history-row-removal");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
 
 // NEXUS Push (FCM HTTP v1) — sem dependências extras.
@@ -7572,6 +7573,65 @@ app.post("/mobile-api/history/clear",requireMobileDeviceProof,async(req,res)=>{
 process.on("unhandledRejection",err=>{
   console.error(JSON.stringify({level:"fatal",event:"unhandled_rejection",at:Date.now(),message:String(err?.message||err).slice(0,500)}));
 });
+// ---- Restricted removal of exact history rows (admin-only + one-shot job) ----
+const historyRowRemoval = createHistoryRowRemoval({
+  dataDir: DATA_DIR,
+  historyDir: HISTORY_DIR,
+  rowEpoch: historyRowEpoch,
+  dateKeyOf: saoPauloDateKey,
+  now,
+  log: console
+});
+
+function runHistoryRowRemoval({date,targets,apply=false,strict=false,actor="unknown"}) {
+  const out = historyRowRemoval.run({date,targets,apply,strict,actor,memoryRows:history});
+  if (out.applied) {
+    // Keep the in-memory history and the persisted state in step with the file,
+    // otherwise the next archive/saveState would bring the removed rows back.
+    const ids = new Set(out.removedIds.map(String));
+    history = history.filter(row => !ids.has(String(row?.id)));
+    out.stateSaved = saveState();
+  }
+  return out;
+}
+
+app.post("/web-api/admin/history/remove-rows",async(req,res)=>{
+  const user=await requireAdminUser(req,res);if(!user)return;
+  const apply=req.body?.dryRun===false;
+  if(apply&&String(req.body?.confirm||"")!=="REMOVE_HISTORY_ROWS")return res.status(400).json({ok:false,error:"confirmation_required"});
+  const date=validDateKey(req.body?.date);
+  if(!date)return res.status(400).json({ok:false,error:"date_required"});
+  const actor="admin:"+crypto.createHash("sha256").update(user.uid).digest("hex").slice(0,12);
+  try{
+    const out=runHistoryRowRemoval({date,targets:req.body?.targets,apply,strict:false,actor});
+    securityLog("admin_history_row_removal",req,{date,apply,status:out.status,removed:(out.removedIds||[]).length});
+    res.set("Cache-Control","no-store").status(out.ok?200:409).json(out);
+  }catch(err){
+    console.error("NEXUS_HISTORY_ROW_REMOVAL_FAILED",String(err?.message||err).slice(0,200));
+    res.status(500).json({ok:false,error:"history_row_removal_failed"});
+  }
+});
+
+// One-shot job, guarded by a marker file: removes exactly these three finalized
+// M1 OTC LOSS rows of 2026-11-29 (global daily history). Strict mode: if any
+// target is missing, ambiguous or duplicated nothing is removed and the job
+// only logs why. The marker is written only after a verified removal.
+const ROW_REMOVAL_20261129_MARKER = path.join(DATA_DIR,"nexus-history-row-removal-20261129-3-m1-otc-loss.done");
+const ROW_REMOVAL_20261129_TARGETS = [
+  {time:"00:48",asset:"CAD/JPY-OTC",direction:"PUT",timeframe:"M1",market:"OTC",result:"LOSS"},
+  {time:"00:36",asset:"AUD/NZD-OTC",direction:"CALL",timeframe:"M1",market:"OTC",result:"LOSS"},
+  {time:"00:24",asset:"AUD/CAD-OTC",direction:"PUT",timeframe:"M1",market:"OTC",result:"LOSS"}
+];
+try {
+  if (!fs.existsSync(ROW_REMOVAL_20261129_MARKER) && fs.existsSync(path.join(HISTORY_DIR,"2026-11-29.json"))) {
+    const out = runHistoryRowRemoval({date:"2026-11-29",targets:ROW_REMOVAL_20261129_TARGETS,apply:true,strict:true,actor:"startup-job:20261129"});
+    console.log("NEXUS_HISTORY_ROW_REMOVAL_JOB",JSON.stringify(out));
+    if (out.applied) fs.writeFileSync(ROW_REMOVAL_20261129_MARKER,JSON.stringify({at:now(),removedIds:out.removedIds,backupFile:out.backupFile}));
+  }
+} catch (err) {
+  console.error("NEXUS_HISTORY_ROW_REMOVAL_JOB_FAILED",String(err?.message||err).slice(0,300));
+}
+
 process.on("uncaughtException",err=>{
   console.error(JSON.stringify({level:"fatal",event:"uncaught_exception",at:Date.now(),message:String(err?.message||err).slice(0,500)}));
   setTimeout(()=>process.exit(1),50);
