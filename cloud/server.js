@@ -242,6 +242,7 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
 }
 
 async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1") {
+  if (operation?.internalRecovery === true || queuedDirect?.internalRecovery === true) return false;
   const signalProfileKey = String(activeEngineKey || profileKey({timeframe,marketMode:"REGULAR",recovery:"G2"}));
   const signalMarketMode = String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase();
   try {
@@ -1736,6 +1737,7 @@ let lastTimedEntryAt = 0;
 let queuedDirect = null;
 let lastSequenceEndAt = 0;
 let repeatGuard = null;
+let recoveryPublicationBlocked = false;
 
 // v3.14: M1 e M5 são motores independentes e permanecem ativos ao mesmo tempo.
 // As variáveis legadas abaixo continuam sendo usadas pelas funções do motor,
@@ -1743,7 +1745,7 @@ let repeatGuard = null;
 let activeEngineTf = null;
 let activeEngineKey = null;
 const engines = {
-  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null },
+  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false },
   M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null }
 };
 
@@ -1761,6 +1763,7 @@ function syncActiveEngine() {
   e.lastFinalizedAt = lastFinalizedAt;
   e.lastSequenceEndAt = lastSequenceEndAt;
   e.repeatGuard = repeatGuard;
+  e.recoveryPublicationBlocked = recoveryPublicationBlocked;
 }
 
 function enterEngine(tf) {
@@ -1781,6 +1784,7 @@ function enterEngine(tf) {
   lastFinalizedAt = Number(e.lastFinalizedAt) || 0;
   lastSequenceEndAt = Number(e.lastSequenceEndAt) || 0;
   repeatGuard = e.repeatGuard && typeof e.repeatGuard === "object" ? e.repeatGuard : null;
+  recoveryPublicationBlocked = e.recoveryPublicationBlocked === true;
   return key;
 }
 
@@ -1811,7 +1815,7 @@ function ensureProfileEngine(prefs) {
     operation:null,queuedDirect:null,latestScan:null,pairRecovery:{},
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
-    lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null
+    lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null,recoveryPublicationBlocked:false
   };
   // A execução autônoma está limitada a G1 em todos os perfis.
   engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G1"};
@@ -3093,6 +3097,9 @@ function waitForResultData(stage) {
 
 function recordOperationObject(op, { honorHistoryReset = false } = {}) {
   if (!op) return;
+  // Operações de recuperação são resolvidas e persistidas no estado do motor,
+  // mas nunca entram no histórico público nem no arquivo diário.
+  if (op.internalRecovery === true) { saveState(); return; }
 
   const suppressPending =
     honorHistoryReset &&
@@ -3303,7 +3310,8 @@ function buildDirectOperation(scan, o) {
     },
     g1: null,
     g2: null,
-    finalResult: null
+    finalResult: null,
+    internalRecovery: recoveryPublicationBlocked === true
   };
 }
 
@@ -3342,6 +3350,7 @@ function queueNextDirect(scan, o) {
   if (history.some(row => String(row?.id || "") === id)) return true;
 
   queuedDirect = buildDirectOperation(scan, o);
+  queuedDirect.internalRecovery = recoveryPublicationBlocked === true;
   recordOperationObject(queuedDirect);
   lastTimedEntryAt = scan.entryAt;
   void sendNexusPush("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe);
@@ -3456,6 +3465,8 @@ function finalize(result, reason = null) {
   }
   recordOperation();
 
+  const finishedProfileKey = String(operation.profileKey || activeEngineKey || "");
+  const wasInternalRecovery = operation.internalRecovery === true;
   const finishedAsset = operation.asset;
   const finishedDirection = operation.direction;
   const finishedTf = operation.direct?.timeframe || strategyTimeframe();
@@ -3468,18 +3479,20 @@ function finalize(result, reason = null) {
     finalizedAt: operation.finalizedAt,
     result: String(result || "")
   };
-  console.log("NEXUS RESULT", finishedAsset, result);
-  void botRelay.result({asset:finishedAsset,timeframe:finishedTf,entryAt:finishedEntryAt,result,marketMode:String(currentEnginePrefs().marketMode||"REGULAR").toUpperCase(),profileKey:String(activeEngineKey||"")});
-  void sendNexusWebPush(
-    "RESULT",
-    finishedAsset,
-    finishedDirection,
-    finishedEntryAt,
-    finishedTf,
-    result,
-    String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase(),
-    String(activeEngineKey || "")
-  );
+  console.log("NEXUS RESULT", finishedAsset, result, wasInternalRecovery ? "INTERNAL_RECOVERY" : "PUBLIC");
+  if (!wasInternalRecovery) {
+    void botRelay.result({asset:finishedAsset,timeframe:finishedTf,entryAt:finishedEntryAt,result,marketMode:String(currentEnginePrefs().marketMode||"REGULAR").toUpperCase(),profileKey:finishedProfileKey});
+    void sendNexusWebPush(
+      "RESULT", finishedAsset, finishedDirection, finishedEntryAt, finishedTf, result,
+      String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase(), finishedProfileKey
+    );
+  }
+  // O bloqueio pertence exclusivamente ao perfil M1/M5 + Mercado/OTC.
+  // LOSS público inicia recuperação oculta; LOSS interno mantém; WIN interno libera
+  // somente o próximo sinal, nunca publica o próprio WIN de recuperação.
+  if (wasInternalRecovery && result.startsWith("WIN")) recoveryPublicationBlocked = false;
+  else if (!wasInternalRecovery && result === "LOSS") recoveryPublicationBlocked = true;
+  if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].recoveryPublicationBlocked = recoveryPublicationBlocked;
   if (result === "LOSS") quarantinePair(finishedAsset, reason || "final_loss");
 
   operation = null;
