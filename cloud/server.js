@@ -1301,11 +1301,11 @@ function ensureProductState(asset, instrumentType) {
   return market[asset].products[type];
 }
 
-// Para M1/M5 na IQ Option, turbo-option representa a binária de curta duração.
-// Digital é fallback. Blitz permanece inelegível até a integração confirmar no
-// catálogo o vencimento exato e o adapter conseguir enviar/acompanhar essa ordem.
-// binary-option de prazo longo nunca autoriza automaticamente uma entrada M1/M5.
-const IQ_M1_M5_PRODUCT_PRIORITY = ["turbo-option", "digital-option"];
+// A IQ publica produtos binários em catálogos separados (binary e turbo).
+// Ambos precisam ser considerados antes do fallback Digital: descartar binary-option
+// causava falso "M1 indisponível" quando o par só constava no catálogo binary.
+// Blitz continua fora até validar expiração exata e fluxo de ordem/resultado.
+const IQ_M1_M5_PRODUCT_PRIORITY = ["binary-option", "turbo-option", "digital-option"];
 function compareIqProducts(a, b) {
   const ai=IQ_M1_M5_PRODUCT_PRIORITY.indexOf(String(a?.instrumentType||""));
   const bi=IQ_M1_M5_PRODUCT_PRIORITY.indexOf(String(b?.instrumentType||""));
