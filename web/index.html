@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <meta name="apple-mobile-web-app-title" content="NEXUS">
 
-<link href="styles.css?v=20261125.compact-plan-buttons-2" rel="stylesheet"/>
+<link href="styles.css?v=20261129.tm-collapse1" rel="stylesheet"/>
 <script id="nexus-theme-init">
 (function(){var theme='dark';try{if(localStorage.getItem('nexus.ui.theme')==='light')theme='light';}catch(e){}document.documentElement.dataset.theme=theme;document.querySelector('meta[name="theme-color"]').content=theme==='light'?'#f0f2f5':'#05070d';})();
 </script>
@@ -517,9 +517,12 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
      <label>Quantidade de dias<input id="tmDays" type="number" min="1" max="1000" step="1" value="30"></label>
     </div>
     <div class="tm-projection-result" id="tmProjectionResult"></div>
-    <div class="tm-table-wrap">
-     <table class="tm-table"><thead><tr><th>Dia</th><th>Banca no início</th><th id="tmStageHeading">Meta por etapa</th><th id="tmEntryHeading">Lucro por entrada</th><th>Banca ao final</th><th>Lucro acumulado</th></tr></thead><tbody id="tmProjectionRows"></tbody></table>
-    </div>
+    <details class="tm-projection-details" id="tmProjectionDetails">
+     <summary><span class="tm-projection-summary-copy"><b>Planilha de projeção diária</b><small>Abra para consultar todos os dias projetados</small></span><span class="tm-projection-summary-action"><span class="tm-summary-closed">MOSTRAR TABELA</span><span class="tm-summary-open">OCULTAR TABELA</span><span class="tm-summary-chevron" aria-hidden="true">⌄</span></span></summary>
+     <div class="tm-table-wrap">
+      <table class="tm-table"><thead><tr><th>Dia</th><th>Banca no início</th><th id="tmStageHeading">Meta por etapa</th><th id="tmEntryHeading">Lucro por entrada</th><th>Banca ao final</th><th>Lucro acumulado</th></tr></thead><tbody id="tmProjectionRows"></tbody></table>
+     </div>
+    </details>
     <p class="tm-form-hint">Payout estimado de 85%. Se o mínimo da sua corretora for maior que a entrada calculada, este gerenciamento não se encaixa; adapte o valor das entradas.</p>
    </div>
   </section>
