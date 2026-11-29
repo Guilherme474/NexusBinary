@@ -1746,7 +1746,7 @@ let activeEngineTf = null;
 let activeEngineKey = null;
 const engines = {
   M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false },
-  M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null }
+  M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false }
 };
 
 function syncActiveEngine() {
@@ -3493,6 +3493,10 @@ function finalize(result, reason = null) {
   if (wasInternalRecovery && result.startsWith("WIN")) recoveryPublicationBlocked = false;
   else if (!wasInternalRecovery && result === "LOSS") recoveryPublicationBlocked = true;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].recoveryPublicationBlocked = recoveryPublicationBlocked;
+  if (wasInternalRecovery && latestScan) {
+    latestScan = {...latestScan, signalAccepted:false, best:null, opportunities:[],
+      signalRejectedReason:"recovery_signal_hidden"};
+  }
   if (result === "LOSS") quarantinePair(finishedAsset, reason || "final_loss");
 
   operation = null;
@@ -6623,9 +6627,9 @@ app.get("/api/state", (req, res) => {
   res.json({
     connected,
     config,
-    operation: selected.queuedDirect || selected.operation,
-    operations: { M1: m1.queuedDirect || m1.operation, M5: m5.queuedDirect || m5.operation },
-    radars: { M1: m1.latestScan, M5: m5.latestScan },
+    operation: (selected.queuedDirect || selected.operation)?.internalRecovery ? null : (selected.queuedDirect || selected.operation),
+    operations: { M1: (m1.queuedDirect || m1.operation)?.internalRecovery ? null : (m1.queuedDirect || m1.operation), M5: (m5.queuedDirect || m5.operation)?.internalRecovery ? null : (m5.queuedDirect || m5.operation) },
+    radars: { M1: m1.recoveryPublicationBlocked ? radarForUser(m1.latestScan,{timeframe:"M1",marketMode:"REGULAR"}) : m1.latestScan, M5: m5.recoveryPublicationBlocked ? radarForUser(m5.latestScan,{timeframe:"M5",marketMode:"REGULAR"}) : m5.latestScan },
     pairRecovery: selected.pairRecovery,
     pairRecoveries: { M1: m1.pairRecovery, M5: m5.pairRecovery },
     cooldownUntil: 0,
@@ -6831,7 +6835,7 @@ app.post("/api/user-config",saveUserConfig);
 
 
 function operationForUser(op, prefs) {
-  if (!op) return null;
+  if (!op || op.internalRecovery === true) return null;
   const mode = String(prefs?.marketMode || "REGULAR").toUpperCase();
   const isOtc = Boolean(op?.isOtc) || String(op?.asset || "").toUpperCase().endsWith("-OTC");
   if (mode === "REGULAR" && isOtc) return null;
@@ -6843,6 +6847,11 @@ function operationForUser(op, prefs) {
 }
 
 function radarForUser(scanState, prefs) {
+  const engineState = engineData(prefs.timeframe, prefs);
+  if (engineState?.recoveryPublicationBlocked === true || engineState?.operation?.internalRecovery === true || engineState?.queuedDirect?.internalRecovery === true) {
+    return {...(scanState || {}), timeframe:prefs.timeframe, signalAccepted:false,
+      signalRejectedReason:"recovery_signal_hidden", best:null, opportunities:[]};
+  }
   if (!scanState) {
     const state=engineData(prefs.timeframe,prefs);
     const op=state.queuedDirect||state.operation;
@@ -6974,8 +6983,8 @@ app.get("/api/snapshot", (req, res) => {
     connected,
     time: now(),
     config,
-    operation: engineData(config.timeframe).operation,
-    operations: { M1: engineData("M1").operation, M5: engineData("M5").operation },
+    operation: (engineData(config.timeframe).queuedDirect || engineData(config.timeframe).operation)?.internalRecovery ? null : (engineData(config.timeframe).queuedDirect || engineData(config.timeframe).operation),
+    operations: { M1: (engineData("M1").queuedDirect || engineData("M1").operation)?.internalRecovery ? null : (engineData("M1").queuedDirect || engineData("M1").operation), M5: (engineData("M5").queuedDirect || engineData("M5").operation)?.internalRecovery ? null : (engineData("M5").queuedDirect || engineData("M5").operation) },
     pairRecovery: engineData(config.timeframe).pairRecovery,
     pairRecoveries: { M1: engineData("M1").pairRecovery, M5: engineData("M5").pairRecovery },
     cooldownUntil: 0,
@@ -6986,8 +6995,8 @@ app.get("/api/snapshot", (req, res) => {
     stats: buildStats(filterM5RegularHistoryAfterReset(rowsForDate(saoPauloDateKey()),{date:saoPauloDateKey()})),
     statsByStrategy: buildStatsMatrix(filterM5RegularHistoryAfterReset(rowsForDate(saoPauloDateKey()),{date:saoPauloDateKey()})),
     market,
-    radar: engineData(config.timeframe).latestScan,
-    radars: { M1: engineData("M1").latestScan, M5: engineData("M5").latestScan },
+    radar: radarForUser(engineData(config.timeframe).latestScan,{timeframe:config.timeframe,marketMode:config.marketMode}),
+    radars: { M1: radarForUser(engineData("M1").latestScan,{timeframe:"M1",marketMode:"REGULAR"}), M5: radarForUser(engineData("M5").latestScan,{timeframe:"M5",marketMode:"REGULAR"}) },
     chart: snapshotChart(config.timeframe),
     charts: { M1: snapshotChart("M1"), M5: snapshotChart("M5") }
   });
