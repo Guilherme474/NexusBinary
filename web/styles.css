@@ -843,3 +843,52 @@ html[data-theme="light"] .bottom-nav{
 html[data-theme="light"] .tm-journal{background:#fff}
 @media(max-width:520px){.tm-journal-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.tm-journal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tm-journal-actions{flex-direction:column}.tm-journal-actions button{width:100%}.tm-journal-history-head{align-items:flex-start;flex-direction:column}.tm-journal-history-head label{width:100%}}
 @media(max-width:360px){.tm-journal-grid{grid-template-columns:1fr}}
+
+
+/* NEXUS Trading Manager — tabela diária recolhível e leitura organizada */
+.tm-projection-details{
+  margin-top:14px;
+  border:1px solid var(--line);
+  border-radius:14px;
+  overflow:hidden;
+  background:var(--panel2);
+}
+.tm-projection-details>summary{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  min-height:64px;
+  padding:12px 14px;
+  list-style:none;
+  cursor:pointer;
+  user-select:none;
+  -webkit-tap-highlight-color:transparent;
+}
+.tm-projection-details>summary::-webkit-details-marker{display:none}
+.tm-projection-summary-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
+.tm-projection-summary-copy b{font-size:12px;color:var(--text)}
+.tm-projection-summary-copy small{font-size:10px;line-height:1.4;color:var(--muted)}
+.tm-projection-summary-action{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex:0 0 auto;
+  color:var(--green);
+  font-size:9px;
+  font-weight:850;
+  letter-spacing:.045em;
+}
+.tm-summary-open{display:none}
+.tm-summary-chevron{font-size:18px;line-height:1;transition:transform .18s ease}
+.tm-projection-details[open]>summary{border-bottom:1px solid var(--line);background:var(--panel)}
+.tm-projection-details[open] .tm-summary-closed{display:none}
+.tm-projection-details[open] .tm-summary-open{display:inline}
+.tm-projection-details[open] .tm-summary-chevron{transform:rotate(180deg)}
+.tm-projection-details .tm-table-wrap{border:0;border-radius:0}
+.tm-projection-details>summary:focus-visible{outline:2px solid var(--green);outline-offset:-3px}
+@media(max-width:430px){
+  .tm-projection-details>summary{min-height:60px;padding:11px 12px}
+  .tm-projection-summary-action{gap:5px;font-size:8px}
+}
+html[data-theme="light"] .tm-projection-details{background:#f8fafc}
