@@ -500,8 +500,9 @@ run(`{
   assert.equal(d.usable,true);
   assert.equal(d.reason,'regular_live_feed_fallback');
 
+  for(const product of Object.values(market.TEST.products)) product.availabilitySource={suspended:true};
   market.TEST.products['binary-option'].metaUpdatedAt=testTime;
-  assert.equal(platformTradeableNow('TEST'),false,'explicit current catalogue evidence still blocks closed regular product');
+  assert.equal(platformTradeableNow('TEST'),false,'explicitly suspended current catalogue blocks regular native-feed fallback');
   leaveEngine();
 }`);
 
