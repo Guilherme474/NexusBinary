@@ -7252,6 +7252,105 @@ app.post("/web-api/session/end",async(req,res)=>{
   res.set("Cache-Control","no-store").json({ok:true,revokedBefore});
 });
 app.post("/web-api/admin/access/invalidate/:uid",async(req,res)=>{const user=await requireAdminUser(req,res);if(!user)return;const uid=String(req.params.uid||"").trim();if(!uid)return res.status(400).json({ok:false,error:"invalid_uid"});commercialAccessCache.delete(uid);res.set("Cache-Control","no-store").json({ok:true,uid});});
+function firestoreEncodeAdminValue(value){
+  if(value===null)return {nullValue:null};
+  if(typeof value==="boolean")return {booleanValue:value};
+  if(typeof value==="number")return Number.isInteger(value)?{integerValue:String(value)}:{doubleValue:value};
+  return {stringValue:String(value)};
+}
+function firestoreDecodeAdminValue(value){
+  if(!value||typeof value!=="object")return null;
+  if(value.mapValue)return Object.fromEntries(Object.entries(value.mapValue.fields||{}).map(([k,v])=>[k,firestoreDecodeAdminValue(v)]));
+  if(value.arrayValue)return (value.arrayValue.values||[]).map(firestoreDecodeAdminValue);
+  return firestoreScalar(value);
+}
+function firestoreDecodeAdminDocument(doc){
+  const out={};
+  for(const [k,v] of Object.entries(doc?.fields||{}))out[k]=firestoreDecodeAdminValue(v);
+  return out;
+}
+async function firestoreListAdminCollection(collection){
+  const sa=readFirebaseServiceAccount(),token=await getFirestoreAccessToken();
+  if(!sa?.project_id||!token)throw new Error("firestore_admin_unavailable");
+  const body=JSON.stringify({structuredQuery:{from:[{collectionId:collection}],limit:1000}});
+  const rows=await httpsJson("https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(sa.project_id)+"/databases/(default)/documents:runQuery",{
+    method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Content-Length":Buffer.byteLength(body)}
+  },body);
+  return (Array.isArray(rows)?rows:[]).map(x=>x.document).filter(Boolean).map(doc=>({id:String(doc.name||"").split("/").pop(),...firestoreDecodeAdminDocument(doc)}));
+}
+async function firestorePatchAdminDocument(collection,id,values){
+  const sa=readFirebaseServiceAccount(),token=await getFirestoreAccessToken();
+  if(!sa?.project_id||!token)throw new Error("firestore_admin_unavailable");
+  const keys=Object.keys(values||{}).filter(k=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k));
+  if(!keys.length)throw new Error("no_fields_to_update");
+  const params=keys.map(k=>"updateMask.fieldPaths="+encodeURIComponent(k)).join("&");
+  const url="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(sa.project_id)+"/databases/(default)/documents/"+encodeURIComponent(collection)+"/"+encodeURIComponent(id)+"?"+params;
+  const fields=Object.fromEntries(keys.map(k=>[k,firestoreEncodeAdminValue(values[k])]));
+  const body=JSON.stringify({fields});
+  return httpsJson(url,{method:"PATCH",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Content-Length":Buffer.byteLength(body)}},body);
+}
+let nexusAdminAudit=[];
+const NEXUS_ADMIN_AUDIT_FILE=path.join(DATA_DIR,"nexus-admin-audit.json");
+try{if(fs.existsSync(NEXUS_ADMIN_AUDIT_FILE)){const saved=JSON.parse(fs.readFileSync(NEXUS_ADMIN_AUDIT_FILE,"utf8"));if(Array.isArray(saved))nexusAdminAudit=saved;}}catch(e){console.error("NEXUS ADMIN AUDIT load:",e.message);}
+function recordNexusAdminAudit(action,target,detail,user){
+  nexusAdminAudit=[{at:now(),action:String(action),target:String(target||""),detail:detail&&typeof detail==="object"?detail:{},adminUidHash:crypto.createHash("sha256").update(String(user?.uid||"")).digest("hex").slice(0,12)},...nexusAdminAudit].slice(0,1000);
+  try{const tmp=NEXUS_ADMIN_AUDIT_FILE+".tmp";fs.writeFileSync(tmp,JSON.stringify(nexusAdminAudit,null,2));fs.renameSync(tmp,NEXUS_ADMIN_AUDIT_FILE);}catch(e){console.error("NEXUS ADMIN AUDIT save:",e.message);}
+}
+async function firebaseAdminListUsers(){
+  const sa=readFirebaseServiceAccount(),token=await getIdentityToolkitAccessToken();
+  if(!sa?.project_id||!token)throw new Error("firebase_admin_unavailable");
+  const result=await httpsJson("https://identitytoolkit.googleapis.com/v1/projects/"+encodeURIComponent(sa.project_id)+"/accounts:query",{
+    method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"}
+  },JSON.stringify({returnUserInfo:true,maxResults:1000}));
+  return (result.users||result.userInfo||[]).map(u=>({
+    uid:String(u.localId||u.local_id||""),email:String(u.email||""),name:String(u.displayName||u.display_name||""),
+    disabled:Boolean(u.disabled),createdAt:Number(u.createdAt||u.created_at||0),lastLoginAt:Number(u.lastLoginAt||u.last_login_at||0)
+  })).filter(u=>u.uid);
+}
+app.get("/web-api/admin/dashboard",async(req,res)=>{
+  const admin=await requireAdminUser(req,res);if(!admin)return;
+  try{
+    const [users,subs]=await Promise.all([firebaseAdminListUsers(),firestoreListAdminCollection("subscriptions")]);
+    const subMap=new Map(subs.map(x=>[x.id,x]));
+    const rows=users.map(u=>{
+      const sub=subMap.get(u.uid)||{},endsAt=subscriptionEndAt(sub);
+      const status=u.disabled?"BLOCKED":(sub.active===true||["active","trialing"].includes(String(sub.status||"").toLowerCase()))?(endsAt&&endsAt<Date.now()?"EXPIRED":"ACTIVE"):"NONE";
+      return {...u,plan:String(sub.plan||sub.product||""),endsAt,status,subscriptionActive:sub.active===true||["active","trialing"].includes(String(sub.status||"").toLowerCase())};
+    });
+    const devices=Object.values(accountBindings||{}).map(x=>({uid:String(x.uid||""),fingerprint:String(x.deviceFingerprint||""),firstBoundAt:Number(x.firstBoundAt||0),lastSeenAt:Number(x.lastSeenAt||0)})).filter(x=>x.uid);
+    const counts={total:rows.length,active:rows.filter(x=>x.status==="ACTIVE").length,expired:rows.filter(x=>x.status==="EXPIRED").length,blocked:rows.filter(x=>x.status==="BLOCKED").length,trial:rows.filter(x=>x.status==="NONE").length};
+    res.set("Cache-Control","no-store").json({ok:true,users:rows,devices,counts});
+  }catch(err){
+    securityLog("admin_dashboard_failed",req,{reason:String(err?.message||err).slice(0,120)});
+    res.status(503).set("Cache-Control","no-store").json({ok:false,error:"admin_dashboard_unavailable"});
+  }
+});
+app.patch("/web-api/admin/subscriptions/:uid",async(req,res)=>{
+  const admin=await requireAdminUser(req,res);if(!admin)return;
+  const uid=String(req.params.uid||"").trim();
+  if(!uid||uid.length>128)return res.status(400).json({ok:false,error:"invalid_uid"});
+  const active=req.body?.active===true;
+  const plan=String(req.body?.plan||"PREMIUM").trim().slice(0,64)||"PREMIUM";
+  const endsAt=Number(req.body?.endsAt||0);
+  if(active&&(!Number.isFinite(endsAt)||endsAt<=Date.now()))return res.status(400).json({ok:false,error:"invalid_subscription_end"});
+  try{
+    const values={active,status:active?"active":"suspended",plan,updatedAt:now(),endsAt};
+    if(active)values.startedAt=now();
+    await firestorePatchAdminDocument("subscriptions",uid,values);
+    commercialAccessCache.delete(uid);
+    recordNexusAdminAudit(active?"subscription_granted":"subscription_suspended",uid,{plan,endsAt},admin);
+    res.set("Cache-Control","no-store").json({ok:true,uid,active,plan,endsAt});
+  }catch(err){
+    securityLog("admin_subscription_update_failed",req,{reason:String(err?.message||err).slice(0,120)});
+    res.status(503).json({ok:false,error:"subscription_update_failed"});
+  }
+});
+app.get("/web-api/admin/audit",async(req,res)=>{
+  const admin=await requireAdminUser(req,res);if(!admin)return;
+  const limit=Math.max(1,Math.min(200,Number(req.query?.limit)||100));
+  res.set("Cache-Control","no-store").json({ok:true,items:nexusAdminAudit.slice(0,limit)});
+});
+
 app.get("/web-api/admin/overview",async(req,res)=>{
   const user=await requireAdminUser(req,res);if(!user)return;
   let accountsTotal=null,countAvailable=true;
