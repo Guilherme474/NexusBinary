@@ -7501,8 +7501,16 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
       console.error("NEXUS_HISTORY_TOMBSTONES_RESPONSE_FAILED", err.message);
     }
   }
+  // Os tombstones M5 OTC de 30/11 também precisam chegar ao cliente.
+  // O servidor já exclui essas linhas do payload; sem hiddenIds, cópias locais
+  // antigas do PWA podem ser mescladas novamente e continuar visíveis na tela.
+  const explicitlyRemovedM5OtcIds = date==="2026-11-30" && viewTf==="M5" &&
+    (engineMode==="OTC" || viewMarket==="OTC")
+    ? [...PERSISTENT_HISTORY_TOMBSTONES]
+    : [];
   const hiddenIds=[...new Set([
     ...explicitlyRemovedHistoryIds,
+    ...explicitlyRemovedM5OtcIds,
     ...staleHistoryIds,
     ...manuallyExcludedIds,
     ...projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id)),
