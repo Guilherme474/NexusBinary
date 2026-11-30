@@ -2866,9 +2866,10 @@ function eligible(o, g1 = false) {
     if (payout === null || payout < MIN_PAYOUT) return false;
   } else {
     if (!regularModeEnabled()) return false;
-    // REGULAR também exige payout real conhecido e acima do mínimo configurado.
-    // Feed vivo, por si só, nunca transforma payout ausente/zero em autorização.
-    if (o.open !== true || payout === null || payout < MIN_PAYOUT) return false;
+    // No mercado regular, o payout é metadado informativo da corretora:
+    // ausência/atraso no catálogo não pode silenciar um sinal técnico com feed vivo.
+    // A validação de payout continua obrigatória no OTC.
+    if (o.open !== true) return false;
   }
   if (!["CALL", "PUT"].includes(o.direction)) return false;
   if (o.volatilityOk === false || o.regimeOk === false || o.dataFresh === false) return false;
@@ -4075,7 +4076,11 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
     );
     const duration=tf==="M5"?M5:M1;
     const recoverySchedule=coverRecovery?scheduleCoversRange(m,now(),now()+4*duration):null;
-    if(!allExplicitlyBlocked && scheduleNow!==false && recoverySchedule!==false && regularFeedPayoutOk(m)){
+    // O feed M1/M5 vivo é a autoridade para gerar sinais REGULAR quando o
+    // catálogo não publica os pares FX. Payout ausente não bloqueia o sinal;
+    // o valor segue null até a IQ fornecer o dado real. Agenda fechada e
+    // suspensão/desativação explícitas continuam bloqueando.
+    if(!allExplicitlyBlocked && scheduleNow!==false && recoverySchedule!==false){
       m.availableInstrumentTypes=["regular-live-feed"];
       m.preferredInstrumentType="regular-live-feed";
       return true;
@@ -4200,7 +4205,7 @@ function assetTradeabilityDiagnostic(asset, timeframe = "M1", { coverRecovery = 
 
   if(!result.isOtc){
     const hasCatalogueEvidence=products.some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
-    if(!hasCatalogueEvidence && regularFeedPayoutOk(m)){
+    if(!hasCatalogueEvidence){
       result.usable=true;
       result.reason="regular_live_feed_fallback";
       result.availableInstrumentTypes=["regular-live-feed"];
@@ -4970,7 +4975,10 @@ function m5FreshCandidate(asset, boundary, options = {}) {
   if (!isOtc && !regularModeEnabled()) return null;
 
   const payout = knownPayout(meta);
-  if (payout === null || payout < MIN_PAYOUT) return null;
+  // OTC mantém o bloqueio por payout real. No REGULAR, a IQ pode entregar
+  // candles nativos sem atualizar payout no catálogo; isso não deve bloquear
+  // a geração do sinal (o payout permanece null e nunca é inventado).
+  if (isOtc && (payout === null || payout < MIN_PAYOUT)) return null;
 
   const confirmOk = direction === 'CALL' ? confirmUp : confirmDown;
   const volatilityOk = atr > 0 && (atrAvg <= 0 || atr >= atrAvg * 0.65);
