@@ -6574,6 +6574,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     ok:true,
     nexus:"online",
     version:"3.27.8",
+    uptime:Math.floor(process.uptime()),
     marketMetadataRevision:"20261019-null-enabled-diagnostics",
     m1DirectionPolicy:"TREND_FOLLOWING_20261020",
     m5DirectionPolicy:"TREND_FOLLOWING_20261020",
@@ -7321,9 +7322,14 @@ app.get("/web-api/admin/dashboard",async(req,res)=>{
     const [users,subs]=await Promise.all([firebaseAdminListUsers(),firestoreListAdminCollection("subscriptions")]);
     const subMap=new Map(subs.map(x=>[x.id,x]));
     const rows=users.map(u=>{
-      const sub=subMap.get(u.uid)||{},endsAt=subscriptionEndAt(sub);
-      const status=u.disabled?"BLOCKED":(sub.active===true||["active","trialing"].includes(String(sub.status||"").toLowerCase()))?(endsAt&&endsAt<Date.now()?"EXPIRED":"ACTIVE"):"NONE";
-      return {...u,plan:String(sub.plan||sub.product||""),endsAt,status,subscriptionActive:sub.active===true||["active","trialing"].includes(String(sub.status||"").toLowerCase())};
+      const sub=subMap.get(u.uid)||{},subEndsAt=subscriptionEndAt(sub);
+      const linkedFingerprint=Object.keys(accountBindings||{}).find(fp=>String(accountBindings[fp]?.uid||"")===u.uid)||"";
+      const trial=deviceTrials["uid:"+u.uid]||deviceTrials[linkedFingerprint]||{};
+      const trialEndsAt=Number(trial.endsAt||0);
+      const hasSubscription=sub.active===true||["active","trialing"].includes(String(sub.status||"").toLowerCase());
+      const endsAt=hasSubscription?subEndsAt:trialEndsAt;
+      const status=u.disabled?"BLOCKED":hasSubscription?(endsAt&&endsAt<Date.now()?"EXPIRED":"ACTIVE"):trialEndsAt>Date.now()?"TRIAL":(trial.trialConsumedAt||trial.startedAt)?"EXPIRED":"NONE";
+      return {...u,plan:String(sub.plan||sub.product||(status==="TRIAL"?"TESTE":"")),endsAt,status,subscriptionActive:hasSubscription};
     });
     const devices=Object.values(accountBindings||{}).map(x=>({uid:String(x.uid||""),fingerprint:String(x.deviceFingerprint||""),firstBoundAt:Number(x.firstBoundAt||0),lastSeenAt:Number(x.lastSeenAt||0)})).filter(x=>x.uid);
     const counts={total:rows.length,active:rows.filter(x=>x.status==="ACTIVE").length,expired:rows.filter(x=>x.status==="EXPIRED").length,blocked:rows.filter(x=>x.status==="BLOCKED").length,trial:rows.filter(x=>x.status==="NONE").length};
