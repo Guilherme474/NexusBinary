@@ -113,7 +113,7 @@ for(const mode of ['REGULAR','OTC']){
   emaLast=(closes,period)=>period===9?101:period===21?100:99;
   rows.at(-1).open=102; // Removes 8 candle points, leaving 78.
   assert.equal(realM5Candidate(asset,boundary),null,'78-point setup is rejected in strict mode');
-  assert.equal(realM5Candidate(asset,boundary,{relaxed:true})?.confidence,78,'bounded fallback still needs a real scored setup');
+  assert.equal(realM5Candidate(asset,boundary,{relaxed:true}),null,'M5 fallback never publishes below the 85-point floor');
   assert.equal(realM5Candidate(asset,boundary+2*M5,{relaxed:true}),null,'stale M5 feed cannot use fallback');
 }
 `,context);
