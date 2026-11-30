@@ -310,6 +310,8 @@ run(`{
   Object.assign(otc,{metaUpdatedAt:testTime,payout:90});refreshMarketAggregate('TEST-OTC');
 
   enterEngine('M1:REGULAR');
+  // Isolate this assertion from alternative products left by earlier fixture cases.
+  market.TEST.products={};
   const binary=ensureProductState('TEST','binary-option');
   Object.assign(binary,{listedNow:true,open:true,payout:90,metaUpdatedAt:testTime,payoutUpdatedAt:testTime,schedule:[]});
   refreshMarketAggregate('TEST');
