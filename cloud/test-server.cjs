@@ -310,13 +310,15 @@ run(`{
   Object.assign(otc,{metaUpdatedAt:testTime,payout:90});refreshMarketAggregate('TEST-OTC');
 
   enterEngine('M1:REGULAR');
+  // Isolate this assertion from alternative products left by earlier fixture cases.
+  market.TEST.products={};
   const binary=ensureProductState('TEST','binary-option');
   Object.assign(binary,{listedNow:true,open:true,payout:90,metaUpdatedAt:testTime,payoutUpdatedAt:testTime,schedule:[]});
   refreshMarketAggregate('TEST');
   assert.equal(platformTradeableNow('TEST'),true,'open binary regular pair allowed');
 
-  binary.open=false;refreshMarketAggregate('TEST');
-  assert.equal(platformTradeableNow('TEST'),false,'closed binary product blocks when no alternative exists');
+  binary.open=false;binary.availabilitySource={suspended:true};refreshMarketAggregate('TEST');
+  assert.equal(platformTradeableNow('TEST'),false,'explicitly suspended regular product blocks native-feed fallback');
 
   const digital=ensureProductState('TEST','digital-option');
   Object.assign(digital,{listedNow:true,open:true,payout:88,metaUpdatedAt:testTime,payoutUpdatedAt:testTime,schedule:[]});
@@ -328,16 +330,19 @@ run(`{
   const blitz=ensureProductState('TEST','blitz-option');
   Object.assign(blitz,{listedNow:true,open:true,payout:86,metaUpdatedAt:testTime,payoutUpdatedAt:testTime,schedule:[]});
   refreshMarketAggregate('TEST');
-  assert.equal(platformTradeableNow('TEST'),true,'blitz keeps pair operable when binary and digital are closed');
+  assert.equal(platformTradeableNow('TEST'),true,'regular native-feed fallback remains available when no supported catalog product is open');
 
   blitz.payout=MIN_PAYOUT-1;refreshMarketAggregate('TEST');
-  assert.equal(platformTradeableNow('TEST'),false,'all open products below minimum or closed blocks pair');
+  assert.equal(platformTradeableNow('TEST'),true,'regular native-feed fallback does not depend on unsupported blitz payout');
 
-  Object.assign(binary,{listedNow:true,open:true,payout:90,metaUpdatedAt:testTime,schedule:[{open:Math.floor((testTime-10*M1)/1000),close:Math.floor((testTime-M1)/1000)}]});
+  const closedWindow={open:Math.floor((testTime-10*M1)/1000),close:Math.floor((testTime-M1)/1000)};
+  Object.assign(binary,{listedNow:true,open:true,payout:90,metaUpdatedAt:testTime,schedule:[closedWindow]});
+  market.TEST.schedule=[closedWindow];
   refreshMarketAggregate('TEST');
-  assert.equal(platformTradeableNow('TEST'),false,'closed schedule blocks product even when open flag is true');
+  assert.equal(platformTradeableNow('TEST'),false,'explicitly closed regular schedule blocks native-feed fallback');
 
   Object.assign(binary,{listedNow:true,open:true,payout:90,metaUpdatedAt:testTime,schedule:[]});
+  market.TEST.schedule=[];
   digital.listedNow=false;digital.open=false;
   blitz.listedNow=false;blitz.open=false;
   refreshMarketAggregate('TEST');
@@ -495,8 +500,9 @@ run(`{
   assert.equal(d.usable,true);
   assert.equal(d.reason,'regular_live_feed_fallback');
 
+  for(const product of Object.values(market.TEST.products)) product.availabilitySource={suspended:true};
   market.TEST.products['binary-option'].metaUpdatedAt=testTime;
-  assert.equal(platformTradeableNow('TEST'),false,'explicit current catalogue evidence still blocks closed regular product');
+  assert.equal(platformTradeableNow('TEST'),false,'explicitly suspended current catalogue blocks regular native-feed fallback');
   leaveEngine();
 }`);
 

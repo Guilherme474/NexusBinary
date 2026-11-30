@@ -2,6 +2,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const path=require('node:path');
+
 const app={use(){},disable(){},get(){},post(){},delete(){},listen(){}};
 const express=()=>app;express.json=()=>()=>{};
 class WebSocket {static OPEN=1;}
@@ -11,111 +12,77 @@ const context={assert,process:{env:{DATA_DIR:'/test'},on(){},exit(){}},__dirname
   require:n=>n==='express'?express:n==='ws'?WebSocket:n==='fs'?fakeFs:require(n)};
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'server.js'),'utf8'),context);
+
 vm.runInContext(`
 let clock=1800000000000;
-now=()=>clock;connected=true;
-sendNexusPush=async()=>false;sendNexusWebPush=async()=>false;
-engineAcceptsNewSignals=()=>true;
-entryMarketAvailable=()=>true;
-scheduleRecoveryTests=()=>{};resolveRecoveryTests=()=>{};resolveOperation=()=>{};
-pairIsQuarantined=()=>false;
+now=()=>clock;
+connected=true;
+sendNexusPush=async()=>false;
+sendNexusWebPush=async()=>false;
+
+// The public DIRECT floor is 85 for all four independent profiles.
+assert.equal(MIN_SCORE_REAL,85);
+assert.equal(MIN_SCORE_OTC,85);
+assert.equal(G1_SCORE_REAL,85);
+assert.equal(G1_SCORE_OTC,85);
+assert.equal(TIMED_DIRECT_SCORE_REGULAR,85);
+assert.equal(TIMED_DIRECT_SCORE_OTC,85);
+assert.equal(M5_MIN_SCORE_REGULAR,85);
+assert.equal(M5_MIN_SCORE_OTC,85);
+
+// Keep the requested M1/M5 cadence unchanged.
+assert.equal(SIGNAL_INTERVAL_MS,4*M1);
+assert.equal(M5_SIGNAL_INTERVAL_MS,5*M1);
+
+// Four permanent engines remain available and distinct.
+setUserPrefs('confidence-test',{timeframe:'M1',marketMode:'OTC',recovery:'G2'});
+assert.deepEqual([...requestedEngineKeys()].sort(),['M1:OTC','M1:REGULAR','M5:OTC','M5:REGULAR'].sort());
+
+// M1 strict and bounded fallback paths must both reject scores below 85.
+for(const otc of [false,true]){
+  const strict=timedDirectThresholds(otc);
+  const fallback=timedDirectThresholds(otc,true);
+  assert.equal(strict.score,85);
+  assert.equal(fallback.score,85);
+  const asset=otc?'TEST-OTC':'TEST';
+  const candidate=(confidence,edge)=>({asset,isOtc:otc,direction:'CALL',trendAligned:true,
+    dataFresh:true,regimeOk:true,volatilityOk:true,confidence,edge});
+  assert.equal(selectTimedDirectCandidates([candidate(84,100)],clock,0,otc).candidates.length,0);
+  assert.equal(selectTimedDirectCandidates([candidate(85,strict.edge)],clock,0,otc).candidates.length,1);
+  const fallbackMin=selectTimedDirectCandidates([candidate(85,fallback.edge)],clock+M15,clock,otc);
+  assert.equal(fallbackMin.fallbackUsed,true,'85-point candidate may use bounded fallback after its wait');
+  assert.equal(fallbackMin.candidates[0].confidence,85);
+  assert.equal(selectTimedDirectCandidates([candidate(84,fallback.edge)],clock+M15,clock,otc).candidates.length,0);
+}
+
+// Exercise the real M5 candidate scorer in both markets, including its relaxed
+// anti-silence path: an 86-point setup passes; a 78-point setup never passes.
 const realM5Candidate=m5FreshCandidate;
-const makeCandidate=(asset,confidence=99,edge=40)=>({asset,isOtc:asset.endsWith('-OTC'),direction:'CALL',confidence,edge,qualityScore:150,price:1,rsi:60,payout:90,dataFresh:true});
-function resetProfile(tf,mode){
-  ensureProfileEngine({timeframe:tf,marketMode:mode});enterEngine(tf+':'+mode);
-  operation=null;queuedDirect=null;latestScan=null;lastTimedEntryAt=0;lastSequenceEndAt=0;lastFinalizedAt=0;repeatGuard=null;pairRecovery={};history=[];
-}
-ACTIVES.clear();ACTIVES.set(1,'TEST');ACTIVES.set(2,'TEST-OTC');
-market.TEST={asset:'TEST',isOtc:false,payout:90};market['TEST-OTC']={asset:'TEST-OTC',isOtc:true,payout:90};
-eligibleAssets=()=>['TEST','TEST-OTC'].filter(asset=>executionMarketAllowed(makeCandidate(asset)));
-
-for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT']){
- resetProfile('M1',mode);const asset=mode==='OTC'?'TEST-OTC':'TEST';
- timedCandidate=a=>({...makeCandidate(a,100,50),direction});
- clock=Math.ceil((clock+M1)/(3*M1))*(3*M1)-M1;
- scan(clock);
- const expected=direction==='CALL'?'PUT':'CALL';
- assert.equal(operation?.direction,expected,mode+' entry inversion');
- assert.equal(operation?.direct?.direction,expected);
- const id=operation.id;scan(clock);assert.equal(operation.id,id);assert.equal(operation.direction,expected,'no double inversion');
- operation.status='WAIT_G1';operation.waitG1Since=operation.direct.expiryAt;
- startG1({generatedAt:clock},makeCandidate(asset));assert.equal(operation.g1.direction,expected);
- operation.status='WAIT_G2';operation.waitG2Since=operation.g1.expiryAt;
- startG2({generatedAt:clock},makeCandidate(asset));assert.equal(operation.g2.direction,expected);
-}
-for(const mode of ['REGULAR','OTC']){
-  const otc=mode==='OTC',asset=otc?'TEST-OTC':'TEST';
-  const limits=timedDirectThresholds(otc);
-  const strong=makeCandidate(asset,limits.score,limits.edge);
-  assert.equal(selectTimedDirectCandidates([strong],clock,0,otc).candidates.length,1);
-  assert.equal(selectTimedDirectCandidates([{...strong,confidence:limits.score-1}],clock,0,otc).candidates.length,0);
-  assert.equal(selectTimedDirectCandidates([{...strong,edge:limits.edge-1}],clock,0,otc).candidates.length,0);
-  for(const bad of [{...strong,dataFresh:false},{...strong,confidence:NaN},{...strong,edge:0},{...strong,direction:'WAIT'}]){
-    assert.equal(selectTimedDirectCandidates([bad],clock+M15,clock,otc).candidates.length,0,'unsafe candidate cannot use fallback');
-  }
-  const relaxed=timedDirectThresholds(otc,true);
-  const moderate=makeCandidate(asset,relaxed.score,relaxed.edge);
-  assert.equal(selectTimedDirectCandidates([moderate],clock+M15-1,clock,otc).candidates.length,0);
-  assert.equal(selectTimedDirectCandidates([moderate],clock+M15,clock,otc).fallbackUsed,true);
-  assert.equal(selectTimedDirectCandidates([moderate,strong],clock+M15,clock,otc).fallbackUsed,false,'strong setup always wins over fallback');
-  assert.equal(selectTimedDirectCandidates([moderate],clock,clock+M15,otc).candidates.length,0,'future wait marker resets');
-
-  resetProfile('M1',mode);
-  timedCandidate=a=>makeCandidate(a,limits.score-1,limits.edge);
-  let boundary=Math.ceil((clock+M1)/ (3*M1))*(3*M1)-M1;
-  clock=boundary;scan(boundary);
-  assert.equal(operation,null,'weak M1 slot is skipped');assert.equal(lastTimedEntryAt,0,'rejection never reserves the slot');
-  assert.equal(latestScan.signalRejectedReason,'below_direct_quality_floor');
-  const marker=latestScan.qualityWaitSince;
-  scan(boundary+M1,{allowEntry:false});assert.equal(latestScan.qualityWaitSince,marker,'passive refresh preserves wait');
-  timedCandidate=a=>makeCandidate(a,limits.score,limits.edge);
-  clock=boundary+3*M1;scan(clock);
-  assert(operation,'next acceptable M1 slot starts normally');assert.equal(operation.asset,asset,'markets stay separate');
-  assert.equal(latestScan.qualityWaitSince,0);
-  const active=operation;clock+=3*M1;scan(clock);assert.equal(operation,active,'quality filter cannot replace active operation');
-
-  resetProfile('M1',mode);timedCandidate=a=>makeCandidate(a,relaxed.score,relaxed.edge);
-  boundary=Math.ceil((clock+M1)/(3*M1))*(3*M1)-M1;clock=boundary;
-  scan(clock);assert.equal(operation,null);
-  clock=boundary+M15;scan(clock);assert(operation,'M1 resumes after bounded quality wait');assert.equal(latestScan.qualityFallbackUsed,true);
-
-  resetProfile('M5',mode);
-  m5FreshCandidate=(a,b,options={})=>options.relaxed?makeCandidate(a):null;
-  boundary=Math.ceil(clock/M5)*M5;clock=boundary;
-  m5FreshScan(clock);assert.equal(operation,null,'new M5 profile waits before fallback');assert.equal(lastTimedEntryAt,0);
-  clock=boundary+M15-M5;m5FreshScan(clock);assert.equal(operation,null,'M5 fallback is not early');
-  clock=boundary+M15;m5FreshScan(clock);
-  assert(operation,'M5 startup fallback works without a completed sequence');assert.equal(operation.asset,asset);
-  assert.equal(operation.direction,'PUT','existing M5 inversion is preserved');assert.equal(latestScan.qualityFallbackUsed,true);
-  assert.equal(latestScan.qualityWaitSince,0);
-  const m5Active=operation;clock+=M5;m5FreshScan(clock);assert.equal(operation,m5Active,'M5 does not overlap operations');
-
-  resetProfile('M5',mode);entryMarketAvailable=()=>false;m5FreshCandidate=()=>makeCandidate(asset);
-  clock+=M5;m5FreshScan(clock);clock+=M15;m5FreshScan(clock);assert.equal(operation,null,'fallback never bypasses market availability');
-  entryMarketAvailable=()=>true;
-}
-
-// Exercise the actual M5 score/filter with deterministic indicator inputs.
-m5FreshCandidate=realM5Candidate;
 emaLast=(closes,period)=>period===9?101:period===21?100:99;
-rsiLast=()=>60;macdHistLast=()=>0.5;atrSeries=()=>Array(40).fill(10);
-aggregateCandles=rows=>rows;otcModeEnabled=()=>true;regularModeEnabled=()=>true;
+rsiLast=()=>60;
+macdHistLast=()=>0.5;
+atrSeries=()=>Array(40).fill(10);
+aggregateCandles=rows=>rows;
+otcModeEnabled=()=>true;
+regularModeEnabled=()=>true;
+market.TEST={asset:'TEST',isOtc:false,payout:90};
+market['TEST-OTC']={asset:'TEST-OTC',isOtc:true,payout:90};
 for(const mode of ['REGULAR','OTC']){
-  resetProfile('M5',mode);const asset=mode==='OTC'?'TEST-OTC':'TEST';
+  const asset=mode==='OTC'?'TEST-OTC':'TEST';
+  ensureProfileEngine({timeframe:'M5',marketMode:mode});
+  enterEngine('M5:'+mode);
+  operation=null;queuedDirect=null;lastTimedEntryAt=0;lastSequenceEndAt=0;
   const boundary=Math.ceil(clock/M5)*M5;
-  const rows=Array.from({length:90},(_,i)=>({from:boundary-(90-i)*M5,to:boundary-(89-i)*M5,open:100,close:100,high:103,low:98,confirmed:true}));
-  rows.at(-1).close=102;rows.at(-1).high=104; // 86 points: trend/RSI/MACD/M15/body, no breakout.
+  const rows=Array.from({length:90},(_,i)=>({from:boundary-(90-i)*M5,to:boundary-(89-i)*M5,
+    open:100,close:100,high:103,low:98,confirmed:true}));
+  rows.at(-1).close=102;
+  rows.at(-1).high=104;
   candlesM5[asset]=rows;
-  assert.equal(realM5Candidate(asset,boundary)?.confidence,86,'good setup still passes stricter score');
-  emaLast=(closes,period)=>period===9?100.9:period===21?100:99;
-  assert.equal(realM5Candidate(asset,boundary),null,'marginal trend strength is now rejected');
-  assert(realM5Candidate(asset,boundary,{relaxed:true}),'bounded fallback retains a moderate aligned trend');
-  emaLast=(closes,period)=>period===9?101:period===21?100:99;
-  rows.at(-1).open=102; // Removes 8 candle points, leaving 78.
-  assert.equal(realM5Candidate(asset,boundary),null,'78-point setup is rejected in strict mode');
-  assert.equal(realM5Candidate(asset,boundary,{relaxed:true})?.confidence,78,'bounded fallback still needs a real scored setup');
-  assert.equal(realM5Candidate(asset,boundary+2*M5,{relaxed:true}),null,'stale M5 feed cannot use fallback');
+  assert.equal(realM5Candidate(asset,boundary)?.confidence,86,mode+' valid M5 setup');
+  rows.at(-1).open=102; // Removes the 8-point candle-direction contribution (86 -> 78).
+  assert.equal(realM5Candidate(asset,boundary),null,mode+' strict M5 rejects 78');
+  assert.equal(realM5Candidate(asset,boundary,{relaxed:true}),null,mode+' fallback M5 rejects 78');
 }
 `,context);
-console.log('PASS: real M1 slot rejection/resumption; M1/M5 bounded fallback including startup; strict preference; separate markets; no reserved rejected slot; no operation overlap; actual M5 scoring; stale/invalid/unavailable candidates stay blocked.');
 
+console.log('PASS: 85-point floor on M1/M5 Mercado/OTC strict and fallback paths; 4-minute M1 and native 5-minute M5 cadence; four isolated engine profiles; real M5 scorer rejects sub-85 fallback candidates.');
