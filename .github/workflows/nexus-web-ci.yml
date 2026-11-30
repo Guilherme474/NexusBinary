@@ -2,7 +2,7 @@ name: NEXUS Web CI
 
 on:
   push:
-    branches: [nexus-web]
+    branches: [main, nexus-web]
     paths:
       - 'web/**'
       - '.github/workflows/nexus-web-ci.yml'
@@ -26,11 +26,22 @@ jobs:
           node --check web/web-shim.js
           node --check web/sw.js
           node --check web/history-backfill.js
+          node --check web/trading-manager.js
+          node --check web/admin-accounts.js
+          node --check web/admin-dashboard.js
+          node --check web/notice-center.js
+          node --check web/server.cjs
       - name: Required Web files
         run: |
           test -s web/index.html
           test -s web/styles.css
           test -s web/manifest.webmanifest
+          test -s web/admin-dashboard.js
+          test -s web/notice-center.js
+          grep -q "admin-dashboard.js" web/index.html
+          grep -q "notice-center.js" web/index.html
+          grep -q "admin-dashboard.js" web/server.cjs
+          grep -q "notice-center.js" web/server.cjs
           grep -q "NEXUS_WEB_VERSION" web/web-shim.js
           grep -q "engineStatusM1" web/index.html
           grep -q "engineStatusM5" web/index.html
