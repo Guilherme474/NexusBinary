@@ -3,7 +3,7 @@
 const API='/web-api/notifications';
 let overlay=null,items=[],readIds=new Set(),busy=false,pollTimer=null;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const date=v=>{const n=Number(v||0);return n?new Date(n).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Agora'};
+const date=v=>{const n=typeof v==='number'?v:(/^\\d+$/.test(String(v||''))?Number(v):Date.parse(String(v||'')));return Number.isFinite(n)&&n>0?new Date(n).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Agora'};
 function user(){try{return window.firebase?.auth?.()?.currentUser||null}catch(_){return null}}
 async function request(path,method='GET'){
  const u=user();if(!u)throw Error('Faça login no Nexus para consultar os avisos.');
