@@ -50,7 +50,7 @@ function ensure(){
 function badge(count){
  const el=document.querySelector('#bellBtn .nexus-notice-count');if(!el)return;
  const n=Math.max(0,Number(count)||0);el.textContent=n>99?'99+':String(n);el.classList.toggle('show',n>0);
- const dot=document.querySelector('#bellBtn .dot');if(dot)dot.style.display=n>0?'none':'';
+ const dot=document.querySelector('#bellBtn .dot');if(dot)dot.style.display='none';
 }
 function render(error){
  const list=overlay?.querySelector('#nexusNoticeList');if(!list)return;
@@ -60,9 +60,10 @@ function render(error){
   const unread=!readIds.has(String(item.id));
   return '<article class="nexus-notice-item '+(unread?'unread':'')+'" data-notice="'+esc(item.id)+'"><h3>'+esc(item.title||'Aviso NEXUS')+'</h3><p>'+esc(item.message||'')+'</p><time>'+esc(date(item.createdAt))+(unread?' • NÃO LIDO':' • LIDO')+'</time>'+(unread?'<button type="button" class="nexus-notice-mark-read" data-mark-read="'+esc(item.id)+'">MARCAR COMO LIDO</button>':'')+'</article>';
  }).join('');
- list.querySelectorAll('[data-notice]').forEach(el=>el.addEventListener('click',async()=>{
-  const id=el.getAttribute('data-notice');if(readIds.has(id))return;
-  try{await request(API+'/'+encodeURIComponent(id)+'/read','POST');readIds.add(id);render();badge(items.filter(x=>!readIds.has(String(x.id))).length)}catch(e){render(e.message)}
+ list.querySelectorAll('[data-mark-read]').forEach(btn=>btn.addEventListener('click',async e=>{
+  e.preventDefault();e.stopPropagation();const id=btn.getAttribute('data-mark-read');if(readIds.has(id))return;btn.disabled=true;
+  try{const result=await request(API+'/'+encodeURIComponent(id)+'/read','POST');readIds.add(id);badge(result.unreadCount??items.filter(x=>!readIds.has(String(x.id))).length);render()}
+  catch(e){btn.disabled=false;render(e.message)}
  }));
 }
 async function refresh(){
