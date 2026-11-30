@@ -500,6 +500,55 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </div>
 </details>
 <div hidden="" id="relayStatus"></div><input hidden="" id="relayEndpoint"/><input hidden="" id="relayClientKey"/><button hidden="" id="connectRelayBtn"></button><button hidden="" id="demoBtn"></button>
+<div class="glass settings-card management-launch-card"><div><span class="kicker">CONTROLE DE PERFORMANCE</span><h3>Gerenciamento de Trading</h3><p>Controle banca, risco, operações, metas e resultados em uma planilha completa.</p></div><button class="primary-btn" id="openTradingManager" type="button">ABRIR GERENCIAMENTO →</button></div>
+<div class="trading-manager-overlay" id="tradingManagerOverlay" aria-hidden="true">
+ <div class="trading-manager-shell">
+  <div class="tm-head">
+   <div><span class="kicker">NEXUS • PERFORMANCE</span><h2>Gerenciamento de Trading</h2><small>Planejamento e progressão de banca</small></div>
+   <button type="button" class="tm-close" id="closeTradingManager" aria-label="Fechar">✕</button>
+  </div>
+  <section class="tm-pane active" id="tmProjectionPane">
+   <div class="tm-config glass">
+    <div class="tm-config-title"><b>Parâmetros da progressão</b><span>Projeção matemática com juros compostos</span></div>
+    <div class="tm-mode-switch" role="group" aria-label="Tipo de gerenciamento">
+     <button type="button" class="selected" data-tm-mode="conservative" aria-pressed="true"><b>Conservador</b><small>4 etapas • 24 entradas</small></button>
+     <button type="button" data-tm-mode="aggressive" aria-pressed="false"><b>Agressivo</b><small>2 períodos • 4 entradas</small></button>
+    </div>
+    <div class="tm-config-grid">
+     <label>Banca inicial<input id="tmInitial" type="number" min="0.01" step="0.01" value="1000"></label>
+     <label>Moeda<select id="tmCurrency"><option value="BRL">BRL • R$</option><option value="USD">USD • $</option><option value="EUR">EUR • €</option></select></label>
+     <label>Meta de crescimento diário (%)<input id="tmGoal" type="number" min="0" max="100" step="0.1" value="3"></label>
+     <label>Quantidade de dias<input id="tmDays" type="number" min="1" max="1000" step="1" value="30"></label>
+    </div>
+    <div class="tm-projection-result" id="tmProjectionResult"></div>
+    <div class="tm-table-wrap">
+     <table class="tm-table"><thead><tr><th>Dia</th><th>Banca no início</th><th id="tmStageHeading">Meta por etapa</th><th id="tmEntryHeading">Lucro por entrada</th><th>Banca ao final</th><th>Lucro acumulado</th></tr></thead><tbody id="tmProjectionRows"></tbody></table>
+    </div>
+    <p class="tm-form-hint">Payout estimado de 85%. Se o mínimo da sua corretora for maior que a entrada calculada, este gerenciamento não se encaixa; adapte o valor das entradas.</p>
+   </div>
+  </section>
+  <section class="tm-journal glass" aria-labelledby="tmJournalTitle">
+   <div class="tm-journal-head"><div><span class="kicker">RESULTADOS REAIS</span><h3 id="tmJournalTitle">Diário de operações</h3><p>Registre o que aconteceu em cada dia. Os modelos Conservador e Agressivo são apenas referências.</p></div></div>
+   <div class="tm-journal-stats" id="tmJournalStats"></div>
+   <div class="tm-journal-form">
+    <div class="tm-journal-form-title"><b>Registrar resultado do dia</b><span>Um registro por data; você pode editar depois.</span></div>
+    <div class="tm-journal-grid">
+     <label>Data<input id="tmJournalDate" type="date"></label>
+     <label>Status do dia<select id="tmJournalStatus"><option value="operated">Operou normalmente</option><option value="stop-win">STOP WIN</option><option value="stop-loss">STOP LOSS</option><option value="no-trade">Não operou</option></select></label>
+     <label>Lucro do dia<input id="tmJournalProfit" type="number" min="0" step="0.01" placeholder="0,00"></label>
+     <label>Prejuízo do dia<input id="tmJournalLoss" type="number" min="0" step="0.01" placeholder="0,00"></label>
+     <label>Quantidade de operações<input id="tmJournalOperations" type="number" min="0" step="1" value="0"></label>
+     <label>Observações<input id="tmJournalNote" type="text" maxlength="180" placeholder="Ex.: respeitei meu limite"></label>
+    </div>
+    <div class="tm-journal-actions"><button type="button" class="primary-btn" id="tmJournalSave">SALVAR DIA</button><button type="button" class="ghost-btn" id="tmJournalClear">LIMPAR CAMPOS</button></div>
+    <p class="tm-form-hint">Informe lucro e prejuízo separadamente. O resultado líquido é calculado automaticamente: lucro menos prejuízo.</p>
+   </div>
+   <div class="tm-journal-history-head"><b>Histórico diário</b><label>Filtrar mês<input id="tmJournalMonth" type="month"></label></div>
+   <div class="tm-table-wrap"><table class="tm-table tm-journal-table"><thead><tr><th>Data</th><th>Status</th><th>Lucro</th><th>Prejuízo</th><th>Resultado líquido</th><th>Operações</th><th></th></tr></thead><tbody id="tmJournalRows"></tbody></table></div>
+   <p class="tm-form-hint" id="tmJournalEmpty">Nenhum dia registrado neste mês.</p>
+  </section>
+ </div>
+</div>
 <div class="glass settings-card nexus-account-card">
 <div class="account-card-head"><div><span class="kicker">ACESSO</span><h3>Conta NEXUS</h3></div><span class="account-preview-badge" id="nexusAccountBadge">PROTEGIDO</span></div>
 <div class="account-row"><span>Conta</span><b id="nexusAccountEmail">Conta NEXUS</b></div>
@@ -535,6 +584,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <script src="web-shim.js?v=20261020.price-action"></script>
 <script src="history-backfill.js?v=20260925.refresh"></script>
 <script src="app.js?v=20261123.m5-history-cleanup"></script>
+<script src="trading-manager.js?v=20261130.restore-1"></script>
 <script src="admin-accounts.js?v=6763"></script>
 <script id="nexus-theme-controls">
 (function(){
