@@ -58,7 +58,7 @@ function render(error){
  if(!items.length){list.innerHTML='<div class="nexus-notice-empty">Nenhum aviso publicado no momento.</div>';return}
  list.innerHTML=items.map(item=>{
   const unread=!readIds.has(String(item.id));
-  return '<article class="nexus-notice-item '+(unread?'unread':'')+'" data-notice="'+esc(item.id)+'"><h3>'+esc(item.title||'Aviso NEXUS')+'</h3><p>'+esc(item.message||'')+'</p><time>'+esc(date(item.createdAt))+(unread?' • NÃO LIDO':' • LIDO')+'</time></article>';
+  return '<article class="nexus-notice-item '+(unread?'unread':'')+'" data-notice="'+esc(item.id)+'"><h3>'+esc(item.title||'Aviso NEXUS')+'</h3><p>'+esc(item.message||'')+'</p><time>'+esc(date(item.createdAt))+(unread?' • NÃO LIDO':' • LIDO')+'</time>'+(unread?'<button type="button" class="nexus-notice-mark-read" data-mark-read="'+esc(item.id)+'">MARCAR COMO LIDO</button>':'')+'</article>';
  }).join('');
  list.querySelectorAll('[data-notice]').forEach(el=>el.addEventListener('click',async()=>{
   const id=el.getAttribute('data-notice');if(readIds.has(id))return;
