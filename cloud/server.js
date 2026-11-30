@@ -671,15 +671,25 @@ function iqCodeToAsset(rawName) {
   if (!m) return null;
   if (!CORE_CURRENCIES.has(m[1]) || !CORE_CURRENCIES.has(m[2])) return null;
 
-  return `${m[1]}/${m[2]}${otc ? "-OTC" : ""}`;
+  const asset = `${m[1]}/${m[2]}${otc ? "-OTC" : ""}`;
+  // Remoções explícitas solicitadas: não cadastrar nem voltar a exibir estes OTC
+  // mesmo que a IQ os mantenha no catálogo da sessão.
+  if (otc && REMOVED_OTC_FX.has(asset)) return null;
+  return asset;
 }
 
+const REMOVED_OTC_FX = new Set([
+  "USD/PHP-OTC","USD/BOB-OTC","USD/PKR-OTC","USD/THB-OTC",
+  "USD/COP-OTC","USD/BDT-OTC","USD/DOP-OTC","USD/VND-OTC"
+]);
+
+// Lista curta de OTCs de maior reconhecimento; ativos só entram quando
+// a IQ confirmar listagem e negociação aberta no produto suportado.
 const PREFERRED_OTC_FX = new Set([
-  "EUR/USD-OTC","USD/ZAR-OTC","USD/SGD-OTC","USD/HKD-OTC",
-  "EUR/THB-OTC","USD/THB-OTC","JPY/THB-OTC","USD/ARS-OTC",
-  "USD/DOP-OTC","USD/COP-OTC","USD/MXN-OTC","PEN/USD-OTC",
-  "USD/SAR-OTC","USD/MYR-OTC","USD/VND-OTC","USD/NGN-OTC",
-  "USD/PHP-OTC","USD/BOB-OTC","USD/CLP-OTC","USD/BDT-OTC"
+  "EUR/USD-OTC","GBP/USD-OTC","USD/JPY-OTC","USD/CHF-OTC",
+  "AUD/USD-OTC","USD/CAD-OTC","NZD/USD-OTC","EUR/GBP-OTC",
+  "GBP/JPY-OTC","EUR/JPY-OTC","AUD/JPY-OTC","USD/ZAR-OTC",
+  "USD/SGD-OTC","USD/HKD-OTC"
 ]);
 
 fs.mkdirSync(HISTORY_DIR, { recursive: true });
