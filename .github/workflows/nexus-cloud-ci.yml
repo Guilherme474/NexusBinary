@@ -44,6 +44,7 @@ jobs:
           node cloud/test-price-action.cjs
           node cloud/test-price-action-integration.cjs
           node cloud/test-trend-policy.cjs
+          node cloud/test-direct-quality.cjs
       - name: Cloud integration and security tests
         run: |
           node cloud/test-bot-relay.cjs
