@@ -692,6 +692,7 @@ const PREFERRED_OTC_FX = new Set([
   "USD/SGD-OTC","USD/HKD-OTC",
   // Pares adicionais solicitados; só entram quando a IQ os listar.
   "CHF/JPY-OTC","JPY/THB-OTC","USD/PLN-OTC","EUR/NZD-OTC",
+  "AUD/CAD-OTC","NZD/JPY-OTC",
   "GBP/AUD-OTC","EUR/AUD-OTC","EUR/CAD-OTC","CAD/JPY-OTC",
   "GBP/NZD-OTC","CAD/CHF-OTC","NZD/CAD-OTC","GBP/CHF-OTC",
   "NZD/CHF-OTC"
