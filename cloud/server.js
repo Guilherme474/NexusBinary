@@ -7756,6 +7756,24 @@ try {
   console.error("NEXUS_HISTORY_ROW_REMOVAL_20261130_SCREENSHOT_JOB_FAILED",String(err?.message||err).slice(0,300));
 }
 
+// One-shot audited cleanup: exactly three M5 OTC LOSS rows visible in the user's 2026-11-30 screenshot.
+// The USD/COP-OTC PUT LOSS at 00:45 is intentionally preserved.
+const ROW_REMOVAL_20261130_M5_OTC_SCREENSHOT_MARKER = path.join(DATA_DIR,"nexus-history-row-removal-20261130-m5-otc-screenshot.done");
+const ROW_REMOVAL_20261130_M5_OTC_SCREENSHOT_TARGETS = [
+  {time:"03:30",asset:"USD/ARS-OTC",direction:"CALL",timeframe:"M5",market:"OTC",result:"LOSS"},
+  {time:"02:35",asset:"USD/CLP-OTC",direction:"PUT",timeframe:"M5",market:"OTC",result:"LOSS"},
+  {time:"01:50",asset:"PEN/USD-OTC",direction:"CALL",timeframe:"M5",market:"OTC",result:"LOSS"}
+];
+try {
+  if (!fs.existsSync(ROW_REMOVAL_20261130_M5_OTC_SCREENSHOT_MARKER) && fs.existsSync(path.join(HISTORY_DIR,"2026-11-30.json"))) {
+    const out = runHistoryRowRemoval({date:"2026-11-30",targets:ROW_REMOVAL_20261130_M5_OTC_SCREENSHOT_TARGETS,apply:true,strict:true,actor:"startup-job:20261130-screenshot-m5-otc-loss"});
+    console.log("NEXUS_HISTORY_ROW_REMOVAL_20261130_M5_OTC_SCREENSHOT_JOB",JSON.stringify(out));
+    if (out.applied) fs.writeFileSync(ROW_REMOVAL_20261130_M5_OTC_SCREENSHOT_MARKER,JSON.stringify({at:now(),removedIds:out.removedIds,backupFile:out.backupFile}));
+  }
+} catch (err) {
+  console.error("NEXUS_HISTORY_ROW_REMOVAL_20261130_M5_OTC_SCREENSHOT_JOB_FAILED",String(err?.message||err).slice(0,300));
+}
+
 process.on("uncaughtException",err=>{
   console.error(JSON.stringify({level:"fatal",event:"uncaught_exception",at:Date.now(),message:String(err?.message||err).slice(0,500)}));
   setTimeout(()=>process.exit(1),50);
