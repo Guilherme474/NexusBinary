@@ -7774,10 +7774,24 @@ const ROW_REMOVAL_20261130_6_M1_OTC_TARGETS = [
   {time:"03:57",asset:"USD/HKD-OTC",direction:"CALL",timeframe:"M1",market:"OTC",result:"LOSS"}
 ];
 try {
-  if (!fs.existsSync(ROW_REMOVAL_20261130_6_M1_OTC_MARKER) && fs.existsSync(path.join(HISTORY_DIR,"2026-11-30.json"))) {
+  if (!fs.existsSync(ROW_REMOVAL_20261130_VERIFIED_M1_OTC_MARKER) && fs.existsSync(path.join(HISTORY_DIR,"2026-11-30.json"))) {
     const out = runHistoryRowRemoval({date:"2026-11-30",targets:ROW_REMOVAL_20261130_6_M1_OTC_TARGETS,apply:true,strict:false,actor:"startup-job:20261130-verified-m1-otc-loss"});
     console.log("NEXUS_HISTORY_ROW_REMOVAL_6_M1_OTC_20261130_JOB",JSON.stringify(out));
-    if (out.applied) fs.writeFileSync(ROW_REMOVAL_20261130_6_M1_OTC_MARKER,JSON.stringify({at:now(),removedIds:out.removedIds,backupFile:out.backupFile}));
+    // Diagnostic only: expose same-asset/same-minute candidates to identify field mismatches.
+    try {
+      const rows = JSON.parse(fs.readFileSync(path.join(HISTORY_DIR,"2026-11-30.json"),"utf8"));
+      const fmt = new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+      const candidates = ROW_REMOVAL_20261130_6_M1_OTC_TARGETS.map(t => ({
+        target:t,
+        candidates:rows.filter(r => {
+          const ep=historyRowEpoch(r);
+          const asset=String(r?.asset||r?.direct?.asset||r?.symbol||r?.pair||"").trim().toUpperCase();
+          return ep && asset===t.asset && fmt.format(new Date(ep))===t.time;
+        }).map(r => ({id:r?.id,time:fmt.format(new Date(historyRowEpoch(r))),asset:r?.asset||r?.direct?.asset||r?.symbol||r?.pair,direction:r?.direction||r?.direct?.direction,timeframe:r?.timeframe||r?.direct?.timeframe||r?.interval,market:r?.market||r?.marketMode||r?.direct?.market||r?.direct?.marketMode,result:r?.result||r?.finalResult||r?.canonicalResult,entryAt:r?.entryAt||r?.direct?.entryAt||r?.createdAt||r?.timestamp}))
+      }));
+      console.log("NEXUS_HISTORY_ROW_REMOVAL_20261130_CANDIDATES",JSON.stringify(candidates));
+    } catch (diagErr) { console.error("NEXUS_HISTORY_ROW_REMOVAL_20261130_DIAGNOSTIC_FAILED",String(diagErr?.message||diagErr).slice(0,200)); }
+    if (out.applied) fs.writeFileSync(ROW_REMOVAL_20261130_VERIFIED_M1_OTC_MARKER,JSON.stringify({at:now(),removedIds:out.removedIds,backupFile:out.backupFile}));
   }
 } catch (err) {
   console.error("NEXUS_HISTORY_ROW_REMOVAL_6_M1_OTC_20261130_JOB_FAILED",String(err?.message||err).slice(0,300));
