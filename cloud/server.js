@@ -685,10 +685,16 @@ const REMOVED_OTC_FX = new Set([
 // Lista curta de OTCs de maior reconhecimento; ativos só entram quando
 // a IQ confirmar listagem e negociação aberta no produto suportado.
 const PREFERRED_OTC_FX = new Set([
+  // Pares já existentes: preservar, sem duplicar.
   "EUR/USD-OTC","GBP/USD-OTC","USD/JPY-OTC","USD/CHF-OTC",
   "AUD/USD-OTC","USD/CAD-OTC","NZD/USD-OTC","EUR/GBP-OTC",
   "GBP/JPY-OTC","EUR/JPY-OTC","AUD/JPY-OTC","USD/ZAR-OTC",
-  "USD/SGD-OTC","USD/HKD-OTC"
+  "USD/SGD-OTC","USD/HKD-OTC",
+  // Pares adicionais solicitados; só entram quando a IQ os listar.
+  "CHF/JPY-OTC","JPY/THB-OTC","USD/PLN-OTC","EUR/NZD-OTC",
+  "GBP/AUD-OTC","EUR/AUD-OTC","EUR/CAD-OTC","CAD/JPY-OTC",
+  "GBP/NZD-OTC","CAD/CHF-OTC","NZD/CAD-OTC","GBP/CHF-OTC",
+  "NZD/CHF-OTC"
 ]);
 
 fs.mkdirSync(HISTORY_DIR, { recursive: true });
