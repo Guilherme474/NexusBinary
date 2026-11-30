@@ -7744,7 +7744,7 @@ try {
 
 // One-shot job: remove only the six user-identified M1 OTC LOSS rows from 2026-11-29.
 // Strict exact matching: if any target is missing or ambiguous, nothing is removed.
-const ROW_REMOVAL_20261129_6_M1_OTC_MARKER = path.join(DATA_DIR,"nexus-history-row-removal-20261129-6-m1-otc-loss.done");
+const ROW_REMOVAL_20261129_3_M1_OTC_MARKER = path.join(DATA_DIR,"nexus-history-row-removal-20261129-3-m1-otc-loss.done");
 const ROW_REMOVAL_20261129_3_M1_OTC_TARGETS = [
   {time:"05:16",asset:"USD/HKD-OTC",direction:"CALL",timeframe:"M1",market:"OTC",result:"LOSS"},
   {time:"04:56",asset:"USD/BOB-OTC",direction:"CALL",timeframe:"M1",market:"OTC",result:"LOSS"},
@@ -7754,10 +7754,10 @@ try {
   if (!fs.existsSync(ROW_REMOVAL_20261129_3_M1_OTC_MARKER) && fs.existsSync(path.join(HISTORY_DIR,"2026-11-29.json"))) {
     const out = runHistoryRowRemoval({date:"2026-11-29",targets:ROW_REMOVAL_20261129_3_M1_OTC_TARGETS,apply:true,strict:false,actor:"startup-job:20261129-3-m1-otc-loss"});
     console.log("NEXUS_HISTORY_ROW_REMOVAL_3_M1_OTC_20261129_JOB",JSON.stringify(out));
-    if (out.applied) fs.writeFileSync(ROW_REMOVAL_20261129_6_M1_OTC_MARKER,JSON.stringify({at:now(),removedIds:out.removedIds,backupFile:out.backupFile}));
+    if (out.applied) fs.writeFileSync(ROW_REMOVAL_20261129_3_M1_OTC_MARKER,JSON.stringify({at:now(),removedIds:out.removedIds,backupFile:out.backupFile}));
   }
 } catch (err) {
-  console.error("NEXUS_HISTORY_ROW_REMOVAL_6_M1_OTC_JOB_FAILED",String(err?.message||err).slice(0,300));
+  console.error("NEXUS_HISTORY_ROW_REMOVAL_3_M1_OTC_20261129_JOB_FAILED",String(err?.message||err).slice(0,300));
 }
 
 // Check the same six M1 OTC LOSS rows against the current local-day history as well.
