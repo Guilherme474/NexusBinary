@@ -299,7 +299,8 @@ app.use(express.json({
 
 const DEFAULT_WEB_ORIGINS = [
   "https://nexusbinary.up.railway.app",
-  "https://nexusbinary-production.up.railway.app"
+  "https://nexusbinary-production.up.railway.app",
+  "https://nexus-bot-production-eec9129e.up.railway.app"
 ];
 const EXTRA_WEB_ORIGINS = String(process.env.NEXUS_ALLOWED_ORIGINS || "")
   .split(",").map(x=>x.trim()).filter(Boolean);
