@@ -242,7 +242,12 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
 }
 
 async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1") {
-  if (operation?.internalRecovery === true || queuedDirect?.internalRecovery === true) return false;
+  // Public relay is forbidden for every signal generated during the post-LOSS
+  // recovery window, even if an operation flag was lost during engine switching.
+  if (recoveryPublicationBlocked === true || operation?.internalRecovery === true || queuedDirect?.internalRecovery === true) {
+    console.warn("NEXUS INTERNAL RECOVERY PUBLICATION BLOCKED", JSON.stringify({timeframe,stage,engine:activeEngineKey}));
+    return false;
+  }
   const signalProfileKey = String(activeEngineKey || profileKey({timeframe,marketMode:"REGULAR",recovery:"G2"}));
   const signalMarketMode = String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase();
   try {
