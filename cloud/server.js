@@ -525,29 +525,29 @@ const MIN_PAYOUT = 80;
 
 // v3.20.40 — M5 mais seletivo e quarentena temporal por par após LOSS.
 // A ideia é reduzir entradas fracas sem alterar a cadência dinâmica do M5.
-const M5_MIN_SCORE_REGULAR = 82;
+const M5_MIN_SCORE_REGULAR = 85;
 const M5_MIN_EDGE_REGULAR = 22;
-const M5_MIN_SCORE_OTC = 86;
+const M5_MIN_SCORE_OTC = 85;
 const M5_MIN_EDGE_OTC = 26;
 const M5_MIN_TREND_STRENGTH = 0.10;
 const M5_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
 
 // Piso moderado para o caminho M1 temporizado, que antes aceitava qualquer score.
 // A flexibilização mantém um piso e nunca altera disponibilidade ou recuperação.
-const TIMED_DIRECT_SCORE_REGULAR = 80;
-const TIMED_DIRECT_SCORE_OTC = 84;
+const TIMED_DIRECT_SCORE_REGULAR = 85;
+const TIMED_DIRECT_SCORE_OTC = 85;
 const TIMED_DIRECT_EDGE_REGULAR = 20;
 const TIMED_DIRECT_EDGE_OTC = 24;
 const DIRECT_QUALITY_WAIT_MS = M15;
 
 // M1 é mais ruidoso: filtros um pouco mais rígidos que no antigo M5.
-const MIN_SCORE_REAL = 94;
+const MIN_SCORE_REAL = 85;
 const MIN_EDGE_REAL = 28;
-const MIN_SCORE_OTC = 94;
+const MIN_SCORE_OTC = 85;
 const MIN_EDGE_OTC = 28;
-const G1_SCORE_REAL = 92;
+const G1_SCORE_REAL = 85;
 const G1_EDGE_REAL = 24;
-const G1_SCORE_OTC = 92;
+const G1_SCORE_OTC = 85;
 const G1_EDGE_OTC = 24;
 
 // Precision mode: trend alignment with limited reversal risk.
@@ -3841,7 +3841,7 @@ function directQualityWaitSince(boundary, previous) {
 
 function timedDirectThresholds(isOtc, relaxed = false) {
   return relaxed
-    ? { score: isOtc ? 78 : 74, edge: isOtc ? 20 : 16 }
+    ? { score: 85, edge: isOtc ? 20 : 16 }
     : { score: isOtc ? TIMED_DIRECT_SCORE_OTC : TIMED_DIRECT_SCORE_REGULAR,
         edge: isOtc ? TIMED_DIRECT_EDGE_OTC : TIMED_DIRECT_EDGE_REGULAR };
 }
@@ -5004,7 +5004,7 @@ function m5FreshCandidate(asset, boundary, options = {}) {
     // Fallback anti-silêncio: só entra depois de um ciclo inteiro sem novo DIRECT.
     // Continua exigindo confirmação M15, tendência, MACD, feed/mercado/payout e
     // um mínimo de força; apenas afrouxa a faixa de RSI e os limiares extremos.
-    const fallbackScore = confidence >= (isOtc ? 76 : 74);
+    const fallbackScore = confidence >= 85;
     const fallbackEdge = edge >= 12;
     const fallbackTrend = trendStrength >= 0.04;
     if (!confirmOk || !volatilityOk || !trendAligned || !macdAligned ||
