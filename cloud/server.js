@@ -634,11 +634,8 @@ const ACTIVES = new Map([
   [79, "EUR/JPY-OTC"],
   [80, "NZD/USD-OTC"],
   [81, "GBP/USD-OTC"],
-  [82, "EUR/RUB-OTC"],
-  [83, "USD/RUB-OTC"],
   [84, "GBP/JPY-OTC"],
-  [85, "USD/JPY-OTC"],
-  [86, "AUD/CAD-OTC"]
+  [85, "USD/JPY-OTC"]
 ]);
 
 const ASSET_TO_ID = new Map([...ACTIVES].map(([id, name]) => [name, id]));
