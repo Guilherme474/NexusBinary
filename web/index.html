@@ -145,6 +145,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 .theme-picker button:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 
 </style>
+<style id="nexus-plan-remaining-style">.nexus-plan-remaining{margin:12px 0 16px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}.nexus-plan-remaining-head{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:12px}.nexus-plan-remaining-head span{color:var(--green);font-weight:800}.nexus-plan-track{height:7px;margin-top:10px;background:var(--line);border-radius:20px;overflow:hidden}.nexus-plan-track i{display:block;height:100%;width:0;background:var(--green);border-radius:20px}</style>
 </head>
 <body class="nexus-booting access-locked">
 <div class="ambient ambient-a"></div>
@@ -553,6 +554,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="account-card-head"><div><span class="kicker">ACESSO</span><h3>Conta NEXUS</h3></div><span class="account-preview-badge" id="nexusAccountBadge">PROTEGIDO</span></div>
 <div class="account-row"><span>Conta</span><b id="nexusAccountEmail">Conta NEXUS</b></div>
 <div class="account-row"><span>Status</span><b id="nexusAccountStatus">Verificando acesso</b></div>
+ <div class="nexus-plan-remaining" id="nexusPlanRemaining" hidden><div class="nexus-plan-remaining-head"><b id="nexusPlanRemainingLabel">Plano ativo</b><span id="nexusPlanRemainingDays"></span></div><div class="nexus-plan-track"><i id="nexusPlanRemainingFill"></i></div></div>
 <button class="primary-btn" id="nxAdminLaunch" type="button" hidden style="width:100%;margin:12px 0;text-align:left">PAINEL ADMINISTRATIVO <span style="float:right">ABRIR →</span><small style="display:block;font-weight:400">Usuários, assinaturas, dispositivos e central de avisos</small></button>
 <button class="ghost-btn account-logout" id="nexusLogoutBtn" type="button">Sair da conta</button>
 </div>
