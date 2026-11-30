@@ -553,8 +553,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="account-card-head"><div><span class="kicker">ACESSO</span><h3>Conta NEXUS</h3></div><span class="account-preview-badge" id="nexusAccountBadge">PROTEGIDO</span></div>
 <div class="account-row"><span>Conta</span><b id="nexusAccountEmail">Conta NEXUS</b></div>
 <div class="account-row"><span>Status</span><b id="nexusAccountStatus">Verificando acesso</b></div>
-<div class="account-row" id="nexusAdminAccountsRow" hidden><span>Contas cadastradas</span><b id="nexusAdminAccountsTotal">—</b></div>
-<button class="subscription-manage-btn" id="manageSubscriptionBtn" type="button"><span><b>Gerenciar assinatura</b><small>Ver planos, preços e período de acesso</small></span><strong>→</strong></button>
+<button class="primary-btn" id="nxAdminLaunch" type="button" hidden style="width:100%;margin:12px 0;text-align:left">PAINEL ADMINISTRATIVO <span style="float:right">ABRIR →</span><small style="display:block;font-weight:400">Usuários, assinaturas, dispositivos e central de avisos</small></button>
 <button class="ghost-btn account-logout" id="nexusLogoutBtn" type="button">Sair da conta</button>
 </div>
 <div class="risk-note"><b>Aviso</b><span>Scores e resultados anteriores não garantem resultado futuro.</span></div>
@@ -583,10 +582,11 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <script src="firebase-config.js"></script>
 <script src="web-shim.js?v=20261020.price-action"></script>
 <script src="history-backfill.js?v=20260925.refresh"></script>
-<script src="app.js?v=20261130.metrics-ok"></script>
+<script src="app.js?v=20261130.notice-center-fix"></script>
 <script src="trading-manager.js?v=20261130.restore-1"></script>
-<script src="admin-accounts.js?v=6763"></script>
-<script src="admin-dashboard.js?v=20261130.owner-session-fix"></script>
+
+<script src="admin-dashboard.js?v=20261130.central-notices"></script>
+<script src="notice-center.js?v=20261130.1"></script>
 <script id="nexus-theme-controls">
 (function(){
   var buttons=document.querySelectorAll('[data-nexus-theme]');

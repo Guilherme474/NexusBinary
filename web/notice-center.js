@@ -1,0 +1,83 @@
+(function(){
+'use strict';
+const API='/web-api/notifications';
+let overlay=null,items=[],readIds=new Set(),busy=false,pollTimer=null;
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const date=v=>{const n=typeof v==='number'?v:(/^\\d+$/.test(String(v||''))?Number(v):Date.parse(String(v||'')));return Number.isFinite(n)&&n>0?new Date(n).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Agora'};
+function user(){try{return window.firebase?.auth?.()?.currentUser||null}catch(_){return null}}
+async function request(path,method='GET'){
+ const u=user();if(!u)throw Error('Faça login no Nexus para consultar os avisos.');
+ const token=await u.getIdToken();
+ const r=await fetch(path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Request-Id':(crypto.randomUUID&&crypto.randomUUID())||String(Date.now())},cache:'no-store'});
+ let data={};try{data=await r.json()}catch(_){}
+ if(!r.ok)throw Error(data.error||('Falha ao carregar avisos ('+r.status+')'));
+ return data;
+}
+function style(){
+ if(document.getElementById('nexusNoticeCenterStyle'))return;
+ const s=document.createElement('style');s.id='nexusNoticeCenterStyle';
+ s.textContent=`
+ #nexusNoticeOverlay{position:fixed;inset:0;z-index:99990;display:none;background:rgba(0,0,0,.78);backdrop-filter:blur(9px);padding:calc(16px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));color:var(--text,#fff)}
+ #nexusNoticeOverlay.open{display:flex;align-items:flex-start;justify-content:center}
+ .nexus-notice-panel{width:min(100%,620px);max-height:100%;overflow:auto;background:var(--panel,#050b08);border:1px solid var(--green,#00e676);border-radius:20px;padding:16px;box-shadow:0 20px 70px #0009}
+ .nexus-notice-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+ .nexus-notice-head h2{font-size:18px;margin:0;letter-spacing:.04em}
+ .nexus-notice-head small{display:block;color:var(--muted,#9aa);margin-top:4px}
+ .nexus-notice-close{border:1px solid var(--line,#17452e);background:transparent;color:var(--text,#fff);border-radius:10px;padding:8px 11px;font-weight:800}
+ .nexus-notice-list{display:grid;gap:9px}
+ .nexus-notice-item{border:1px solid var(--line,#17452e);background:var(--panel2,#020705);border-radius:13px;padding:12px}
+ .nexus-notice-item.unread{border-color:var(--green,#00e676);box-shadow:inset 3px 0 0 var(--green,#00e676)}
+ .nexus-notice-item h3{margin:0 0 5px;font-size:14px}
+ .nexus-notice-item p{margin:0;color:var(--text,#fff);opacity:.88;font-size:13px;line-height:1.5;white-space:pre-wrap}
+ .nexus-notice-item time{display:block;margin-top:8px;color:var(--muted,#9aa);font-size:10px}
+ .nexus-notice-empty,.nexus-notice-error{padding:24px 8px;text-align:center;color:var(--muted,#9aa);font-size:13px}
+ #bellBtn{position:relative}
+ #bellBtn .nexus-notice-count{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:#f0445e;color:#fff;border:2px solid var(--bg,#000);font:800 9px/13px system-ui;text-align:center;display:none}
+ #bellBtn .nexus-notice-count.show{display:block}
+ `;
+ document.head.appendChild(s);
+}
+function ensure(){
+ if(overlay)return overlay;
+ style();overlay=document.createElement('div');overlay.id='nexusNoticeOverlay';overlay.innerHTML='<section class="nexus-notice-panel" role="dialog" aria-modal="true" aria-label="Central de avisos"><header class="nexus-notice-head"><div><h2>CENTRAL DE AVISOS</h2><small id="nexusNoticeSub">Comunicados oficiais do NEXUS</small></div><button type="button" class="nexus-notice-close" id="nexusNoticeClose">FECHAR ✕</button></header><div class="nexus-notice-list" id="nexusNoticeList"><div class="nexus-notice-empty">Carregando avisos…</div></div></section>';
+ document.body.appendChild(overlay);
+ overlay.addEventListener('click',e=>{if(e.target===overlay)close()});
+ overlay.querySelector('#nexusNoticeClose').onclick=close;
+ const bell=document.getElementById('bellBtn');
+ if(bell&&!bell.querySelector('.nexus-notice-count')){const b=document.createElement('span');b.className='nexus-notice-count';b.setAttribute('aria-live','polite');bell.appendChild(b)}
+ return overlay;
+}
+function badge(count){
+ const el=document.querySelector('#bellBtn .nexus-notice-count');if(!el)return;
+ const n=Math.max(0,Number(count)||0);el.textContent=n>99?'99+':String(n);el.classList.toggle('show',n>0);
+ const dot=document.querySelector('#bellBtn .dot');if(dot)dot.style.display=n>0?'none':'';
+}
+function render(error){
+ const list=overlay?.querySelector('#nexusNoticeList');if(!list)return;
+ if(error){list.innerHTML='<div class="nexus-notice-error">'+esc(error)+'</div>';return}
+ if(!items.length){list.innerHTML='<div class="nexus-notice-empty">Nenhum aviso publicado no momento.</div>';return}
+ list.innerHTML=items.map(item=>{
+  const unread=!readIds.has(String(item.id));
+  return '<article class="nexus-notice-item '+(unread?'unread':'')+'" data-notice="'+esc(item.id)+'"><h3>'+esc(item.title||'Aviso NEXUS')+'</h3><p>'+esc(item.message||'')+'</p><time>'+esc(date(item.createdAt))+(unread?' • NÃO LIDO':' • LIDO')+'</time></article>';
+ }).join('');
+ list.querySelectorAll('[data-notice]').forEach(el=>el.addEventListener('click',async()=>{
+  const id=el.getAttribute('data-notice');if(readIds.has(id))return;
+  try{await request(API+'/'+encodeURIComponent(id)+'/read','POST');readIds.add(id);render();badge(items.filter(x=>!readIds.has(String(x.id))).length)}catch(e){render(e.message)}
+ }));
+}
+async function refresh(){
+ if(busy)return;busy=true;
+ try{const data=await request(API);items=Array.isArray(data.items)?data.items:[];readIds=new Set(Array.isArray(data.readIds)?data.readIds.map(String):[]);badge(data.unreadCount??items.filter(x=>!readIds.has(String(x.id))).length);render()}
+ catch(e){badge(0);if(overlay?.classList.contains('open'))render(e.message)}
+ finally{busy=false}
+}
+function open(){ensure();overlay.classList.add('open');render();void refresh();if(pollTimer)clearInterval(pollTimer);pollTimer=setInterval(()=>{if(overlay?.classList.contains('open'))void refresh()},30000)}
+function close(){if(overlay)overlay.classList.remove('open');if(pollTimer){clearInterval(pollTimer);pollTimer=null}}
+function init(){
+ ensure();const bell=document.getElementById('bellBtn');if(bell)bell.onclick=e=>{e.preventDefault();open()};
+ const auth=window.firebase?.auth?.();if(auth?.onAuthStateChanged)auth.onAuthStateChanged(u=>{if(u)void refresh();else badge(0)});
+ if(user())void refresh();
+}
+window.NexusNoticeCenter={open,close,refresh};
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
