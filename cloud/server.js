@@ -1119,6 +1119,33 @@ function rowsForDate(dateKey) {
       console.error("NEXUS_HISTORY_TOMBSTONES_20261129_FAILED", err.message);
     }
   }
+  // Durable tombstones for the six M1 OTC LOSS rows removed on 2026-11-30.
+  // rowsForDate merges the daily archive with the legacy in-memory snapshot;
+  // filter both sources so deleted rows cannot reappear in the visual history.
+  if (key === "2026-11-30") {
+    try {
+      const removalMarker = path.join(DATA_DIR, "nexus-history-row-removal-20261130-screenshot-m1-otc.done");
+      if (fs.existsSync(removalMarker)) {
+        const saved = JSON.parse(fs.readFileSync(removalMarker, "utf8"));
+        const deletedIds = new Set((Array.isArray(saved?.removedIds) ? saved.removedIds : []).map(String));
+        let removedFromLegacyState = false;
+        for (const id of deletedIds) map.delete(id);
+        if (deletedIds.size) {
+          const before = history.length;
+          history = history.filter(row => !deletedIds.has(String(row?.id || "")));
+          removedFromLegacyState = history.length !== before;
+        }
+        if (removedFromLegacyState) saveState();
+        if (deletedIds.size) {
+          console.log("NEXUS_HISTORY_TOMBSTONES_20261130_APPLIED", JSON.stringify({
+            date: key, tombstones: deletedIds.size, removedFromLegacyState
+          }));
+        }
+      }
+    } catch (err) {
+      console.error("NEXUS_HISTORY_TOMBSTONES_20261130_FAILED", err.message);
+    }
+  }
   return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
 }
 
