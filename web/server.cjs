@@ -1,7 +1,7 @@
 'use strict';
 const http=require('node:http'),https=require('node:https'),fs=require('node:fs'),path=require('node:path');
-// Keep the existing Cloud and its persistent data; expose it through the official site.
-const upstream=new URL('https://nexusbinary-production.up.railway.app');
+// Keep the persistent Cloud service as the single API authority.
+const upstream=new URL('https://nexus-binary-cloud-production-33faccff.up.railway.app');
 const assets=new Set(['index.html','styles.css','app.js','web-shim.js','history-backfill.js','admin-accounts.js','firebase-config.js','manifest.webmanifest','icon.svg','sw.js']);
 const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
 function handler(req,res){
