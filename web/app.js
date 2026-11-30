@@ -2401,7 +2401,11 @@ function accessPaintAccount(){
     $('nexusAccountBadge').textContent=isAdmin?'ADMIN':premium?'PREMIUM':(t?.startedAt?'TESTE':'CONTA');
     $('nexusAccountBadge').classList.toggle('is-admin',isAdmin);
   }
-  const adminLaunch=$('nxAdminLaunch');if(adminLaunch){adminLaunch.hidden=!isAdmin;adminLaunch.onclick=()=>window.NEXUS_ADMIN_OPEN?.();}
+  const adminLaunch=$('nxAdminLaunch');if(adminLaunch){adminLaunch.hidden=!isAdmin;adminLaunch.onclick=()=>{const open=window.NEXUS_ADMIN_OPEN;if(typeof open==='function')void open();else toast('Painel administrativo ainda está carregando. Atualize a página.');};}
+  const planBox=$('nexusPlanRemaining'),planLabel=$('nexusPlanRemainingLabel'),planDays=$('nexusPlanRemainingDays'),planFill=$('nexusPlanRemainingFill');
+  if(planBox&&planLabel&&planDays&&planFill){const end=Number(t?.endsAt||0),start=Number(t?.startedAt||0),now=Date.now(),total=Math.max(1,end-start),remaining=end?Math.max(0,end-now):0;
+    if(!isAdmin&&end>0){const days=Math.ceil(remaining/86400000),pct=Math.max(0,Math.min(100,remaining/total*100));planBox.hidden=false;planLabel.textContent=premium?'Plano Premium':'Período de teste';planDays.textContent=days===1?'1 dia restante':days+' dias restantes';planFill.style.width=pct.toFixed(1)+'%';planFill.style.background=days<=3?'#f59e0b':'var(--green)';}
+    else if(isAdmin){planBox.hidden=false;planLabel.textContent='Acesso administrativo';planDays.textContent='Permanente';planFill.style.width='100%';}else planBox.hidden=true;}
   const clearBtn=$('clearHistory');if(clearBtn){clearBtn.hidden=!isAdmin;if(!isAdmin)clearBtn.disabled=true;}
   const adminAccountsRow=$('nexusAdminAccountsRow');if(adminAccountsRow)adminAccountsRow.hidden=!isAdmin;
   if(!isAdmin&&$('nexusAdminAccountsTotal'))$('nexusAdminAccountsTotal').textContent='—';
