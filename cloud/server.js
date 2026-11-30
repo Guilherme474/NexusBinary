@@ -7283,11 +7283,19 @@ async function firestorePatchAdminDocument(collection,id,values){
   if(!sa?.project_id||!token)throw new Error("firestore_admin_unavailable");
   const keys=Object.keys(values||{}).filter(k=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k));
   if(!keys.length)throw new Error("no_fields_to_update");
-  const params=keys.map(k=>"updateMask.fieldPaths="+encodeURIComponent(k)).join("&");
-  const url="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(sa.project_id)+"/databases/(default)/documents/"+encodeURIComponent(collection)+"/"+encodeURIComponent(id)+"?"+params;
   const fields=Object.fromEntries(keys.map(k=>[k,firestoreEncodeAdminValue(values[k])]));
   const body=JSON.stringify({fields});
-  return httpsJson(url,{method:"PATCH",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Content-Length":Buffer.byteLength(body)}},body);
+  const base="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(sa.project_id)+"/databases/(default)/documents/";
+  const existing=await firestoreDocument(collection,id);
+  if(!existing){
+    return httpsJson(base+encodeURIComponent(collection)+"?documentId="+encodeURIComponent(id),{
+      method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Content-Length":Buffer.byteLength(body)}
+    },body);
+  }
+  const params=keys.map(k=>"updateMask.fieldPaths="+encodeURIComponent(k)).join("&");
+  return httpsJson(base+encodeURIComponent(collection)+"/"+encodeURIComponent(id)+"?"+params,{
+    method:"PATCH",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Content-Length":Buffer.byteLength(body)}
+  },body);
 }
 let nexusAdminAudit=[];
 const NEXUS_ADMIN_AUDIT_FILE=path.join(DATA_DIR,"nexus-admin-audit.json");
