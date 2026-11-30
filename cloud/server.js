@@ -680,7 +680,7 @@ function iqCodeToAsset(rawName) {
 
 const REMOVED_OTC_FX = new Set([
   "USD/PHP-OTC","USD/BOB-OTC","USD/PKR-OTC","USD/THB-OTC",
-  "USD/COP-OTC","USD/BDT-OTC","USD/DOP-OTC","USD/VND-OTC"
+  "USD/COP-OTC","USD/BDT-OTC","USD/DOP-OTC","USD/VND-OTC","USD/NGN-OTC"
 ]);
 
 // Lista curta de OTCs de maior reconhecimento; ativos só entram quando
