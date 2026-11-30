@@ -13,6 +13,7 @@ let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
 let selectedRecovery=(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
 let points=[];
+let chartCandles=[];
 let demoMode=true;
 let lastServerEventAt=0;
 let serverClockOffset=0;
@@ -264,32 +265,38 @@ function refreshAssetHeader(){
   setTextStable('assetPayout',payout!==null?`${Math.round(payout)}%`:'--%');
 }
 
-function seedChart(){const a=currentAsset();let p=Number(a.price)||1;points=[];for(let i=0;i<44;i++){p+=(Math.random()-.48)*a.vol;points.push(p);}a.price=points.at(-1);refreshAssetHeader();drawChart();updatePriceChange();}
+function seedChart(){points=[];chartCandles=[];rebuildRealChart();}
 function rebuildRealChart(){
   const a=currentAsset();
-  // Em modo IQ Option, o gráfico deve acompanhar o histórico de candles do par atualmente exibido.
-  // Isso evita reaproveitar pontos do par anterior quando um novo sinal muda o ativo do Radar.
   const marketRows=(typeof iqCandles!=='undefined'&&iqCandles[a.name])?iqCandles[a.name]:[];
-  if(typeof iqLive!=='undefined'&&iqLive&&marketRows.length){
-    points=marketRows.map(x=>Number(x.close)).filter(Number.isFinite).slice(-44);
-  }else{
+  chartCandles=(typeof iqLive!=='undefined'&&iqLive)?marketRows.slice(-44):[];
+  points=chartCandles.map(x=>Number(x.close)).filter(Number.isFinite);
+  if(!points.length){
     const h=getRealHistory().filter(x=>x.asset===a.name&&Number.isFinite(Number(x.price))).slice(0,44).reverse();
     points=h.map(x=>Number(x.price));
   }
-  if(!points.length&&Number.isFinite(Number(a.price)))points=[Number(a.price),Number(a.price)];
-  if(points.length===1)points.push(points[0]);
   refreshAssetHeader();drawChart();updatePriceChange();
 }
 function updatePriceChange(){if(points.length<2){$('priceChange').textContent='--';$('priceChange').className='';return;}const first=points[0],last=points.at(-1),change=((last-first)/first)*100;$('priceChange').textContent=`${change>=0?'+':''}${change.toFixed(2)}%`;$('priceChange').className=change>=0?'positive':'negative';}
 function drawChart(){
   const c=$('priceChart'),dpr=Math.min(devicePixelRatio||1,2),rect=c.getBoundingClientRect();if(!rect.width)return;c.width=rect.width*dpr;c.height=140*dpr;
-  const x=c.getContext('2d');x.scale(dpr,dpr);const w=rect.width,h=140;x.clearRect(0,0,w,h);x.strokeStyle='rgba(130,160,210,.08)';x.lineWidth=1;
-  for(let i=1;i<4;i++){x.beginPath();x.moveTo(0,(h/4)*i);x.lineTo(w,(h/4)*i);x.stroke();}if(!points.length)return;
-  const min=Math.min(...points),max=Math.max(...points),span=(max-min)||1;const pts=points.map((p,i)=>({x:(i/(points.length-1))*w,y:h-18-((p-min)/span)*(h-36)}));
-  const grad=x.createLinearGradient(0,0,w,0);grad.addColorStop(0,'#00e5ff');grad.addColorStop(1,'#a864ff');x.strokeStyle=grad;x.lineWidth=2;x.shadowColor='rgba(0,229,255,.35)';x.shadowBlur=10;x.beginPath();pts.forEach((p,i)=>i?x.lineTo(p.x,p.y):x.moveTo(p.x,p.y));x.stroke();x.shadowBlur=0;
-  const fill=x.createLinearGradient(0,0,0,h);fill.addColorStop(0,'rgba(0,229,255,.14)');fill.addColorStop(1,'rgba(0,229,255,0)');x.fillStyle=fill;x.beginPath();x.moveTo(pts[0].x,h);pts.forEach(p=>x.lineTo(p.x,p.y));x.lineTo(pts.at(-1).x,h);x.closePath();x.fill();const p=pts.at(-1);x.fillStyle='#00e5ff';x.shadowColor='#00e5ff';x.shadowBlur=10;x.beginPath();x.arc(p.x,p.y,3,0,Math.PI*2);x.fill();x.shadowBlur=0;
+  const x=c.getContext('2d');x.scale(dpr,dpr);const w=rect.width,h=140;x.clearRect(0,0,w,h);x.lineWidth=1;x.strokeStyle='rgba(0,190,120,.12)';
+  for(let i=1;i<4;i++){x.beginPath();x.moveTo(0,(h/4)*i);x.lineTo(w,(h/4)*i);x.stroke();}
+  const rows=chartCandles.filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));
+  if(!rows.length){x.fillStyle='rgba(0,220,130,.72)';x.font='11px system-ui';x.textAlign='center';x.fillText('AGUARDANDO CANDLES REAIS',w/2,h/2);return;}
+  const min=Math.min(...rows.map(c=>Number(c.low))),max=Math.max(...rows.map(c=>Number(c.high))),span=(max-min)||Math.max(Math.abs(max)*.00001,1e-8);
+  const top=10,bottom=h-10,plotH=bottom-top,y=v=>bottom-((Number(v)-min)/span)*plotH;
+  const slot=w/rows.length,bodyW=Math.max(2,Math.min(9,slot*.62));
+  rows.forEach((c,i)=>{
+    const cx=slot*(i+.5),open=Number(c.open),close=Number(c.close),high=Number(c.high),low=Number(c.low),up=close>=open;
+    const color=up?'#00d084':'#ff5b6b';
+    x.strokeStyle=color;x.fillStyle=color;x.lineWidth=1.2;
+    x.beginPath();x.moveTo(cx,y(high));x.lineTo(cx,y(low));x.stroke();
+    const yo=y(open),yc=y(close),bodyTop=Math.min(yo,yc),bodyH=Math.max(1.5,Math.abs(yc-yo));
+    x.fillRect(cx-bodyW/2,bodyTop,bodyW,bodyH);
+  });
 }
-function tickPrice(){if(!demoMode||!points.length)return;const a=currentAsset(),drift=lastDirection==='CALL'?.10:lastDirection==='PUT'?-.10:0,prev=points.at(-1),p=prev+(Math.random()-.5+drift)*a.vol;points.push(p);if(points.length>44)points.shift();a.price=p;$('priceText').textContent=fmtPrice(p,a.name);updatePriceChange();drawChart();}
+function tickPrice(){return;}
 setInterval(tickPrice,1250);window.addEventListener('resize',drawChart);
 
 function scoreClass(o){if(o.direction==='CALL')return'call';if(o.direction==='PUT')return'put';return'wait';}
@@ -1503,7 +1510,7 @@ window.NexusIQ={
       const aIndex=ensureAsset(asset,rows.at(-1)?.close),a=assets[aIndex],last=rows.at(-1);
       if(a&&last&&Number.isFinite(Number(last.close)))a.price=Number(last.close);
       if(asset===currentAsset().name && cardHasActiveMarket()){
-        points=rows.map(x=>Number(x.close)).filter(Number.isFinite).slice(-44);
+        chartCandles=rows.slice(-44);points=chartCandles.map(x=>Number(x.close)).filter(Number.isFinite);
         if(points.length===1)points.push(points[0]);
         refreshAssetHeader();drawChart();updatePriceChange();
       }else if(!cardHasActiveMarket()){
@@ -1522,7 +1529,7 @@ window.NexusIQ={
       const a=assets.find(x=>x.name===asset);
       if(a&&asset===currentAsset().name&&cardHasActiveMarket()){
         $('priceText').textContent=fmtPrice(a.price,a.name);
-        points.push(a.price);if(points.length>44)points.shift();drawChart();updatePriceChange();
+        chartCandles=(iqCandles[asset]||[]).slice(-44);points=chartCandles.map(x=>Number(x.close)).filter(Number.isFinite);drawChart();updatePriceChange();
       }else if(!cardHasActiveMarket()){
         paintIdleCard();
       }
@@ -1655,7 +1662,7 @@ function cloudPaintChart(chart,op){
     a.price=Number(last.close);
     setTextStable('priceText',fmtPrice(a.price,a.name));
   }
-  points=rows.map(c=>Number(c.close)).filter(Number.isFinite).slice(-44);
+  chartCandles=rows.slice(-44);points=chartCandles.map(c=>Number(c.close)).filter(Number.isFinite);
   if(points.length===1)points.push(points[0]);
   // Durante o mesmo sinal não tocamos mais na linha nome / M5 / payout.
   // Só o preço e o gráfico recebem atualização contínua do Cloud.
@@ -1929,7 +1936,7 @@ function applyCloudLiveView(s,strictTf=false){
       assetIndex=ensureAsset(asset,best?.price||selectedChart.candles.at(-1)?.close);
       const a=currentAsset(),last=selectedChart.candles.at(-1);
       if(a&&last&&Number.isFinite(Number(last.close))){a.price=Number(last.close);setTextStable('priceText',fmtPrice(a.price,a.name));}
-      points=selectedChart.candles.map(c=>Number(c.close)).filter(Number.isFinite).slice(-44);
+      chartCandles=selectedChart.candles.slice(-44);points=chartCandles.map(c=>Number(c.close)).filter(Number.isFinite);
       if(points.length===1)points.push(points[0]);
       drawChart();updatePriceChange();
     }
