@@ -700,6 +700,19 @@ function validDateKey(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
 }
 
+const PERSISTENT_HISTORY_TOMBSTONES = new Set([
+  // Exclusões solicitadas pelo usuário em 30/11/2026. IDs de operação, não slots genéricos.
+  "OP-M5:OTC-1796020200000", // USD/ARS-OTC CALL LOSS 03:30
+  "OP-M5:OTC-1796016900000", // USD/CLP-OTC PUT LOSS 02:35
+  "OP-M5:OTC-1796014200000"  // PEN/USD-OTC CALL LOSS 01:50
+]);
+
+function isPersistentlyExcludedHistoryRow(row) {
+  if (!row || typeof row !== "object") return false;
+  const ids = [row.id,row.operationId,row.operation_id,row.signalId,row.signal_id,row.direct?.id,row.direct?.operationId];
+  return ids.some(id => id != null && PERSISTENT_HISTORY_TOMBSTONES.has(String(id)));
+}
+
 function historyRowEpoch(row) {
   const raw = row?.entryAt || row?.direct?.entryAt || row?.createdAt || row?.finalizedAt || row?.timestamp || row?.time || row?.entryTime || row?.created_at || row?.finalized_at || row?.direct?.timestamp || row?.direct?.time || 0;
   const numeric = Number(raw);
@@ -4053,8 +4066,16 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
   // não representa esse mercado. O feed nativo recente volta a ser a autoridade
   // operacional do REGULAR, como já era no motor estável anterior.
   if(!m.isOtc){
-    const hasCatalogueEvidence=products.some(p=>Number(p?.metaUpdatedAt||0)>0 || Number(p?.listedAt||0)>0);
-    if(!hasCatalogueEvidence && regularFeedPayoutOk(m)){
+    // Catálogo parcial não pode invalidar candles regulares vivos. O fallback
+    // exige payout conhecido/recente e não sobrepõe agenda explicitamente fechada
+    // nem um catálogo que marque todos os produtos como suspensos/desativados.
+    const scheduleNow=scheduleWindowOpen(m,now());
+    const allExplicitlyBlocked=products.length>0 && products.every(p =>
+      p?.availabilitySource?.suspended===true || p?.availabilitySource?.enabled===false
+    );
+    const duration=tf==="M5"?M5:M1;
+    const recoverySchedule=coverRecovery?scheduleCoversRange(m,now(),now()+4*duration):null;
+    if(!allExplicitlyBlocked && scheduleNow!==false && recoverySchedule!==false && regularFeedPayoutOk(m)){
       m.availableInstrumentTypes=["regular-live-feed"];
       m.preferredInstrumentType="regular-live-feed";
       return true;
@@ -6396,6 +6417,7 @@ function historyForProfile(rows,prefs) {
   };
 
   for (const row of rows) {
+    if (isPersistentlyExcludedHistoryRow(row)) continue;
     const legacyM5Regular = String(row?.profileKey || '').toUpperCase() === 'M5:REGULAR' && row?.isOtc !== true;
     const rowTf = legacyM5Regular ? 'M5' : String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
     if (rowTf !== tf) continue;
@@ -6424,6 +6446,7 @@ function filterHistoryRows(rows = history, filters = {}) {
   const recovery = normalizeHistoryFilter(filters.recovery, ["ALL", "NONE", "G1", "G2"], "ALL");
   const marketFilter = normalizeHistoryFilter(filters.market, ["ALL", "REGULAR", "OTC"], "ALL");
   const base = rows.filter(row => {
+    if (isPersistentlyExcludedHistoryRow(row)) return false;
     const legacyM5Regular = String(row?.profileKey || '').toUpperCase() === 'M5:REGULAR' && row?.isOtc !== true;
     const rowTf = legacyM5Regular ? 'M5' : String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
     const rowMarket = (row?.isOtc || String(row?.market || "").toUpperCase() === "OTC") ? "OTC" : "REGULAR";
