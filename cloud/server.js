@@ -2858,17 +2858,24 @@ function scoreAsset(asset, boundary, { includeLive = false, timeframe = null, in
   const fresh=freshnessAnchor>0&&boundary-freshnessAnchor<=duration;
   const otcVolOk=meta.isOtc?(atr!==null&&atrAvg!==null?atr>=atrAvg*.72:volOk):volOk;
   const emaStackAligned=direction==="CALL"?(e9>e21&&(e50===null||e21>e50)&&(e200===null||e50===null||e50>e200)):direction==="PUT"?(e9<e21&&(e50===null||e21<e50)&&(e200===null||e50===null||e50<e200)):false;
+  // A pilha de EMAs pode continuar atrasada após uma virada. Confere também
+  // o deslocamento líquido recente para não autorizar CALL numa queda clara.
+  const localTrendRows=rows.slice(-8);
+  const localTrendMove=localTrendRows.length>=6?last.close-localTrendRows[0].open:0;
+  const localTrendAtr=atr&&atr>0?localTrendMove/atr:0;
+  const localTrend=localTrendAtr>0.15?"Alta":localTrendAtr< -0.15?"Baixa":"Lateral";
+  const localTrendAligned=direction==="CALL"?localTrendAtr>=-0.15:direction==="PUT"?localTrendAtr<=0.15:false;
   const regimeStrength=atr&&Number.isFinite(atr)&&atr>0?Math.abs(e9-e21)/atr:0;
   const idealRsi=direction==="CALL"?60:direction==="PUT"?40:50;
   const rsiQuality=rsi===null?0:Math.max(0,1-Math.abs(rsi-idealRsi)/22);
   const macdQuality=mh===null||!atr||atr<=0?0:Math.min(2,Math.abs(mh)/atr);
   const candleQuality=Math.min(1,body);
   const breakoutAligned=direction==="CALL"?last.close>prev.high:direction==="PUT"?last.close<prev.low:false;
-  const precisionRank=(confirmOk?35:0)+(emaStackAligned?25:0)+Math.min(15,regimeStrength*10)+(rsiQuality*10)+Math.min(8,macdQuality*4)+(candleQuality*4)+(breakoutAligned?3:0);
+  const precisionRank=(confirmOk&&localTrendAligned?35:0)+(emaStackAligned?25:0)+Math.min(15,regimeStrength*10)+(rsiQuality*10)+Math.min(8,macdQuality*4)+(candleQuality*4)+(breakoutAligned?3:0);
   const reversal=reversalGuard(rows,direction,{rsi,m5rsi:crsi,atr,e9,e21,e50,mh,prevMh});
   const entryQuality = analyzeEntryStructure(rows, direction, atr, e9, e21, tf, Boolean(meta.isOtc));
 
-  return {asset,timeframe:tf,direction,confidence,edge,price:last.close,rsi:rsi??0,volatilityOk:otcVolOk,regimeOk:regimeOk&&confirmOk,dataFresh:fresh,open:meta.isOtc?otcMarketUsable(asset):regularMarketUsable(asset),payout:knownPayout(meta),isOtc:Boolean(meta.isOtc),trend:direction==="CALL"?"Alta":direction==="PUT"?"Baixa":"Lateral",momentum:confidence>=90?"Muito forte":confidence>=84?"Forte":"Moderado",confirm:confirmOk?`${independentM1?"M1":tf==="M5"?"M15":"M5"} OK`:`${independentM1?"M1":tf==="M5"?"M15":"M5"} contra`,trendAligned:Boolean(confirmOk&&emaStackAligned),regimeStrength,rsiQuality,precisionRank,reversalGuard:reversal,reversalRisk:reversal.riskScore,reversalBlocked:reversal.blocked,entryQuality,entryQualityScore:entryQuality.score,entryQualityBlocked:entryQuality.blocked};
+  return {asset,timeframe:tf,direction,confidence,edge,price:last.close,rsi:rsi??0,volatilityOk:otcVolOk,regimeOk:regimeOk&&confirmOk,dataFresh:fresh,open:meta.isOtc?otcMarketUsable(asset):regularMarketUsable(asset),payout:knownPayout(meta),isOtc:Boolean(meta.isOtc),trend:localTrend,momentum:confidence>=90?"Muito forte":confidence>=84?"Forte":"Moderado",confirm:confirmOk?`${independentM1?"M1":tf==="M5"?"M15":"M5"} OK`:`${independentM1?"M1":tf==="M5"?"M15":"M5"} contra`,trendAligned:Boolean(confirmOk&&emaStackAligned&&localTrendAligned),localTrendMoveAtr:Number(localTrendAtr.toFixed(3)),regimeStrength,rsiQuality,precisionRank,reversalGuard:reversal,reversalRisk:reversal.riskScore,reversalBlocked:reversal.blocked,entryQuality,entryQualityScore:entryQuality.score,entryQualityBlocked:entryQuality.blocked};
 }
 
 function thresholds(o, g1 = false) {
@@ -3255,7 +3262,7 @@ function trendCandidate(o) {
   if (!o || !["CALL", "PUT"].includes(o.direction) || o.trendAligned !== true ||
       o.dataFresh === false || o.regimeOk === false || o.volatilityOk === false ||
       o.reversalBlocked === true || o.reversalGuard?.blocked === true) return null;
-  return {...o, trend:o.direction === "CALL" ? "Alta" : "Baixa", executionMode:"TREND_FOLLOWING"};
+  return {...o, trend:o.trend||"Lateral", executionMode:"TREND_FOLLOWING"};
 }
 
 function directSpacingAllows(entryAt) {
