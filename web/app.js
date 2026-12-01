@@ -11,7 +11,7 @@ const defaultAssets = [
 let assets=[...defaultAssets];
 let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
-let selectedRecovery=(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
+let selectedRecovery=(localStorage.getItem('nexusRecoveryMode')||'G1').toUpperCase();
 if(selectedRecovery==='G2'){selectedRecovery='G1';localStorage.setItem('nexusRecoveryMode','G1');localStorage.setItem('nexusMG1','1');}
 let points=[];
 let chartCandles=[];
