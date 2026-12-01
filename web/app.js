@@ -1671,58 +1671,6 @@ function cloudPaintChart(chart,op){
   updatePriceChange();
 }
 
-function showCloudResultBanner(row,label){
-  let banner=$('nexusResultBanner');
-  if(!banner){
-    banner=document.createElement('div');
-    banner.id='nexusResultBanner';
-    banner.className='nexus-result-banner';
-    banner.setAttribute('role','status');
-    banner.setAttribute('aria-live','polite');
-    const heading=document.createElement('div');
-    heading.className='nexus-result-banner-heading';
-    const title=document.createElement('strong');
-    title.className='nexus-result-banner-title';
-    const badge=document.createElement('span');
-    badge.className='nexus-result-banner-badge';
-    const detail=document.createElement('div');
-    detail.className='nexus-result-banner-detail';
-    heading.append(title,badge);
-    banner.append(heading,detail);
-    document.body.appendChild(banner);
-  }
-  const market=Boolean(row?.isOtc)||String(row?.market||'').toUpperCase()==='OTC'||String(row?.asset||'').toUpperCase().endsWith('-OTC')?'OTC':'MERCADO';
-  const title=label==='WIN DIRETO'?'WIN DIRETO':label==='WIN GALE 1'?'WIN GALE 1':'LOSS';
-  banner.className='nexus-result-banner '+(label==='LOSS'?'is-loss':'is-win');
-  banner.querySelector('.nexus-result-banner-title').textContent=title;
-  banner.querySelector('.nexus-result-banner-badge').textContent=label==='LOSS'?'LOSS':'WIN';
-  banner.querySelector('.nexus-result-banner-detail').textContent=`${String(row?.timeframe||row?.direct?.timeframe||selectedTimeframe).toUpperCase()} ${market} • ${String(row?.asset||'').toUpperCase()} • ${String(row?.direction||'').toUpperCase()}`;
-  banner.classList.add('show');
-  clearTimeout(banner._hideTimer);
-  banner._hideTimer=setTimeout(()=>banner.classList.remove('show'),6500);
-}
-function cloudNotifyNewHistory(rows){
-  const finals=(rows||[])
-    .filter(x=>['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS'].includes(String(x.result||'').toUpperCase()))
-    .filter(historyMatchesStrategy)
-    .filter(historyMatchesEngineProfile)
-    .sort((a,b)=>Number(b.finalizedAt||b.resultTimestamp||b.g2?.resultTimestamp||b.g1?.resultTimestamp||b.direct?.resultTimestamp||b.updatedAt||0)-Number(a.finalizedAt||a.resultTimestamp||a.g2?.resultTimestamp||a.g1?.resultTimestamp||a.direct?.resultTimestamp||a.updatedAt||0));
-  const firstSync=localStorage.getItem('nexusCloudInitialized')!=='1';
-  localStorage.setItem('nexusCloudInitialized','1');
-  if(firstSync||!finals.length)return;
-  for(const row of finals){
-    const key=`${row.id}:${row.result}`;
-    if(localStorage.getItem('nexusCloudResultBannerSeen:'+key)==='1')continue;
-    const at=Number(row.finalizedAt||row.resultTimestamp||row.g2?.resultTimestamp||row.g1?.resultTimestamp||row.direct?.resultTimestamp||row.updatedAt||0);
-    if(row.releasedAt||row.reason==='confirmed_history_reconciliation'||!at||at<=historyNotificationCutoff||Math.abs(serverNow()-at)>90000)continue;
-    const result=String(row.result||'').toUpperCase();
-    const label=result==='WIN_DIRECT'?'WIN DIRETO':result==='WIN_G1'?'WIN GALE 1':result==='WIN_G2'?'WIN GALE 2':result==='WIN'?'WIN':'LOSS';
-    localStorage.setItem('nexusCloudResultBannerSeen:'+key,'1');
-    notify(`NEXUS • ${label}`,`${row.asset} • ${row.timeframe||selectedTimeframe} • ${row.direction}`);
-    break;
-  }
-}
-
 function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
   demoMode=false;
   iqLive=false;
@@ -2016,7 +1964,6 @@ function applyCloudSnapshot(s){
     if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
   }
   if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
-  cloudNotifyNewHistory(Array.isArray(s.history)?s.history:[]);
 
   applyCloudLiveView(s);
   renderHistory();
