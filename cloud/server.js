@@ -577,7 +577,8 @@ const G1_PREVIEW_MAX_AGE_MS = 12000;
 const COOLDOWN_MS = 0; // v3.11: sem cooldown global; a cadência continua fixa por tempo.
 const RESULT_SETTLE_DELAY_MS = 4000;
 const SIGNAL_INTERVAL_MS = 4 * M1;
-// Autonomia: M5 Mercado e OTC em slots independentes de 15 minutos.
+// Autonomia: M5 Mercado e M5 OTC têm ciclos independentes; novo DIRECT
+// somente 5 minutos após o resultado FINAL da sequência (WIN, WIN G1 ou LOSS).
 const M5_SIGNAL_INTERVAL_MS = 5 * M1;
 const RECOVERY_WINS_REQUIRED = 3;
 const HISTORY_RETENTION = 20000;
@@ -5182,16 +5183,20 @@ function m5FreshCandidate(asset, boundary, options = {}) {
 }
 
 function m5FreshNextEntryAt(boundary) {
-  // Primeira sequencia: analisa a fronteira M5 atual e reserva a proxima vela.
+  // Primeiro ciclo: reserva a próxima vela nativa M5.
   if (!Number(lastSequenceEndAt)) return Number(boundary) + M5;
 
-  // Enforce ten minutes between DIRECT entries and finish every recovery first.
-  const target = Math.ceil(Math.max(Number(lastSequenceEndAt) + M5, (Number(lastTimedEntryAt)||0) + M5_SIGNAL_INTERVAL_MS) / M5) * M5;
-  if (target <= Number(boundary)) {
-    // Se houve restart/atraso, nunca cria entrada retroativa: alinha para a
-    // proxima fronteira M5 futura.
-    return Number(boundary) + M5;
-  }
+  // O descanso começa no resultado FINAL da sequência: DIRECT se ganhou,
+  // G1 se recuperou, ou LOSS se encerrou sem recuperação. Mercado e OTC
+  // chegam aqui em seus próprios contextos de engine.
+  const afterFinalResult = Number(lastSequenceEndAt) + M5;
+  const afterPreviousDirect = (Number(lastTimedEntryAt) || 0) + M5_SIGNAL_INTERVAL_MS;
+  const earliest = Math.max(afterFinalResult, afterPreviousDirect);
+  const target = Math.ceil(earliest / M5) * M5;
+
+  // Nunca publica entrada retroativa após atraso/restart; usa a próxima
+  // fronteira nativa M5 disponível.
+  if (target <= Number(boundary)) return Number(boundary) + M5;
   return target;
 }
 
