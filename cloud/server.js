@@ -1655,7 +1655,8 @@ const COMMERCIAL_ACCESS_CACHE_MS=60000;
 const COMMERCIAL_ACCESS_STALE_MS=10*60*1000;
 const commercialAccessCache=new Map();
 const ENV_ADMIN_UIDS=new Set(String(process.env.NEXUS_ADMIN_UIDS||"").split(",").map(x=>x.trim()).filter(Boolean));
-const ENV_ADMIN_EMAILS=new Set(["guilhermeferreira2819@gmail.com",...String(process.env.NEXUS_ADMIN_EMAILS||"").split(",")].map(x=>x.trim().toLowerCase()).filter(Boolean));
+const ADMIN_PANEL_EMAILS=new Set(["guilhermeferreira2819@gmail.com","eguedesdelatorre@gmail.com"]);
+const ENV_ADMIN_EMAILS=new Set([...ADMIN_PANEL_EMAILS,...String(process.env.NEXUS_ADMIN_EMAILS||"").split(",")].map(x=>x.trim().toLowerCase()).filter(Boolean));
 
 function subscriptionEndAt(doc){
   for(const key of ["endsAt","currentPeriodEnd","expiresAt","validUntil"]){
@@ -1746,7 +1747,7 @@ async function requireCommercialAccess(req,res,next){
 async function requireAdminUser(req,res){
   const user=await requireFirebaseUser(req,res);if(!user)return null;
   const email=String(user.decoded?.email||"").trim().toLowerCase();
-  if(email!=="guilhermeferreira2819@gmail.com"){
+  if(!ADMIN_PANEL_EMAILS.has(email)){
     securityLog("admin_access_denied",req,{uidHash:crypto.createHash("sha256").update(user.uid).digest("hex").slice(0,12),reason:"owner_only"});
     res.status(403).json({ok:false,error:"admin_owner_only"});
     return null;
