@@ -4524,22 +4524,18 @@ function priceActionRetestTick(boundary) {
 }
 
 function m1AutonomousCandidate(pool, entryAt, isOtc) {
-  // M1 Mercado e M1 OTC são motores autônomos: sem score técnico, RSI,
-  // MACD, médias ou filtros de confluência. A direção vem somente do
-  // comportamento simples dos últimos candles fechados.
+  // M1 analisa no mínimo 30 candles fechados (30 minutos) para identificar
+  // tendência; não decide direção olhando apenas 3 candles.
   const boundary = Number(entryAt) - M1;
   const candidates = [];
 
   for (const asset of pool) {
     const rows = (candles[asset] || [])
       .filter(c => c && Number(c.to) <= boundary && c.confirmed !== false)
-      .slice(-3);
-    if (!rows.length) continue;
+      .slice(-30);
+    if (rows.length < 30) continue;
 
-    let bullish = 0;
-    let bearish = 0;
-    let netBody = 0;
-    let totalBody = 0;
+    let bullish = 0, bearish = 0, netBody = 0, totalBody = 0;
     for (const candle of rows) {
       const body = Number(candle.close) - Number(candle.open);
       if (!Number.isFinite(body)) continue;
@@ -4549,19 +4545,18 @@ function m1AutonomousCandidate(pool, entryAt, isOtc) {
       totalBody += Math.abs(body);
     }
 
-    const last = rows.at(-1);
-    const previous = rows.at(-2) || null;
-    let direction;
-    if (bullish > bearish) direction = "CALL";
-    else if (bearish > bullish) direction = "PUT";
-    else {
-      const movement = Number(last.close) - Number(previous?.close ?? last.open);
-      direction = movement >= 0 ? "CALL" : "PUT";
-    }
+    const first = rows[0], last = rows.at(-1);
+    const movement = Number(last.close) - Number(first.open);
+    const direction = movement > 0 ? "CALL" : movement < 0 ? "PUT" : null;
+    if (!direction) continue;
 
     const alignedCandles = direction === "CALL" ? bullish : bearish;
     const consistency = alignedCandles / rows.length;
     const directionalBody = totalBody > 0 ? Math.abs(netBody) / totalBody : 0;
+    // Exige predominância direcional no conjunto inteiro; evita CALL
+    // contra uma sequência claramente descendente (e vice-versa).
+    if (consistency < 0.57 || directionalBody < 0.18) continue;
+
     const meta = market[asset] || {};
     const candidate = {
       asset,
@@ -4574,8 +4569,8 @@ function m1AutonomousCandidate(pool, entryAt, isOtc) {
       edge: 20,
       rsi: null,
       trend: direction === "CALL" ? "Alta" : "Baixa",
-      momentum: "Tendência dos últimos candles",
-      confirm: "SELEÇÃO AUTÔNOMA POR CANDLES",
+      momentum: "Tendência das últimas 30 velas",
+      confirm: "ANÁLISE DE 30 VELAS",
       trendAligned: true,
       dataFresh: true,
       regimeOk: true,
@@ -4585,6 +4580,7 @@ function m1AutonomousCandidate(pool, entryAt, isOtc) {
       executionMode: isOtc ? "M1_OTC_AUTONOMOUS" : "M1_MARKET_AUTONOMOUS",
       selectionConsistency: consistency,
       selectionDirectionalBody: directionalBody,
+      analyzedCandles: rows.length,
       monitoredPairs: pool.length
     };
 
@@ -4592,8 +4588,6 @@ function m1AutonomousCandidate(pool, entryAt, isOtc) {
     candidates.push(candidate);
   }
 
-  // Prioriza a direção mais consistente entre os candles recentes;
-  // payout só desempata oportunidades com comportamento semelhante.
   candidates.sort((a, b) =>
     (Number(b.selectionConsistency) || 0) - (Number(a.selectionConsistency) || 0) ||
     (Number(b.selectionDirectionalBody) || 0) - (Number(a.selectionDirectionalBody) || 0) ||
@@ -5100,9 +5094,22 @@ function m5FreshCandidate(asset, boundary, options = {}) {
 
   const confirmOk = direction === 'CALL' ? confirmUp : confirmDown;
   const volatilityOk = atr > 0 && (atrAvg <= 0 || atr >= atrAvg * 0.65);
+  // Confirma a tendência com pelo menos as últimas 20 velas M5 (100 min),
+  // além das médias. Médias atrasadas não podem liberar entrada contra a queda.
+  const recent20 = rows.slice(-20);
+  if (recent20.length < 20) return null;
+  const recentMove = Number(last.close) - Number(recent20[0].open);
+  const recentMoveAtr = atr > 0 ? recentMove / atr : 0;
+  const recentBullish = recent20.filter(c => Number(c.close) > Number(c.open)).length;
+  const recentBearish = recent20.filter(c => Number(c.close) < Number(c.open)).length;
+  const localTrend = recentMoveAtr > 0.10 && recentBullish > recentBearish ? 'Alta'
+    : recentMoveAtr < -0.10 && recentBearish > recentBullish ? 'Baixa' : 'Lateral';
+  const recentTrendAligned = direction === 'CALL'
+    ? localTrend === 'Alta'
+    : localTrend === 'Baixa';
   const trendAligned = direction === 'CALL'
-    ? e9 !== null && e21 !== null && e9 > e21 && (e50 === null || Number(last.close) > e50)
-    : e9 !== null && e21 !== null && e9 < e21 && (e50 === null || Number(last.close) < e50);
+    ? e9 !== null && e21 !== null && e9 > e21 && (e50 === null || Number(last.close) > e50) && recentTrendAligned
+    : e9 !== null && e21 !== null && e9 < e21 && (e50 === null || Number(last.close) < e50) && recentTrendAligned;
   const trendStrength = atr > 0 && e9 !== null && e21 !== null ? Math.abs(e9 - e21) / atr : 0;
   const macdAligned = mh !== null && (direction === 'CALL' ? mh > 0 : mh < 0);
   const rsiOk = rsi !== null && (isOtc
@@ -5156,8 +5163,10 @@ function m5FreshCandidate(asset, boundary, options = {}) {
     payout,
     price: Number(last.close),
     rsi: rsi ?? 0,
-    trend: direction === 'CALL' ? 'Alta' : 'Baixa',
+    trend: localTrend,
     momentum: confidence >= 88 ? 'Muito forte' : confidence >= 80 ? 'Forte' : 'Moderado',
+    analyzedCandles: 20,
+    recentTrendMoveAtr: Number(recentMoveAtr.toFixed(3)),
     confirm: 'M15 OK',
     isOtc,
     open: true,
