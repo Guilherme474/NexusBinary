@@ -2406,6 +2406,22 @@ async function nexusRefreshAdmin(user){
       }
     }
   }catch(err){}
+  // The Cloud API is the source of truth for the two explicitly authorized
+  // admin accounts. Do not require a separate Firestore admins/{uid} document
+  // just to show the admin badge or unlock the admin account in the app.
+  try{
+    const idToken=await user.getIdToken();
+    const response=await fetch('/web-api/admin/overview',{headers:{Authorization:'Bearer '+idToken,'Cache-Control':'no-cache'},cache:'no-store'});
+    const overview=await response.json().catch(()=>null);
+    if(response.ok&&overview?.ok&&overview?.admin===true){
+      nexusIsAdmin=true;
+      window.NEXUS_IS_ADMIN=true;
+      localStorage.setItem('nexusAdminV1','1');
+      nexusAdminOverview=overview;nexusAdminOverviewAt=Date.now();
+      accessPaintAccount();
+      return true;
+    }
+  }catch(err){}
   if(!nexusFirebaseDb){accessPaintAccount();return false}
   try{
     const snap=await nexusFirebaseDb.collection('admins').doc(user.uid).get();
