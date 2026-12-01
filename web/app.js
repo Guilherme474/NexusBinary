@@ -2406,9 +2406,20 @@ async function nexusRefreshAdmin(user){
       }
     }
   }catch(err){}
-  // The Cloud API is the source of truth for the two explicitly authorized
-  // admin accounts. Do not require a separate Firestore admins/{uid} document
-  // just to show the admin badge or unlock the admin account in the app.
+  // Resolve the two explicitly authorized administrator identities before
+  // subscription/trial presentation. The Cloud still enforces this same
+  // allowlist on every privileged endpoint; this prevents a stale Android
+  // entitlement response from painting an administrator as PREMIUM.
+  const verifiedEmail=String(user.email||'').trim().toLowerCase();
+  const authorizedAdminEmails=new Set(['guilhermeferreira2819@gmail.com','eguedesdelatorre@gmail.com']);
+  if(user.emailVerified===true&&authorizedAdminEmails.has(verifiedEmail)){
+    nexusIsAdmin=true;
+    window.NEXUS_IS_ADMIN=true;
+    localStorage.setItem('nexusAdminV1','1');
+    accessPaintAccount();
+  }
+  // Confirm admin identity with the Cloud API when available. The API remains
+  // the authorization boundary for the admin dashboard and all admin actions.
   try{
     const idToken=await user.getIdToken();
     const response=await fetch('/web-api/admin/overview',{headers:{Authorization:'Bearer '+idToken,'Cache-Control':'no-cache'},cache:'no-store'});
