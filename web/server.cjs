@@ -2,7 +2,7 @@
 const http=require('node:http'),https=require('node:https'),fs=require('node:fs'),path=require('node:path');
 // Keep the persistent Cloud service as the single API authority.
 const upstream=new URL('https://nexus-binary-cloud-production-33faccff.up.railway.app');
-const assets=new Set(['index.html','styles.css','app.js','web-shim.js','history-backfill.js','admin-accounts.js','admin-dashboard.js','notice-center.js','firebase-config.js','manifest.webmanifest','icon.svg','sw.js']);
+const assets=new Set(['index.html','styles.css','app.js','trading-manager.js','web-shim.js','history-backfill.js','admin-accounts.js','admin-dashboard.js','notice-center.js','firebase-config.js','manifest.webmanifest','icon.svg','sw.js']);
 const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
 function handler(req,res){
   const url=new URL(req.url,'http://localhost');
