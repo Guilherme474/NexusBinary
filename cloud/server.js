@@ -3396,7 +3396,9 @@ function buildDirectOperation(scan, o) {
     g1: null,
     g2: null,
     finalResult: null,
-    internalRecovery: recoveryPublicationBlocked === true || engines[activeEngineKey]?.recoveryPublicationBlocked === true
+    internalRecovery: /^M1:(REGULAR|OTC)$/.test(String(activeEngineKey || ""))
+      ? false
+      : (recoveryPublicationBlocked === true || engines[activeEngineKey]?.recoveryPublicationBlocked === true)
   };
 }
 
@@ -3573,9 +3575,12 @@ function finalize(result, reason = null) {
     );
   }
   // O bloqueio pertence exclusivamente ao perfil M1/M5 + Mercado/OTC.
-  // LOSS público inicia recuperação oculta; LOSS interno mantém; WIN interno libera
-  // somente o próximo sinal, nunca publica o próprio WIN de recuperação.
-  if (wasInternalRecovery && result.startsWith("WIN")) recoveryPublicationBlocked = false;
+  // Os motores M1 autônomos não escondem o próximo sinal após LOSS:
+  // cada ciclo de quatro minutos continua público, com no máximo G1.
+  const isAutonomousM1 = /^M1:(REGULAR|OTC)$/.test(finishedProfileKey) &&
+    String(finishedTf).toUpperCase() === "M1";
+  if (isAutonomousM1) recoveryPublicationBlocked = false;
+  else if (wasInternalRecovery && result.startsWith("WIN")) recoveryPublicationBlocked = false;
   else if (!wasInternalRecovery && result === "LOSS") recoveryPublicationBlocked = true;
   const recoveryStateKey = finishedProfileKey || activeEngineKey;
   if (recoveryStateKey && engines[recoveryStateKey]) engines[recoveryStateKey].recoveryPublicationBlocked = recoveryPublicationBlocked;
@@ -4514,81 +4519,82 @@ function priceActionRetestTick(boundary) {
   saveState();
 }
 
-function m1QualityCandidate(pool, entryAt, isOtc) {
+function m1AutonomousCandidate(pool, entryAt, isOtc) {
+  // M1 Mercado e M1 OTC são motores autônomos: sem score técnico, RSI,
+  // MACD, médias ou filtros de confluência. A direção vem somente do
+  // comportamento simples dos últimos candles fechados.
   const boundary = Number(entryAt) - M1;
-  const recovering = recoveryPublicationBlocked === true ||
-    engines[activeEngineKey]?.recoveryPublicationBlocked === true;
-  const lastLossDirection = String(repeatGuard?.result || "").toUpperCase() === "LOSS"
-    ? String(repeatGuard?.direction || "").toUpperCase() : "";
   const candidates = [];
 
   for (const asset of pool) {
-    const base = scoreAsset(asset, boundary, {timeframe:"M1"});
-    if (!base) continue;
-    const options = [base];
+    const rows = (candles[asset] || [])
+      .filter(c => c && Number(c.to) <= boundary && c.confirmed !== false)
+      .slice(-3);
+    if (!rows.length) continue;
 
-    // Após LOSS, compara os dois lados. Se a direção dominante for uma inversão
-    // fraca, ainda permite a direção anterior somente se ela própria continuar
-    // sustentada por score, tendência e estrutura reais.
-    if (recovering && lastLossDirection && base.direction !== lastLossDirection) {
-      const continuation = scoreAsset(asset, boundary, {
-        timeframe:"M1", directionOverride:lastLossDirection
-      });
-      if (continuation) options.push(continuation);
+    let bullish = 0;
+    let bearish = 0;
+    let netBody = 0;
+    let totalBody = 0;
+    for (const candle of rows) {
+      const body = Number(candle.close) - Number(candle.open);
+      if (!Number.isFinite(body)) continue;
+      if (body > 0) bullish += 1;
+      else if (body < 0) bearish += 1;
+      netBody += body;
+      totalBody += Math.abs(body);
     }
 
-    for (const candidate of options) {
-      if (!trendCandidate(candidate) || Boolean(candidate.isOtc) !== Boolean(isOtc) ||
-          candidate.open !== true || candidate.dataFresh === false ||
-          candidate.volatilityOk === false || candidate.regimeOk === false ||
-          candidate.entryQuality?.blocked === true ||
-          candidate.reversalGuard?.blocked === true) continue;
-
-      const payout = knownPayout(candidate);
-      if (isOtc && (payout === null || payout < MIN_PAYOUT)) continue;
-
-      const inverse = recovering && lastLossDirection &&
-        candidate.direction !== lastLossDirection;
-      const score = Number(candidate.confidence) || 0;
-      const edge = Number(candidate.edge) || 0;
-      const rank = Number(candidate.precisionRank) || 0;
-      const strength = Number(candidate.regimeStrength) || 0;
-      const risk = Number(candidate.reversalGuard?.riskScore) || 0;
-      const structure = Number(candidate.entryQuality?.score) || 0;
-
-      if (!recovering) {
-        if (score < 85 || edge < 28 || rank < 82 || strength < 0.16 || structure < 64) continue;
-      } else if (inverse) {
-        // Após LOSS, inverter continua exigindo confirmação adicional, mas não
-        // pode bloquear o motor indefinidamente quando a direção anterior perdeu.
-        if (score < 89 || edge < 29 || rank < 83 || strength < 0.18 ||
-            risk > 3 || structure < 63) continue;
-        const rsi = Number(candidate.rsi);
-        if (!Number.isFinite(rsi) ||
-            (candidate.direction === "CALL" ? !(rsi >= 50 && rsi <= 70) : !(rsi >= 30 && rsi <= 50))) continue;
-      } else {
-        // Continuação da direção anterior usa o mesmo piso técnico da seleção
-        // normal: se a tendência ainda é válida, o LOSS isolado não paralisa M1.
-        if (score < 85 || edge < 28 || rank < 82 || strength < 0.16 ||
-            risk > 4 || structure < 62) continue;
-      }
-
-      candidates.push({
-        ...candidate,
-        payout,
-        executionMode: recovering ? (isOtc ? "M1_OTC_POST_LOSS_QUALITY_GATE" : "M1_MARKET_POST_LOSS_QUALITY_GATE") : (isOtc ? "M1_OTC_TECHNICAL_SELECTION" : "M1_MARKET_TECHNICAL_SELECTION"),
-        recoveryDirectionDecision: recovering
-          ? (inverse ? "HIGH_CONFIDENCE_INVERSION" : "CONFIRMED_CONTINUATION")
-          : "NORMAL_TECHNICAL_SELECTION"
-      });
+    const last = rows.at(-1);
+    const previous = rows.at(-2) || null;
+    let direction;
+    if (bullish > bearish) direction = "CALL";
+    else if (bearish > bullish) direction = "PUT";
+    else {
+      const movement = Number(last.close) - Number(previous?.close ?? last.open);
+      direction = movement >= 0 ? "CALL" : "PUT";
     }
+
+    const alignedCandles = direction === "CALL" ? bullish : bearish;
+    const consistency = alignedCandles / rows.length;
+    const directionalBody = totalBody > 0 ? Math.abs(netBody) / totalBody : 0;
+    const meta = market[asset] || {};
+    const candidate = {
+      asset,
+      direction,
+      timeframe: "M1",
+      isOtc: Boolean(meta.isOtc),
+      payout: knownPayout(meta) ?? meta.payout ?? null,
+      price: finite(last.close) ?? 0,
+      confidence: 60 + Math.round(consistency * 10),
+      edge: 20,
+      rsi: null,
+      trend: direction === "CALL" ? "Alta" : "Baixa",
+      momentum: "Tendência dos últimos candles",
+      confirm: "SELEÇÃO AUTÔNOMA POR CANDLES",
+      trendAligned: true,
+      dataFresh: true,
+      regimeOk: true,
+      volatilityOk: true,
+      reversalBlocked: false,
+      reversalGuard: { blocked: false, level: "CLEAR", riskScore: 0 },
+      executionMode: isOtc ? "M1_OTC_AUTONOMOUS" : "M1_MARKET_AUTONOMOUS",
+      selectionConsistency: consistency,
+      selectionDirectionalBody: directionalBody,
+      monitoredPairs: pool.length
+    };
+
+    if (!repeatGuardAllows(candidate, boundary)) continue;
+    candidates.push(candidate);
   }
 
-  candidates.sort((a,b) =>
-    (Number(b.precisionRank)||0) - (Number(a.precisionRank)||0) ||
-    (Number(b.confidence)||0) - (Number(a.confidence)||0) ||
-    (Number(b.edge)||0) - (Number(a.edge)||0) ||
-    (Number(b.payout)||0) - (Number(a.payout)||0)
+  // Prioriza a direção mais consistente entre os candles recentes;
+  // payout só desempata oportunidades com comportamento semelhante.
+  candidates.sort((a, b) =>
+    (Number(b.selectionConsistency) || 0) - (Number(a.selectionConsistency) || 0) ||
+    (Number(b.selectionDirectionalBody) || 0) - (Number(a.selectionDirectionalBody) || 0) ||
+    (Number(b.payout) || 0) - (Number(a.payout) || 0) ||
+    String(a.asset).localeCompare(String(b.asset))
   );
   return candidates[0] || null;
 }
@@ -4605,9 +4611,9 @@ function autonomousCandidateForEntry(entryAt) {
     })
     .sort((a,b)=>a.localeCompare(b));
   if (!pool.length) return null;
-  // Os dois perfis M1 selecionam por leitura técnica e aplicam gate reforçado
-  // após LOSS. M5 permanece com sua estratégia independente.
-  if (tf === "M1") return m1QualityCandidate(pool, entryAt, isOtcMode);
+  // M1 Mercado e OTC usam seleção autônoma por candles, sem indicadores técnicos.
+  // M5 mantém sua estratégia independente.
+  if (tf === "M1") return m1AutonomousCandidate(pool, entryAt, isOtcMode);
   const interval = tf === "M5" ? 15 * M1 : 4 * M1;
   const slot = Math.floor(Number(entryAt) / interval);
   const asset = pool[((slot % pool.length) + pool.length) % pool.length];
@@ -4630,6 +4636,12 @@ function autonomousCandidateForEntry(entryAt) {
 function autonomousM1Tick(boundary) {
   if (!connected) return;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
+  // M1 Mercado/OTC não têm janela de recuperação oculta: cada ciclo válido
+  // publica seu sinal normalmente, inclusive depois de um LOSS anterior.
+  if (/^M1:(REGULAR|OTC)$/.test(String(activeEngineKey || ""))) {
+    recoveryPublicationBlocked = false;
+    if (engines[activeEngineKey]) engines[activeEngineKey].recoveryPublicationBlocked = false;
+  }
   resolveOperation();
   if (currentEnginePrefs().marketMode === "PRICE_ACTION") {
     priceActionRetestTick(boundary);
