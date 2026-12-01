@@ -12,6 +12,7 @@ let assets=[...defaultAssets];
 let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
 let selectedRecovery=(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
+if(selectedRecovery==='G2'){selectedRecovery='G1';localStorage.setItem('nexusRecoveryMode','G1');localStorage.setItem('nexusMG1','1');}
 let points=[];
 let chartCandles=[];
 let demoMode=true;
@@ -1192,7 +1193,7 @@ function setStrategyTf(tf,showToast=false){
 }
 function setRecoveryMode(mode,showToast=false){
   const next=marketMode()==='PRICE_ACTION'?'NONE':String(mode||'NONE').toUpperCase();
-  if(!['NONE','G1','G2'].includes(next))return;
+  if(!['NONE','G1'].includes(next))return;
   saveHistoryViewCache();
   selectedRecovery=next;
   localStorage.setItem('nexusRecoveryMode',next);
@@ -1986,8 +1987,9 @@ function applyCloudSnapshot(s){
       }
     }
     if(!localStorage.getItem('nexusRecoveryMode')){
-      const rec=String(s.config.recovery||((s.config.mg1===true)?'G1':'NONE')).toUpperCase();
-      if(['NONE','G1','G2'].includes(rec)){
+      const rawRec=String(s.config.recovery||((s.config.mg1===true)?'G1':'NONE')).toUpperCase();
+      const rec=rawRec==='G2'?'G1':rawRec;
+      if(['NONE','G1'].includes(rec)){
         selectedRecovery=rec;
         localStorage.setItem('nexusRecoveryMode',rec);
         localStorage.setItem('nexusMG1',rec==='NONE'?'0':'1');
