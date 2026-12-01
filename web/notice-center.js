@@ -19,18 +19,18 @@ function style(){
  s.textContent=`
  #nexusNoticeOverlay{position:fixed;inset:0;z-index:99990;display:none;background:rgba(0,0,0,.78);backdrop-filter:blur(9px);padding:calc(16px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));color:var(--text,#fff)}
  #nexusNoticeOverlay.open{display:flex;align-items:flex-start;justify-content:center}
- .nexus-notice-panel{width:min(100%,620px);max-height:100%;overflow:auto;background:var(--panel,#050b08);border:1px solid var(--green,#00e676);border-radius:20px;padding:16px;box-shadow:0 20px 70px #0009}
+ .nexus-notice-panel{width:min(100%,560px);max-height:100%;overflow:auto;background:var(--panel,#050b08);border:1px solid var(--green,#00e676);border-radius:18px;padding:13px;box-shadow:0 20px 70px #0009}
  .nexus-notice-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
- .nexus-notice-head h2{font-size:18px;margin:0;letter-spacing:.04em}
- .nexus-notice-head small{display:block;color:var(--muted,#9aa);margin-top:4px}
+ .nexus-notice-head h2{font-size:15px;margin:0;letter-spacing:.035em;color:#fff}
+ .nexus-notice-head small{display:block;color:#fff;margin-top:3px;font-size:11px;opacity:.82}
  .nexus-notice-close{border:1px solid var(--line,#17452e);background:transparent;color:var(--text,#fff);border-radius:10px;padding:8px 11px;font-weight:800}
  .nexus-notice-list{display:grid;gap:9px}
  .nexus-notice-item{border:1px solid var(--line,#17452e);background:var(--panel2,#020705);border-radius:13px;padding:12px}
  .nexus-notice-item.unread{border-color:var(--green,#00e676);box-shadow:inset 3px 0 0 var(--green,#00e676)}
- .nexus-notice-item h3{margin:0 0 5px;font-size:14px}
- .nexus-notice-item p{margin:0;color:var(--text,#fff);opacity:.88;font-size:13px;line-height:1.5;white-space:pre-wrap}
- .nexus-notice-item time{display:block;margin-top:8px;color:var(--muted,#9aa);font-size:10px}
- .nexus-notice-empty,.nexus-notice-error{padding:24px 8px;text-align:center;color:var(--muted,#9aa);font-size:13px}
+ .nexus-notice-item h3{margin:0 0 5px;font-size:12px;color:#fff}
+ .nexus-notice-item p{margin:0;color:#fff;opacity:.94;font-size:11px;line-height:1.45;white-space:pre-wrap}
+ .nexus-notice-item time{display:block;margin-top:7px;color:#c4ccc7;font-size:9px}
+ .nexus-notice-empty,.nexus-notice-error{padding:18px 8px;text-align:center;color:#fff;font-size:11px;line-height:1.4}
  #bellBtn{position:relative}
  #bellBtn .nexus-notice-count{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:#f0445e;color:#fff;border:2px solid var(--bg,#000);font:800 9px/13px system-ui;text-align:center;display:none}
  #bellBtn .nexus-notice-count.show{display:block}
