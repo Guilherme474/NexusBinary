@@ -1718,7 +1718,7 @@ function cloudNotifyNewHistory(rows){
     const result=String(row.result||'').toUpperCase();
     const label=result==='WIN_DIRECT'?'WIN DIRETO':result==='WIN_G1'?'WIN GALE 1':result==='WIN_G2'?'WIN GALE 2':result==='WIN'?'WIN':'LOSS';
     localStorage.setItem('nexusCloudResultBannerSeen:'+key,'1');
-    showCloudResultBanner(row,label);
+    toast(`${label} • ${String(row.asset||'').toUpperCase()} • ${String(row.timeframe||selectedTimeframe).toUpperCase()} ${String(row.isOtc||String(row.asset||'').toUpperCase().endsWith('-OTC')?'OTC':'MERCADO')} • ${String(row.direction||'').toUpperCase()}`);
     notify(`NEXUS • ${label}`,`${row.asset} • ${row.timeframe||selectedTimeframe} • ${row.direction}`);
     break;
   }
