@@ -3396,9 +3396,7 @@ function buildDirectOperation(scan, o) {
     g1: null,
     g2: null,
     finalResult: null,
-    internalRecovery: /^M1:(REGULAR|OTC)$/.test(String(activeEngineKey || ""))
-      ? false
-      : (recoveryPublicationBlocked === true || engines[activeEngineKey]?.recoveryPublicationBlocked === true)
+    internalRecovery: recoveryPublicationBlocked === true || engines[activeEngineKey]?.recoveryPublicationBlocked === true
   };
 }
 
@@ -3574,13 +3572,9 @@ function finalize(result, reason = null) {
       String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase(), finishedProfileKey
     );
   }
-  // O bloqueio pertence exclusivamente ao perfil M1/M5 + Mercado/OTC.
-  // Os motores M1 autônomos não escondem o próximo sinal após LOSS:
-  // cada ciclo de quatro minutos continua público, com no máximo G1.
-  const isAutonomousM1 = /^M1:(REGULAR|OTC)$/.test(finishedProfileKey) &&
-    String(finishedTf).toUpperCase() === "M1";
-  if (isAutonomousM1) recoveryPublicationBlocked = false;
-  else if (wasInternalRecovery && result.startsWith("WIN")) recoveryPublicationBlocked = false;
+  // LOSS público inicia recuperação oculta; LOSS interno mantém; WIN interno libera
+  // somente o próximo sinal, nunca publica o próprio WIN de recuperação.
+  if (wasInternalRecovery && result.startsWith("WIN")) recoveryPublicationBlocked = false;
   else if (!wasInternalRecovery && result === "LOSS") recoveryPublicationBlocked = true;
   const recoveryStateKey = finishedProfileKey || activeEngineKey;
   if (recoveryStateKey && engines[recoveryStateKey]) engines[recoveryStateKey].recoveryPublicationBlocked = recoveryPublicationBlocked;
@@ -4636,12 +4630,6 @@ function autonomousCandidateForEntry(entryAt) {
 function autonomousM1Tick(boundary) {
   if (!connected) return;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
-  // M1 Mercado/OTC não têm janela de recuperação oculta: cada ciclo válido
-  // publica seu sinal normalmente, inclusive depois de um LOSS anterior.
-  if (/^M1:(REGULAR|OTC)$/.test(String(activeEngineKey || ""))) {
-    recoveryPublicationBlocked = false;
-    if (engines[activeEngineKey]) engines[activeEngineKey].recoveryPublicationBlocked = false;
-  }
   resolveOperation();
   if (currentEnginePrefs().marketMode === "PRICE_ACTION") {
     priceActionRetestTick(boundary);
