@@ -203,14 +203,17 @@ async function sendFcmTokenMessage(token, notification, data = {}) {
   return true;
 }
 
-function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "REGULAR") {
+function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "REGULAR", includeResultForAllProfiles = false) {
   const tf = String(timeframe || "M1").toUpperCase();
   const mode = normalizeMarketMode(signalMarketMode, true);
   const targets = [];
   for (const [uid, record] of Object.entries(webPushTokens)) {
     const prefs = getUserPrefs(uid);
-    if (prefs.notifications === false || String(prefs.timeframe).toUpperCase() !== tf) continue;
-    if (String(prefs.marketMode).toUpperCase() !== mode) continue;
+    if (prefs.notifications === false) continue;
+    // Resultado pertence a uma operação já enviada. Não pode ser descartado
+    // porque o usuário mudou M1/M5 ou Mercado/OTC enquanto ela estava aberta.
+    if (!includeResultForAllProfiles &&
+        (String(prefs.timeframe).toUpperCase() !== tf || String(prefs.marketMode).toUpperCase() !== mode)) continue;
     for (const token of Array.isArray(record?.tokens) ? record.tokens : []) if (token) targets.push({uid,token});
   }
   return targets;
@@ -226,7 +229,7 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
     ? `${asset} • ${tf} • ${direction} • ${result}`
     : `${asset} • ${tf} • ${gale ? gale + " • " : ""}${direction} • ${nexusEntryTime(entryAt)}`;
 
-  for (const target of webPushTargetsForSignal(asset, tf, signalMarketMode)) {
+  for (const target of webPushTargetsForSignal(asset, tf, signalMarketMode, kind === "RESULT")) {
     try {
       await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,marketMode:signalMarketMode,profileKey:signalProfileKey,entryAt,result,title,body});
     } catch (err) {
