@@ -2070,18 +2070,18 @@ function nexusCloudSessionAuthorized(){
 
 
 // Secure identity bridge for the embedded Nexus Bot iframe.
-// Only the official Bot origin and the actual iframe window may request the
-// signed-in Nexus identity. The Cloud refresh token is shared only on demand.
+// Trust the exact iframe browsing context and derive its origin from its src.
 (function installNexusBotAuthBridge(){
-  const BOT_ORIGIN='https://nexus-bot-production-eec9129e.up.railway.app';
   window.addEventListener('message',async function(event){
-    if(event.origin!==BOT_ORIGIN)return;
     const frame=$('nexusBotFrame');
     if(!frame||event.source!==frame.contentWindow)return;
+    let botOrigin;
+    try{botOrigin=new URL(frame.src,window.location.href).origin;}catch(_){return;}
+    if(event.origin!==botOrigin)return;
     const request=event.data;
     if(!request||request.type!=='NEXUS_BOT_AUTH_REQUEST'||typeof request.requestId!=='string')return;
     const reply=function(payload){
-      try{frame.contentWindow.postMessage({type:'NEXUS_BOT_AUTH_RESPONSE',requestId:request.requestId,...payload},BOT_ORIGIN);}catch(_){}
+      try{frame.contentWindow.postMessage({type:'NEXUS_BOT_AUTH_RESPONSE',requestId:request.requestId,...payload},event.origin);}catch(_){}
     };
     try{
       const user=nexusFirebaseAuth?.currentUser;
