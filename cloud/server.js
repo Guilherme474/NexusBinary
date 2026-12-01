@@ -5007,7 +5007,9 @@ function m5FreshCandidate(asset, boundary, options = {}) {
     : e9 !== null && e21 !== null && e9 < e21 && (e50 === null || Number(last.close) < e50);
   const trendStrength = atr > 0 && e9 !== null && e21 !== null ? Math.abs(e9 - e21) / atr : 0;
   const macdAligned = mh !== null && (direction === 'CALL' ? mh > 0 : mh < 0);
-  const rsiOk = rsi !== null && (direction === 'CALL' ? rsi >= 48 && rsi <= 72 : rsi >= 28 && rsi <= 52);
+  const rsiOk = rsi !== null && (isOtc
+    ? (direction === 'CALL' ? rsi >= 53 && rsi <= 68 : rsi >= 32 && rsi <= 47)
+    : (direction === 'CALL' ? rsi >= 48 && rsi <= 72 : rsi >= 28 && rsi <= 52));
   const body = candleBodyRatio(last);
   const oppositeCandle = candleBias(last) === (direction === 'CALL' ? -1 : 1) && body >= 0.55;
   const candleAligned = candleBias(last) === (direction === 'CALL' ? 1 : -1);
