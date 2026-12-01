@@ -540,6 +540,9 @@ const M5_MIN_EDGE_OTC = 26;
 const M5_MIN_TREND_STRENGTH_REGULAR = 0.06;
 const M5_MIN_TREND_STRENGTH_OTC = 0.10;
 const M5_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
+// M5 OTC respeita a cadência de 5 min: a proteção após LOSS não pode
+// bloquear o mesmo ativo por 45 min e esvaziar o universo OTC.
+const M5_OTC_LOSS_COOLDOWN_MS = 5 * 60 * 1000;
 
 // Piso moderado para o caminho M1 temporizado, que antes aceitava qualquer score.
 // A flexibilização mantém um piso e nunca altera disponibilidade ou recuperação.
@@ -3771,12 +3774,17 @@ function pairIsQuarantined(asset) {
   // v3.20.40: no M5 o bloqueio é exclusivamente temporal. Depois de 45 min
   // o par volta automaticamente ao universo de seleção.
   if (activeEngineTf === "M5" || String(state.timeframe || "").toUpperCase() === "M5") {
+    const isOtc = market[asset]?.isOtc === true || /-OTC$/i.test(String(asset || ""));
+    const cooldown = isOtc ? M5_OTC_LOSS_COOLDOWN_MS : M5_LOSS_COOLDOWN_MS;
+    const since = Number(state.since) || now();
     let blockedUntil = Number(state.blockedUntil) || 0;
-    if (!blockedUntil) {
-      blockedUntil = (Number(state.since) || now()) + M5_LOSS_COOLDOWN_MS;
+    if (!blockedUntil || (isOtc && blockedUntil - since > cooldown)) {
+      blockedUntil = since + cooldown;
       state.blockedUntil = blockedUntil;
       state.timeframe = "M5";
+      state.isOtc = isOtc;
       state.pending = null;
+      saveState();
     }
     if (now() >= blockedUntil) {
       delete pairRecovery[asset];
@@ -3794,13 +3802,16 @@ function quarantinePair(asset, reason = "loss") {
   if (!asset) return;
   const previous = pairRecovery[asset] || {};
   const isM5 = activeEngineTf === "M5" || String(previous.timeframe || "").toUpperCase() === "M5";
+  const isOtc = market[asset]?.isOtc === true || /-OTC$/i.test(String(asset || ""));
   const since = now();
+  const cooldown = isOtc ? M5_OTC_LOSS_COOLDOWN_MS : M5_LOSS_COOLDOWN_MS;
 
   pairRecovery[asset] = {
     blocked: true,
     timeframe: isM5 ? "M5" : "M1",
+    isOtc,
     since,
-    blockedUntil: isM5 ? since + M5_LOSS_COOLDOWN_MS : 0,
+    blockedUntil: isM5 ? since + cooldown : 0,
     winStreak: 0,
     pending: null,
     lastTestEntryAt: Number(previous.lastTestEntryAt) || 0,
@@ -3809,7 +3820,7 @@ function quarantinePair(asset, reason = "loss") {
   };
 
   if (isM5) {
-    console.log(`NEXUS • M5 ${asset} em quarentena após LOSS por 45 minutos.`);
+    console.log(`NEXUS • M5 ${asset} em quarentena após LOSS por ${Math.round(cooldown / 60000)} minutos.`);
   } else {
     console.log(`NEXUS • ${asset} em quarentena após LOSS; precisa de ${RECOVERY_WINS_REQUIRED} WIN virtuais seguidos.`);
   }
