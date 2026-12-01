@@ -5668,6 +5668,16 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
 function scanWatchdogTick() {
   if (!connected) return;
 
+  // A IQ feed é compartilhada por todos os motores. Antes, a detecção de
+  // candles congelados ficava apenas no caminho M1 (scanEngineTick), então
+  // uma sessão M5 podia permanecer "online" sem dados e bloquear todos os
+  // perfis que dependem do mesmo WebSocket. Supervisione a conexão aqui,
+  // antes de iterar M1/M5, e reconecte sem tocar nas estratégias/operações.
+  if (lastLiveCandleAt > 0 && now() - lastLiveCandleAt > FEED_STALE_MS) {
+    forceIqReconnect("shared_live_candle_feed_stale");
+    return;
+  }
+
   reconcileExpiredHistoryRows();
   const tickAt = now();
 
