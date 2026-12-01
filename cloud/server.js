@@ -2812,7 +2812,7 @@ function analyzeEntryStructure(rows, direction, atr, e9, e21, timeframe, isOtc) 
   };
 }
 
-function scoreAsset(asset, boundary, { includeLive = false, timeframe = null, independentM1 = false } = {}) {
+function scoreAsset(asset, boundary, { includeLive = false, timeframe = null, independentM1 = false, directionOverride = null } = {}) {
   const tf = String(timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
   const duration = tf === "M5" ? M5 : M1;
   // M5 usa candles nativos de 300s, como no motor v6.3.4 que gerava entradas.
@@ -2846,7 +2846,9 @@ function scoreAsset(asset, boundary, { includeLive = false, timeframe = null, in
   if(last.close>prev.high)call+=8;if(last.close<prev.low)put+=8;
   if(confirmUp)call+=19;if(confirmDown)put+=19;
 
-  const direction=call>put?"CALL":put>call?"PUT":"WAIT", confidence=Math.max(call,put), edge=Math.abs(call-put);
+  const calculatedDirection=call>put?"CALL":put>call?"PUT":"WAIT";
+  const direction=["CALL","PUT"].includes(String(directionOverride||"").toUpperCase())?String(directionOverride).toUpperCase():calculatedDirection;
+  const confidence=direction==="CALL"?call:direction==="PUT"?put:Math.max(call,put), edge=Math.abs(call-put);
   const confirmOk=direction==="CALL"?confirmUp:direction==="PUT"?confirmDown:false;
   const regimeOk=atr&&e9!==null&&e21!==null?Math.abs(e9-e21)>=atr*.18:false;
   const meta=market[asset], freshnessAnchor=includeLive?Number(last.from):Number(last.to);
@@ -4512,6 +4514,84 @@ function priceActionRetestTick(boundary) {
   saveState();
 }
 
+function m1OtcQualityCandidate(pool, entryAt) {
+  const boundary = Number(entryAt) - M1;
+  const recovering = recoveryPublicationBlocked === true ||
+    engines[activeEngineKey]?.recoveryPublicationBlocked === true;
+  const lastLossDirection = String(repeatGuard?.result || "").toUpperCase() === "LOSS"
+    ? String(repeatGuard?.direction || "").toUpperCase() : "";
+  const candidates = [];
+
+  for (const asset of pool) {
+    const base = scoreAsset(asset, boundary, {timeframe:"M1"});
+    if (!base) continue;
+    const options = [base];
+
+    // Após LOSS, compara os dois lados. Se a direção dominante for uma inversão
+    // fraca, ainda permite a direção anterior somente se ela própria continuar
+    // sustentada por score, tendência e estrutura reais.
+    if (recovering && lastLossDirection && base.direction !== lastLossDirection) {
+      const continuation = scoreAsset(asset, boundary, {
+        timeframe:"M1", directionOverride:lastLossDirection
+      });
+      if (continuation) options.push(continuation);
+    }
+
+    for (const candidate of options) {
+      if (!trendCandidate(candidate) || candidate.isOtc !== true ||
+          candidate.open !== true || candidate.dataFresh === false ||
+          candidate.volatilityOk === false || candidate.regimeOk === false ||
+          candidate.entryQuality?.blocked === true ||
+          candidate.reversalGuard?.blocked === true) continue;
+
+      const payout = knownPayout(candidate);
+      if (payout === null || payout < MIN_PAYOUT) continue;
+
+      const inverse = recovering && lastLossDirection &&
+        candidate.direction !== lastLossDirection;
+      const score = Number(candidate.confidence) || 0;
+      const edge = Number(candidate.edge) || 0;
+      const rank = Number(candidate.precisionRank) || 0;
+      const strength = Number(candidate.regimeStrength) || 0;
+      const risk = Number(candidate.reversalGuard?.riskScore) || 0;
+      const structure = Number(candidate.entryQuality?.score) || 0;
+
+      if (!recovering) {
+        if (score < 85 || edge < 28 || rank < 82 || strength < 0.16 || structure < 64) continue;
+      } else if (inverse) {
+        // Inversão após LOSS exige evidência superior; se não houver, ela é rejeitada.
+        if (score < 96 || edge < 38 || rank < 90 || strength < 0.24 ||
+            risk > 1 || structure < 74) continue;
+        const rsi = Number(candidate.rsi);
+        if (!Number.isFinite(rsi) ||
+            (candidate.direction === "CALL" ? !(rsi >= 54 && rsi <= 66) : !(rsi >= 34 && rsi <= 46))) continue;
+      } else {
+        // Continuação da direção anterior também precisa estar confirmada;
+        // não é uma autorização automática para repetir a entrada perdida.
+        if (score < 90 || edge < 30 || rank < 84 || strength < 0.18 ||
+            risk > 2 || structure < 68) continue;
+      }
+
+      candidates.push({
+        ...candidate,
+        payout,
+        executionMode: recovering ? "M1_OTC_POST_LOSS_QUALITY_GATE" : "M1_OTC_TECHNICAL_SELECTION",
+        recoveryDirectionDecision: recovering
+          ? (inverse ? "HIGH_CONFIDENCE_INVERSION" : "CONFIRMED_CONTINUATION")
+          : "NORMAL_TECHNICAL_SELECTION"
+      });
+    }
+  }
+
+  candidates.sort((a,b) =>
+    (Number(b.precisionRank)||0) - (Number(a.precisionRank)||0) ||
+    (Number(b.confidence)||0) - (Number(a.confidence)||0) ||
+    (Number(b.edge)||0) - (Number(a.edge)||0) ||
+    (Number(b.payout)||0) - (Number(a.payout)||0)
+  );
+  return candidates[0] || null;
+}
+
 function autonomousCandidateForEntry(entryAt) {
   const tf = strategyTimeframe();
   const mode = String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase();
@@ -4524,6 +4604,9 @@ function autonomousCandidateForEntry(entryAt) {
     })
     .sort((a,b)=>a.localeCompare(b));
   if (!pool.length) return null;
+  // Somente o perfil M1 OTC deixa a rotação alternada e passa a selecionar
+  // entradas por leitura técnica; M1 Mercado regular e os dois M5 permanecem intactos.
+  if (tf === "M1" && isOtcMode) return m1OtcQualityCandidate(pool, entryAt);
   const interval = tf === "M5" ? 15 * M1 : 4 * M1;
   const slot = Math.floor(Number(entryAt) / interval);
   const asset = pool[((slot % pool.length) + pool.length) % pool.length];
