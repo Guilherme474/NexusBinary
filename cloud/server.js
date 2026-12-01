@@ -244,7 +244,10 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
 async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1") {
   // Public relay is forbidden for every signal generated during the post-LOSS
   // recovery window, even if an operation flag was lost during engine switching.
-  if (recoveryPublicationBlocked === true || operation?.internalRecovery === true || queuedDirect?.internalRecovery === true) {
+  const internalRecoverySignal = recoveryPublicationBlocked === true ||
+    engines[activeEngineKey]?.recoveryPublicationBlocked === true ||
+    operation?.internalRecovery === true || queuedDirect?.internalRecovery === true;
+  if (internalRecoverySignal) {
     console.warn("NEXUS INTERNAL RECOVERY PUBLICATION BLOCKED", JSON.stringify({timeframe,stage,engine:activeEngineKey}));
     return false;
   }
@@ -261,7 +264,7 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
     sentPushEvents.set(pushKey, Date.now());
     for (const [key, at] of sentPushEvents) if (Date.now() - at >= PUSH_DEDUP_TTL_MS) sentPushEvents.delete(key);
     const kind=String(stage||"ENTRY").toUpperCase();
-    void botRelay.entry({stage:kind,asset,direction,entryAt,timeframe,marketMode:signalMarketMode,profileKey:signalProfileKey});
+    void botRelay.entry({stage:kind,asset,direction,entryAt,timeframe,marketMode:signalMarketMode,profileKey:signalProfileKey,internalRecovery:internalRecoverySignal});
     // Web/PWA recebe o evento independentemente do tópico legado do APK.
     void sendNexusWebPush(kind, asset, direction, entryAt, timeframe, "", signalMarketMode, signalProfileKey);
     const sa = readFirebaseServiceAccount();
@@ -3391,7 +3394,7 @@ function buildDirectOperation(scan, o) {
     g1: null,
     g2: null,
     finalResult: null,
-    internalRecovery: recoveryPublicationBlocked === true
+    internalRecovery: recoveryPublicationBlocked === true || engines[activeEngineKey]?.recoveryPublicationBlocked === true
   };
 }
 
@@ -3430,7 +3433,7 @@ function queueNextDirect(scan, o) {
   if (history.some(row => String(row?.id || "") === id)) return true;
 
   queuedDirect = buildDirectOperation(scan, o);
-  queuedDirect.internalRecovery = recoveryPublicationBlocked === true;
+  queuedDirect.internalRecovery = recoveryPublicationBlocked === true || engines[activeEngineKey]?.recoveryPublicationBlocked === true;
   recordOperationObject(queuedDirect);
   lastTimedEntryAt = scan.entryAt;
   void sendNexusPush("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe);
@@ -3572,7 +3575,8 @@ function finalize(result, reason = null) {
   // somente o próximo sinal, nunca publica o próprio WIN de recuperação.
   if (wasInternalRecovery && result.startsWith("WIN")) recoveryPublicationBlocked = false;
   else if (!wasInternalRecovery && result === "LOSS") recoveryPublicationBlocked = true;
-  if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].recoveryPublicationBlocked = recoveryPublicationBlocked;
+  const recoveryStateKey = finishedProfileKey || activeEngineKey;
+  if (recoveryStateKey && engines[recoveryStateKey]) engines[recoveryStateKey].recoveryPublicationBlocked = recoveryPublicationBlocked;
   if (wasInternalRecovery && latestScan) {
     latestScan = {...latestScan, signalAccepted:false, best:null, opportunities:[],
       signalRejectedReason:"recovery_signal_hidden"};
