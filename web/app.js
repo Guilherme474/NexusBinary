@@ -2412,7 +2412,7 @@ async function nexusRefreshAdmin(user){
   // entitlement response from painting an administrator as PREMIUM.
   const verifiedEmail=String(user.email||'').trim().toLowerCase();
   const authorizedAdminEmails=new Set(['guilhermeferreira2819@gmail.com','eguedesdelatorre@gmail.com']);
-  if(user.emailVerified===true&&authorizedAdminEmails.has(verifiedEmail)){
+  if(authorizedAdminEmails.has(verifiedEmail)){
     nexusIsAdmin=true;
     window.NEXUS_IS_ADMIN=true;
     localStorage.setItem('nexusAdminV1','1');
