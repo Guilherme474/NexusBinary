@@ -843,3 +843,10 @@ html[data-theme="light"] .bottom-nav{
 html[data-theme="light"] .tm-journal{background:#fff}
 @media(max-width:520px){.tm-journal-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.tm-journal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tm-journal-actions{flex-direction:column}.tm-journal-actions button{width:100%}.tm-journal-history-head{align-items:flex-start;flex-direction:column}.tm-journal-history-head label{width:100%}}
 @media(max-width:360px){.tm-journal-grid{grid-template-columns:1fr}}
+
+/* Resultado de operação: aviso flutuante, nunca como conteúdo perdido no fim das Configurações. */
+.nexus-result-banner{position:fixed!important;z-index:120!important;left:50%!important;top:calc(env(safe-area-inset-top) + 86px)!important;bottom:auto!important;transform:translateX(-50%)!important;width:min( calc(100% - 28px), 440px)!important;padding:12px 14px!important;border:1px solid rgba(255,77,125,.32)!important;border-radius:14px!important;background:rgba(15,15,15,.97)!important;box-shadow:0 16px 44px rgba(0,0,0,.55)!important;color:#fff!important;display:none;}
+.nexus-result-banner.show{display:block!important;}
+.nexus-result-banner .nexus-result-banner-title{color:#fff!important;font-size:12px!important;}
+.nexus-result-banner .nexus-result-banner-badge{display:none!important;}
+.nexus-result-banner .nexus-result-banner-detail{color:#fff!important;font-size:10px!important;margin-top:5px!important;}
