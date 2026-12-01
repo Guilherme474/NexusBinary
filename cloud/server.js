@@ -6111,8 +6111,26 @@ const priceAction = require('./price-action').createPriceAction({
   trend:(asset,boundary)=>{
     const scored=scoreAsset(asset,boundary,{timeframe:"M1",independentM1:true});
     if(!scored)return null;
+    const rows=(candles[asset]||[]).filter(c=>c&&c.confirmed!==false&&Number(c.to)<=Number(boundary)).slice(-30);
+    // H1 Reteste só opera quando o gráfico M1 mostra tendência direcional
+    // clara nas últimas 30 velas fechadas. Não basta a média atrasada apontar.
+    if(rows.length<30)return {...scored,open:false,trendAligned:false};
+    const first=rows[0],last=rows.at(-1),closes=rows.map(c=>Number(c.close));
+    const atrValues=atrSeries(rows,14).filter(Number.isFinite),atr=atrValues.at(-1);
+    if(!Number.isFinite(atr)||atr<=0)return {...scored,open:false,trendAligned:false};
+    const netMove=Number(last.close)-Number(first.open),moveAtr=netMove/atr;
+    const bullish=rows.filter(c=>Number(c.close)>Number(c.open)).length;
+    const bearish=rows.filter(c=>Number(c.close)<Number(c.open)).length;
+    const e9=emaLast(closes,9),e21=emaLast(closes,21),e50=emaLast(closes,50);
+    const direction=moveAtr>=0.65&&bullish>=19&&e9>e21&&e21>e50?"CALL"
+      :moveAtr<=-0.65&&bearish>=19&&e9<e21&&e21<e50?"PUT":null;
+    const clearTrend=!!direction&&direction===scored.direction;
     const tradeability=priceActionTradeability(asset);
-    return trendCandidate({...scored,open:tradeability.available,payout:tradeability.payout??scored.payout});
+    return trendCandidate({...scored,direction:clearTrend?direction:scored.direction,
+      trend:direction==="CALL"?"Alta":direction==="PUT"?"Baixa":"Lateral",
+      trendAligned:clearTrend,open:tradeability.available&&clearTrend,
+      payout:tradeability.payout??scored.payout,analyzedCandles:30,
+      trendMoveAtr:Number(moveAtr.toFixed(3)),trendBullishCandles:bullish,trendBearishCandles:bearish});
   },
   metadata:a=>({isOtc:!!market[a]?.isOtc,open:true,payout:market[a]?.payout??null})
 });
