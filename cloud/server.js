@@ -4514,7 +4514,7 @@ function priceActionRetestTick(boundary) {
   saveState();
 }
 
-function m1OtcQualityCandidate(pool, entryAt) {
+function m1QualityCandidate(pool, entryAt, isOtc) {
   const boundary = Number(entryAt) - M1;
   const recovering = recoveryPublicationBlocked === true ||
     engines[activeEngineKey]?.recoveryPublicationBlocked === true;
@@ -4538,14 +4538,14 @@ function m1OtcQualityCandidate(pool, entryAt) {
     }
 
     for (const candidate of options) {
-      if (!trendCandidate(candidate) || candidate.isOtc !== true ||
+      if (!trendCandidate(candidate) || Boolean(candidate.isOtc) !== Boolean(isOtc) ||
           candidate.open !== true || candidate.dataFresh === false ||
           candidate.volatilityOk === false || candidate.regimeOk === false ||
           candidate.entryQuality?.blocked === true ||
           candidate.reversalGuard?.blocked === true) continue;
 
       const payout = knownPayout(candidate);
-      if (payout === null || payout < MIN_PAYOUT) continue;
+      if (isOtc && (payout === null || payout < MIN_PAYOUT)) continue;
 
       const inverse = recovering && lastLossDirection &&
         candidate.direction !== lastLossDirection;
@@ -4575,7 +4575,7 @@ function m1OtcQualityCandidate(pool, entryAt) {
       candidates.push({
         ...candidate,
         payout,
-        executionMode: recovering ? "M1_OTC_POST_LOSS_QUALITY_GATE" : "M1_OTC_TECHNICAL_SELECTION",
+        executionMode: recovering ? (isOtc ? "M1_OTC_POST_LOSS_QUALITY_GATE" : "M1_MARKET_POST_LOSS_QUALITY_GATE") : (isOtc ? "M1_OTC_TECHNICAL_SELECTION" : "M1_MARKET_TECHNICAL_SELECTION"),
         recoveryDirectionDecision: recovering
           ? (inverse ? "HIGH_CONFIDENCE_INVERSION" : "CONFIRMED_CONTINUATION")
           : "NORMAL_TECHNICAL_SELECTION"
@@ -4604,9 +4604,9 @@ function autonomousCandidateForEntry(entryAt) {
     })
     .sort((a,b)=>a.localeCompare(b));
   if (!pool.length) return null;
-  // Somente o perfil M1 OTC deixa a rotação alternada e passa a selecionar
-  // entradas por leitura técnica; M1 Mercado regular e os dois M5 permanecem intactos.
-  if (tf === "M1" && isOtcMode) return m1OtcQualityCandidate(pool, entryAt);
+  // Os dois perfis M1 selecionam por leitura técnica e aplicam gate reforçado
+  // após LOSS. M5 permanece com sua estratégia independente.
+  if (tf === "M1") return m1QualityCandidate(pool, entryAt, isOtcMode);
   const interval = tf === "M5" ? 15 * M1 : 4 * M1;
   const slot = Math.floor(Number(entryAt) / interval);
   const asset = pool[((slot % pool.length) + pool.length) % pool.length];
