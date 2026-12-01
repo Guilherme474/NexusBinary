@@ -527,11 +527,12 @@ const MIN_PAYOUT = 80;
 
 // v3.20.40 — M5 mais seletivo e quarentena temporal por par após LOSS.
 // A ideia é reduzir entradas fracas sem alterar a cadência dinâmica do M5.
-const M5_MIN_SCORE_REGULAR = 85;
-const M5_MIN_EDGE_REGULAR = 22;
+const M5_MIN_SCORE_REGULAR = 78;
+const M5_MIN_EDGE_REGULAR = 14;
 const M5_MIN_SCORE_OTC = 85;
 const M5_MIN_EDGE_OTC = 26;
-const M5_MIN_TREND_STRENGTH = 0.10;
+const M5_MIN_TREND_STRENGTH_REGULAR = 0.06;
+const M5_MIN_TREND_STRENGTH_OTC = 0.10;
 const M5_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
 
 // Piso moderado para o caminho M1 temporizado, que antes aceitava qualquer score.
@@ -5006,27 +5007,40 @@ function m5FreshCandidate(asset, boundary, options = {}) {
     : e9 !== null && e21 !== null && e9 < e21 && (e50 === null || Number(last.close) < e50);
   const trendStrength = atr > 0 && e9 !== null && e21 !== null ? Math.abs(e9 - e21) / atr : 0;
   const macdAligned = mh !== null && (direction === 'CALL' ? mh > 0 : mh < 0);
-  const rsiOk = rsi !== null && (direction === 'CALL' ? rsi >= 53 && rsi <= 68 : rsi >= 32 && rsi <= 47);
+  const rsiOk = rsi !== null && (direction === 'CALL' ? rsi >= 48 && rsi <= 72 : rsi >= 28 && rsi <= 52);
   const body = candleBodyRatio(last);
   const oppositeCandle = candleBias(last) === (direction === 'CALL' ? -1 : 1) && body >= 0.55;
+  const candleAligned = candleBias(last) === (direction === 'CALL' ? 1 : -1);
+  const breakoutAligned = direction === 'CALL'
+    ? Number(last.close) > Number(prev.high)
+    : Number(last.close) < Number(prev.low);
 
-  // v3.20.40: filtros mais fortes para reduzir entradas de baixa qualidade.
-  // OTC recebe limiar um pouco maior por ser mais ruidoso.
+  // O Mercado usa filtros moderados e confirmação alternativa por estrutura M5.
+  // OTC preserva integralmente os limiares e as exigências anteriores.
   const minScore = isOtc ? M5_MIN_SCORE_OTC : M5_MIN_SCORE_REGULAR;
   const minEdge = isOtc ? M5_MIN_EDGE_OTC : M5_MIN_EDGE_REGULAR;
+  const minTrendStrength = isOtc ? M5_MIN_TREND_STRENGTH_OTC : M5_MIN_TREND_STRENGTH_REGULAR;
   const scoreOk = confidence >= minScore && edge >= minEdge;
 
   if (!relaxed) {
-    if (!confirmOk || !volatilityOk || !trendAligned || trendStrength < M5_MIN_TREND_STRENGTH ||
-        !macdAligned || !rsiOk || oppositeCandle || !scoreOk) return null;
+    if (isOtc) {
+      if (!confirmOk || !volatilityOk || !trendAligned || trendStrength < minTrendStrength ||
+          !macdAligned || !rsiOk || oppositeCandle || !scoreOk) return null;
+    } else {
+      const structureConfirmed = macdAligned && (candleAligned || breakoutAligned);
+      if (!volatilityOk || !trendAligned || trendStrength < minTrendStrength ||
+          (!confirmOk && !structureConfirmed) || !rsiOk || oppositeCandle || !scoreOk) return null;
+    }
   } else {
-    // Fallback anti-silêncio: só entra depois de um ciclo inteiro sem novo DIRECT.
-    // Continua exigindo confirmação M15, tendência, MACD, feed/mercado/payout e
-    // um mínimo de força; apenas afrouxa a faixa de RSI e os limiares extremos.
-    const fallbackScore = confidence >= 85;
-    const fallbackEdge = edge >= 12;
-    const fallbackTrend = trendStrength >= 0.04;
-    if (!confirmOk || !volatilityOk || !trendAligned || !macdAligned ||
+    // Fallback após 15 minutos sem DIRECT: mantém tendência, volatilidade e
+    // estrutura; no Mercado aceita confirmação M15 OU MACD alinhado.
+    const fallbackScore = confidence >= (isOtc ? 85 : 76);
+    const fallbackEdge = edge >= (isOtc ? 12 : 10);
+    const fallbackTrend = trendStrength >= (isOtc ? 0.04 : 0.035);
+    const fallbackConfirmation = isOtc
+      ? confirmOk && macdAligned
+      : (confirmOk || macdAligned);
+    if (!volatilityOk || !trendAligned || !fallbackConfirmation ||
         !fallbackTrend || !fallbackScore || !fallbackEdge || oppositeCandle) return null;
   }
 
