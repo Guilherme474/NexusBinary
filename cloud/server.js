@@ -4559,18 +4559,18 @@ function m1QualityCandidate(pool, entryAt, isOtc) {
       if (!recovering) {
         if (score < 85 || edge < 28 || rank < 82 || strength < 0.16 || structure < 64) continue;
       } else if (inverse) {
-        // Inversão após LOSS continua exigindo evidência superior à seleção normal,
-        // mas sem um patamar extremo que paralise a recuperação dos motores.
-        if (score < 92 || edge < 32 || rank < 86 || strength < 0.20 ||
-            risk > 2 || structure < 68) continue;
+        // Após LOSS, inverter continua exigindo confirmação adicional, mas não
+        // pode bloquear o motor indefinidamente quando a direção anterior perdeu.
+        if (score < 89 || edge < 29 || rank < 83 || strength < 0.18 ||
+            risk > 3 || structure < 63) continue;
         const rsi = Number(candidate.rsi);
         if (!Number.isFinite(rsi) ||
-            (candidate.direction === "CALL" ? !(rsi >= 52 && rsi <= 68) : !(rsi >= 32 && rsi <= 48))) continue;
+            (candidate.direction === "CALL" ? !(rsi >= 50 && rsi <= 70) : !(rsi >= 30 && rsi <= 50))) continue;
       } else {
-        // Continuação da direção anterior: exigência apenas ligeiramente acima
-        // do filtro normal, mantendo confirmação técnica e limite de risco.
-        if (score < 87 || edge < 29 || rank < 83 || strength < 0.17 ||
-            risk > 3 || structure < 65) continue;
+        // Continuação da direção anterior usa o mesmo piso técnico da seleção
+        // normal: se a tendência ainda é válida, o LOSS isolado não paralisa M1.
+        if (score < 85 || edge < 28 || rank < 82 || strength < 0.16 ||
+            risk > 4 || structure < 62) continue;
       }
 
       candidates.push({
