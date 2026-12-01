@@ -2068,6 +2068,36 @@ function nexusCloudSessionAuthorized(){
   try{return localStorage.getItem(NEXUS_ACCESS_SESSION_KEY)==='1'&&!!nexusFirebaseAuth?.currentUser;}catch(e){return false;}
 }
 
+
+// Secure identity bridge for the embedded Nexus Bot iframe.
+// Only the official Bot origin and the actual iframe window may request the
+// signed-in Nexus identity. The Cloud refresh token is shared only on demand.
+(function installNexusBotAuthBridge(){
+  const BOT_ORIGIN='https://nexus-bot-production-eec9129e.up.railway.app';
+  window.addEventListener('message',async function(event){
+    if(event.origin!==BOT_ORIGIN)return;
+    const frame=$('nexusBotFrame');
+    if(!frame||event.source!==frame.contentWindow)return;
+    const request=event.data;
+    if(!request||request.type!=='NEXUS_BOT_AUTH_REQUEST'||typeof request.requestId!=='string')return;
+    const reply=function(payload){
+      try{frame.contentWindow.postMessage({type:'NEXUS_BOT_AUTH_RESPONSE',requestId:request.requestId,...payload},BOT_ORIGIN);}catch(_){}
+    };
+    try{
+      const user=nexusFirebaseAuth?.currentUser;
+      if(!nexusCloudSessionAuthorized()||!user){reply({error:'login_required'});return;}
+      const token=await user.getIdToken();
+      if(nexusFirebaseAuth?.currentUser!==user||!nexusCloudSessionAuthorized()){reply({error:'login_required'});return;}
+      const identity={uid:user.uid,token};
+      if(request.cloudSession===true){
+        if(typeof user.refreshToken!=='string'||user.refreshToken.length<20){reply({error:'session_unavailable'});return;}
+        identity.refreshToken=user.refreshToken;
+      }
+      reply(identity);
+    }catch(_){reply({error:'auth_unavailable'});}
+  });
+})();
+
 window.NexusCloud={
   onSnapshot(payload){
     try{
