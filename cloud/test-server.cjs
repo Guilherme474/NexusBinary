@@ -10,6 +10,7 @@ const app = {
   disable(){},
   get(p,...fns){routes.set('GET '+p,fns.at(-1))},
   post(p,...fns){routes.set('POST '+p,fns.at(-1))},
+  patch(p,...fns){routes.set('PATCH '+p,fns.at(-1))},
   delete(p,...fns){routes.set('DELETE '+p,fns.at(-1))},
   listen(){}
 };
@@ -350,11 +351,11 @@ run(`{
 }`);
 
 run(`{
-  assert.equal(iqCodeToAsset('EURTHBOTC'),'EUR/THB-OTC');
+  assert.equal(iqCodeToAsset('EURTHBOTC'),null,'EUR/THB-OTC is outside PREFERRED_OTC_FX');
   assert.equal(iqCodeToAsset('USDZAR-OTC'),'USD/ZAR-OTC');
   assert.equal(iqCodeToAsset('USDSGD_OTC'),'USD/SGD-OTC');
-  assert.equal(iqCodeToAsset('USDMXN-OTC'),'USD/MXN-OTC');
-  assert.equal(iqCodeToAsset('PENUSDOTC'),'PEN/USD-OTC');
+  assert.equal(iqCodeToAsset('USDMXN-OTC'),null,'USD/MXN-OTC is outside PREFERRED_OTC_FX');
+  assert.equal(iqCodeToAsset('PENUSDOTC'),null,'PEN/USD-OTC is outside PREFERRED_OTC_FX');
   assert.equal(iqCodeToAsset('OPENAIOTC'),null,'non-FX OTC asset excluded from FX engine');
 }`);
 
