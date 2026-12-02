@@ -5826,6 +5826,7 @@ function subscribeActive(activeId, asset) {
     },
     request_id: `hist5-${activeId}-${asset.replace("/", "")}`
   });
+  requestPaHistoryForAsset(activeId,asset);
 }
 
 function subscribeMarket() {
@@ -6098,22 +6099,52 @@ function requestPaCandles(activeId,size,to,count) {
 }
 let paLastMinute=0,paLastHour=0,paLastRetry=0;
 function tickPriceActionFeed(){if(connected)priceAction.tick();}
-function handlePaHistory(root){
-  const m=String(root.request_id||'').match(/^pa-(60|3600)-(\d+)-/);if(!m)return false;
-  const asset=ACTIVES.get(Number(m[2]));if(!asset)return true;
-  const size=Number(m[1]),store=size===3600?candlesH1:candles;
-  if(!store[asset])store[asset]=[];
-  for(const row of (Array.isArray(root.msg?.candles)?root.msg.candles:Array.isArray(root.msg?.data)?root.msg.data:Array.isArray(root.msg)?root.msg:[])){
-    const c=normalizeCandle(asset,row,size*1000);if(!c)continue;c.confirmed=c.to<=now();
-    upsertCandleStore(store,asset,c,size===3600?180:420);
+const paHistoryPages=new Map();
+function requestPaHistoryPage(activeId,asset,size,toSec,page=0){
+  send({name:"sendMessage",msg:{name:"get-candles",version:"2.0",body:{active_id:Number(activeId),size:Number(size),to:Number(toSec),count:1000}},
+    request_id:"pa4d-"+size+"-"+activeId+"-"+page+"-"+toSec});
+}
+function requestPaHistoryForAsset(activeId,asset){
+  if(!connected||!activeId||!asset)return;
+  const nowSec=Math.floor(now()/1000);
+  for(const size of [60,300]){
+    const key=size+":"+activeId;if(paHistoryPages.has(key))continue;
+    paHistoryPages.set(key,{asset,size,page:0,to:nowSec});requestPaHistoryPage(activeId,asset,size,nowSec,0);
   }
+}
+function handlePaHistory(root){
+  const requestId=String(root.request_id||""),m=requestId.match(/^pa4d-(60|300)-(\d+)-(\d+)-(\d+)$/);
+  const rows=Array.isArray(root.msg?.candles)?root.msg.candles:Array.isArray(root.msg?.data)?root.msg.data:Array.isArray(root.msg)?root.msg:[];
+  if(m){
+    const size=Number(m[1]),activeId=Number(m[2]),page=Number(m[3]),asset=ACTIVES.get(activeId);if(!asset)return true;
+    const tf=size===300?"M5":"M1",normalized=rows.map(row=>normalizeCandle(asset,row,size*1000)).filter(Boolean).map(c=>({...c,confirmed:c.to<=now()}));
+    priceAction.ingestHistory(asset,normalized,tf);
+    const key=size+":"+activeId,state=paHistoryPages.get(key);
+    if(state&&page===state.page){
+      const earliest=normalized.length?Math.min(...normalized.map(c=>Number(c.from))):0,maxPages=size===60?6:2;
+      if(normalized.length>=900&&page+1<maxPages&&earliest>0){state.page=page+1;state.to=Math.floor(earliest/1000)-1;requestPaHistoryPage(activeId,asset,size,state.to,state.page);}
+      else paHistoryPages.delete(key);
+    }
+    priceAction.tick();return true;
+  }
+  const legacy=requestId.match(/^pa-(60|3600)-(\d+)-/);if(!legacy)return false;
+  const asset=ACTIVES.get(Number(legacy[2]));if(!asset)return true;
+  const size=Number(legacy[1]),store=size===3600?candlesH1:candles;if(!store[asset])store[asset]=[];
+  for(const row of rows){const c=normalizeCandle(asset,row,size*1000);if(!c)continue;c.confirmed=c.to<=now();upsertCandleStore(store,asset,c,size===3600?180:420);}
   priceAction.tick();return true;
 }
-function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{recovery:"G2"}){
-  const p=priceAction.snapshot(),today=saoPauloDateKey();
-  const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,'M5','PRICE_ACTION');
-  const op=p.operation,chart={asset:op?.asset,candles:op?(candles[op.asset]||[]).slice(-60):[]};
-  return {nexus:'online',connected,time:now(),historyResetAt:p.historyResetAt||0,version:'PRICE_ACTION_H1_V1',config:{timeframe:'M5',recovery:'NONE',marketMode:'PRICE_ACTION',engineLabel:'H1 Reteste',mg1:false,analysisTimeframe:'M1',expirationTimeframe:'M5'},operation:op,operations:{M1:op,M5:null},radar:p.radar,radars:{M1:p.radar,M5:null},chart,charts:{M1:chart,M5:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0};
+function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{timeframe:"M1",priceActionMarket:"REGULAR"}){
+  const tf=String(prefs.timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
+  const paMarket=String(prefs.priceActionMarket||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR";
+  const p=priceAction.snapshot(tf,paMarket),today=saoPauloDateKey();
+  const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,tf,"PRICE_ACTION");
+  const op=p.operation,chart={asset:op?.asset,candles:op?(priceAction.stores[tf][op.asset]||[]).slice(-60):[]};
+  return {nexus:"online",connected,time:now(),historyResetAt:p.historyResetAt||0,version:"PRICE_ACTION_H1_V2",
+    config:{timeframe:tf,recovery:"NONE",marketMode:"PRICE_ACTION",priceActionMarket:paMarket,engineLabel:"H1 Reteste",mg1:false,analysisTimeframe:"M5",expirationTimeframe:tf==="M5"?"M5":"M1"},
+    operation:op,operations:{M1:tf==="M1"?op:null,M5:tf==="M5"?op:null},radar:p.radar,radars:{M1:tf==="M1"?p.radar:null,M5:tf==="M5"?p.radar:null},
+    chart,charts:{M1:tf==="M1"?chart:null,M5:tf==="M5"?chart:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),
+    historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),
+    market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0,priceActionProfiles:p.profiles};
 }
 
 function handleHistory(root) {
@@ -7217,7 +7248,7 @@ async function saveUserConfig(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
   const body = req.body || {};
-  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR","PRICE_ACTION"],recovery:["NONE","G1","G2"]})) {
+  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR","PRICE_ACTION"],priceActionMarket:["OTC","REGULAR"],recovery:["NONE","G1","G2"]})) {
     if (body[field] !== undefined && !allowed.includes(String(body[field]).toUpperCase())) return res.status(400).json({ok:false,error:"invalid_config"});
   }
   res.set("Cache-Control","no-store").json({ok:true,config:setUserPrefs(user.uid,body)});
@@ -7685,14 +7716,14 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
   const requestedTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
   const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
-  const viewTf=engineMode==="PRICE_ACTION"?"M5":requestedTf;
-  const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
+  const viewTf=requestedTf;
+  const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode==="PRICE_ACTION"?prefs.priceActionMarket:engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
   // H1 Reteste é exibido e consultado no perfil M5; M1 fica apenas
   // como granularidade interna de confirmação do motor.
   const priceActionView=engineMode==="PRICE_ACTION";
   const profileRows=priceActionView
-    ?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date)
+    ?priceAction.snapshot(viewTf,prefs.priceActionMarket).history.filter(r=>historyRowDateKey(r)===date)
     :historyForProfile(rowsForDate(date),scopedPrefs);
   const staleHistoryIds = engineMode==="REGULAR" && viewTf==="M5" && viewMarket!=="OTC"
     ? profileRows.filter(row=>isStaleM5RegularPendingHistoryRow(row)).map(row=>String(row.id||"")).filter(Boolean)
@@ -7886,9 +7917,9 @@ async function serveMobileHistory(req,res){
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
   const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
   const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
-  const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode);
+  const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode==="PRICE_ACTION"?prefs.priceActionMarket:engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
-  const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
+  const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot(viewTf,prefs.priceActionMarket).history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
   // O reset inicial do M5 Mercado também precisa valer para dados que reapareçam
   // de snapshots/estado legado: nunca servir registros anteriores ao reset.
   const m5RegularResetAt = engineMode==="REGULAR" && viewTf==="M5" ? M5_REGULAR_ENGINE_RESET_AT : 0;
