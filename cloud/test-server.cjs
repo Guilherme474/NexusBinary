@@ -354,6 +354,9 @@ run(`{
   assert.equal(iqCodeToAsset('EURTHBOTC'),null,'EUR/THB-OTC is outside PREFERRED_OTC_FX');
   assert.equal(iqCodeToAsset('USDZAR-OTC'),'USD/ZAR-OTC');
   assert.equal(iqCodeToAsset('USDSGD_OTC'),'USD/SGD-OTC');
+  assert.equal(iqCodeToAsset('USDHKD-OTC'),'USD/HKD-OTC');
+  assert.equal(iqCodeToAsset('USDPLN-OTC'),'USD/PLN-OTC');
+  assert.equal(iqCodeToAsset('JPYTHB-OTC'),'JPY/THB-OTC');
   assert.equal(iqCodeToAsset('USDMXN-OTC'),null,'USD/MXN-OTC is outside PREFERRED_OTC_FX');
   assert.equal(iqCodeToAsset('PENUSDOTC'),null,'PEN/USD-OTC is outside PREFERRED_OTC_FX');
   assert.equal(iqCodeToAsset('OPENAIOTC'),null,'non-FX OTC asset excluded from FX engine');

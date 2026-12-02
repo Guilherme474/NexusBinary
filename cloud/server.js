@@ -768,9 +768,9 @@ const ASSETS = [...ACTIVES.values()];
 // A initialization-data da IQ é a fonte de verdade. A whitelist é ampla,
 // mas continua restrita a moedas fiat para não misturar cripto/índices.
 const CORE_CURRENCIES = new Set([
-  // Universo de moedas do Radar normal: OTC usa estas mesmas moedas,
-  // mas a lista final de pares vem do catálogo real da corretora.
-  "EUR","USD","GBP","JPY","AUD","CAD","CHF","NZD"
+  // Moedas usadas nos pares REGULAR e na whitelist OTC confirmada.
+  // O parser só aceita pares que também estejam em PREFERRED_OTC_FX.
+  "EUR","USD","GBP","JPY","AUD","CAD","CHF","NZD","ZAR","SGD","HKD","THB","PLN"
 ]);
 
 function iqCodeToAsset(rawName) {
