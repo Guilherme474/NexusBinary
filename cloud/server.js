@@ -6194,7 +6194,7 @@ function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{timeframe:"M1",pri
   return {nexus:"online",connected,time:now(),historyResetAt:p.historyResetAt||0,version:"PRICE_ACTION_H1_V2",
     config:{timeframe:tf,recovery:"NONE",marketMode:"PRICE_ACTION",priceActionMarket:paMarket,engineLabel:"H1 Reteste",mg1:false,analysisTimeframe:"M5",expirationTimeframe:tf==="M5"?"M5":"M1"},
     operation:op,operations:{M1:tf==="M1"?op:null,M5:tf==="M5"?op:null},radar:p.radar,radars:{M1:tf==="M1"?p.radar:null,M5:tf==="M5"?p.radar:null},
-    chart,charts:{M1:tf==="M1"?chart:null,M5:tf==="M5"?chart:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),
+    chart,charts:{M1:tf==="M1"?chart:null,M5:tf==="M5"?chart:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),hiddenIds:paMarket==="OTC"&&tf==="M1"?[...(p.hiddenIds||[])]:[],
     historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),
     market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0,priceActionProfiles:p.profiles};
 }
