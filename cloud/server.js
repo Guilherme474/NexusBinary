@@ -1517,7 +1517,10 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   if (["REGULAR","OTC"].includes(paMarket)) out.priceActionMarket = paMarket;
   if (!["REGULAR","OTC"].includes(String(out.priceActionMarket||"").toUpperCase())) out.priceActionMarket = "REGULAR";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
-  if(out.marketMode==="PRICE_ACTION")out.recovery="NONE";
+  if(out.marketMode==="PRICE_ACTION"){
+    if(["REGULAR","OTC"].includes(rec))out.priceActionMarket=rec;
+    out.recovery="NONE";
+  }
   return out;
 }
 
@@ -7248,7 +7251,7 @@ async function saveUserConfig(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
   const body = req.body || {};
-  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR","PRICE_ACTION"],priceActionMarket:["OTC","REGULAR"],recovery:["NONE","G1","G2"]})) {
+  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR","PRICE_ACTION"],priceActionMarket:["OTC","REGULAR"],recovery:String(body.marketMode||"").toUpperCase()==="PRICE_ACTION"?["NONE","REGULAR","OTC"]:["NONE","G1","G2"]})) {
     if (body[field] !== undefined && !allowed.includes(String(body[field]).toUpperCase())) return res.status(400).json({ok:false,error:"invalid_config"});
   }
   res.set("Cache-Control","no-store").json({ok:true,config:setUserPrefs(user.uid,body)});
