@@ -850,6 +850,8 @@ function updateHistoryScoreCards(){
   }
 }
 function hideConsecutiveLossesFromRenderedHistory(rows){
+  // H1 Reteste é sem Gale: preservar e exibir todas as operações, inclusive LOSS consecutivos.
+  if((Array.isArray(rows)?rows:[]).some(row=>row?.engine==='PRICE_ACTION'||String(row?.profileKey||'').toUpperCase().includes('PRICE_ACTION')||String(row?.id||'').startsWith('H1R-')))return Array.isArray(rows)?rows:[];
   // A lista pode combinar páginas antigas em cache local com a resposta atual do Cloud.
   // Filtra a sequência já projetada para o Gale selecionado, sem tocar no placar do servidor.
   const ordered=[...(Array.isArray(rows)?rows:[])].sort((a,b)=>
