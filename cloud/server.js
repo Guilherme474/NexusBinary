@@ -6160,6 +6160,22 @@ const priceAction = require('./price-action').createPriceAction({
   },
   metadata:a=>({isOtc:!!market[a]?.isOtc,open:true,payout:market[a]?.payout??null})
 });
+// One-shot cleanup: USD/INR-OTC 02:21 preso especificamente no H1 Reteste (PRICE_ACTION M1 OTC).
+const H1_RETEST_USDINR_0221_MARKER = path.join(DATA_DIR,"nexus-h1-retest-usdinr-20261202-0221.done");
+try {
+  if (!fs.existsSync(H1_RETEST_USDINR_0221_MARKER)) {
+    const entryAt = Date.parse("2026-12-02T02:21:00-03:00");
+    const removed = priceAction.removeExactOperation({
+      timeframe:"M1",market:"OTC",asset:"USD/INR-OTC",entryAt
+    });
+    fs.writeFileSync(H1_RETEST_USDINR_0221_MARKER,JSON.stringify({
+      profile:"PRICE_ACTION:M1:OTC",asset:"USD/INR-OTC",time:"02:21",
+      timezone:"America/Sao_Paulo",removed,at:now()
+    },null,2));
+    console.log("NEXUS_H1_RETEST_USDINR_0221_CLEANUP",JSON.stringify(removed));
+  }
+} catch(e) { console.error("NEXUS_H1_RETEST_USDINR_0221_CLEANUP_FAILED",e.message); }
+
 function requestPaCandles(activeId,size,to,count) {
   send({name:'sendMessage',msg:{name:'get-candles',version:'2.0',body:{active_id:activeId,size,to:Math.floor(to/1000),count}},request_id:`pa-${size}-${activeId}-${to}`});
 }
