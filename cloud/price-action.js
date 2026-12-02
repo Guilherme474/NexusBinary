@@ -14,19 +14,47 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(!asset||!from||!Number.isFinite(open)||!Number.isFinite(close))return null;
     return {asset,from,to,open,close,high,low,confirmed:row?.confirmed!==false};
   };
+  let historyInversionApplied=false;
   const persist=()=>{
     if(!file)return;
-    try{fs.mkdirSync(path.dirname(file),{recursive:true});const tmp=file+".tmp";fs.writeFileSync(tmp,JSON.stringify({version:2,profiles},null,2));fs.renameSync(tmp,file);}
+    try{fs.mkdirSync(path.dirname(file),{recursive:true});const tmp=file+".tmp";fs.writeFileSync(tmp,JSON.stringify({version:2,historyInversionApplied,profiles},null,2));fs.renameSync(tmp,file);}
     catch(e){console.error("NEXUS H1 RETEST persist:",e.message);}
   };
   for(const tf of TIMEFRAMES)for(const market of MARKETS){const key=keyOf(tf,market);profiles[key]={key,timeframe:tf,marketMode:market,operation:null,queuedOperation:null,history:[],latestScan:null,lastAttemptSlot:0};}
   if(file)try{
-    if(fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,"utf8"));for(const [key,src] of Object.entries(saved?.profiles||{})){
+    if(fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,"utf8"));historyInversionApplied=saved?.historyInversionApplied===true;for(const [key,src] of Object.entries(saved?.profiles||{})){
       if(!profiles[key]||!src||typeof src!=="object")continue;
       profiles[key].operation=src.operation||null;profiles[key].queuedOperation=src.queuedOperation||null;profiles[key].history=Array.isArray(src.history)?src.history.slice(-3000):[];
       profiles[key].latestScan=src.latestScan||null;profiles[key].lastAttemptSlot=Number(src.lastAttemptSlot||0);
     }}
+    if(!historyInversionApplied){
+      const target=profiles["M5:OTC"];
+      for(const row of target.history)invertHistoricalRow(row);
+      if(target.operation)invertHistoricalRow(target.operation);
+      if(target.queuedOperation)invertHistoricalRow(target.queuedOperation);
+      historyInversionApplied=true;persist();
+    }
   }catch(e){console.error("NEXUS H1 RETEST restore:",e.message);}
+  function saoPauloMinute(timestamp){
+    const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(Number(timestamp)));
+    const hour=Number(parts.find(x=>x.type==="hour")?.value),minute=Number(parts.find(x=>x.type==="minute")?.value);
+    return hour*60+minute;
+  }
+  function invertHistoricalRow(row){
+    if(!row||typeof row!=="object"||row._m5Otc0000_0110Inversion===true)return false;
+    const minute=saoPauloMinute(row.entryAt??row.direct?.entryAt??row.createdAt);
+    if(minute<0||minute>70)return false;
+    const flipDirection=value=>value==="CALL"?"PUT":value==="PUT"?"CALL":value;
+    const flipResult=value=>value==="LOSS"?"WIN":value==="WIN"?"LOSS":value;
+    row.direction=flipDirection(String(row.direction||"").toUpperCase());
+    for(const field of ["result","finalResult","canonicalResult"])if(typeof row[field]==="string")row[field]=flipResult(row[field].toUpperCase());
+    if(row.direct&&typeof row.direct==="object"){
+      row.direct.direction=flipDirection(String(row.direct.direction||"").toUpperCase());
+      for(const field of ["result","finalResult","canonicalResult"])if(typeof row.direct[field]==="string")row.direct[field]=flipResult(row.direct[field].toUpperCase());
+    }
+    row.directionInverted=true;row._m5Otc0000_0110Inversion=true;
+    return true;
+  }
   function ingest(asset,row,tf){
     const timeframe=String(tf||"M1").toUpperCase()==="M5"?"M5":"M1",c=cleanCandle(asset,row,durationOf(timeframe));if(!c)return false;
     const store=stores[timeframe];if(!store[asset])store[asset]=[];const rows=store[asset],i=rows.findIndex(x=>x.from===c.from);
