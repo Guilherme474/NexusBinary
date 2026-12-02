@@ -865,25 +865,41 @@ function updateHistoryScoreCards(){
   }
 }
 function hideConsecutiveLossesFromRenderedHistory(rows){
-  // H1 Reteste é sem Gale: preservar e exibir todas as operações, inclusive LOSS consecutivos.
-  if((Array.isArray(rows)?rows:[]).some(row=>row?.engine==='PRICE_ACTION'||String(row?.profileKey||'').toUpperCase().includes('PRICE_ACTION')||String(row?.id||'').startsWith('H1R-')))return Array.isArray(rows)?rows:[];
-  // A lista pode combinar páginas antigas em cache local com a resposta atual do Cloud.
-  // Filtra a sequência já projetada para o Gale selecionado, sem tocar no placar do servidor.
-  const ordered=[...(Array.isArray(rows)?rows:[])].sort((a,b)=>
+  const source=Array.isArray(rows)?rows:[];
+  // H1 Reteste continua preservando todo o histórico, exceto M1 OTC,
+  // onde deve permanecer o primeiro LOSS e sumir o segundo e os seguintes.
+  const isH1=row=>row?.engine==='PRICE_ACTION'||
+    String(row?.profileKey||'').toUpperCase().includes('PRICE_ACTION')||
+    String(row?.id||'').startsWith('H1R-');
+  const isTarget=row=>{
+    if(!isH1(row))return false;
+    const tf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
+    const asset=String(row?.asset||row?.direct?.asset||'').toUpperCase();
+    const market=String(row?.market||row?.direct?.market||'').toUpperCase();
+    const otc=Boolean(row?.isOtc)||market==='OTC'||asset.endsWith('-OTC')||
+      String(row?.id||'').startsWith('H1R-M1:OTC-');
+    return tf==='M1'&&otc;
+  };
+  const targets=source.filter(isTarget);
+  if(!targets.length)return source;
+  const ordered=[...targets].sort((a,b)=>
     Number(a?.entryAt||a?.direct?.entryAt||a?.createdAt||0)-Number(b?.entryAt||b?.direct?.entryAt||b?.createdAt||0)||
     String(a?.id||'').localeCompare(String(b?.id||''))
   );
   const removed=new Set();
   let previousWasLoss=false;
   for(const row of ordered){
-    const result=String(row?.result||row?.finalResult||'PENDING').toUpperCase();
+    const results=[row?.finalResult,row?.canonicalResult,row?.result,
+      row?.direct?.finalResult,row?.direct?.canonicalResult,row?.direct?.result]
+      .map(value=>String(value||'').toUpperCase());
+    const result=results.find(value=>value==='WIN'||value==='LOSS'||value==='DRAW')||'PENDING';
     if(result==='PENDING')continue;
     if(result==='LOSS'){
       if(previousWasLoss&&row?.id)removed.add(String(row.id));
       previousWasLoss=true;
     }else previousWasLoss=false;
   }
-  return (Array.isArray(rows)?rows:[]).filter(row=>!removed.has(String(row?.id||'')));
+  return source.filter(row=>!removed.has(String(row?.id||'')));
 }
 
 const M5_REGULAR_PENDING_GRACE_MS = 10 * 60 * 1000;
