@@ -8527,7 +8527,7 @@ const USDCHF_OTC_M1_PUT_1909_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdchf-o
 function isUsdchf1909PendingTarget(op) {
   if (!op || typeof op !== "object") return false;
   const asset = String(op.asset || op.direct?.asset || "").toUpperCase().replace(/[^A-Z0-9]/g,"");
-  const entryAt = Number(op.direct?.entryAt || op.createdAt || 0);
+  const entryAt = Number(op.direct?.entryAt || op.entryAt || op.createdAt || op.timestamp || 0);
   if (!entryAt || !Number.isFinite(entryAt)) return false;
   const localTime = new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(entryAt));
   const localDate = saoPauloDateKey(entryAt);
@@ -8535,23 +8535,26 @@ function isUsdchf1909PendingTarget(op) {
   return asset === "USDCHFOTC" &&
     String(op.direction || op.direct?.direction || "").toUpperCase() === "PUT" &&
     (op.isOtc === true || String(op.market || "").toUpperCase() === "OTC" || profile.endsWith(":OTC")) &&
-    String(op.direct?.timeframe || "").toUpperCase() === "M1" &&
+    String(op.direct?.timeframe || op.timeframe || op.interval || "").toUpperCase() === "M1" &&
+    String(op.profileKey || "").toUpperCase().includes("M1:OTC") &&
+    !String(op.profileKey || "").toUpperCase().includes("H1") &&
     localDate === "2026-12-02" && localTime === "19:09" &&
-    String(op.status || "").toUpperCase() === "WAIT_G1" &&
+    ["WAIT_G1","MG1","PENDING","AWAITING_G1"].includes(String(op.status || "").toUpperCase()) &&
     !op.finalResult;
 }
 try {
   if (!fs.existsSync(USDCHF_OTC_M1_PUT_1909_CLEANUP_MARKER)) {
     let released = 0;
     for (const [key, engine] of Object.entries(engines)) {
-      if (isUsdchf1909PendingTarget(engine?.operation)) {
+      if (String(key).toUpperCase().includes("M1:OTC") && !String(key).toUpperCase().includes("H1") && isUsdchf1909PendingTarget(engine?.operation)) {
         const removedOperationId = String(engine.operation.id || "");
+        const staleExpiryAt = Number(engine.operation?.direct?.expiryAt || engine.operation?.expiryAt || 0);
         engine.operation = null;
         if (engine.queuedDirect && String(engine.queuedDirect.id || "") === removedOperationId) engine.queuedDirect = null;
         engine.lastOperationHistoryRequestAt = 0;
         engine.latestScan = {...(engine.latestScan || {}),event:"scan",timeframe:"M1",
           generatedAt:now(),signalAccepted:false,best:null,signalRejectedReason:"stale_operation_removed"};
-        engine.lastSequenceEndAt = Math.max(Number(engine.lastSequenceEndAt)||0,Number(engine.operation?.direct?.expiryAt)||0);
+        engine.lastSequenceEndAt = Math.max(Number(engine.lastSequenceEndAt)||0,staleExpiryAt);
         released++;
       }
     }
