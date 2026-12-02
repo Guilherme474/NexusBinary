@@ -51,6 +51,21 @@ try {
   const afterRestart=restored.snapshot('M1','OTC');
   assert.deepEqual(afterRestart.history.map(x=>x.id),cleaned.history.map(x=>x.id));
   assert.deepEqual(new Set(afterRestart.hiddenIds),new Set(cleaned.hiddenIds));
+  // A slot must be re-scanned when candles arrive after its first attempt.
+  // This verifies delivery recovery without changing the four-day/20-candle rules.
+  let retryNow=t+40*M;
+  const retryEntry=Math.floor(retryNow/(3*M))*(3*M)+3*M;
+  const retryAsset='EUR/USD-OTC',retryMinute=Object.create(null),retryM5=Object.create(null);
+  const retry=createPriceAction({clock:()=>retryNow,minute:retryMinute,m5:retryM5,
+    available:market=>market==='OTC'?[retryAsset]:[],metadata:()=>({available:true,payout:90})});
+  retry.tick(); // First scan has no candles yet.
+  assert.equal(retry.snapshot('M1','OTC').operation,null);
+  for(let d=1;d<=4;d++)retry.ingest(retryAsset,{from:retryEntry-d*DAY,to:retryEntry-d*DAY+M,open:100,close:101,confirmed:true},'M1');
+  for(let i=20;i>=1;i--)retry.ingest(retryAsset,{from:retryEntry-i*M5,to:retryEntry-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
+  retryNow+=6000;retry.tick();
+  assert.ok(retry.snapshot('M1','OTC').operation,'M1 OTC must retry the same slot after candles arrive');
+  assert.equal(retry.snapshot('M1','OTC').operation.entryAt,retryEntry);
+
   // An internal validation LOSS never reaches the public operation, history or callback.
   let callbackCount=0,now=t+20*M;
   const internal=createPriceAction({file:path.join(dir,'internal.json'),clock:()=>now,available:()=>[],onResult:()=>callbackCount++});
