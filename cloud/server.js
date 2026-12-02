@@ -15,7 +15,8 @@ let fcmAccessToken = null;
 let fcmAccessTokenExpiresAt = 0;
 const sentPushEvents = new Map();
 const PUSH_DEDUP_TTL_MS = 10 * 60 * 1000;
-const BOT_EXECUTION_RESULT_TOKEN = String(process.env.NEXUS_BOT_SIGNAL_TOKEN || "").trim();
+const BOT_EXECUTION_RESULT_TOKENS = [process.env.NEXUS_BOT_SIGNAL_TOKEN,process.env.NEXUS_SIGNAL_TOKEN]
+  .map(value=>String(value||"").trim()).filter(Boolean);
 const botExecutionPushSent = new Map();
 
 function readFirebaseServiceAccount() {
@@ -308,7 +309,7 @@ function timingSafeTokenMatch(received, expected) {
 app.post("/api/bot/execution-result", async (req,res) => {
   const authorization=String(req.headers.authorization||"");
   const received=authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
-  if(!BOT_EXECUTION_RESULT_TOKEN||!timingSafeTokenMatch(received,BOT_EXECUTION_RESULT_TOKEN))
+  if(!BOT_EXECUTION_RESULT_TOKENS.some(expected=>timingSafeTokenMatch(received,expected)))
     return res.status(401).json({ok:false,error:"invalid_bot_token"});
   const body=req.body||{};
   const uid=String(body.uid||"").trim();
