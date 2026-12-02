@@ -6406,8 +6406,34 @@ function publishPriceActionEntries(){
       console.log("NEXUS H1 RETEST SIGNAL",JSON.stringify({profile:profileKey,asset:op.asset,direction:op.direction,entryAt:op.entryAt}));
   }
 }
-function tickPriceActionFeed(){if(connected){priceAction.tick();publishPriceActionEntries();}}
 const paHistoryPages=new Map();
+const paSettlementRequests=new Map();
+function requestPaSettlementCandles(){
+  if(!connected)return;
+  const timestamp=now(),activeKeys=new Set();
+  for(const profile of Object.values(priceAction.profiles||{})){
+    const op=profile.operation;
+    if(!op||!op.asset||!Number.isFinite(Number(op.entryAt)))continue;
+    const tf=String(op.timeframe||profile.timeframe).toUpperCase()==="M5"?"M5":"M1";
+    const rows=priceAction.stores?.[tf]?.[op.asset]||[];
+    const settled=rows.some(c=>Number(c.from)===Number(op.entryAt)&&c.confirmed!==false);
+    if(settled){paSettlementRequests.delete(tf+":"+op.asset+":"+op.entryAt);continue;}
+    if(timestamp<Number(op.expiryAt||0))continue;
+    const key=tf+":"+op.asset+":"+op.entryAt;activeKeys.add(key);
+    const previous=paSettlementRequests.get(key);
+    if(previous&&timestamp-Number(previous.requestedAt||0)<15000)continue;
+    const activeId=Number(ASSET_TO_ID.get(op.asset)||market[op.asset]?.activeId);
+    if(!Number.isFinite(activeId)||activeId<=0)continue;
+    const size=tf==="M5"?300:60,attempts=Number(previous?.attempts||0)+1;
+    paSettlementRequests.set(key,{requestedAt:timestamp,attempts,activeId,size});
+    send({name:"sendMessage",msg:{name:"get-candles",version:"2.0",
+      body:{active_id:activeId,size,to:Math.floor(timestamp/1000),count:5}},
+      request_id:"pa-settle-"+size+"-"+activeId+"-"+Number(op.entryAt)});
+    console.warn("NEXUS H1 SETTLEMENT CANDLE REQUEST",JSON.stringify({profile:profile.key,asset:op.asset,timeframe:tf,entryAt:op.entryAt,attempts}));
+  }
+  for(const key of paSettlementRequests.keys())if(!activeKeys.has(key))paSettlementRequests.delete(key);
+}
+function tickPriceActionFeed(){if(connected){priceAction.tick();requestPaSettlementCandles();publishPriceActionEntries();}}
 function requestPaHistoryPage(activeId,asset,size,toSec,page=0){
   send({name:"sendMessage",msg:{name:"get-candles",version:"2.0",body:{active_id:Number(activeId),size:Number(size),to:Number(toSec),count:1000}},
     request_id:"pa4d-"+size+"-"+activeId+"-"+page+"-"+toSec});
@@ -6421,8 +6447,24 @@ function requestPaHistoryForAsset(activeId,asset){
   }
 }
 function handlePaHistory(root){
-  const requestId=String(root.request_id||""),m=requestId.match(/^pa4d-(60|300)-(\d+)-(\d+)-(\d+)$/);
+  const requestId=String(root.request_id||""),settlement=requestId.match(/^pa-settle-(60|300)-(\d+)-(\d+)$/);
+  const m=requestId.match(/^pa4d-(60|300)-(\d+)-(\d+)-(\d+)$/);
   const rows=Array.isArray(root.msg?.candles)?root.msg.candles:Array.isArray(root.msg?.data)?root.msg.data:Array.isArray(root.msg)?root.msg:[];
+  if(settlement){
+    const size=Number(settlement[1]),activeId=Number(settlement[2]),entryAt=Number(settlement[3]),asset=ACTIVES.get(activeId);
+    if(!asset)return true;
+    const tf=size===300?"M5":"M1";
+    const normalized=rows.map(row=>normalizeCandle(asset,row,size*1000)).filter(Boolean).map(c=>({...c,confirmed:c.to<=now()}));
+    priceAction.ingestHistory(asset,normalized,tf);
+    const key=tf+":"+asset+":"+entryAt,found=(priceAction.stores?.[tf]?.[asset]||[]).some(c=>Number(c.from)===entryAt&&c.confirmed!==false);
+    if(found)paSettlementRequests.delete(key);
+    else{
+      const state=paSettlementRequests.get(key);
+      if(state)state.requestedAt=0;
+      console.warn("NEXUS H1 SETTLEMENT CANDLE NOT YET AVAILABLE",JSON.stringify({asset,timeframe:tf,entryAt,rows:normalized.length}));
+    }
+    priceAction.tick();return true;
+  }
   if(m){
     const size=Number(m[1]),activeId=Number(m[2]),page=Number(m[3]),asset=ACTIVES.get(activeId);if(!asset)return true;
     const tf=size===300?"M5":"M1",normalized=rows.map(row=>normalizeCandle(asset,row,size*1000)).filter(Boolean).map(c=>({...c,confirmed:c.to<=now()}));
