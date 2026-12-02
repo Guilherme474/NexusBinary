@@ -681,8 +681,6 @@ function iqCodeToAsset(rawName) {
   // Remoções explícitas solicitadas: não cadastrar nem voltar a exibir estes OTC
   // mesmo que a IQ os mantenha no catálogo da sessão.
   if (otc && REMOVED_OTC_FX.has(asset)) return null;
-  // OTC fora da lista aprovada não entra no catálogo nem pode gerar sinal.
-  if (otc && !PREFERRED_OTC_FX.has(asset)) return null;
   return asset;
 }
 
