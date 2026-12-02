@@ -18,6 +18,11 @@ const PUSH_DEDUP_TTL_MS = 10 * 60 * 1000;
 const BOT_EXECUTION_RESULT_TOKENS = [process.env.NEXUS_BOT_SIGNAL_TOKEN,process.env.NEXUS_SIGNAL_TOKEN]
   .map(value=>String(value||"").trim()).filter(Boolean);
 const botExecutionPushSent = new Map();
+const botExecutionResultEvents = new Map();
+function latestBotExecutionResult(uid){
+  const event=botExecutionResultEvents.get(String(uid||""));
+  return event&&Date.now()-Number(event.createdAt||0)<=5*60*1000?event:null;
+}
 
 function readFirebaseServiceAccount() {
   try {
@@ -329,6 +334,9 @@ app.post("/api/bot/execution-result", async (req,res) => {
   const dedupeKey=uid+"|"+signalId;
   const nowAt=Date.now();
   for(const [key,at] of botExecutionPushSent)if(nowAt-at>24*60*60*1000)botExecutionPushSent.delete(key);
+  const event={id:signalId,signal_id:signalId,asset,direction,timeframe,result,market:marketMode,engine,entryAt,createdAt:now()};
+  botExecutionResultEvents.set(uid,event);
+  for(const [key,value] of botExecutionResultEvents)if(Date.now()-Number(value.createdAt||0)>5*60*1000)botExecutionResultEvents.delete(key);
   if(botExecutionPushSent.has(dedupeKey))return res.json({ok:true,duplicate:true,pushSent:0});
   const profileKey=engine==="H1_RETEST"?"PRICE_ACTION:"+timeframe+":"+marketMode:"BOT_EXECUTION:"+timeframe+":"+marketMode;
   const pushSent=await sendNexusWebPush("RESULT",asset,direction,entryAt,timeframe,result,marketMode,profileKey,uid);
@@ -6388,7 +6396,7 @@ function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{timeframe:"M1",pri
   const p=priceAction.snapshot(tf,paMarket),today=saoPauloDateKey();
   const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,tf,"PRICE_ACTION");
   const op=p.operation,chart={asset:op?.asset,candles:op?(priceAction.stores[tf][op.asset]||[]).slice(-60):[]};
-  return {nexus:"online",connected,time:now(),historyResetAt:p.historyResetAt||0,version:"PRICE_ACTION_H1_V2",
+  return {nexus:"online",connected,time:now(),latestBotExecutionResult:latestBotExecutionResult(uid),historyResetAt:p.historyResetAt||0,version:"PRICE_ACTION_H1_V2",
     config:{timeframe:tf,recovery:"NONE",marketMode:"PRICE_ACTION",priceActionMarket:paMarket,engineLabel:"H1 Reteste",mg1:false,analysisTimeframe:"M5",expirationTimeframe:tf==="M5"?"M5":"M1"},
     operation:op,operations:{M1:tf==="M1"?op:null,M5:tf==="M5"?op:null},radar:p.radar,radars:{M1:tf==="M1"?p.radar:null,M5:tf==="M5"?p.radar:null},
     chart,charts:{M1:tf==="M1"?chart:null,M5:tf==="M5"?chart:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),hiddenIds:paMarket==="OTC"&&tf==="M1"?[...(p.hiddenIds||[])]:[],
@@ -7453,6 +7461,7 @@ function userSnapshot(prefs,uid=null) {
     module:"Commercial Web/PWA • 4 isolated engines (REGULAR/OTC × M1/M5)",
     connected,
     time:now(),
+    latestBotExecutionResult:latestBotExecutionResult(uid),
     config:{
       timeframe:prefs.timeframe,
       recovery:prefs.recovery,
