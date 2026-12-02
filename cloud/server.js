@@ -790,9 +790,9 @@ function iqCodeToAsset(rawName) {
   if (!CORE_CURRENCIES.has(m[1]) || !CORE_CURRENCIES.has(m[2])) return null;
 
   const asset = `${m[1]}/${m[2]}${otc ? "-OTC" : ""}`;
-  // Remoções explícitas solicitadas: não cadastrar nem voltar a exibir estes OTC
-  // mesmo que a IQ os mantenha no catálogo da sessão.
-  if (otc && REMOVED_OTC_FX.has(asset)) return null;
+  // OTC só entra se estiver na whitelist aprovada; a lista de moedas
+  // permitidas não autoriza pares que não foram selecionados para o Radar.
+  if (otc && (!PREFERRED_OTC_FX.has(asset) || REMOVED_OTC_FX.has(asset))) return null;
   return asset;
 }
 
