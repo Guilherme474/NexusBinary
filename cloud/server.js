@@ -7828,9 +7828,9 @@ app.post("/web-api/history/clear",async(req,res)=>{
   const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
   const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
   const scopedPrefs={...prefs,timeframe,marketMode};
-  const getRows=()=>marketMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
+  const getRows=()=>marketMode==="PRICE_ACTION"?priceAction.snapshot(timeframe,prefs.priceActionMarket).history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
   const before=applyUserHistoryClear(getRows(),user.uid,date,timeframe,marketMode);
-  const state=marketMode==="PRICE_ACTION"?{operation:priceAction.operation}:engineData(timeframe,scopedPrefs);
+  const state=marketMode==="PRICE_ACTION"?{operation:priceAction.snapshot(timeframe,prefs.priceActionMarket).operation}:engineData(timeframe,scopedPrefs);
   const preservedIds=[state?.operation?.id,state?.queuedDirect?.id].filter(Boolean).map(String);
   setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode);
   const after=applyUserHistoryClear(getRows(),user.uid,date,timeframe,marketMode);
@@ -8011,9 +8011,9 @@ app.post("/mobile-api/history/clear",requireMobileDeviceProof,async(req,res)=>{
   const timeframe=normalizeHistoryFilter(req.body?.timeframe,["M1","M5"],prefs.timeframe);
   const marketMode=normalizeHistoryFilter(req.body?.marketMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
   const scopedPrefs={...prefs,timeframe,marketMode};
-  const getRows=()=>marketMode==="PRICE_ACTION"?priceAction.snapshot().history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
+  const getRows=()=>marketMode==="PRICE_ACTION"?priceAction.snapshot(timeframe,prefs.priceActionMarket).history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
   const before=applyUserHistoryClear(getRows(),user.uid,date,timeframe,marketMode);
-  const state=marketMode==="PRICE_ACTION"?{operation:priceAction.operation}:engineData(timeframe,scopedPrefs);
+  const state=marketMode==="PRICE_ACTION"?{operation:priceAction.snapshot(timeframe,prefs.priceActionMarket).operation}:engineData(timeframe,scopedPrefs);
   const preservedIds=[state?.operation?.id,state?.queuedDirect?.id].filter(Boolean).map(String);
   setUserHistoryClear(user.uid,date,timeframe,preservedIds,marketMode);
   const after=applyUserHistoryClear(getRows(),user.uid,date,timeframe,marketMode);
