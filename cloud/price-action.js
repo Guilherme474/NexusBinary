@@ -55,7 +55,16 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       if(row.direct)Object.assign(row.direct,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
     }
     if(op.direct)Object.assign(op.direct,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
-    profile.operation=profile.queuedOperation||null;profile.queuedOperation=null;persist();return true;
+    const next=profile.queuedOperation||null;
+    profile.queuedOperation=null;
+    profile.operation=next;
+    if(next){
+      const radar=next._radar||null;delete next._radar;
+      profile.history.unshift({...next,direct:{...next.direct},g1:null,g2:null});
+      if(profile.history.length>3000)profile.history.length=3000;
+      if(radar)profile.latestScan={...radar,signalAccepted:true,signalRejectedReason:null,best:{...(radar.best||{}),...next}};
+    }
+    persist();return true;
   }
   function candidateFor(profile,asset,entryAt){
     const four=previousFour(profile.timeframe,asset,entryAt);if(!four)return {ok:false,reason:"four_day_history_missing",asset};
@@ -81,9 +90,18 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       recoveryMode:"NONE",status:"DIRECT",result:"PENDING",finalResult:"PENDING",consensusDays:4,consensusColors:best.colors,
       trendCandles:20,trendBullishCandles:best.trend.bullish,trendBearishCandles:best.trend.bearish,trendMove:best.trend.move};
     op.direct={...op,stage:"DIRECT"};
-    if(profile.operation)profile.queuedOperation=op;else profile.operation=op;
-    profile.history.unshift({...op,direct:{...op.direct},g1:null,g2:null});if(profile.history.length>3000)profile.history.length=3000;
-    profile.latestScan={...profile.latestScan,signalAccepted:true,signalRejectedReason:null,best:{...profile.latestScan.best,...op}};persist();
+    if(profile.operation){
+      // Próximo candidato fica apenas interno até a operação ativa finalizar.
+      // Não entra no histórico nem no Radar antes de o resultado anterior ser exibido.
+      op._radar={...profile.latestScan};
+      profile.queuedOperation=op;
+    }else{
+      profile.operation=op;
+      profile.history.unshift({...op,direct:{...op.direct},g1:null,g2:null});
+      if(profile.history.length>3000)profile.history.length=3000;
+      profile.latestScan={...profile.latestScan,signalAccepted:true,signalRejectedReason:null,best:{...profile.latestScan.best,...op}};
+    }
+    persist();
   }
   function tick(){
     const t=Number(clock());
@@ -96,7 +114,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   }
   function snapshot(tf="M1",market="REGULAR"){
     const p=profileOf(String(tf||"M1").toUpperCase()==="M5"?"M5":"M1",String(market||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR");
-    return {operation:p.operation||p.queuedOperation,history:p.history.slice(),historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
+    return {operation:p.operation,history:p.history.slice(),historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
       notice:"H1 Reteste carregando os quatro dias de candles",monitored:0,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"history_loading",entryAt:0,generatedAt:Number(clock())},
       profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:v.operation,radar:v.latestScan,historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:Number(v.latestScan?.candidateCount||0)}]))};
   }
