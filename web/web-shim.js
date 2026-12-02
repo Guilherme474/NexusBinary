@@ -138,6 +138,10 @@
             const n=payload?.notification||{},d=payload?.data||{};
             const title=String(n.title||d.title||'NEXUS');
             const body=String(n.body||d.body||'');
+            if(String(d.kind||'').toUpperCase()==='RESULT' || ['WIN','LOSS'].includes(String(d.result||'').toUpperCase())){
+              window.dispatchEvent(new CustomEvent('nexus:push-result',{detail:{title,body,data:d}}));
+              return;
+            }
             if(Notification.permission==='granted')new Notification(title,{body});
           }catch(e){}
         });
