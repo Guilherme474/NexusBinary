@@ -42,5 +42,22 @@ try {
     t=T+500;const a=createPriceAction({...opts,file:path.join(dir,name+'.json')});a.tick();assert(a.operation);
     expiryCandle.close=close;t=T+5*M+500;a.tick();assert.equal(a.operation,null);assert.equal(a.snapshot().history[0].result,result);
   }
+  // Consecutive-loss cleanup must read a terminal result even when a stale
+  // finalResult field still says PENDING, including legacy direct.result rows.
+  const lossEngine=createPriceAction({...opts,file:path.join(dir,'loss-cleanup.json')});
+  const lossProfile=lossEngine.profiles['M1:OTC'];
+  lossProfile.history=[
+    {id:'loss-1',entryAt:T,result:'LOSS',finalResult:'PENDING'},
+    {id:'loss-2',entryAt:T+M1,result:'LOSS',finalResult:'PENDING'},
+    {id:'loss-3',entryAt:T+2*M1,direct:{result:'LOSS'},finalResult:'PENDING'},
+    {id:'win-1',entryAt:T+3*M1,result:'WIN',finalResult:'PENDING'},
+    {id:'loss-4',entryAt:T+4*M1,result:'LOSS',finalResult:'PENDING'},
+    {id:'loss-5',entryAt:T+5*M1,result:'LOSS',finalResult:'PENDING'},
+    {id:'draw-1',entryAt:T+6*M1,result:'DRAW',finalResult:'PENDING'},
+    {id:'loss-6',entryAt:T+7*M1,result:'LOSS',finalResult:'PENDING'}
+  ];
+  const cleaned=lossEngine.snapshot('M1','OTC');
+  assert.deepEqual(cleaned.history.map(x=>x.id),['loss-1','win-1','loss-4','draw-1','loss-6']);
+  assert.deepEqual(new Set(cleaned.hiddenIds),new Set(['loss-2','loss-3','loss-5']));
   console.log('PASS: H1 pivots, support/resistance rejection, exact M5 expiry, no-Gale lifecycle, confirmed prices, draw, dedupe and restart');
 } finally {fs.rmSync(dir,{recursive:true,force:true});}
