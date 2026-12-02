@@ -33,13 +33,13 @@ function createBotRelay({url,token,fetchImpl=globalThis.fetch,clock=Date.now,log
     const at=Number(e.entryAt),m=market(e.marketMode),tf=String(e.timeframe);
     if(e.stage!=='ENTRY'||!m||!['M1','M5'].includes(tf)||!['CALL','PUT'].includes(e.direction)||!e.asset||!e.profileKey||!Number.isFinite(at)||at%60000!==0||at<=clock()+1200||at>clock()+900000)return Promise.resolve(false);
     const time=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at));
-    return deliver('signal',{signal_id:identity(e),pair:e.asset,direction:e.direction,time,expiry:tf,market:m,operationType:'Binária'},at-1200);
+    return deliver('signal',{signal_id:identity(e),pair:e.asset,direction:e.direction,time,expiry:tf,market:m,engine:String(e.profileKey).startsWith('PRICE_ACTION:')?'H1_RETEST':'STANDARD',operationType:'Binária'},at-1200);
   }
   function result(e){
     if(e?.internalRecovery===true)return Promise.resolve(false);
     const m=market(e.marketMode);
     if(!m||!e.asset||!e.profileKey||!Number.isFinite(Number(e.entryAt))||!['M1','M5'].includes(e.timeframe)||!['WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(e.result))return Promise.resolve(false);
-    return deliver('result',{signal_id:identity(e),pair:e.asset,expiry:e.timeframe,market:m,result:e.result},clock()+6000);
+    return deliver('result',{signal_id:identity(e),pair:e.asset,expiry:e.timeframe,market:m,engine:String(e.profileKey).startsWith('PRICE_ACTION:')?'H1_RETEST':'STANDARD',result:e.result},clock()+6000);
   }
   return {entry,result};
 }
