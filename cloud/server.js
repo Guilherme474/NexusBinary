@@ -4495,8 +4495,6 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
     rotation.sequence = (Number(rotation.sequence) || 0) + 1;
   }
 
-  const scheduledDirection = String(rotation.nextDirection || "CALL").toUpperCase() === "PUT" ? "PUT" : "CALL";
-  const preserveM1Mercado = tf === "M1" && String(activeEngineKey || "").toUpperCase() === "M1:REGULAR";
   const boundary = Number(entryAt) - (tf === "M5" ? M5 : M1);
   const lookback = tf === "M5" ? 20 : 30;
 
@@ -4518,17 +4516,16 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
     const directionalBody = totalBody > 0 ? Math.abs(netBody)/totalBody : 0;
     if (directionalBody < 0.10 || bullish === bearish || movement === 0) continue;
 
-    // Primeiro conclui a análise do gráfico. Nos três perfis solicitados,
-    // a direção publicada é o oposto da direção identificada na análise.
+    // Nos quatro motores permanentes, a direção publicada acompanha a
+    // tendência efetivamente observada no gráfico: valorização + predominância
+    // de candles de alta = CALL; desvalorização + predominância de candles de baixa = PUT.
+    // Não inverter a leitura nem impor direção alternada por rotação.
     const analyzedDirection = movement > 0 && bullish > bearish ? "CALL"
       : movement < 0 && bearish > bullish ? "PUT" : null;
     if (!analyzedDirection) continue;
     const directionalConsistency = analyzedDirection === "CALL" ? bullish/lookback : bearish/lookback;
     if (directionalConsistency < 0.50) continue;
-    const direction = preserveM1Mercado
-      ? (analyzedDirection === scheduledDirection ? scheduledDirection : null)
-      : (analyzedDirection === "CALL" ? "PUT" : "CALL");
-    if (!direction) continue;
+    const direction = analyzedDirection;
 
     const meta = market[asset] || {};
     const candidate = {
@@ -4538,12 +4535,12 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
       confidence:60 + Math.round(directionalConsistency*20),
       edge:20, rsi:null,
       trend:analyzedDirection==="CALL"?"Alta":"Baixa",
-      momentum:preserveM1Mercado ? "Rotação autônoma • filtro de tendência" : "Análise de tendência • direção invertida",
-      confirm:preserveM1Mercado ? "DIREÇÃO PROGRAMADA • TENDÊNCIA ALINHADA" : `ANÁLISE ${analyzedDirection==="CALL"?"COMPRA":"VENDA"} • SINAL INVERTIDO`,
+      momentum:"Rotação autônoma • tendência confirmada",
+      confirm:`ANÁLISE ${analyzedDirection==="CALL"?"COMPRA":"VENDA"} • DIREÇÃO ALINHADA`,
       trendAligned:true, dataFresh:true, regimeOk:true, volatilityOk:true,
       reversalBlocked:false, reversalGuard:{blocked:false,level:"CLEAR",riskScore:0},
-      executionMode:"AUTONOMOUS_NO_REPEAT_ROTATION",
-      analyzedDirection, directionInverted:!preserveM1Mercado,
+      executionMode:"AUTONOMOUS_TREND_ALIGNED_ROTATION",
+      analyzedDirection, directionInverted:false,
       analyzedCandles:lookback, monitoredPairs:assets.length,
       rotationIndex:index, rotationDirection:direction
     };
