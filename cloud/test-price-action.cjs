@@ -1,63 +1,80 @@
 const assert=require('node:assert/strict');
-const fs=require('fs'),os=require('os'),path=require('path');
-const {zones,rejection,createPriceAction}=require('./price-action');
-const M=60000,H=60*M,T=Date.UTC(2026,9,20,12,8);
-const bars=Array.from({length:30},(_,i)=>({from:Math.floor(T/H)*H-(30-i)*H,to:Math.floor(T/H)*H-(29-i)*H,open:102,close:102,high:104,low:i===25?100:101,confirmed:true}));
-const support=zones(bars,T-M).find(z=>z.type==='support');assert.ok(support);
-const touch={from:T-M,to:T,open:100.1,close:100.36,high:100.7,low:99.8,confirmed:true};
-assert.ok(rejection(touch,support));
-assert.ok(!rejection({...touch,close:99},support),'close through support');
-assert.ok(!rejection({...touch,close:support.price},support),'close inside zone');
-assert.ok(!rejection({...touch,confirmed:false},support),'unfinished candle');
-assert.ok(rejection({...touch,low:99.8},support),'wick tests support then closes above');
-const resistance={type:'resistance',low:103.8,high:104.2};
-const resistanceTouch={open:103.85,close:103.6,high:104.2,low:103.25,confirmed:true};
-assert.ok(rejection(resistanceTouch,resistance));
-assert.ok(!rejection({...resistanceTouch,close:104},resistance),'close through resistance');
-assert.equal(zones(bars.map(x=>({...x,confirmed:false})),T).length,0);
-assert.equal(zones(bars,T+3*H).length,0,'stale H1');
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pa-test-'));
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const {createPriceAction}=require('./price-action');
+const M=60000, M5=5*M, DAY=24*60*M;
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-pa-test-'));
 try {
-  let t=T+500;
-  const retestStart=support.lastTouch+H,minuteRows=[];
-  for(let from=retestStart;from<T-M;from+=M)minuteRows.push({from,to:from+M,open:101.5,close:101.5,high:102,low:101,confirmed:true});
-  minuteRows.push(touch);
-  const minute={'EUR/USD':minuteRows},hour={'EUR/USD':bars};
-  const opts={file:path.join(dir,'state.json'),clock:()=>t,minute,hour,available:()=>['EUR/USD'],metadata:()=>({open:true}),
-    trend:()=>({open:true,trendAligned:true,direction:'CALL',precisionRank:80,score:90,trend:'Alta',entryQuality:{blocked:false}})};
-  let e=createPriceAction(opts);e.tick();let op=e.operation;
-  assert.ok(op,'confirmed H1 support retest creates a signal');
-  assert.equal(op.direction,'CALL');assert.equal(op.direct.entryAt,T);assert.equal(op.direct.expiryAt,T+5*M);assert.equal(op.recoveryMode,'NONE');
-  e.tick();assert.equal(e.snapshot().history.length,1,'dedupe');
-  e=createPriceAction(opts);assert.equal(e.operation.id,op.id,'restart');
-  t=T+5*M+500;e.tick();assert.equal(e.operation.status,'DIRECT','missing price stays pending');
-  minuteRows.push({from:T,to:T+M,open:102,close:102,confirmed:true},{from:T+4*M,to:T+5*M,open:101,close:101,confirmed:true});
-  e.tick();assert.equal(e.operation,null,'H1 Reteste ends after one M5 stage; no Gale');
-  let row=e.snapshot().history[0];assert.equal(row.result,'LOSS');assert.equal(row.g1,null);assert.equal(row.g2,null);
-  e=createPriceAction(opts);assert.equal(e.operation,null,'restart after finalization');assert.equal(e.snapshot().history[0].result,'LOSS');
-  // No retrospectively invented entry when confirmation arrives too late.
-  t=T+6000;const late=createPriceAction({...opts,file:path.join(dir,'late.json')});late.tick();assert.equal(late.operation,null);
-  const expiryCandle=minuteRows.find(c=>c.to===T+5*M);
-  for(const [name,close,result] of [['win',103,'WIN_DIRECT'],['draw',102,'DRAW']]){
-    t=T+500;const a=createPriceAction({...opts,file:path.join(dir,name+'.json')});a.tick();assert(a.operation);
-    expiryCandle.close=close;t=T+5*M+500;a.tick();assert.equal(a.operation,null);assert.equal(a.snapshot().history[0].result,result);
+  const t=Date.UTC(2026,10,2,12,0,0);
+  const assets={REGULAR:['EUR/USD','GBP/USD'],OTC:['EUR/USD-OTC','GBP/USD-OTC']};
+  const minute=Object.create(null),m5=Object.create(null);
+  const engine=createPriceAction({
+    file:path.join(dir,'state.json'),clock:()=>t,minute,m5,
+    available:market=>assets[market]||[],
+    metadata:()=>({available:true,payout:90})
+  });
+  // Four independent H1 Reteste profiles: M1/M5 x Mercado/OTC.
+  for(const tf of ['M1','M5']){
+    const interval=tf==='M1'?3*M:10*M,entryAt=t+interval;
+    for(const market of ['REGULAR','OTC']){
+      const asset=assets[market][tf==='M1'?0:1];
+      for(let d=1;d<=4;d++)engine.ingest(asset,{from:entryAt-d*DAY,to:entryAt-d*DAY+(tf==='M1'?M:M5),open:100,close:101,confirmed:true},tf);
+      for(let i=20;i>=1;i--)engine.ingest(asset,{from:entryAt-i*M5,to:entryAt-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
+    }
   }
-  // Consecutive-loss cleanup must read a terminal result even when a stale
-  // finalResult field still says PENDING, including legacy direct.result rows.
-  const lossEngine=createPriceAction({...opts,file:path.join(dir,'loss-cleanup.json')});
-  const lossProfile=lossEngine.profiles['M1:OTC'];
-  lossProfile.history=[
-    {id:'loss-1',entryAt:T,result:'LOSS',finalResult:'PENDING'},
-    {id:'loss-2',entryAt:T+M1,result:'LOSS',finalResult:'PENDING'},
-    {id:'loss-3',entryAt:T+2*M1,direct:{result:'LOSS'},finalResult:'PENDING'},
-    {id:'win-1',entryAt:T+3*M1,result:'WIN',finalResult:'PENDING'},
-    {id:'loss-4',entryAt:T+4*M1,result:'LOSS',finalResult:'PENDING'},
-    {id:'loss-5',entryAt:T+5*M1,result:'LOSS',finalResult:'PENDING'},
-    {id:'draw-1',entryAt:T+6*M1,result:'DRAW',finalResult:'PENDING'},
-    {id:'loss-6',entryAt:T+7*M1,result:'LOSS',finalResult:'PENDING'}
+  engine.tick();
+  for(const [tf,market] of [['M1','REGULAR'],['M1','OTC'],['M5','REGULAR'],['M5','OTC']]){
+    const snap=engine.snapshot(tf,market);
+    assert.ok(snap.operation,tf+' '+market+' must publish a valid signal');
+    assert.equal(snap.operation.timeframe,tf);
+    assert.equal(snap.operation.market,market);
+    assert.equal(snap.operation.internalValidation,false);
+    if(tf==='M5'&&market==='OTC')assert.equal(snap.operation.direction,'PUT','only M5 OTC keeps its existing inversion');
+  }
+  // M1 OTC: preserve the first LOSS in a run; hide later consecutive LOSS rows.
+  const p=engine.profiles['M1:OTC'];
+  p.history=[
+    {id:'loss-1',entryAt:1,result:'LOSS',finalResult:'PENDING'},
+    {id:'loss-2',entryAt:2,result:'LOSS',finalResult:'PENDING'},
+    {id:'loss-3',entryAt:3,direct:{result:'LOSS'},finalResult:'PENDING'},
+    {id:'win-1',entryAt:4,result:'WIN',finalResult:'PENDING'},
+    {id:'loss-4',entryAt:5,result:'LOSS',finalResult:'PENDING'},
+    {id:'loss-5',entryAt:6,result:'LOSS',finalResult:'PENDING'},
+    {id:'draw-1',entryAt:7,result:'DRAW',finalResult:'PENDING'},
+    {id:'loss-6',entryAt:8,result:'LOSS',finalResult:'PENDING'}
   ];
-  const cleaned=lossEngine.snapshot('M1','OTC');
+  const cleaned=engine.snapshot('M1','OTC');
   assert.deepEqual(cleaned.history.map(x=>x.id),['loss-1','win-1','loss-4','draw-1','loss-6']);
   assert.deepEqual(new Set(cleaned.hiddenIds),new Set(['loss-2','loss-3','loss-5']));
-  console.log('PASS: H1 pivots, support/resistance rejection, exact M5 expiry, no-Gale lifecycle, confirmed prices, draw, dedupe and restart');
-} finally {fs.rmSync(dir,{recursive:true,force:true});}
+  const restored=createPriceAction({file:path.join(dir,'state.json'),clock:()=>t,available:()=>[],metadata:()=>({available:true})});
+  const afterRestart=restored.snapshot('M1','OTC');
+  assert.deepEqual(afterRestart.history.map(x=>x.id),cleaned.history.map(x=>x.id));
+  assert.deepEqual(new Set(afterRestart.hiddenIds),new Set(cleaned.hiddenIds));
+  // An internal validation LOSS never reaches the public operation, history or callback.
+  let callbackCount=0,now=t+20*M;
+  const internal=createPriceAction({file:path.join(dir,'internal.json'),clock:()=>now,available:()=>[],onResult:()=>callbackCount++});
+  const ip=internal.profiles['M1:OTC'],asset='EUR/USD-OTC',entryAt=now-M;
+  internal.ingest(asset,{from:entryAt,to:entryAt+M,open:100,close:99,confirmed:true},'M1');
+  ip.validationRequired=true;
+  ip.operation={id:'internal-loss',asset,market:'OTC',timeframe:'M1',direction:'CALL',entryAt,expiryAt:entryAt+M,internalValidation:true,status:'DIRECT'};
+  now=entryAt+M+1000;internal.tick();
+  const hiddenLoss=internal.snapshot('M1','OTC');
+  assert.equal(hiddenLoss.operation,null);
+  assert.equal(hiddenLoss.history.length,0);
+  assert.equal(ip.validationRequired,true);
+  assert.equal(callbackCount,0);
+  // An internal validation WIN clears the gate but is still never published.
+  now+=3*M;const winEntry=now-M;
+  internal.ingest(asset,{from:winEntry,to:winEntry+M,open:100,close:101,confirmed:true},'M1');
+  ip.operation={id:'internal-win',asset,market:'OTC',timeframe:'M1',direction:'CALL',entryAt:winEntry,expiryAt:winEntry+M,internalValidation:true,status:'DIRECT'};
+  now=winEntry+M+1000;internal.tick();
+  const hiddenWin=internal.snapshot('M1','OTC');
+  assert.equal(hiddenWin.operation,null);
+  assert.equal(hiddenWin.history.length,0);
+  assert.equal(ip.validationRequired,false);
+  assert.equal(callbackCount,0);
+  console.log('PASS: four independent H1 profiles, 4-day consensus, 20-candle trend, M5 OTC inversion, M1 OTC loss cleanup, persisted hidden IDs, internal LOSS/WIN never public');
+} finally {
+  fs.rmSync(dir,{recursive:true,force:true});
+}
