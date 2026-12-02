@@ -144,6 +144,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   function scan(profile,entryAt){
     const tf=profile.timeframe,market=profile.marketMode,eligible=[...new Set(available(market,tf)||[])].filter(asset=>marketOf(asset)===market);
     const checks=eligible.map(asset=>candidateFor(profile,asset,entryAt)),valid=checks.filter(x=>x.ok).sort((a,b)=>b.strength-a.strength),best=valid[0]||null;
+    const rejectionCounts={};for(const check of checks)if(!check.ok){const reason=String(check.reason||"unknown");rejectionCounts[reason]=(rejectionCounts[reason]||0)+1;}
     // Inversão exclusiva do perfil H1 Reteste M5 OTC; os outros três perfis mantêm a direção analisada.
     const invertDirection=tf==="M5"&&market==="OTC";
     const signalDirection=direction=>invertDirection?(direction==="CALL"?"PUT":direction==="PUT"?"CALL":direction):direction;
@@ -152,7 +153,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       opportunities:valid.slice(0,20).map(x=>({...x,direction:signalDirection(x.direction),engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,trend:x.direction==="CALL"?"Alta":"Baixa",directionInverted:invertDirection,trendAligned:true})),
       best:best?{...best,direction:signalDirection(best.direction),engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,trend:best.direction==="CALL"?"Alta":"Baixa",directionInverted:invertDirection,trendAligned:true}:null,
       signalAccepted:false,signalRejectedReason:best?null:(eligible.length?"no_asset_passed_all_rules":"no_eligible_assets"),
-      historyCoverage:{requiredDays:4,trendCandles:20,checkedAssets:eligible.length,validAssets:valid.length}};
+      historyCoverage:{requiredDays:4,trendCandles:20,checkedAssets:eligible.length,validAssets:valid.length},
+      rejectionCounts,sampleRejections:checks.filter(x=>!x.ok).slice(0,8).map(x=>({asset:x.asset,reason:x.reason,trend:x.trend||null,colors:x.colors||null}))};
     if(!best)return;
     const duration=durationOf(tf),id="H1R-"+profile.key+"-"+entryAt+"-"+best.asset.replace(/[^A-Z0-9]/gi,"");
     const op={id,engine:"PRICE_ACTION",engineKey:"PRICE_ACTION:"+profile.key,profileKey:"PRICE_ACTION:"+profile.key,
