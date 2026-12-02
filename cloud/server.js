@@ -7783,7 +7783,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   // como granularidade interna de confirmação do motor.
   const priceActionView=engineMode==="PRICE_ACTION";
   const profileRows=priceActionView
-    ?priceAction.snapshot(viewTf,viewMarket==="OTC"?"OTC":"REGULAR").history.filter(r=>historyRowDateKey(r)===date)
+    ?priceAction.snapshot(viewTf,viewMarket==="OTC"?"OTC":viewMarket==="REGULAR"?"REGULAR":prefs.priceActionMarket).history.filter(r=>historyRowDateKey(r)===date)
     :historyForProfile(rowsForDate(date),scopedPrefs);
   const staleHistoryIds = engineMode==="REGULAR" && viewTf==="M5" && viewMarket!=="OTC"
     ? profileRows.filter(row=>isStaleM5RegularPendingHistoryRow(row)).map(row=>String(row.id||"")).filter(Boolean)
@@ -7979,7 +7979,7 @@ async function serveMobileHistory(req,res){
   const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode==="PRICE_ACTION"?prefs.priceActionMarket:engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
-  const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot(viewTf,viewMarket==="OTC"?"OTC":"REGULAR").history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
+  const profileRows=engineMode==="PRICE_ACTION"?priceAction.snapshot(viewTf,viewMarket==="OTC"?"OTC":viewMarket==="REGULAR"?"REGULAR":prefs.priceActionMarket).history.filter(r=>historyRowDateKey(r)===date):historyForProfile(rowsForDate(date),scopedPrefs);
   // O reset inicial do M5 Mercado também precisa valer para dados que reapareçam
   // de snapshots/estado legado: nunca servir registros anteriores ao reset.
   const m5RegularResetAt = engineMode==="REGULAR" && viewTf==="M5" ? M5_REGULAR_ENGINE_RESET_AT : 0;
