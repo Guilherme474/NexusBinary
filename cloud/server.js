@@ -6227,6 +6227,12 @@ function handleHistory(root) {
     c.confirmed = c.to <= now();
     if (isM5History) upsertM5Candle(asset, c);
     else upsertCandle(asset, c);
+
+    // H1 Reteste mantém buffers próprios; também alimentar esses buffers
+    // com o histórico normal recebido na assinatura M1/M5. Isso garante
+    // a tendência M5 mesmo se a página histórica dedicada ainda estiver
+    // carregando ou tiver perdido uma resposta da corretora.
+    priceAction.ingest(asset, c, isM5History ? "M5" : "M1");
   }
 
   // Resolve cada engine com sua fonte própria. O M1 nunca lê candlesM5.
