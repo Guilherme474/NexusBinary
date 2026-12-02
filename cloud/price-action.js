@@ -76,16 +76,19 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   function scan(profile,entryAt){
     const tf=profile.timeframe,market=profile.marketMode,eligible=[...new Set(available(market,tf)||[])].filter(asset=>marketOf(asset)===market);
     const checks=eligible.map(asset=>candidateFor(profile,asset,entryAt)),valid=checks.filter(x=>x.ok).sort((a,b)=>b.strength-a.strength),best=valid[0]||null;
+    // Inversão exclusiva do perfil H1 Reteste M5 OTC; os outros três perfis mantêm a direção analisada.
+    const invertDirection=tf==="M5"&&market==="OTC";
+    const signalDirection=direction=>invertDirection?(direction==="CALL"?"PUT":direction==="PUT"?"CALL":direction):direction;
     profile.latestScan={event:"scan",scannerId:"NEXUS_H1_RETEST_4DAY_COLOR_TREND_V1",engine:"PRICE_ACTION",timeframe:tf,marketMode:market,
       generatedAt:Number(clock()),entryAt,deadlineAt:entryAt-LEAD,monitored:eligible.length,candidateCount:valid.length,
-      opportunities:valid.slice(0,20).map(x=>({...x,engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,trend:x.direction==="CALL"?"Alta":"Baixa",trendAligned:true})),
-      best:best?{...best,engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,trend:best.direction==="CALL"?"Alta":"Baixa",trendAligned:true}:null,
+      opportunities:valid.slice(0,20).map(x=>({...x,direction:signalDirection(x.direction),engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,trend:x.direction==="CALL"?"Alta":"Baixa",directionInverted:invertDirection,trendAligned:true})),
+      best:best?{...best,direction:signalDirection(best.direction),engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,trend:best.direction==="CALL"?"Alta":"Baixa",directionInverted:invertDirection,trendAligned:true}:null,
       signalAccepted:false,signalRejectedReason:best?null:(eligible.length?"no_asset_passed_all_rules":"no_eligible_assets"),
       historyCoverage:{requiredDays:4,trendCandles:20,checkedAssets:eligible.length,validAssets:valid.length}};
     if(!best)return;
     const duration=durationOf(tf),id="H1R-"+profile.key+"-"+entryAt+"-"+best.asset.replace(/[^A-Z0-9]/gi,"");
     const op={id,engine:"PRICE_ACTION",engineKey:"PRICE_ACTION:"+profile.key,profileKey:"PRICE_ACTION:"+profile.key,
-      asset:best.asset,isOtc:market==="OTC",market,marketMode:market,timeframe:tf,direction:best.direction,price:best.price??null,payout:best.payout??null,
+      asset:best.asset,isOtc:market==="OTC",market,marketMode:market,timeframe:tf,direction:signalDirection(best.direction),directionInverted:invertDirection,price:best.price??null,payout:best.payout??null,
       createdAt:Number(clock()),generatedAt:Number(clock()),entryAt,expiryAt:entryAt+duration,durationMs:duration,
       recoveryMode:"NONE",status:"DIRECT",result:"PENDING",finalResult:"PENDING",consensusDays:4,consensusColors:best.colors,
       trendCandles:20,trendBullishCandles:best.trend.bullish,trendBearishCandles:best.trend.bearish,trendMove:best.trend.move};
