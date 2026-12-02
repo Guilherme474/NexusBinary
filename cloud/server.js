@@ -1995,6 +1995,12 @@ const liveFeedHealth = {
   M1: { OTC: { at: 0, count: 0 }, REGULAR: { at: 0, count: 0 } },
   M5: { OTC: { at: 0, count: 0 }, REGULAR: { at: 0, count: 0 } }
 };
+// Recuperação isolada por feed: uma assinatura OTC perdida não deve deixar
+// M1/M5 parados até que uma reconexão global aconteça.
+const feedRecovery = {
+  M1: { OTC: { lastAt: 0, attempts: 0 }, REGULAR: { lastAt: 0, attempts: 0 } },
+  M5: { OTC: { lastAt: 0, attempts: 0 }, REGULAR: { lastAt: 0, attempts: 0 } }
+};
 let lastFeedHealthLogAt = 0;
 const FEED_STALE_M1_MS = 120000;
 const FEED_STALE_M5_MS = 7 * M1;
@@ -5745,7 +5751,27 @@ function scanWatchdogTick() {
     }));
   }
   if (staleFeeds.length) {
-    forceIqReconnect("market_timeframe_feed_stale:" + staleFeeds.join(","));
+    const reconnectFeeds = [];
+    for (const item of staleFeeds) {
+      const match = item.match(/^(M1|M5)_(OTC|REGULAR):/);
+      if (!match) continue;
+      const [,tf,marketType] = match;
+      const recovery = feedRecovery[tf][marketType];
+      if (recovery.attempts >= 2 && healthNow - recovery.lastAt >= 30000) {
+        reconnectFeeds.push(item);
+        continue;
+      }
+      if (healthNow - recovery.lastAt < 30000) continue;
+      recovery.lastAt = healthNow;
+      recovery.attempts += 1;
+      resubscribeMarketFeed(tf,marketType);
+      console.warn("NEXUS IQ FEED • reassinatura isolada",JSON.stringify({
+        timeframe:tf,market:marketType,attempt:recovery.attempts,stale:item
+      }));
+    }
+    if (reconnectFeeds.length) {
+      forceIqReconnect("market_timeframe_feed_stale_after_resubscribe:" + reconnectFeeds.join(","));
+    }
     return;
   }
   if (lastLiveCandleAt > 0 && healthNow - lastLiveCandleAt > FEED_STALE_MS) {
@@ -5926,6 +5952,31 @@ function subscribeActive(activeId, asset) {
     request_id: `hist5-${activeId}-${asset.replace("/", "")}`
   });
   requestPaHistoryForAsset(activeId,asset);
+}
+
+function resubscribeMarketFeed(timeframe, marketType) {
+  if (!connected) return 0;
+  const tf = String(timeframe).toUpperCase() === "M5" ? "M5" : "M1";
+  const market = String(marketType).toUpperCase() === "OTC" ? "OTC" : "REGULAR";
+  const size = tf === "M5" ? 300 : 60;
+  const count = tf === "M5" ? 260 : 360;
+  let subscribed = 0;
+  for (const [activeId, asset] of ACTIVES.entries()) {
+    const assetMarket = /-OTC$/i.test(String(asset)) ? "OTC" : "REGULAR";
+    if (assetMarket !== market) continue;
+    send({
+      name:"subscribeMessage",
+      msg:{name:"candle-generated",params:{routingFilters:{active_id:Number(activeId),size}}},
+      request_id:"resub-"+tf.toLowerCase()+"-"+activeId+"-"+now()
+    });
+    send({
+      name:"sendMessage",
+      msg:{name:"get-candles",version:"2.0",body:{active_id:Number(activeId),size,to:Math.floor(now()/1000),count}},
+      request_id:(tf==="M5"?"hist5-":"hist-")+activeId+"-"+String(asset).replace(/\\//g,"")+"-resub-"+now()
+    });
+    subscribed++;
+  }
+  return subscribed;
 }
 
 function subscribeMarket() {
@@ -6371,6 +6422,8 @@ function handleLiveCandle(msg) {
   const health = liveFeedHealth[tf][marketType];
   health.at = now();
   health.count++;
+  feedRecovery[tf][marketType].lastAt = 0;
+  feedRecovery[tf][marketType].attempts = 0;
   lastLiveCandleAt = now();
   c.confirmed = c.to <= now();
 
