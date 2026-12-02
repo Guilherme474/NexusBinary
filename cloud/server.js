@@ -1509,12 +1509,15 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   const tf = String(input.timeframe || "").toUpperCase();
   const rec = String(input.recovery || "").toUpperCase();
   const mode = String(input.marketMode || "").toUpperCase();
+  const paMarket = String(input.priceActionMarket || "").toUpperCase();
   if (["M1","M5"].includes(tf)) out.timeframe = tf;
   if (["NONE","G1","G2"].includes(rec)) out.recovery = rec;
   if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;
   else if (mode === "BOTH") out.marketMode = "REGULAR";
+  if (["REGULAR","OTC"].includes(paMarket)) out.priceActionMarket = paMarket;
+  if (!["REGULAR","OTC"].includes(String(out.priceActionMarket||"").toUpperCase())) out.priceActionMarket = "REGULAR";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
-  if(out.marketMode==="PRICE_ACTION")out.timeframe="M5";
+  if(out.marketMode==="PRICE_ACTION")out.recovery="NONE";
   return out;
 }
 
@@ -6044,10 +6047,10 @@ function emitCommission(msg, requestId = "") {
 
 // H1 Reteste tem sua própria elegibilidade de ativos: sempre usa feed M1
 // e disponibilidade do produto M1, sem consultar strategyTimeframe/currentEnginePrefs.
-function priceActionTradeability(asset) {
-  const m=market[asset];
-  if(!m || !Number.isFinite(Number(m.activeId)) || !marketIsFresh(asset))return {available:false,payout:null};
-  const products=Object.values(m.products||{}).filter(p=>productTradeableNow(p,{timeframe:"M1"}));
+function priceActionTradeability(asset,timeframe="M1") {
+  const m=market[asset],tf=String(timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
+  if(!m || !Number.isFinite(Number(m.activeId)) || !(tf==="M5"?m5MarketIsFresh(asset):marketIsFresh(asset)))return {available:false,payout:null};
+  const products=Object.values(m.products||{}).filter(p=>productTradeableNow(p,{timeframe:tf}));
   if(products.length){
     const best=products.slice().sort(compareIqProducts)[0];
     return {available:true,payout:knownPayout(best)};
@@ -6059,8 +6062,11 @@ function priceActionTradeability(asset) {
 
 const candlesH1 = {};
 const priceAction = require('./price-action').createPriceAction({
-  file:path.join(DATA_DIR,'price-action-state.json'),clock:now,minute:candles,hour:candlesH1,
-  available:()=>[...new Set(ACTIVES.values())].filter(a=>priceActionTradeability(a).available),
+  file:path.join(DATA_DIR,'price-action-state.json'),clock:now,minute:candles,m5:candlesM5,hour:candlesH1,
+  available:(marketMode,timeframe)=>[...new Set(ACTIVES.values())].filter(a=>
+    (market[a]?.isOtc?"OTC":"REGULAR")===String(marketMode||"REGULAR").toUpperCase() &&
+    priceActionTradeability(a,timeframe).available
+  ),
   trend:(asset,boundary)=>{
     const scored=scoreAsset(asset,boundary,{timeframe:"M1",independentM1:true});
     if(!scored)return null;
@@ -6091,22 +6097,7 @@ function requestPaCandles(activeId,size,to,count) {
   send({name:'sendMessage',msg:{name:'get-candles',version:'2.0',body:{active_id:activeId,size,to:Math.floor(to/1000),count}},request_id:`pa-${size}-${activeId}-${to}`});
 }
 let paLastMinute=0,paLastHour=0,paLastRetry=0;
-function tickPriceActionFeed(){
-  if(!connected)return;
-  const t=now(),minuteBoundary=Math.floor(t/M1)*M1,hourBoundary=Math.floor(t/3600000)*3600000;
-  if(paLastHour!==hourBoundary){paLastHour=hourBoundary;for(const [id] of ACTIVES)requestPaCandles(id,3600,hourBoundary,160);}
-  // Request the exact closed M1 candle at rollover; retry briefly if delayed.
-  if(paLastMinute!==minuteBoundary || (t-minuteBoundary<4500 && t-paLastRetry>=1000)){
-    paLastMinute=minuteBoundary;paLastRetry=t;
-    for(const [id,a] of ACTIVES)if(marketIsFresh(a)&&!(candles[a]||[]).some(c=>c.to===minuteBoundary&&c.confirmed))requestPaCandles(id,60,minuteBoundary,3);
-  }
-  const op=priceAction.operation;
-  if(op && t-paLastRetry>=1000){
-    const stage=op.status==='MG2'?op.g2:op.status==='MG1'?op.g1:op.direct;
-    if(t>=stage.expiryAt){const id=[...ACTIVES].find(([,a])=>a===op.asset)?.[0];if(id){requestPaCandles(id,60,stage.expiryAt,6);paLastRetry=t;}}
-  }
-  priceAction.tick();
-}
+function tickPriceActionFeed(){if(connected)priceAction.tick();}
 function handlePaHistory(root){
   const m=String(root.request_id||'').match(/^pa-(60|3600)-(\d+)-/);if(!m)return false;
   const asset=ACTIVES.get(Number(m[2]));if(!asset)return true;
@@ -6182,6 +6173,8 @@ function handleLiveCandle(msg) {
 
   if (isM5Candle) upsertM5Candle(asset, c);
   else upsertCandle(asset, c);
+  priceAction.ingest(asset,c,isM5Candle?"M5":"M1");
+  priceAction.tick();
 
   // Frescor de mercado continua podendo ser alimentado por qualquer feed vivo.
   market[asset] = {
