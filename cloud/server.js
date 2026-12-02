@@ -612,7 +612,7 @@ const G1_PREVIEW_MAX_AGE_MS = 12000;
 
 const COOLDOWN_MS = 0; // v3.11: sem cooldown global; a cadência continua fixa por tempo.
 const RESULT_SETTLE_DELAY_MS = 4000;
-const SIGNAL_INTERVAL_MS = 4 * M1;
+const SIGNAL_INTERVAL_MS = 3 * M1;
 // Autonomia: M5 Mercado e M5 OTC têm ciclos independentes; novo DIRECT
 // somente 5 minutos após o resultado FINAL da sequência (WIN, WIN G1 ou LOSS).
 const M5_SIGNAL_INTERVAL_MS = 5 * M1;
