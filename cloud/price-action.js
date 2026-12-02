@@ -25,6 +25,9 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,"utf8"));historyInversionApplied=saved?.historyInversionApplied===true;for(const [key,src] of Object.entries(saved?.profiles||{})){
       if(!profiles[key]||!src||typeof src!=="object")continue;
       profiles[key].operation=src.operation||null;profiles[key].queuedOperation=src.queuedOperation||null;profiles[key].history=Array.isArray(src.history)?src.history.slice(-3000):[];
+      // Restaurar os tombstones junto com o histórico: sem isso, o PWA pode reexibir
+      // linhas antigas que já foram removidas antes do último restart do Cloud.
+      profiles[key].removedConsecutiveLossIds=Array.isArray(src.removedConsecutiveLossIds)?src.removedConsecutiveLossIds.map(String).slice(-5000):[];
       profiles[key].latestScan=src.latestScan||null;profiles[key].lastAttemptSlot=Number(src.lastAttemptSlot||0);
     }}
     if(!historyInversionApplied){
@@ -175,6 +178,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   }
   function snapshot(tf="M1",market="REGULAR"){
     const p=profileOf(String(tf||"M1").toUpperCase()==="M5"?"M5":"M1",String(market||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR");
+    // Revalidar na leitura também cobre linhas restauradas/atualizadas após o boot.
+    if(p.key==="M1:OTC"&&cleanupM1OtcConsecutiveLosses().length)persist();
     return {operation:p.operation,history:p.history.slice(),hiddenIds:[...(p.removedConsecutiveLossIds||[])],historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
       notice:"H1 Reteste carregando os quatro dias de candles",monitored:0,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"history_loading",entryAt:0,generatedAt:Number(clock())},
       profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:v.operation,radar:v.latestScan,historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:Number(v.latestScan?.candidateCount||0)}]))};
