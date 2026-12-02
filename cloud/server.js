@@ -15,6 +15,8 @@ let fcmAccessToken = null;
 let fcmAccessTokenExpiresAt = 0;
 const sentPushEvents = new Map();
 const PUSH_DEDUP_TTL_MS = 10 * 60 * 1000;
+const BOT_EXECUTION_RESULT_TOKEN = String(process.env.NEXUS_BOT_SIGNAL_TOKEN || "").trim();
+const botExecutionPushSent = new Map();
 
 function readFirebaseServiceAccount() {
   try {
@@ -219,20 +221,17 @@ function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "REGULAR",
   return targets;
 }
 
-async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "REGULAR", signalProfileKey = "") {
+async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "REGULAR", signalProfileKey = "", targetUid = "") {
   const tf = String(timeframe || "M1").toUpperCase();
   const gale = kind === "G1" ? "G1" : kind === "G2" ? "G2" : "";
   const marketLabel = String(signalMarketMode).toUpperCase() === "OTC" ? "OTC" : "MERCADO";
-  const title = kind === "RESULT"
-    ? `${result} - ${marketLabel} ${tf}`
-    : gale ? `NEXUS • ${gale}` : "NEXUS • SINAL CONFIRMADO";
-  const body = kind === "RESULT"
-    ? `${result} - ${marketLabel} ${tf} - ${asset} - ${direction}`
-    : `${asset} • ${tf} • ${gale ? gale + " • " : ""}${direction} • ${nexusEntryTime(entryAt)}`;
-
-  for (const target of webPushTargetsForSignal(asset, tf, signalMarketMode, kind === "RESULT")) {
+  const title = kind === "RESULT" ? result + " - " + marketLabel + " " + tf : gale ? "NEXUS • " + gale : "NEXUS • SINAL CONFIRMADO";
+  const body = kind === "RESULT" ? result + " - " + marketLabel + " " + tf + " - " + asset + " - " + direction : asset + " • " + tf + " • " + (gale ? gale + " • " : "") + direction + " • " + nexusEntryTime(entryAt);
+  let sent = 0;
+  const targets = webPushTargetsForSignal(asset, tf, signalMarketMode, kind === "RESULT").filter(target => !targetUid || String(target.uid) === String(targetUid));
+  for (const target of targets) {
     try {
-      await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,marketMode:signalMarketMode,profileKey:signalProfileKey,entryAt,result,title,body});
+      if (await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,marketMode:signalMarketMode,profileKey:signalProfileKey,entryAt,result,title,body})) sent++;
     } catch (err) {
       const code = String(err?.message || "");
       if (/UNREGISTERED|registration-token-not-registered|404/.test(code)) {
@@ -243,8 +242,8 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
     }
   }
   persistWebPushTokens();
+  return sent;
 }
-
 async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1") {
   // Autonomous rotation publishes every scheduled signal; LOSS does not
   // create a hidden recovery cycle or suppress the next public entry.
@@ -301,6 +300,41 @@ app.use(express.json({
   strict: true,
   verify: (req, res, buf) => { req.nexusRawBody = Buffer.from(buf || Buffer.alloc(0)); }
 }));
+
+function timingSafeTokenMatch(received, expected) {
+  const a=Buffer.from(String(received||"")),b=Buffer.from(String(expected||""));
+  return a.length===b.length && a.length>0 && crypto.timingSafeEqual(a,b);
+}
+app.post("/api/bot/execution-result", async (req,res) => {
+  const authorization=String(req.headers.authorization||"");
+  const received=authorization.startsWith("Bearer ")?authorization.slice(7).trim():"";
+  if(!BOT_EXECUTION_RESULT_TOKEN||!timingSafeTokenMatch(received,BOT_EXECUTION_RESULT_TOKEN))
+    return res.status(401).json({ok:false,error:"invalid_bot_token"});
+  const body=req.body||{};
+  const uid=String(body.uid||"").trim();
+  const signalId=String(body.signal_id||"").trim();
+  const asset=String(body.pair||"").trim();
+  const direction=String(body.direction||"").toUpperCase();
+  const timeframe=String(body.expiry||"").toUpperCase();
+  const marketMode=String(body.market||"").toUpperCase()==="OTC"?"OTC":"REGULAR";
+  const result=String(body.result||"").toUpperCase();
+  const engine=String(body.engine||"STANDARD").toUpperCase();
+  const entryAt=Number(body.entry_at);
+  if(!uid||uid.length>128||!signalId||signalId.length>512||!asset||asset.length>80||
+     !["CALL","PUT"].includes(direction)||!["M1","M5"].includes(timeframe)||
+     !["WIN","LOSS"].includes(result)||!["STANDARD","H1_RETEST"].includes(engine)||
+     !Number.isFinite(entryAt)||entryAt<=0)
+    return res.status(400).json({ok:false,error:"invalid_execution_result"});
+  const dedupeKey=uid+"|"+signalId;
+  const nowAt=Date.now();
+  for(const [key,at] of botExecutionPushSent)if(nowAt-at>24*60*60*1000)botExecutionPushSent.delete(key);
+  if(botExecutionPushSent.has(dedupeKey))return res.json({ok:true,duplicate:true,pushSent:0});
+  const profileKey=engine==="H1_RETEST"?"PRICE_ACTION:"+timeframe+":"+marketMode:"BOT_EXECUTION:"+timeframe+":"+marketMode;
+  const pushSent=await sendNexusWebPush("RESULT",asset,direction,entryAt,timeframe,result,marketMode,profileKey,uid);
+  if(pushSent>0)botExecutionPushSent.set(dedupeKey,nowAt);
+  console.log("NEXUS BROKER RESULT PUSH",JSON.stringify({uidHash:crypto.createHash("sha256").update(uid).digest("hex").slice(0,12),signalId,result,engine,marketMode,timeframe,pushSent}));
+  return res.json({ok:true,pushSent});
+});
 
 const DEFAULT_WEB_ORIGINS = [
   "https://nexusbinary.up.railway.app",
@@ -3670,8 +3704,7 @@ function finalize(result, reason = null) {
   if (!wasInternalRecovery) {
     const finishedMarketMode=String(operation.marketMode||currentEnginePrefs().marketMode||"REGULAR").toUpperCase();
     void botRelay.result({asset:finishedAsset,timeframe:finishedTf,entryAt:finishedEntryAt,result,marketMode:finishedMarketMode,profileKey:finishedProfileKey});
-    const pushResult=String(result).startsWith("WIN")?"WIN":String(result)==="LOSS"?"LOSS":"";
-    if(pushResult)void sendNexusWebPush("RESULT",finishedAsset,finishedDirection,finishedEntryAt,finishedTf,pushResult,finishedMarketMode,finishedProfileKey);
+    // O push de resultado é enviado pelo callback do Bot após o retorno real da corretora.
   }
   // LOSS público inicia recuperação oculta; LOSS interno mantém; WIN interno libera
   // somente o próximo sinal, nunca publica o próprio WIN de recuperação.
@@ -6254,8 +6287,7 @@ const priceAction = require('./price-action').createPriceAction({
   onResult:({profile,operation:op,result})=>{
     const marketMode=profile.marketMode;
     const profileKey="PRICE_ACTION:"+profile.timeframe+":"+profile.marketMode;
-    const pushResult=result==="WIN"?"WIN":result==="LOSS"?"LOSS":"";
-    if(pushResult)void sendNexusWebPush("RESULT",op.asset,op.direction,op.entryAt,op.timeframe,pushResult,marketMode,profileKey);
+    // O push de resultado é enviado pelo callback do Bot após o retorno real da corretora.
     const relayResult=result==="WIN"?"WIN_DIRECT":result==="LOSS"?"LOSS":"DRAW";
     void botRelay.result({asset:op.asset,timeframe:op.timeframe,entryAt:op.entryAt,result:relayResult,marketMode,profileKey});
     console.log("NEXUS H1 RETEST RESULT",JSON.stringify({profile:profileKey,asset:op.asset,result,internal:false}));
