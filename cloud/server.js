@@ -17,11 +17,21 @@ const sentPushEvents = new Map();
 const PUSH_DEDUP_TTL_MS = 10 * 60 * 1000;
 const BOT_EXECUTION_RESULT_TOKENS = [process.env.NEXUS_BOT_SIGNAL_TOKEN,process.env.NEXUS_SIGNAL_TOKEN]
   .map(value=>String(value||"").trim()).filter(Boolean);
-const botExecutionPushSent = new Map();
 const botExecutionResultEvents = new Map();
+const radarResultEvents = new Map();
+const radarSignalRecipients = new Map();
+const radarResultSent = new Map();
 function latestBotExecutionResult(uid){
   const event=botExecutionResultEvents.get(String(uid||""));
   return event&&Date.now()-Number(event.createdAt||0)<=5*60*1000?event:null;
+}
+function radarResultsForUser(uid){
+  const key=String(uid||"");
+  const cutoff=Date.now()-10*60*1000;
+  const rows=(radarResultEvents.get(key)||[]).filter(event=>Number(event.createdAt||0)>=cutoff);
+  if(rows.length)radarResultEvents.set(key,rows);
+  else radarResultEvents.delete(key);
+  return rows.slice(-30);
 }
 
 function readFirebaseServiceAccount() {
@@ -199,12 +209,16 @@ async function sendFcmTokenMessage(token, notification, data = {}) {
   if (!sa?.project_id || !token) return false;
   const accessToken = await getFcmAccessToken();
   if (!accessToken) return false;
-  const payload = JSON.stringify({message:{
+  const message={
     token:String(token),
-    notification,
-    data:Object.fromEntries(Object.entries(data).map(([k,v])=>[k,String(v ?? "")])),
-    webpush:{notification}
-  }});
+    data:Object.fromEntries(Object.entries(data).map(([k,v])=>[k,String(v ?? "")]))
+  };
+  // Data-only radar results are rendered as an in-app toast, never as OS alerts.
+  if(notification&&Object.keys(notification).length){
+    message.notification=notification;
+    message.webpush={notification};
+  }
+  const payload = JSON.stringify({message});
   await httpsJson(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`, {
     headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json","Content-Length":Buffer.byteLength(payload)}
   }, payload);
@@ -218,13 +232,71 @@ function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "REGULAR",
   for (const [uid, record] of Object.entries(webPushTokens)) {
     const prefs = getUserPrefs(uid);
     if (prefs.notifications === false) continue;
-    // Resultado pertence a uma operação já enviada. Não pode ser descartado
-    // porque o usuário mudou M1/M5 ou Mercado/OTC enquanto ela estava aberta.
     if (!includeResultForAllProfiles &&
         (String(prefs.timeframe).toUpperCase() !== tf || String(prefs.marketMode).toUpperCase() !== mode)) continue;
     for (const token of Array.isArray(record?.tokens) ? record.tokens : []) if (token) targets.push({uid,token});
   }
   return targets;
+}
+
+function radarSignalKey(profileKey,asset,direction,entryAt){
+  return [String(profileKey||""),String(asset||""),String(direction||"").toUpperCase(),Number(entryAt)||0].join("|");
+}
+function captureRadarSignalRecipients(signalKey,timeframe,marketMode,priceActionMarket=""){
+  if(!signalKey)return;
+  const tf=String(timeframe||"M1").toUpperCase(),mode=String(marketMode||"REGULAR").toUpperCase();
+  const submarket=String(priceActionMarket||"").toUpperCase(),recipients=[];
+  for(const [uid,record] of Object.entries(webPushTokens)){
+    const prefs=getUserPrefs(uid);
+    if(prefs.notifications===false||String(prefs.timeframe||"M1").toUpperCase()!==tf)continue;
+    if(mode==="PRICE_ACTION"){
+      if(String(prefs.marketMode||"").toUpperCase()!=="PRICE_ACTION"||
+         String(prefs.priceActionMarket||"REGULAR").toUpperCase()!==submarket)continue;
+    }else if(String(prefs.marketMode||"REGULAR").toUpperCase()!==mode)continue;
+    if((Array.isArray(record?.tokens)?record.tokens:[]).some(Boolean))recipients.push(String(uid));
+  }
+  radarSignalRecipients.set(String(signalKey),recipients);
+  while(radarSignalRecipients.size>5000)radarSignalRecipients.delete(radarSignalRecipients.keys().next().value);
+}
+async function publishRadarResult({signalKey,signalId,asset,direction,timeframe,result,marketMode="REGULAR",priceActionMarket="",engine="STANDARD",entryAt}){
+  const rawResult=String(result||"").toUpperCase();
+  const normalized=rawResult.startsWith("WIN")?"WIN":rawResult==="LOSS"?"LOSS":"";
+  if(!normalized||!asset||!signalId)return 0;
+  const dedupeKey=String(signalId);
+  if(radarResultSent.has(dedupeKey))return 0;
+  radarResultSent.set(dedupeKey,Date.now());
+  for(const [key,at] of radarResultSent)if(Date.now()-at>24*60*60*1000)radarResultSent.delete(key);
+  const tf=String(timeframe||"M1").toUpperCase(),mode=String(marketMode||"REGULAR").toUpperCase();
+  const submarket=String(priceActionMarket||"").toUpperCase();
+  let uids=radarSignalRecipients.get(String(signalKey||""));
+  radarSignalRecipients.delete(String(signalKey||""));
+  if(!Array.isArray(uids)||!uids.length){
+    captureRadarSignalRecipients("__result_fallback__"+dedupeKey,tf,mode,submarket);
+    uids=radarSignalRecipients.get("__result_fallback__"+dedupeKey)||[];
+    radarSignalRecipients.delete("__result_fallback__"+dedupeKey);
+  }
+  const title="NEXUS • RESULTADO DO RADAR";
+  const marketLabel=mode==="PRICE_ACTION"?(submarket==="OTC"?"OTC":"MERCADO"):(mode==="OTC"?"OTC":"MERCADO");
+  const body=normalized+" • "+asset+" • "+String(direction||"").toUpperCase()+" • "+tf+" • "+marketLabel;
+  const event={id:dedupeKey,signal_id:dedupeKey,asset,direction:String(direction||"").toUpperCase(),timeframe:tf,
+    result:normalized,marketMode:mode,priceActionMarket:submarket,engine,entryAt:Number(entryAt)||0,
+    createdAt:Date.now(),title,body,source:"NEXUS_BINARY_RADAR"};
+  let sent=0;
+  for(const uid of uids){
+    const record=webPushTokens[uid];if(!record)continue;
+    const queue=(radarResultEvents.get(uid)||[]).filter(item=>Date.now()-Number(item.createdAt||0)<=10*60*1000);
+    if(!queue.some(item=>String(item.id)===dedupeKey))queue.push(event);
+    radarResultEvents.set(uid,queue.slice(-30));
+    for(const token of Array.isArray(record.tokens)?record.tokens:[]){
+      try{
+        if(await sendFcmTokenMessage(token,null,{kind:"RADAR_RESULT",source:event.source,id:event.id,signal_id:event.signal_id,
+          asset:event.asset,direction:event.direction,timeframe:event.timeframe,result:event.result,marketMode:event.marketMode,
+          priceActionMarket:event.priceActionMarket,engine:event.engine,entryAt:event.entryAt,title,body}))sent++;
+      }catch(err){console.error("NEXUS RADAR RESULT PUSH:",String(err?.message||err).slice(0,240));}
+    }
+  }
+  console.log("NEXUS RADAR RESULT",JSON.stringify({signalId:dedupeKey,result:normalized,engine,marketMode:mode,timeframe:tf,recipients:uids.length,pushSent:sent}));
+  return sent;
 }
 
 async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "REGULAR", signalProfileKey = "", targetUid = "") {
@@ -271,6 +343,7 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
     sentPushEvents.set(pushKey, Date.now());
     for (const [key, at] of sentPushEvents) if (Date.now() - at >= PUSH_DEDUP_TTL_MS) sentPushEvents.delete(key);
     const kind=String(stage||"ENTRY").toUpperCase();
+    if(kind==="ENTRY")captureRadarSignalRecipients(radarSignalKey(signalProfileKey,asset,direction,entryAt),timeframe,signalMarketMode);
     void botRelay.entry({stage:kind,asset,direction,entryAt,timeframe,marketMode:signalMarketMode,profileKey:signalProfileKey,internalRecovery:internalRecoverySignal});
     // Web/PWA recebe o evento independentemente do tópico legado do APK.
     void sendNexusWebPush(kind, asset, direction, entryAt, timeframe, "", signalMarketMode, signalProfileKey);
@@ -331,18 +404,13 @@ app.post("/api/bot/execution-result", async (req,res) => {
      !["WIN","LOSS"].includes(result)||!["STANDARD","H1_RETEST"].includes(engine)||
      !Number.isFinite(entryAt)||entryAt<=0)
     return res.status(400).json({ok:false,error:"invalid_execution_result"});
-  const dedupeKey=uid+"|"+signalId;
-  const nowAt=Date.now();
-  for(const [key,at] of botExecutionPushSent)if(nowAt-at>24*60*60*1000)botExecutionPushSent.delete(key);
   const event={id:signalId,signal_id:signalId,asset,direction,timeframe,result,market:marketMode,engine,entryAt,createdAt:now()};
+  const previous=botExecutionResultEvents.get(uid);
   botExecutionResultEvents.set(uid,event);
   for(const [key,value] of botExecutionResultEvents)if(Date.now()-Number(value.createdAt||0)>5*60*1000)botExecutionResultEvents.delete(key);
-  if(botExecutionPushSent.has(dedupeKey))return res.json({ok:true,duplicate:true,pushSent:0});
-  const profileKey=engine==="H1_RETEST"?"PRICE_ACTION:"+timeframe+":"+marketMode:"BOT_EXECUTION:"+timeframe+":"+marketMode;
-  const pushSent=await sendNexusWebPush("RESULT",asset,direction,entryAt,timeframe,result,marketMode,profileKey,uid);
-  if(pushSent>0)botExecutionPushSent.set(dedupeKey,nowAt);
-  console.log("NEXUS BROKER RESULT PUSH",JSON.stringify({uidHash:crypto.createHash("sha256").update(uid).digest("hex").slice(0,12),signalId,result,engine,marketMode,timeframe,pushSent}));
-  return res.json({ok:true,pushSent});
+  console.log("NEXUS BOT EXECUTION RESULT RECEIVED",JSON.stringify({uidHash:crypto.createHash("sha256").update(uid).digest("hex").slice(0,12),signalId,result,engine,marketMode,timeframe,duplicate:previous?.id===signalId}));
+  // Bot execution telemetry is separate from the Binary Radar's own result.
+  return res.json({ok:true,recorded:true,duplicate:previous?.id===signalId});
 });
 
 const DEFAULT_WEB_ORIGINS = [
@@ -3713,7 +3781,12 @@ function finalize(result, reason = null) {
   if (!wasInternalRecovery) {
     const finishedMarketMode=String(operation.marketMode||currentEnginePrefs().marketMode||"REGULAR").toUpperCase();
     void botRelay.result({asset:finishedAsset,timeframe:finishedTf,entryAt:finishedEntryAt,result,marketMode:finishedMarketMode,profileKey:finishedProfileKey});
-    // O push de resultado é enviado pelo callback do Bot após o retorno real da corretora.
+    const radarResult=String(result||"").toUpperCase().startsWith("WIN")?"WIN":String(result||"").toUpperCase()==="LOSS"?"LOSS":"";
+    if(radarResult){
+      const signalKey=radarSignalKey(finishedProfileKey,finishedAsset,finishedDirection,finishedEntryAt);
+      void publishRadarResult({signalKey,signalId:operation.id,asset:finishedAsset,direction:finishedDirection,
+        timeframe:finishedTf,result:radarResult,marketMode:finishedMarketMode,engine:"STANDARD",entryAt:finishedEntryAt});
+    }
   }
   // LOSS público inicia recuperação oculta; LOSS interno mantém; WIN interno libera
   // somente o próximo sinal, nunca publica o próprio WIN de recuperação.
@@ -6296,9 +6369,12 @@ const priceAction = require('./price-action').createPriceAction({
   onResult:({profile,operation:op,result})=>{
     const marketMode=profile.marketMode;
     const profileKey="PRICE_ACTION:"+profile.timeframe+":"+profile.marketMode;
-    // O push de resultado é enviado pelo callback do Bot após o retorno real da corretora.
     const relayResult=result==="WIN"?"WIN_DIRECT":result==="LOSS"?"LOSS":"DRAW";
     void botRelay.result({asset:op.asset,timeframe:op.timeframe,entryAt:op.entryAt,result:relayResult,marketMode,profileKey});
+    if(result==="WIN"||result==="LOSS"){
+      void publishRadarResult({signalKey:op.id,signalId:op.id,asset:op.asset,direction:op.direction,
+        timeframe:op.timeframe,result,marketMode:"PRICE_ACTION",priceActionMarket:marketMode,engine:"H1_RETEST",entryAt:op.entryAt});
+    }
     console.log("NEXUS H1 RETEST RESULT",JSON.stringify({profile:profileKey,asset:op.asset,result,internal:false}));
   }
 });
@@ -6324,6 +6400,7 @@ function requestPaCandles(activeId,size,to,count) {
 let paLastMinute=0,paLastHour=0,paLastRetry=0;
 const priceActionPushSent=new Set();
 async function sendPriceActionWebPush(op){
+  captureRadarSignalRecipients(op.id,op.timeframe,"PRICE_ACTION",op.market);
   const title="NEXUS • H1 RETESTE";
   const body=op.asset+" • "+op.timeframe+" • "+op.direction+" • "+nexusEntryTime(op.entryAt);
   for(const [uid,record] of Object.entries(webPushTokens)){
@@ -6404,7 +6481,7 @@ function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{timeframe:"M1",pri
   const p=priceAction.snapshot(tf,paMarket),today=saoPauloDateKey();
   const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,tf,"PRICE_ACTION");
   const op=p.operation,chart={asset:op?.asset,candles:op?(priceAction.stores[tf][op.asset]||[]).slice(-60):[]};
-  return {nexus:"online",connected,time:now(),latestBotExecutionResult:latestBotExecutionResult(uid),historyResetAt:p.historyResetAt||0,version:"PRICE_ACTION_H1_V2",
+  return {nexus:"online",connected,time:now(),latestBotExecutionResult:latestBotExecutionResult(uid),radarResults:radarResultsForUser(uid),historyResetAt:p.historyResetAt||0,version:"PRICE_ACTION_H1_V2",
     config:{timeframe:tf,recovery:"NONE",marketMode:"PRICE_ACTION",priceActionMarket:paMarket,engineLabel:"H1 Reteste",mg1:false,analysisTimeframe:"M5",expirationTimeframe:tf==="M5"?"M5":"M1"},
     operation:op,operations:{M1:tf==="M1"?op:null,M5:tf==="M5"?op:null},radar:p.radar,radars:{M1:tf==="M1"?p.radar:null,M5:tf==="M5"?p.radar:null},
     chart,charts:{M1:tf==="M1"?chart:null,M5:tf==="M5"?chart:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),hiddenIds:paMarket==="OTC"&&tf==="M1"?[...(p.hiddenIds||[])]:[],
@@ -7470,6 +7547,7 @@ function userSnapshot(prefs,uid=null) {
     connected,
     time:now(),
     latestBotExecutionResult:latestBotExecutionResult(uid),
+    radarResults:radarResultsForUser(uid),
     config:{
       timeframe:prefs.timeframe,
       recovery:prefs.recovery,
