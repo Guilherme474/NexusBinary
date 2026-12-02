@@ -4659,14 +4659,8 @@ function actualCandidateForRepeatGuard(candidate) {
   return trendCandidate(candidate);
 }
 
-// H1 Reteste antigo removido. A nova estratégia será implementada após a definição do usuário.
-function priceActionRetestCandidate() { return null; }
-function priceActionRetestTick(boundary) {
-  latestScan={event:"scan",scannerId:"NEXUS-H1-RETESTE-RESET",timeframe:"M1",
-    generatedAt:boundary,entryAt:boundary,receivedAt:now(),monitored:0,candidateCount:0,
-    opportunities:[],best:null,signalAccepted:false,selectionMode:"DISABLED",
-    signalRejectedReason:"strategy_cleared"};
-}
+// H1 Reteste roda exclusivamente no motor PRICE_ACTION com quatro perfis próprios.
+// O scanner legado deve apenas sair, sem sobrescrever o estado visível do Radar.
 
 function autonomousRotationCandidate(pool, entryAt, timeframe) {
   const tf = String(timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
@@ -4802,10 +4796,7 @@ function autonomousM1Tick(boundary) {
   if (!connected) return;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
   resolveOperation();
-  if (currentEnginePrefs().marketMode === "PRICE_ACTION") {
-    priceActionRetestTick(boundary);
-    return;
-  }
+  if (currentEnginePrefs().marketMode === "PRICE_ACTION") return;
   if (operation?.status === "WAIT_G1") {
     const entryAt = Number(operation.waitG1Since || operation.direct?.expiryAt || boundary);
     const recovery = {
@@ -6316,7 +6307,8 @@ function emitCommission(msg, requestId = "") {
 // não representa o par; catálogo parcial não pode bloquear candles M1/M5 vivos.
 function priceActionTradeability(asset,timeframe="M1") {
   const m=market[asset],tf=String(timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
-  if(!m || !Number.isFinite(Number(m.activeId)) || !(tf==="M5"?m5MarketIsFresh(asset):marketIsFresh(asset)))
+  const activeId=Number(m?.activeId??ASSET_TO_ID.get(asset));
+  if(!m || !Number.isFinite(activeId) || !(tf==="M5"?m5MarketIsFresh(asset):marketIsFresh(asset)))
     return {available:false,payout:null,reason:"feed_or_active_id_missing"};
   const products=Object.values(m.products||{});
   const available=products.filter(p=>productTradeableNow(p,{timeframe:tf}));
@@ -6324,7 +6316,8 @@ function priceActionTradeability(asset,timeframe="M1") {
     const best=available.slice().sort(compareIqProducts)[0];
     return {available:true,payout:knownPayout(best),source:best.instrumentType};
   }
-  if(!m.isOtc){
+  const isOtc=Boolean(m.isOtc)||/-OTC$/i.test(String(asset));
+  if(!isOtc){
     const scheduleNow=scheduleWindowOpen(m,now());
     const allExplicitlyBlocked=products.length>0&&products.every(p=>
       p?.availabilitySource?.suspended===true||p?.availabilitySource?.enabled===false);
@@ -6340,14 +6333,15 @@ const priceAction = require('./price-action').createPriceAction({
   // Mostrar todos os pares conhecidos da corretora no contador do H1 Reteste.
   // A elegibilidade de negociação é verificada separadamente em candidateFor;
   // assim, um catálogo temporariamente sem payout/frescor não zera o Radar.
-  available:(marketMode)=>[...new Set(ACTIVES.values())].filter(a=>
-    Boolean(market[a]) &&
-    (market[a]?.isOtc?"OTC":"REGULAR")===String(marketMode||"REGULAR").toUpperCase()
-  ),
+  available:(marketMode)=>[...new Set(ACTIVES.values())].filter(a=>{
+    const isOtc=Boolean(market[a]?.isOtc)||/-OTC$/i.test(String(a));
+    return Boolean(market[a])&&(isOtc?"OTC":"REGULAR")===String(marketMode||"REGULAR").toUpperCase();
+  }),
   metadata:(asset,timeframe)=>{
     const eligibility=priceActionTradeability(asset,timeframe);
     const store=String(timeframe).toUpperCase()==="M5"?candlesM5:candles;
-    return {available:eligibility.available,payout:eligibility.payout,isOtc:!!market[asset]?.isOtc,
+    return {available:eligibility.available,payout:eligibility.payout,
+      isOtc:Boolean(market[asset]?.isOtc)||/-OTC$/i.test(String(asset)),
       open:eligibility.available,price:Number(store[asset]?.at(-1)?.close)||null};
   },
   onResult:({profile,operation:op,result})=>{
