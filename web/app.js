@@ -1680,9 +1680,11 @@ function cloudPaintChart(chart,op){
   const stage=op?.status==='MG2'?op?.g2:op?.status==='MG1'?op?.g1:op?.direct;
   const asset=String(chart?.asset||stage?.asset||'').toUpperCase();
   const rows=Array.isArray(chart?.candles)?chart.candles:[];
-  if(!asset||!stage)return;
+  // O gráfico é independente da existência de um estágio de entrada:
+  // um sinal em PREPARAR/aguardando candles ainda deve exibir o histórico real.
+  if(!asset)return;
 
-  assetIndex=ensureAsset(asset,stage.price||rows.at(-1)?.close);
+  assetIndex=ensureAsset(asset,stage?.price||rows.at(-1)?.close);
   const a=currentAsset();
   const last=rows.at(-1);
   if(a&&last&&Number.isFinite(Number(last.close))){
