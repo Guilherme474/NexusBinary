@@ -35,6 +35,35 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       historyInversionApplied=true;persist();
     }
   }catch(e){console.error("NEXUS H1 RETEST restore:",e.message);}
+  // Regra exclusiva do H1 Reteste M1 OTC: preservar o primeiro LOSS
+  // e remover permanentemente os LOSS consecutivos seguintes do histórico.
+  function cleanupM1OtcConsecutiveLosses(){
+    const profile=profiles["M1:OTC"];
+    if(!profile)return [];
+    const ordered=[...profile.history].sort((a,b)=>
+      Number(a?.entryAt??a?.createdAt??0)-Number(b?.entryAt??b?.createdAt??0) ||
+      String(a?.id||"").localeCompare(String(b?.id||""))
+    );
+    const removed=new Set();
+    let previousWasLoss=false;
+    for(const row of ordered){
+      const result=String(row?.finalResult||row?.canonicalResult||row?.result||"PENDING").toUpperCase();
+      if(result==="PENDING")continue;
+      if(result==="LOSS"){
+        if(previousWasLoss&&row?.id)removed.add(String(row.id));
+        previousWasLoss=true;
+      }else{
+        previousWasLoss=false;
+      }
+    }
+    if(!removed.size)return [];
+    profile.history=profile.history.filter(row=>!removed.has(String(row?.id||"")));
+    profile.removedConsecutiveLossIds=[...new Set([...(profile.removedConsecutiveLossIds||[]),...removed])].slice(-5000);
+    return [...removed];
+  }
+  // Corrige também o histórico já persistido, sem tocar nos outros perfis.
+  if(cleanupM1OtcConsecutiveLosses().length)persist();
+
   function saoPauloMinute(timestamp){
     const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(Number(timestamp)));
     const hour=Number(parts.find(x=>x.type==="hour")?.value),minute=Number(parts.find(x=>x.type==="minute")?.value);
@@ -83,6 +112,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       if(row.direct)Object.assign(row.direct,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
     }
     if(op.direct)Object.assign(op.direct,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
+    if(profile.key==="M1:OTC")cleanupM1OtcConsecutiveLosses();
     const next=profile.queuedOperation||null;
     profile.queuedOperation=null;
     profile.operation=next;
@@ -146,7 +176,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   }
   function snapshot(tf="M1",market="REGULAR"){
     const p=profileOf(String(tf||"M1").toUpperCase()==="M5"?"M5":"M1",String(market||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR");
-    return {operation:p.operation,history:p.history.slice(),historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
+    return {operation:p.operation,history:p.history.slice(),hiddenIds:[...(p.removedConsecutiveLossIds||[])],historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
       notice:"H1 Reteste carregando os quatro dias de candles",monitored:0,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"history_loading",entryAt:0,generatedAt:Number(clock())},
       profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:v.operation,radar:v.latestScan,historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:Number(v.latestScan?.candidateCount||0)}]))};
   }
