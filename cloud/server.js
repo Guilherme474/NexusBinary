@@ -6427,13 +6427,13 @@ function requestPaSettlementCandles(){
     const size=tf==="M5"?300:60,attempts=Number(previous?.attempts||0)+1;
     paSettlementRequests.set(key,{requestedAt:timestamp,attempts,activeId,size});
     send({name:"sendMessage",msg:{name:"get-candles",version:"2.0",
-      body:{active_id:activeId,size,to:Math.floor(timestamp/1000),count:5}},
+      body:{active_id:activeId,size,to:Math.floor(timestamp/1000),count:20}},
       request_id:"pa-settle-"+size+"-"+activeId+"-"+Number(op.entryAt)});
     console.warn("NEXUS H1 SETTLEMENT CANDLE REQUEST",JSON.stringify({profile:profile.key,asset:op.asset,timeframe:tf,entryAt:op.entryAt,attempts}));
   }
   for(const key of paSettlementRequests.keys())if(!activeKeys.has(key))paSettlementRequests.delete(key);
 }
-function tickPriceActionFeed(){if(connected){priceAction.tick();requestPaSettlementCandles();publishPriceActionEntries();}}
+function tickPriceActionFeed(){if(connected){requestPaSettlementCandles();priceAction.tick();publishPriceActionEntries();}}
 function requestPaHistoryPage(activeId,asset,size,toSec,page=0){
   send({name:"sendMessage",msg:{name:"get-candles",version:"2.0",body:{active_id:Number(activeId),size:Number(size),to:Number(toSec),count:1000}},
     request_id:"pa4d-"+size+"-"+activeId+"-"+page+"-"+toSec});
