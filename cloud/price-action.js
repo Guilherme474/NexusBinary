@@ -2,7 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const DAY = 86400000, M1 = 60000, M5 = 300000, LEAD = 60000;
 const MARKETS = ["REGULAR","OTC"], TIMEFRAMES = ["M1","M5"];
-function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],file=""}={}) {
+function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],metadata=()=>({}),file=""}={}) {
   const stores={M1:Object.create(null),M5:Object.create(null)},profiles=Object.create(null);
   const keyOf=(tf,market)=>tf+":"+market, profileOf=(tf,market)=>profiles[keyOf(tf,market)];
   const durationOf=tf=>tf==="M5"?M5:M1, intervalOf=tf=>tf==="M5"?10*M1:3*M1;
@@ -61,21 +61,22 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],file
     const four=previousFour(profile.timeframe,asset,entryAt);if(!four)return {ok:false,reason:"four_day_history_missing",asset};
     const colors=four.map(candleDirection);if(colors.some(x=>x==="DRAW")||!colors.every(x=>x===colors[0]))return {ok:false,reason:"four_day_color_disagreement",asset,colors};
     const trend=trendCheck(asset,entryAt);if(!trend.ok||trend.direction!==colors[0])return {ok:false,reason:"trend_not_confirmed",asset,colors,trend};
-    return {ok:true,asset,direction:colors[0],colors,trend,strength:Math.abs(trend.move)/Math.max(1e-12,Math.abs(trend.firstPrice))*100};
+    const details=metadata(asset,profile.timeframe,profile.marketMode)||{};
+    return {ok:true,asset,direction:colors[0],colors,trend,...details,strength:Math.abs(trend.move)/Math.max(1e-12,Math.abs(trend.firstPrice))*100};
   }
   function scan(profile,entryAt){
     const tf=profile.timeframe,market=profile.marketMode,eligible=[...new Set(available(market,tf)||[])].filter(asset=>marketOf(asset)===market);
     const checks=eligible.map(asset=>candidateFor(profile,asset,entryAt)),valid=checks.filter(x=>x.ok).sort((a,b)=>b.strength-a.strength),best=valid[0]||null;
     profile.latestScan={event:"scan",scannerId:"NEXUS_H1_RETEST_4DAY_COLOR_TREND_V1",engine:"PRICE_ACTION",timeframe:tf,marketMode:market,
       generatedAt:Number(clock()),entryAt,deadlineAt:entryAt-LEAD,monitored:eligible.length,candidateCount:valid.length,
-      opportunities:valid.slice(0,20).map(x=>({...x,engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,confidence:100,edge:100,trend:x.direction==="CALL"?"Alta":"Baixa",trendAligned:true})),
-      best:best?{...best,engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,confidence:100,edge:100,trend:best.direction==="CALL"?"Alta":"Baixa",trendAligned:true}:null,
+      opportunities:valid.slice(0,20).map(x=>({...x,engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,trend:x.direction==="CALL"?"Alta":"Baixa",trendAligned:true})),
+      best:best?{...best,engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,trend:best.direction==="CALL"?"Alta":"Baixa",trendAligned:true}:null,
       signalAccepted:false,signalRejectedReason:best?null:(eligible.length?"no_asset_passed_all_rules":"no_eligible_assets"),
       historyCoverage:{requiredDays:4,trendCandles:20,checkedAssets:eligible.length,validAssets:valid.length}};
     if(!best)return;
     const duration=durationOf(tf),id="H1R-"+profile.key+"-"+entryAt+"-"+best.asset.replace(/[^A-Z0-9]/gi,"");
     const op={id,engine:"PRICE_ACTION",engineKey:"PRICE_ACTION:"+profile.key,profileKey:"PRICE_ACTION:"+profile.key,
-      asset:best.asset,isOtc:market==="OTC",market,marketMode:market,timeframe:tf,direction:best.direction,
+      asset:best.asset,isOtc:market==="OTC",market,marketMode:market,timeframe:tf,direction:best.direction,price:best.price??null,payout:best.payout??null,
       createdAt:Number(clock()),generatedAt:Number(clock()),entryAt,expiryAt:entryAt+duration,durationMs:duration,
       recoveryMode:"NONE",status:"DIRECT",result:"PENDING",finalResult:"PENDING",consensusDays:4,consensusColors:best.colors,
       trendCandles:20,trendBullishCandles:best.trend.bullish,trendBearishCandles:best.trend.bearish,trendMove:best.trend.move};
