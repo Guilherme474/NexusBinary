@@ -151,29 +151,28 @@ function showNextNexusResultToast(){
   if(!['WIN','LOSS'].includes(result)){showNextNexusResultToast();return;}
   let el=document.getElementById('nexusResultToast');
   if(!el){
-    el=document.createElement('div');el.id='nexusResultToast';el.setAttribute('role','status');el.setAttribute('aria-live','polite');
-    Object.assign(el.style,{position:'fixed',top:'calc(env(safe-area-inset-top, 0px) + 14px)',left:'50%',transform:'translate(-50%, -14px)',
-      zIndex:'2147483000',width:'min(440px, calc(100vw - 24px))',boxSizing:'border-box',padding:'14px 16px',
-      borderRadius:'14px',background:'#101610',color:'#fff',boxShadow:'0 12px 36px rgba(0,0,0,.48)',
-      opacity:'0',transition:'opacity .22s ease, transform .22s ease',pointerEvents:'auto',fontFamily:'inherit'});
-    const heading=document.createElement('div');heading.id='nexusResultToastTitle';heading.style.cssText='font-weight:900;font-size:14px;letter-spacing:.5px;margin-bottom:5px';
-    const body=document.createElement('div');body.id='nexusResultToastBody';body.style.cssText='font-size:12px;line-height:1.45;color:#f3f5f3;overflow-wrap:anywhere';
-    const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Fechar notificação');
-    close.style.cssText='position:absolute;right:9px;top:5px;border:0;background:transparent;color:#fff;font-size:22px;cursor:pointer';
-    close.onclick=()=>{if(nexusResultToastTimer)clearTimeout(nexusResultToastTimer);el.classList.remove('show');el.style.opacity='0';nexusResultToastActive=false;nexusResultToastTimer=setTimeout(showNextNexusResultToast,180);};
-    el.append(heading,body,close);document.body.appendChild(el);
+    el=document.createElement('section');el.id='nexusResultToast';el.className='nexus-result-toast';
+    el.setAttribute('role','status');el.setAttribute('aria-live','polite');
+    el.innerHTML='<span class="nrt-accent"></span><span class="nrt-mark" aria-hidden="true"></span><div class="nrt-copy"><div class="nrt-overline">NEXUS BINARY <i></i> RESULTADO DO RADAR</div><div class="nrt-title"></div><div class="nrt-details"></div></div><button class="nrt-close" type="button" aria-label="Fechar notificação">×</button>';
+    el.querySelector('.nrt-close').onclick=()=>{
+      if(nexusResultToastTimer)clearTimeout(nexusResultToastTimer);
+      el.classList.remove('is-visible');nexusResultToastActive=false;
+      nexusResultToastTimer=setTimeout(showNextNexusResultToast,220);
+    };
+    document.body.appendChild(el);
   }
   nexusResultToastActive=true;
-  el.style.border=result==='WIN'?'2px solid #39e66b':'2px solid #ff4d5b';
-  el.querySelector('#nexusResultToastTitle').textContent=result==='WIN'?'✓  WIN DO RADAR':'✕  LOSS DO RADAR';
-  el.querySelector('#nexusResultToastTitle').style.color=result==='WIN'?'#39e66b':'#ff6570';
-  el.querySelector('#nexusResultToastBody').textContent=evt?.body||[evt?.asset,evt?.timeframe,evt?.direction].filter(Boolean).join(' • ');
-  el.classList.add('show');el.style.opacity='1';el.style.transform='translate(-50%, 0)';
+  el.classList.toggle('is-win',result==='WIN');el.classList.toggle('is-loss',result==='LOSS');
+  el.querySelector('.nrt-mark').textContent=result==='WIN'?'✓':'×';
+  el.querySelector('.nrt-title').textContent=result==='WIN'?'OPERAÇÃO VENCEDORA':'OPERAÇÃO FINALIZADA';
+  el.querySelector('.nrt-details').textContent=evt?.body||[evt?.asset,evt?.timeframe,evt?.market|| (evt?.isOtc?'OTC':'MERCADO'),evt?.direction].filter(Boolean).join('  •  ');
+  requestAnimationFrame(()=>el.classList.add('is-visible'));
   if(nexusResultToastTimer)clearTimeout(nexusResultToastTimer);
   nexusResultToastTimer=setTimeout(()=>{
-    el.style.opacity='0';el.style.transform='translate(-50%, -14px)';el.classList.remove('show');
-    nexusResultToastActive=false;nexusResultToastTimer=setTimeout(showNextNexusResultToast,180);
-  },8500);
+    el.classList.remove('is-visible');
+    nexusResultToastActive=false;
+    nexusResultToastTimer=setTimeout(showNextNexusResultToast,260);
+  },6200);
 }
 function showNexusResultToast(evt){
   const result=String(evt?.result||'').toUpperCase();
