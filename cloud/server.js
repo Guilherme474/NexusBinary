@@ -1989,6 +1989,15 @@ let reconnectAttempt = 0;
 let scanWatchdog = null;
 let settlementTimer = null;
 let lastLiveCandleAt = 0;
+// Saúde do feed separada por timeframe e mercado. Um fluxo REGULAR ativo
+// não pode mascarar a interrupção dos candles OTC (nem M1 mascarar M5).
+const liveFeedHealth = {
+  M1: { OTC: { at: 0, count: 0 }, REGULAR: { at: 0, count: 0 } },
+  M5: { OTC: { at: 0, count: 0 }, REGULAR: { at: 0, count: 0 } }
+};
+let lastFeedHealthLogAt = 0;
+const FEED_STALE_M1_MS = 120000;
+const FEED_STALE_M5_MS = 7 * M1;
 let lastForcedReconnectAt = 0;
 let lastOperationHistoryRequestAt = 0;
 
@@ -5711,7 +5720,35 @@ function scanWatchdogTick() {
   // uma sessão M5 podia permanecer "online" sem dados e bloquear todos os
   // perfis que dependem do mesmo WebSocket. Supervisione a conexão aqui,
   // antes de iterar M1/M5, e reconecte sem tocar nas estratégias/operações.
-  if (lastLiveCandleAt > 0 && now() - lastLiveCandleAt > FEED_STALE_MS) {
+  const healthNow = now();
+  const staleFeeds = [];
+  for (const tf of ["M1", "M5"]) {
+    const limit = tf === "M1" ? FEED_STALE_M1_MS : FEED_STALE_M5_MS;
+    for (const marketType of ["OTC", "REGULAR"]) {
+      const feed = liveFeedHealth[tf][marketType];
+      if (feed.at > 0 && healthNow - feed.at > limit) {
+        staleFeeds.push(`${tf}_${marketType}:${Math.round((healthNow-feed.at)/1000)}s`);
+      }
+    }
+  }
+  if (lastFeedHealthLogAt === 0 || healthNow - lastFeedHealthLogAt >= 60000) {
+    lastFeedHealthLogAt = healthNow;
+    console.log("NEXUS IQ FEED HEALTH", JSON.stringify({
+      connected,
+      lastAnyCandleAgeSec: lastLiveCandleAt ? Math.round((healthNow-lastLiveCandleAt)/1000) : null,
+      feeds: Object.fromEntries(["M1","M5"].map(tf=>[tf,Object.fromEntries(["OTC","REGULAR"].map(m=>[m,{
+        ageSec:liveFeedHealth[tf][m].at?Math.round((healthNow-liveFeedHealth[tf][m].at)/1000):null,
+        received:liveFeedHealth[tf][m].count
+      }]))])),
+      activeIds: ACTIVES.size,
+      pending: operation ? {id:operation.id,status:operation.status,asset:operation.asset,awaitingData:!!operation.awaitingData} : null
+    }));
+  }
+  if (staleFeeds.length) {
+    forceIqReconnect("market_timeframe_feed_stale:" + staleFeeds.join(","));
+    return;
+  }
+  if (lastLiveCandleAt > 0 && healthNow - lastLiveCandleAt > FEED_STALE_MS) {
     forceIqReconnect("shared_live_candle_feed_stale");
     return;
   }
@@ -6317,14 +6354,23 @@ function handleHistory(root) {
 
 function handleLiveCandle(msg) {
   const activeId = Number(msg?.active_id);
-  const asset = ACTIVES.get(activeId);
-  if (!asset) return;
-
   const candleSize = Number(msg?.size) === 300 ? 300 : 60;
   const isM5Candle = candleSize === 300;
+  const tf = isM5Candle ? "M5" : "M1";
+  const asset = ACTIVES.get(activeId);
+  if (!asset) {
+    // Registra envelope desconhecido para distinguir feed recebido de
+    // falha no mapeamento active_id -> ativo, sem alimentar candles do motor.
+    return;
+  }
+
   const c = normalizeCandle(asset, msg, isM5Candle ? M5 : M1);
   if (!c) return;
 
+  const marketType = /-OTC$/i.test(asset) ? "OTC" : "REGULAR";
+  const health = liveFeedHealth[tf][marketType];
+  health.at = now();
+  health.count++;
   lastLiveCandleAt = now();
   c.confirmed = c.to <= now();
 
