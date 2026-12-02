@@ -19,11 +19,11 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],file
     try{fs.mkdirSync(path.dirname(file),{recursive:true});const tmp=file+".tmp";fs.writeFileSync(tmp,JSON.stringify({version:2,profiles},null,2));fs.renameSync(tmp,file);}
     catch(e){console.error("NEXUS H1 RETEST persist:",e.message);}
   };
-  for(const tf of TIMEFRAMES)for(const market of MARKETS){const key=keyOf(tf,market);profiles[key]={key,timeframe:tf,marketMode:market,operation:null,history:[],latestScan:null,lastAttemptSlot:0};}
+  for(const tf of TIMEFRAMES)for(const market of MARKETS){const key=keyOf(tf,market);profiles[key]={key,timeframe:tf,marketMode:market,operation:null,queuedOperation:null,history:[],latestScan:null,lastAttemptSlot:0};}
   if(file)try{
     if(fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,"utf8"));for(const [key,src] of Object.entries(saved?.profiles||{})){
       if(!profiles[key]||!src||typeof src!=="object")continue;
-      profiles[key].operation=src.operation||null;profiles[key].history=Array.isArray(src.history)?src.history.slice(-3000):[];
+      profiles[key].operation=src.operation||null;profiles[key].queuedOperation=src.queuedOperation||null;profiles[key].history=Array.isArray(src.history)?src.history.slice(-3000):[];
       profiles[key].latestScan=src.latestScan||null;profiles[key].lastAttemptSlot=Number(src.lastAttemptSlot||0);
     }}
   }catch(e){console.error("NEXUS H1 RETEST restore:",e.message);}
@@ -50,7 +50,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],file
     if(!candle||Number(clock())<op.expiryAt)return false;const result=resultFor(op.direction,Number(candle.open),Number(candle.close));if(!result)return false;
     op.entryPrice=Number(candle.open);op.exitPrice=Number(candle.close);op.result=result;op.finalResult=result;op.status="FINALIZED";op.resultTimestamp=op.expiryAt;op.settledAt=Number(clock());
     const row=profile.history.find(x=>x.id===op.id);if(row)Object.assign(row,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,status:"FINALIZED",resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
-    profile.operation=null;persist();return true;
+    profile.operation=profile.queuedOperation||null;profile.queuedOperation=null;persist();return true;
   }
   function candidateFor(profile,asset,entryAt){
     const four=previousFour(profile.timeframe,asset,entryAt);if(!four)return {ok:false,reason:"four_day_history_missing",asset};
@@ -74,17 +74,15 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],file
       createdAt:Number(clock()),generatedAt:Number(clock()),entryAt,expiryAt:entryAt+duration,durationMs:duration,
       recoveryMode:"NONE",status:"DIRECT",result:"PENDING",finalResult:"PENDING",consensusDays:4,consensusColors:best.colors,
       trendCandles:20,trendBullishCandles:best.trend.bullish,trendBearishCandles:best.trend.bearish,trendMove:best.trend.move};
-    profile.operation=op;profile.history.unshift({...op,direct:{...op},g1:null,g2:null});if(profile.history.length>3000)profile.history.length=3000;
+    if(profile.operation)profile.queuedOperation=op;else profile.operation=op;profile.history.unshift({...op,direct:{...op},g1:null,g2:null});if(profile.history.length>3000)profile.history.length=3000;
     profile.latestScan={...profile.latestScan,signalAccepted:true,signalRejectedReason:null,best:{...profile.latestScan.best,...op}};persist();
   }
   function tick(){
     const t=Number(clock());
     for(const profile of Object.values(profiles)){
-      settle(profile);const interval=intervalOf(profile.timeframe),slot=Math.ceil(t/interval)*interval;
-      if(slot<=t||slot-t>LEAD||slot===profile.lastAttemptSlot)continue;
-      profile.lastAttemptSlot=slot;
-      if(profile.operation){profile.latestScan={...(profile.latestScan||{}),event:"scan",timeframe:profile.timeframe,marketMode:profile.marketMode,generatedAt:t,entryAt:slot,signalAccepted:false,signalRejectedReason:"previous_operation_pending",opportunities:[],best:null};persist();continue;}
-      scan(profile,slot);
+      settle(profile);const interval=intervalOf(profile.timeframe),currentSlot=Math.floor(t/interval)*interval,entryAt=currentSlot+interval;
+      if(t-currentSlot>15000||entryAt===profile.lastAttemptSlot)continue;
+      profile.lastAttemptSlot=entryAt;scan(profile,entryAt);persist();
     }
   }
   function snapshot(tf="M1",market="REGULAR"){
