@@ -5972,7 +5972,7 @@ function resubscribeMarketFeed(timeframe, marketType) {
     send({
       name:"sendMessage",
       msg:{name:"get-candles",version:"2.0",body:{active_id:Number(activeId),size,to:Math.floor(now()/1000),count}},
-      request_id:(tf==="M5"?"hist5-":"hist-")+activeId+"-"+String(asset).replace(/\\//g,"")+"-resub-"+now()
+      request_id:(tf==="M5"?"hist5-":"hist-")+activeId+"-"+String(asset).replace("/", "")+"-resub-"+now()
     });
     subscribed++;
   }
