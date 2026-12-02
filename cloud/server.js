@@ -223,10 +223,11 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
   const tf = String(timeframe || "M1").toUpperCase();
   const gale = kind === "G1" ? "G1" : kind === "G2" ? "G2" : "";
   const title = kind === "RESULT"
-    ? `NEXUS • ${result}`
+    ? `${result} - ${marketLabel} ${tf}`
     : gale ? `NEXUS • ${gale}` : "NEXUS • SINAL CONFIRMADO";
+  const marketLabel = String(signalMarketMode).toUpperCase() === "OTC" ? "OTC" : "MERCADO";
   const body = kind === "RESULT"
-    ? `${asset} • ${tf} • ${direction} • ${result}`
+    ? `${result} - ${marketLabel} ${tf} - ${asset} - ${direction}`
     : `${asset} • ${tf} • ${gale ? gale + " • " : ""}${direction} • ${nexusEntryTime(entryAt)}`;
 
   for (const target of webPushTargetsForSignal(asset, tf, signalMarketMode, kind === "RESULT")) {
@@ -3667,11 +3668,10 @@ function finalize(result, reason = null) {
   };
   console.log("NEXUS RESULT", finishedAsset, result, wasInternalRecovery ? "INTERNAL_RECOVERY" : "PUBLIC");
   if (!wasInternalRecovery) {
-    void botRelay.result({asset:finishedAsset,timeframe:finishedTf,entryAt:finishedEntryAt,result,marketMode:String(currentEnginePrefs().marketMode||"REGULAR").toUpperCase(),profileKey:finishedProfileKey});
-    void sendNexusWebPush(
-      "RESULT", finishedAsset, finishedDirection, finishedEntryAt, finishedTf, result,
-      String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase(), finishedProfileKey
-    );
+    const finishedMarketMode=String(operation.marketMode||currentEnginePrefs().marketMode||"REGULAR").toUpperCase();
+    void botRelay.result({asset:finishedAsset,timeframe:finishedTf,entryAt:finishedEntryAt,result,marketMode:finishedMarketMode,profileKey:finishedProfileKey});
+    const pushResult=String(result).startsWith("WIN")?"WIN":String(result)==="LOSS"?"LOSS":"";
+    if(pushResult)void sendNexusWebPush("RESULT",finishedAsset,finishedDirection,finishedEntryAt,finishedTf,pushResult,finishedMarketMode,finishedProfileKey);
   }
   // LOSS público inicia recuperação oculta; LOSS interno mantém; WIN interno libera
   // somente o próximo sinal, nunca publica o próprio WIN de recuperação.
@@ -6250,7 +6250,16 @@ const priceAction = require('./price-action').createPriceAction({
       payout:tradeability.payout??scored.payout,analyzedCandles:30,
       trendMoveAtr:Number(moveAtr.toFixed(3)),trendBullishCandles:bullish,trendBearishCandles:bearish});
   },
-  metadata:a=>({isOtc:!!market[a]?.isOtc,open:true,payout:market[a]?.payout??null})
+  metadata:a=>({isOtc:!!market[a]?.isOtc,open:true,payout:market[a]?.payout??null}),
+  onResult:({profile,operation:op,result})=>{
+    const marketMode=profile.marketMode;
+    const profileKey="PRICE_ACTION:"+profile.timeframe+":"+profile.marketMode;
+    const pushResult=result==="WIN"?"WIN":result==="LOSS"?"LOSS":"";
+    if(pushResult)void sendNexusWebPush("RESULT",op.asset,op.direction,op.entryAt,op.timeframe,pushResult,marketMode,profileKey);
+    const relayResult=result==="WIN"?"WIN_DIRECT":result==="LOSS"?"LOSS":"DRAW";
+    void botRelay.result({asset:op.asset,timeframe:op.timeframe,entryAt:op.entryAt,result:relayResult,marketMode,profileKey});
+    console.log("NEXUS H1 RETEST RESULT",JSON.stringify({profile:profileKey,asset:op.asset,result,internal:false}));
+  }
 });
 // One-shot cleanup: USD/INR-OTC 02:21 preso especificamente no H1 Reteste (PRICE_ACTION M1 OTC).
 const H1_RETEST_USDINR_0221_MARKER = path.join(DATA_DIR,"nexus-h1-retest-usdinr-20261202-0221-history-v4.done");
@@ -6291,8 +6300,8 @@ async function sendPriceActionWebPush(op){
 }
 function publishPriceActionEntries(){
   for(const profile of Object.values(priceAction.profiles||{})){
-    for(const op of [profile.operation,profile.queuedOperation]){
-      if(!op||priceActionPushSent.has(op.id))continue;
+    const op=profile.operation;
+    if(!op||op.internalValidation===true||priceActionPushSent.has(op.id))continue;
       priceActionPushSent.add(op.id);
       const profileKey="PRICE_ACTION:"+op.timeframe+":"+op.market;
       void botRelay.entry({stage:"ENTRY",asset:op.asset,direction:op.direction,entryAt:op.entryAt,
