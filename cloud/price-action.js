@@ -194,6 +194,25 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       notice:"H1 Reteste carregando os quatro dias de candles",monitored:0,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"history_loading",entryAt:0,generatedAt:Number(clock())},
       profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:v.operation,radar:v.latestScan,historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:Number(v.latestScan?.candidateCount||0)}]))};
   }
-  return {tick,snapshot,ingest,ingestHistory,get operation(){return Object.values(profiles).find(p=>p.operation)?.operation||null;},get profiles(){return profiles;},get stores(){return stores;}};
+  function removeExactOperation({timeframe="M1",market="OTC",asset="USD/INR-OTC",entryAt}={}) {
+    const tf=String(timeframe).toUpperCase()==="M5"?"M5":"M1";
+    const mode=String(market).toUpperCase()==="REGULAR"?"REGULAR":"OTC";
+    const target=profileOf(tf,mode);
+    const canonical=value=>String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+    const matches=op=>!!op&&canonical(op.asset||op.direct?.asset)===canonical(asset)&&
+      Number(op.entryAt||op.direct?.entryAt||0)===Number(entryAt);
+    const removed={operation:false,queuedOperation:false,history:0,ids:[]};
+    for(const field of ["operation","queuedOperation"]){
+      if(matches(target[field])){
+        removed[field]=true;removed.ids.push(String(target[field].id||""));target[field]=null;
+      }
+    }
+    const before=target.history.length;
+    target.history=target.history.filter(row=>!matches(row));
+    removed.history=before-target.history.length;
+    if(removed.operation||removed.queuedOperation||removed.history)persist();
+    return removed;
+  }
+  return {tick,snapshot,ingest,ingestHistory,removeExactOperation,get operation(){return Object.values(profiles).find(p=>p.operation)?.operation||null;},get profiles(){return profiles;},get stores(){return stores;}};
 }
 module.exports={createPriceAction};
