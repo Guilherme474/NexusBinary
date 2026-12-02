@@ -1206,8 +1206,10 @@ function setPriceActionMarket(mode,showToast=false){
   if(!['REGULAR','OTC'].includes(next)||next===priceActionMarket())return;
   saveHistoryViewCache();localStorage.setItem('nexusPriceActionMarket',next);
   qsa('[data-pa-market]').forEach(b=>b.classList.toggle('selected',b.dataset.paMarket===next));
+  latestScan=null;lastCloudRawSnapshot=null;cloudLiveByTf.M1={operation:null,radar:null,chart:null};cloudLiveByTf.M5={operation:null,radar:null,chart:null};scansByTf={};
+  nexusOperation=null;activeSignal=null;lastCloudSignalPaintKey='';
+  resetLiveVisualForTimeframe(selectedTimeframe);paintIdleCard();
   syncCloudStrategy();switchHistoryViewInstant();
-  if(lastCloudRawSnapshot){try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}}
   if(showToast)toast('H1 Reteste • '+(next==='OTC'?'OTC':'Mercado'));
 }
 function setRecoveryMode(mode,showToast=false){
@@ -1254,7 +1256,9 @@ qsa('[data-pa-market]').forEach(b=>b.onclick=()=>setPriceActionMarket(b.dataset.
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
   if(!['REGULAR','OTC','PRICE_ACTION'].includes(mode))return;
+  const previousMode=marketMode();
   saveHistoryViewCache();
+  if(mode==='PRICE_ACTION'&&!localStorage.getItem('nexusPriceActionMarket'))localStorage.setItem('nexusPriceActionMarket',previousMode==='OTC'?'OTC':'REGULAR');
   localStorage.setItem('nexusMarketMode',mode);
   if(mode==='PRICE_ACTION'){selectedRecovery='NONE';localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusMG1','0');}
   latestScan=null;lastCloudRawSnapshot=null;cloudLiveByTf.M1={operation:null,radar:null,chart:null};cloudLiveByTf.M5={operation:null,radar:null,chart:null};scansByTf={};nexusOperation=null;activeSignal=null;
