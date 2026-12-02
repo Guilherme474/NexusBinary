@@ -82,6 +82,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],file
     for(const profile of Object.values(profiles)){
       settle(profile);const interval=intervalOf(profile.timeframe),currentSlot=Math.floor(t/interval)*interval,entryAt=currentSlot+interval;
       if(t-currentSlot>15000||entryAt===profile.lastAttemptSlot)continue;
+      if(profile.operation&&profile.queuedOperation)continue;
       profile.lastAttemptSlot=entryAt;scan(profile,entryAt);persist();
     }
   }
