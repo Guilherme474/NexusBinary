@@ -38,9 +38,29 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       historyInversionApplied=true;persist();
     }
   }catch(e){console.error("NEXUS H1 RETEST restore:",e.message);}
-  // H1 Reteste M1 OTC: LOSS confirmado permanece no histórico.
-  // A validação seguinte é interna e só pode ser publicada após WIN.
-  function cleanupM1OtcConsecutiveLosses(){return [];}
+  // H1 Reteste M1 OTC: mantém o primeiro LOSS de cada sequência e oculta
+  // os LOSS consecutivos seguintes. Os IDs ocultados persistem como tombstones
+  // para que snapshots e paginação do histórico não os reintroduzam após restart.
+  function cleanupM1OtcConsecutiveLosses(profile){
+    if(!profile || profile.key!=="M1:OTC")return [];
+    const hidden=new Set((profile.removedConsecutiveLossIds||[]).map(String));
+    const ordered=[...profile.history].sort((a,b)=>
+      Number(a.entryAt||a.direct?.entryAt||a.createdAt||0)-Number(b.entryAt||b.direct?.entryAt||b.createdAt||0));
+    let previousWasLoss=false;
+    for(const row of ordered){
+      const candidates=[row?.result,row?.canonicalResult,row?.finalResult,
+        row?.direct?.result,row?.direct?.canonicalResult,row?.direct?.finalResult];
+      const result=candidates.map(x=>String(x||"").toUpperCase())
+        .find(x=>["WIN","LOSS","DRAW"].includes(x))||"PENDING";
+      if(result==="LOSS"){
+        const id=String(row?.id||"");
+        if(previousWasLoss&&id)hidden.add(id);
+        previousWasLoss=true;
+      }else if(result==="WIN"||result==="DRAW")previousWasLoss=false;
+    }
+    profile.removedConsecutiveLossIds=[...hidden].slice(-5000);
+    return profile.removedConsecutiveLossIds;
+  }
 
   function saoPauloMinute(timestamp){
     const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(Number(timestamp)));
@@ -182,8 +202,11 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   }
   function snapshot(tf="M1",market="REGULAR"){
     const p=profileOf(String(tf||"M1").toUpperCase()==="M5"?"M5":"M1",String(market||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR");
+    const hiddenIds=cleanupM1OtcConsecutiveLosses(p);
+    if(hiddenIds.length)persist();
+    const hidden=new Set(hiddenIds);
     // Operações de validação são internas: não podem vazar por operação, radar ou perfis.
-    return {operation:p.operation?.internalValidation?null:p.operation,history:p.history.slice(),hiddenIds:[...(p.removedConsecutiveLossIds||[])],historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
+    return {operation:p.operation?.internalValidation?null:p.operation,history:p.history.filter(row=>!hidden.has(String(row?.id||""))).slice(),hiddenIds:[...hiddenIds],historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
       notice:"H1 Reteste carregando os quatro dias de candles",monitored:0,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"history_loading",entryAt:0,generatedAt:Number(clock())},
       profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:v.operation?.internalValidation?null:v.operation,radar:v.latestScan,historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:Number(v.latestScan?.candidateCount||0)}]))};
   }
