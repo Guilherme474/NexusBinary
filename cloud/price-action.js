@@ -74,7 +74,9 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],file
       createdAt:Number(clock()),generatedAt:Number(clock()),entryAt,expiryAt:entryAt+duration,durationMs:duration,
       recoveryMode:"NONE",status:"DIRECT",result:"PENDING",finalResult:"PENDING",consensusDays:4,consensusColors:best.colors,
       trendCandles:20,trendBullishCandles:best.trend.bullish,trendBearishCandles:best.trend.bearish,trendMove:best.trend.move};
-    if(profile.operation)profile.queuedOperation=op;else profile.operation=op;profile.history.unshift({...op,direct:{...op},g1:null,g2:null});if(profile.history.length>3000)profile.history.length=3000;
+    op.direct={...op,stage:"DIRECT"};
+    if(profile.operation)profile.queuedOperation=op;else profile.operation=op;
+    profile.history.unshift({...op,direct:{...op.direct},g1:null,g2:null});if(profile.history.length>3000)profile.history.length=3000;
     profile.latestScan={...profile.latestScan,signalAccepted:true,signalRejectedReason:null,best:{...profile.latestScan.best,...op}};persist();
   }
   function tick(){
