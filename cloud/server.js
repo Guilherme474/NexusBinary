@@ -6421,6 +6421,7 @@ async function startIq() {
 
   ws.on("close", () => {
     connected = false;
+    if(typeof paHistoryPages!=="undefined")paHistoryPages.clear();
     lastLiveCandleAt = 0;
     lastOperationHistoryRequestAt = 0;
     clearInterval(metaTimer);
