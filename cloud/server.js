@@ -643,7 +643,7 @@ const MIN_PAYOUT = 80;
 
 // v3.20.40 — M5 mais seletivo e quarentena temporal por par após LOSS.
 // A ideia é reduzir entradas fracas sem alterar a cadência dinâmica do M5.
-const M5_MIN_SCORE_REGULAR = 78;
+const M5_MIN_SCORE_REGULAR = 85;
 const M5_MIN_EDGE_REGULAR = 14;
 const M5_MIN_SCORE_OTC = 85;
 const M5_MIN_EDGE_OTC = 26;
