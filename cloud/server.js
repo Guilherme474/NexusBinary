@@ -222,10 +222,10 @@ function webPushTargetsForSignal(asset, timeframe, signalMarketMode = "REGULAR",
 async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "REGULAR", signalProfileKey = "") {
   const tf = String(timeframe || "M1").toUpperCase();
   const gale = kind === "G1" ? "G1" : kind === "G2" ? "G2" : "";
+  const marketLabel = String(signalMarketMode).toUpperCase() === "OTC" ? "OTC" : "MERCADO";
   const title = kind === "RESULT"
     ? `${result} - ${marketLabel} ${tf}`
     : gale ? `NEXUS • ${gale}` : "NEXUS • SINAL CONFIRMADO";
-  const marketLabel = String(signalMarketMode).toUpperCase() === "OTC" ? "OTC" : "MERCADO";
   const body = kind === "RESULT"
     ? `${result} - ${marketLabel} ${tf} - ${asset} - ${direction}`
     : `${asset} • ${tf} • ${gale ? gale + " • " : ""}${direction} • ${nexusEntryTime(entryAt)}`;
