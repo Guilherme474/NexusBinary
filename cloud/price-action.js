@@ -20,7 +20,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     try{fs.mkdirSync(path.dirname(file),{recursive:true});const tmp=file+".tmp";fs.writeFileSync(tmp,JSON.stringify({version:2,historyInversionApplied,profiles},null,2));fs.renameSync(tmp,file);}
     catch(e){console.error("NEXUS H1 RETEST persist:",e.message);}
   };
-  for(const tf of TIMEFRAMES)for(const market of MARKETS){const key=keyOf(tf,market);profiles[key]={key,timeframe:tf,marketMode:market,operation:null,queuedOperation:null,validationRequired:false,history:[],latestScan:null,lastAttemptSlot:0};}
+  for(const tf of TIMEFRAMES)for(const market of MARKETS){const key=keyOf(tf,market);profiles[key]={key,timeframe:tf,marketMode:market,operation:null,queuedOperation:null,validationRequired:false,history:[],latestScan:null,lastAttemptSlot:0,lastAttemptAt:0};}
   function normalizeLegacyRecord(src){
     if(!src||typeof src!=="object")return null;
     const direct=src.direct&&typeof src.direct==="object"?src.direct:{};
@@ -247,9 +247,15 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       settle(profile);const interval=intervalOf(profile.timeframe),currentSlot=Math.floor(t/interval)*interval;
       // Não perder a janela de análise se a conexão voltar depois dos primeiros 15 segundos.
       const entryAt=currentSlot+interval+(t-currentSlot>interval-LEAD?interval:0);
-      if(currentSlot===profile.lastAttemptSlot)continue;
+      // Se a primeira varredura ocorreu antes de o histórico/feed chegar,
+      // reavalia o mesmo slot sem alterar a janela nem os critérios do sinal.
+      // Perfis com operação pública ou validação interna aguardam a liquidação.
+      if(currentSlot===profile.lastAttemptSlot){
+        if(profile.operation||profile.queuedOperation)continue;
+        if(t-Number(profile.lastAttemptAt||0)<5000)continue;
+      }
       if(profile.operation&&profile.queuedOperation)continue;
-      profile.lastAttemptSlot=currentSlot;scan(profile,entryAt);persist();
+      profile.lastAttemptSlot=currentSlot;profile.lastAttemptAt=t;scan(profile,entryAt);persist();
     }
   }
   function snapshot(tf="M1",market="REGULAR"){
