@@ -8523,7 +8523,7 @@ try {
 
 // One-shot exact cleanup: stuck USDCHF-OTC M1 PUT at 19:09 (São Paulo time), 2026-12-02.
 // Removes only the unresolved PENDING row and releases its M1:OTC operation; never fabricates a result.
-const USDCHF_OTC_M1_PUT_1909_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdchf-otc-m1-put-20261202-1909-normal-v2.done");
+const USDCHF_OTC_M1_PUT_1909_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdchf-otc-m1-put-20261202-1909-normal-v3.done");
 function isUsdchf1909PendingTarget(op) {
   if (!op || typeof op !== "object") return false;
   const asset = String(op.asset || op.direct?.asset || "").toUpperCase().replace(/[^A-Z0-9]/g,"");
