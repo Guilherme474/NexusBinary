@@ -2347,6 +2347,49 @@ try {
   console.error("NEXUS_M5_REGULAR_WINDOW_PURGE_FAILED", e.message);
 }
 
+const NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER = path.join(DATA_DIR, "nexus-m1-otc-usdinr-20261202-0121.done");
+try {
+  if (!fs.existsSync(NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER)) {
+    const targetDate = "2026-12-02";
+    const targetMinute = Math.floor(Date.parse("2026-12-02T01:21:00-03:00") / M1);
+    const canonicalAsset = value => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const matchesTarget = (item, engineKey = "") => {
+      if (!item || typeof item !== "object") return false;
+      const asset = canonicalAsset(item.asset || item.symbol || item.pair || item.direct?.asset || item.g1?.asset || item.g2?.asset);
+      const tf = String(item.timeframe || item.direct?.timeframe || item.g1?.timeframe || item.g2?.timeframe || (String(engineKey).startsWith("M1") ? "M1" : "")).toUpperCase();
+      const market = String(item.market || item.marketMode || item.direct?.market || item.direct?.marketMode || (String(engineKey).endsWith(":OTC") ? "OTC" : "")).toUpperCase();
+      const otc = item.isOtc === true || item.direct?.isOtc === true || market.includes("OTC") || asset.endsWith("OTC");
+      const rawAt = item.direct?.entryAt || item.entryAt || item.createdAt || item.timestamp || item.time;
+      const at = rawAt ? normalizeEpochMs(Number(rawAt)) : 0;
+      return asset === "USDINROTC" && tf === "M1" && otc && at > 0 && Math.floor(at / M1) === targetMinute;
+    };
+    let removedOperations = 0, removedQueuedDirect = 0;
+    const clearedSlots = [];
+    for (const [engineKey, state] of Object.entries(engines)) {
+      if (!state || typeof state !== "object") continue;
+      for (const field of ["operation", "queuedDirect"]) {
+        if (!matchesTarget(state[field], engineKey)) continue;
+        clearedSlots.push({engineKey,field,id:String(state[field]?.id || "")});
+        state[field] = null;
+        if (field === "operation") removedOperations++; else removedQueuedDirect++;
+      }
+    }
+    if (matchesTarget(operation, activeEngineKey || "")) operation = null;
+    if (matchesTarget(queuedDirect, activeEngineKey || "")) queuedDirect = null;
+    const beforeMemory = history.length;
+    history = history.filter(row => !(historyRowDateKey(row) === targetDate && matchesTarget(row, row.profileKey || row.profile || row.engineKey || "")));
+    const removedMemoryRows = beforeMemory - history.length;
+    const dailyBefore = readDailyHistory(targetDate);
+    const dailyAfter = dailyBefore.filter(row => !matchesTarget(row, row.profileKey || row.profile || row.engineKey || ""));
+    const removedDailyRows = dailyBefore.length - dailyAfter.length;
+    if (removedDailyRows) writeDailyHistory(targetDate, dailyAfter);
+    const report = {date:targetDate,time:"01:21",timezone:"America/Sao_Paulo",asset:"USD/INR-OTC",timeframe:"M1",removedOperations,removedQueuedDirect,removedMemoryRows,removedDailyRows,clearedSlots,at:now()};
+    fs.writeFileSync(NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER, JSON.stringify(report, null, 2));
+    saveState();
+    console.log("NEXUS_M1_OTC_USDINR_0121_PURGE", JSON.stringify(report));
+  }
+} catch (e) { console.error("NEXUS_M1_OTC_USDINR_0121_PURGE_FAILED", e.message); }
+
 // Diagnóstico de origem: registrar o que realmente está persistido nos
 // arquivos diários, na memória e nos perfis M5 após loadState/migrações.
 try {
