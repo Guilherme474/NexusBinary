@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node -r ./rollback-preserve.js -r ./admin-accounts.js -r ./admin-dashboard.js -r ./trial-guard.js -r ./ws-error-guard.js server.js",
-    "test": "node test-server.cjs && node test-price-action.cjs"
+    "test": "node test-server.cjs && node test-price-action.cjs",
+    "test:price-action": "node test-price-action.cjs"
   },
   "engines": {
     "node": ">=20"
