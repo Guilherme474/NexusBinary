@@ -208,9 +208,32 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     return {ok:true,asset,direction:colors[0],colors,trend,...details,strength:Math.abs(trend.move)/Math.max(1e-12,Math.abs(trend.firstPrice))*100};
   }
   function scan(profile,entryAt){
-    const tf=profile.timeframe,market=profile.marketMode,eligible=[...new Set(available(market,tf)||[])].filter(asset=>marketOf(asset)===market);
-    const checks=eligible.map(asset=>candidateFor(profile,asset,entryAt)),valid=checks.filter(x=>x.ok).sort((a,b)=>b.strength-a.strength),best=valid[0]||null;
+    const tf=profile.timeframe,market=profile.marketMode;
+    let eligible=[];
+    try {
+      eligible=[...new Set(available(market,tf)||[])].filter(asset=>marketOf(asset)===market);
+    } catch(error) {
+      const message=String(error?.message||error).slice(0,240);
+      profile.lastError={at:Number(clock()),stage:"available",message};
+      profile.latestScan={event:"scan",engine:"PRICE_ACTION",timeframe:tf,marketMode:market,
+        generatedAt:Number(clock()),entryAt,monitored:0,candidateCount:0,opportunities:[],best:null,
+        signalAccepted:false,signalRejectedReason:"asset_catalog_error",
+        rejectionCounts:{asset_catalog_error:1},sampleRejections:[],error:message};
+      console.error("NEXUS H1 RETEST PROFILE CATALOG ERROR",JSON.stringify({profile:profile.key,message}));
+      return;
+    }
+    const checks=[];
+    for(const asset of eligible){
+      try { checks.push(candidateFor(profile,asset,entryAt)); }
+      catch(error) {
+        const message=String(error?.message||error).slice(0,240);
+        checks.push({ok:false,reason:"asset_scan_error",asset,error:message});
+        console.error("NEXUS H1 RETEST ASSET SCAN ERROR",JSON.stringify({profile:profile.key,asset,message}));
+      }
+    }
+    const valid=checks.filter(x=>x.ok).sort((a,b)=>b.strength-a.strength),best=valid[0]||null;
     const rejectionCounts={};for(const check of checks)if(!check.ok){const reason=String(check.reason||"unknown");rejectionCounts[reason]=(rejectionCounts[reason]||0)+1;}
+    profile.lastError=null;
     // Inversão exclusiva do perfil H1 Reteste M5 OTC; os outros três perfis mantêm a direção analisada.
     const invertDirection=tf==="M5"&&market==="OTC";
     const signalDirection=direction=>invertDirection?(direction==="CALL"?"PUT":direction==="PUT"?"CALL":direction):direction;
@@ -243,19 +266,32 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   }
   function tick(){
     const t=Number(clock());
+    // Cada perfil tem sua própria fronteira de falha: uma exceção em Mercado
+    // não pode interromper OTC, e M1 não pode interromper M5 (ou vice-versa).
     for(const profile of Object.values(profiles)){
-      settle(profile);const interval=intervalOf(profile.timeframe),currentSlot=Math.floor(t/interval)*interval;
-      // Não perder a janela de análise se a conexão voltar depois dos primeiros 15 segundos.
-      const entryAt=currentSlot+interval+(t-currentSlot>interval-LEAD?interval:0);
-      // Se a primeira varredura ocorreu antes de o histórico/feed chegar,
-      // reavalia o mesmo slot sem alterar a janela nem os critérios do sinal.
-      // Perfis com operação pública ou validação interna aguardam a liquidação.
-      if(currentSlot===profile.lastAttemptSlot){
-        if(profile.operation||profile.queuedOperation)continue;
-        if(t-Number(profile.lastAttemptAt||0)<5000)continue;
+      try {
+        settle(profile);
+        const interval=intervalOf(profile.timeframe),currentSlot=Math.floor(t/interval)*interval;
+        // Não perder a janela de análise se a conexão voltar depois dos primeiros 15 segundos.
+        const entryAt=currentSlot+interval+(t-currentSlot>interval-LEAD?interval:0);
+        // Se a primeira varredura ocorreu antes do histórico/feed chegar,
+        // reavalia o mesmo slot sem alterar a janela nem os critérios do sinal.
+        // Perfis com operação pública ou validação interna aguardam a liquidação.
+        if(currentSlot===profile.lastAttemptSlot){
+          if(profile.operation||profile.queuedOperation)continue;
+          if(t-Number(profile.lastAttemptAt||0)<5000)continue;
+        }
+        if(profile.operation&&profile.queuedOperation)continue;
+        profile.lastAttemptSlot=currentSlot;profile.lastAttemptAt=t;
+        scan(profile,entryAt);persist();
+      } catch(error) {
+        const message=String(error?.message||error).slice(0,240);
+        profile.lastError={at:t,stage:"profile_tick",message};
+        console.error("NEXUS H1 RETEST PROFILE TICK ERROR",JSON.stringify({
+          profile:profile.key,timeframe:profile.timeframe,market:profile.marketMode,message
+        }));
+        // O próximo tick tenta novamente este perfil de forma isolada.
       }
-      if(profile.operation&&profile.queuedOperation)continue;
-      profile.lastAttemptSlot=currentSlot;profile.lastAttemptAt=t;scan(profile,entryAt);persist();
     }
   }
   function snapshot(tf="M1",market="REGULAR"){

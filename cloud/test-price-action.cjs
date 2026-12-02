@@ -89,6 +89,34 @@ try {
   assert.equal(hiddenWin.history.length,0);
   assert.equal(ip.validationRequired,false);
   assert.equal(callbackCount,0);
+  // Falha em um perfil ou em um único ativo não pode interromper os outros motores.
+  let isolatedNow=t+2*DAY;
+  const isolatedAssets={REGULAR:['BROKEN/USD','EUR/USD'],OTC:['EUR/USD-OTC','GBP/USD-OTC']};
+  const isolated=createPriceAction({
+    clock:()=>isolatedNow,
+    available:(market,tf)=>{
+      if(market==='REGULAR'&&tf==='M1')throw new Error('simulated catalog outage');
+      return isolatedAssets[market]||[];
+    },
+    metadata:(asset)=>{if(asset==='BROKEN/USD')throw new Error('simulated bad asset metadata');return {available:true,payout:90};}
+  });
+  for(const [tf,market,asset] of [
+    ['M1','OTC','EUR/USD-OTC'],
+    ['M5','REGULAR','EUR/USD'],
+    ['M5','OTC','GBP/USD-OTC']
+  ]){
+    const interval=tf==='M1'?3*M:10*M,entry=isolatedNow+interval,duration=tf==='M1'?M:M5;
+    for(let d=1;d<=4;d++)isolated.ingest(asset,{from:entry-d*DAY,to:entry-d*DAY+duration,open:100,close:101,confirmed:true},tf);
+    for(let i=20;i>=1;i--)isolated.ingest(asset,{from:entry-i*M5,to:entry-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
+  }
+  // M5 Mercado also has a valid fallback pair after BROKEN/USD throws.
+  for(let d=1;d<=4;d++)isolated.ingest('EUR/USD',{from:isolatedNow+10*M-d*DAY,to:isolatedNow+10*M-d*DAY+M5,open:100,close:101,confirmed:true},'M5');
+  for(let i=20;i>=1;i--)isolated.ingest('EUR/USD',{from:isolatedNow+10*M-i*M5,to:isolatedNow+10*M-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
+  isolated.tick();
+  assert.equal(isolated.snapshot('M1','REGULAR').operation,null,'failed M1 Mercado catalog must stay isolated');
+  assert.ok(isolated.snapshot('M1','OTC').operation,'M1 OTC must run despite M1 Mercado failure');
+  assert.ok(isolated.snapshot('M5','REGULAR').operation,'valid M5 Mercado pair must survive another pair failure');
+  assert.ok(isolated.snapshot('M5','OTC').operation,'M5 OTC must run despite failures in other profiles');
   console.log('PASS: four independent H1 profiles, 4-day consensus, 20-candle trend, M5 OTC inversion, M1 OTC loss cleanup, persisted hidden IDs, internal LOSS/WIN never public');
 } finally {
   fs.rmSync(dir,{recursive:true,force:true});
