@@ -89,7 +89,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],file
   }
   function snapshot(tf="M1",market="REGULAR"){
     const p=profileOf(String(tf||"M1").toUpperCase()==="M5"?"M5":"M1",String(market||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR");
-    return {operation:p.operation,history:p.history.slice(),historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
+    return {operation:p.operation||p.queuedOperation,history:p.history.slice(),historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
       notice:"H1 Reteste carregando os quatro dias de candles",monitored:0,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"history_loading",entryAt:0,generatedAt:Number(clock())},
       profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:v.operation,radar:v.latestScan,historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:Number(v.latestScan?.candidateCount||0)}]))};
   }
