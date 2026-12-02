@@ -50,11 +50,19 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     const removed=new Set();
     let firstLossSeen=false;
     for(const row of ordered){
-      const result=String(row?.finalResult||row?.canonicalResult||row?.result||"PENDING").toUpperCase();
+      // Alguns registros legados mantêm finalResult="PENDING" mesmo depois
+      // de result/direct.result receber o fechamento. PENDING não pode
+      // mascarar um resultado terminal que já esteja gravado em outro campo.
+      const terminalResults=[
+        row?.finalResult,row?.canonicalResult,row?.result,
+        row?.direct?.finalResult,row?.direct?.canonicalResult,row?.direct?.result
+      ].map(value=>String(value||"").toUpperCase());
+      const result=terminalResults.find(value=>value==="WIN"||value==="LOSS"||value==="DRAW")||"PENDING";
+      if(result==="PENDING")continue;
       if(result==="LOSS"){
         if(firstLossSeen&&row?.id)removed.add(String(row.id));
         firstLossSeen=true;
-      }else if(result==="WIN"||result==="DRAW"){
+      }else{
         firstLossSeen=false;
       }
     }
