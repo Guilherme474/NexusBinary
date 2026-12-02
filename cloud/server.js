@@ -2365,7 +2365,7 @@ try {
 // Reset isolado do H1 Reteste (motor PRICE_ACTION / perfil M1:PRICE_ACTION).
 // Limpa o histórico em memória e em todos os arquivos diários, além do estado
 // pendente/scan/filas do próprio motor. Nenhum outro perfil é alterado.
-const H1_RETEST_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-h1-retest-full-reset-v3.done");
+const H1_RETEST_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-h1-retest-full-reset-v4.done");
 const isH1RetestHistoryRow = row => {
   if (!row || typeof row !== "object") return false;
   const profile = String(row.profileKey || row.profile || "").toUpperCase();
@@ -2396,6 +2396,12 @@ try {
         else if (file && fs.existsSync(file)) fs.unlinkSync(file);
       }
     }
+    // H1 Reteste: remover também o estado persistido da estratégia antiga.
+    for (const file of [
+      path.join(DATA_DIR,"price-action-state.json"),
+      path.join(DATA_DIR,"price-action-state.json.tmp")
+    ]) { try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch(e) { console.error("H1_RETEST_STATE_CLEAR_FAILED",e.message); } }
+
     const beforeMemory = history.length;
     history = history.filter(row => !isH1RetestHistoryRow(row));
     const removedMemory = beforeMemory - history.length;
@@ -4455,84 +4461,13 @@ function actualCandidateForRepeatGuard(candidate) {
   return trendCandidate(candidate);
 }
 
-function priceActionRetestCandidate(asset, boundary) {
-  // H1 Reteste calcula direcao e confirmacoes apenas no feed M1; nao herda M5 OTC.
-  const raw = scoreAsset(asset, boundary, { timeframe:"M1", independentM1:true });
-  if (!raw || !trendCandidate(raw) || raw.confidence < 78 || raw.edge < 20 ||
-      raw.entryQuality?.blocked === true || raw.reversalBlocked === true) return null;
-  const rows = (candles[asset] || []).filter(c => c && c.confirmed !== false && Number(c.to) <= Number(boundary)).slice(-90);
-  if (rows.length < 35) return null;
-  const closes = rows.map(c => Number(c.close)), last = rows.at(-1);
-  const atr = atrSeries(rows,14).filter(Number.isFinite).at(-1);
-  if (!Number.isFinite(atr) || atr <= 0) return null;
-  const direction = raw.direction, tolerance = Math.max(atr*0.22,Math.abs(Number(last.close))*0.00003);
-  let retestLevel=null, retestIndex=-1;
-  for (let i=Math.max(22,rows.length-9);i<=rows.length-2;i++) {
-    const prior=rows.slice(Math.max(0,i-20),i);
-    if(prior.length<15)continue;
-    const resistance=Math.max(...prior.map(c=>Number(c.high)));
-    const support=Math.min(...prior.map(c=>Number(c.low)));
-    const breakout=rows[i];
-    if(direction==="CALL"&&Number(breakout.close)>resistance+atr*0.04){
-      for(let j=i+1;j<rows.length;j++){
-        const r=rows[j],touched=Number(r.low)<=resistance+tolerance&&Number(r.low)>=resistance-tolerance*1.6;
-        const held=Number(r.close)>resistance;
-        const confirmed=j===rows.length-1?Number(r.close)>Number(r.open)&&candleBodyRatio(r)>=0.34:Number(last.close)>Number(last.open)&&Number(last.close)>resistance;
-        if(touched&&held&&confirmed){retestLevel=resistance;retestIndex=j;break;}
-      }
-    }else if(direction==="PUT"&&Number(breakout.close)<support-atr*0.04){
-      for(let j=i+1;j<rows.length;j++){
-        const r=rows[j],touched=Number(r.high)>=support-tolerance&&Number(r.high)<=support+tolerance*1.6;
-        const held=Number(r.close)<support;
-        const confirmed=j===rows.length-1?Number(r.close)<Number(r.open)&&candleBodyRatio(r)>=0.34:Number(last.close)<Number(last.open)&&Number(last.close)<support;
-        if(touched&&held&&confirmed){retestLevel=support;retestIndex=j;break;}
-      }
-    }
-    if(retestLevel!==null)break;
-  }
-  if(retestLevel===null||retestIndex<rows.length-3)return null;
-  const e9=emaLast(closes,9),e21=emaLast(closes,21),e50=emaLast(closes,50),mh=macdHistLast(closes),rsi=Number(raw.rsi);
-  const range=Math.max(Number(last.high)-Number(last.low),1e-10);
-  const body=candleBodyRatio(last);
-  const candleAligned=direction==="CALL"
-    ? Number(last.close)>Number(last.open)&&body>=0.34&&(Number(last.close)-Number(last.low))/range>=0.68
-    : Number(last.close)<Number(last.open)&&body>=0.34&&(Number(last.high)-Number(last.close))/range>=0.68;
-  const emaAligned=direction==="CALL"?e9>e21&&(e50===null||e21>e50):e9<e21&&(e50===null||e21<e50);
-  const macdAligned=Number.isFinite(mh)&&(direction==="CALL"?mh>0:mh<0);
-  const rsiAligned=Number.isFinite(rsi)&&(direction==="CALL"?rsi>=50&&rsi<=68:rsi>=32&&rsi<=50);
-  const m1Confirmed=raw.trendAligned===true&&raw.confirm==="M1 OK";
-  const confirmations=[true,emaAligned,macdAligned,rsiAligned,candleAligned,m1Confirmed].filter(Boolean).length;
-  if(confirmations<5||!candleAligned||!m1Confirmed)return null;
-  const meta=market[asset]||{};
-  return {...raw,asset,direction,timeframe:"M1",isOtc:Boolean(meta.isOtc),payout:meta.payout??raw.payout??null,
-    trend:direction==="CALL"?"Alta":"Baixa",momentum:"RETESTE M1 • "+confirmations+"/6 CONFLUÊNCIAS",
-    confirm:"ROMPIMENTO + RETESTE + CONFIRMAÇÃO M1",retestLevel,retestScore:confirmations*100+Number(raw.precisionRank||0),
-    retestConfirmations:confirmations,executionMode:"H1_RETESTE_MULTI_CONFLUENCE",settlementDurationMs:M5};
-}
-
+// H1 Reteste antigo removido. A nova estratégia será implementada após a definição do usuário.
+function priceActionRetestCandidate() { return null; }
 function priceActionRetestTick(boundary) {
-  if(operation){
-    latestScan={...(latestScan||{}),event:"scan",scannerId:"NEXUS-H1-RETESTE-MULTI-CONFLUENCE",timeframe:"M1",
-      generatedAt:boundary,signalAccepted:false,signalRejectedReason:"active_operation",best:operation.direct||null};
-    return;
-  }
-  if(Number(lastTimedEntryAt)===Number(boundary))return;
-  const assets=eligibleAssets().filter(asset=>!pairIsQuarantined(asset));
-  const candidates=assets.filter(asset=>entryMarketAvailable({asset,isOtc:Boolean(market[asset]?.isOtc)}))
-    .map(asset=>priceActionRetestCandidate(asset,boundary)).filter(Boolean)
-    .sort((a,b)=>(Number(b.retestScore)||0)-(Number(a.retestScore)||0)||
-      (Number(b.precisionRank)||0)-(Number(a.precisionRank)||0)||(Number(b.confidence)||0)-(Number(a.confidence)||0));
-  const best=candidates[0]||null;
-  const scanState={event:"scan",scannerId:"NEXUS-H1-RETESTE-MULTI-CONFLUENCE",timeframe:"M1",
-    generatedAt:boundary,entryAt:boundary,receivedAt:now(),monitored:assets.length,candidateCount:candidates.length,
-    opportunities:candidates,best,signalAccepted:false,selectionMode:"BEST_CONFIRMED_RETEST",
-    signalRejectedReason:best?null:"no_confirmed_retest"};
-  latestScan=scanState;
-  if(!best)return;
-  if(!startDirect(scanState,best)){latestScan={...scanState,signalAccepted:false,signalRejectedReason:"direct_start_blocked"};return;}
-  lastTimedEntryAt=boundary;
-  latestScan={...scanState,signalAccepted:true,signalRejectedReason:null};
-  saveState();
+  latestScan={event:"scan",scannerId:"NEXUS-H1-RETESTE-RESET",timeframe:"M1",
+    generatedAt:boundary,entryAt:boundary,receivedAt:now(),monitored:0,candidateCount:0,
+    opportunities:[],best:null,signalAccepted:false,selectionMode:"DISABLED",
+    signalRejectedReason:"strategy_cleared"};
 }
 
 function autonomousRotationCandidate(pool, entryAt, timeframe) {
