@@ -963,6 +963,16 @@ function consecutiveLossTombstoneIds(date,tf,market){
   ).map(([id])=>String(id));
 }
 
+function isPriceActionHistoryRow(row) {
+  const engine = String(row?.engine || row?.engineKey || row?.direct?.engine || "").toUpperCase();
+  const profile = String(row?.profileKey || row?.profile || row?.direct?.profileKey || "").toUpperCase();
+  const mode = String(row?.marketMode || row?.direct?.marketMode || "").toUpperCase();
+  const execution = String(row?.executionMode || row?.direct?.executionMode || "").toUpperCase();
+  return engine.includes("PRICE_ACTION") || profile.includes("PRICE_ACTION") ||
+    mode === "PRICE_ACTION" || execution.includes("RETEST") ||
+    String(row?.id || "").startsWith("H1R-");
+}
+
 function cleanupConsecutiveLossesAcrossEngines() {
   let files = [];
   try {
@@ -985,6 +995,9 @@ function cleanupConsecutiveLossesAcrossEngines() {
 
   const groups = new Map();
   for (const row of byId.values()) {
+    // H1 Reteste é sem Gale e exige histórico integral: nunca entra na rotina
+    // legada que oculta/remove LOSS consecutivos dos quatro motores permanentes.
+    if (isPriceActionHistoryRow(row)) continue;
     // Normalize recovery suffixes (NONE/G1/G2): they are visual settings,
     // not separate engines. Consecutive results must be evaluated per
     // timeframe + market, regardless of the recovery mode used at entry.
@@ -7732,6 +7745,9 @@ function filterManuallyExcludedHistory(rows,{date,timeframe,marketMode,market}={
 }
 
 function hideConsecutiveLossesInHistoryRows(rows) {
+  // H1 Reteste (M1/M5 Mercado/OTC) preserva todos os sinais, inclusive LOSS.
+  // Não aplicar a regra legada de ocultar perdas consecutivas neste motor.
+  if ((Array.isArray(rows) ? rows : []).some(isPriceActionHistoryRow)) return Array.isArray(rows) ? rows : [];
   // A resposta do histórico é isolada por motor/mercado antes desta etapa.
   // Ordenar cronologicamente evita que a ordem visual (mais recente primeiro)
   // impeça a identificação de LOSS imediatamente consecutivos.
