@@ -139,6 +139,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     const colors=four.map(candleDirection);if(colors.some(x=>x==="DRAW")||!colors.every(x=>x===colors[0]))return {ok:false,reason:"four_day_color_disagreement",asset,colors};
     const trend=trendCheck(asset,entryAt);if(!trend.ok||trend.direction!==colors[0])return {ok:false,reason:"trend_not_confirmed",asset,colors,trend};
     const details=metadata(asset,profile.timeframe,profile.marketMode)||{};
+    if(details.available===false)return {ok:false,reason:"asset_not_tradeable",asset};
     return {ok:true,asset,direction:colors[0],colors,trend,...details,strength:Math.abs(trend.move)/Math.max(1e-12,Math.abs(trend.firstPrice))*100};
   }
   function scan(profile,entryAt){
@@ -214,9 +215,11 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       return String(value).trim().slice(0,5)==="02:21";
     };
     const matches=op=>{
-      if(!op||canonical(op.asset||op.direct?.asset)!==canonical(asset))return false;
-      const values=[op.entryAt,op.direct?.entryAt,op.createdAt,op.time,op.entryTime,op.direct?.time,op.direct?.entryTime];
-      return values.some(sameMinute)||Number(op.entryAt||op.direct?.entryAt||0)===Number(entryAt);
+      if(!op||canonical(op.asset||op.direct?.asset||op.symbol||op.pair)!==canonical(asset))return false;
+      const values=[op.entryAt,op.direct?.entryAt,op.createdAt,op.time,op.entryTime,op.direct?.time,op.direct?.entryTime,
+        op.timestamp,op.direct?.timestamp,op.generatedAt,op.direct?.generatedAt];
+      const id=String(op.id||op.direct?.id||"");
+      return id.includes(String(entryAt))||values.some(sameMinute)||Number(op.entryAt||op.direct?.entryAt||0)===Number(entryAt);
     };
     const removed={operation:false,queuedOperation:false,history:0,ids:[]};
     for(const field of ["operation","queuedOperation"]){
