@@ -2347,7 +2347,7 @@ try {
   console.error("NEXUS_M5_REGULAR_WINDOW_PURGE_FAILED", e.message);
 }
 
-const NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER = path.join(DATA_DIR, "nexus-m1-otc-usdinr-20261202-0121.done");
+const NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER = path.join(DATA_DIR, "nexus-m1-otc-usdinr-20261202-0121-v2.done");
 try {
   if (!fs.existsSync(NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER)) {
     const targetDate = "2026-12-02";
@@ -2359,8 +2359,15 @@ try {
       const tf = String(item.timeframe || item.direct?.timeframe || item.g1?.timeframe || item.g2?.timeframe || (String(engineKey).startsWith("M1") ? "M1" : "")).toUpperCase();
       const market = String(item.market || item.marketMode || item.direct?.market || item.direct?.marketMode || (String(engineKey).endsWith(":OTC") ? "OTC" : "")).toUpperCase();
       const otc = item.isOtc === true || item.direct?.isOtc === true || market.includes("OTC") || asset.endsWith("OTC");
-      const rawAt = item.direct?.entryAt || item.entryAt || item.createdAt || item.timestamp || item.time;
-      const at = rawAt ? normalizeEpochMs(Number(rawAt)) : 0;
+      const rawAt = item.direct?.entryAt || item.entryAt || item.direct?.generatedAt || item.generatedAt || item.createdAt || item.timestamp;
+      let at = 0;
+      if (rawAt !== undefined && rawAt !== null && rawAt !== "") {
+        const numeric = Number(rawAt);
+        at = Number.isFinite(numeric) && numeric > 0 ? normalizeEpochMs(numeric) : Date.parse(String(rawAt));
+      }
+      if (!at && typeof item.time === "string" && /^\\d{1,2}:\\d{2}/.test(item.time)) {
+        at = Date.parse(`${targetDate}T${item.time.slice(0,5)}:00-03:00`);
+      }
       return asset === "USDINROTC" && tf === "M1" && otc && at > 0 && Math.floor(at / M1) === targetMinute;
     };
     let removedOperations = 0, removedQueuedDirect = 0;
