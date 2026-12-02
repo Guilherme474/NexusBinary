@@ -10,7 +10,7 @@ const crypto = require('crypto');
 
 const MAX_TARGETS = 10;
 const TARGET_FIELDS = ['time', 'asset', 'direction', 'timeframe', 'market', 'result'];
-const FINAL_RESULTS = ['LOSS', 'WIN_DIRECT', 'WIN_G1', 'WIN_G2', 'DRAW'];
+const FINAL_RESULTS = ['PENDING', 'LOSS', 'WIN_DIRECT', 'WIN_G1', 'WIN_G2', 'DRAW'];
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const upper = v => String(v == null ? '' : v).trim().toUpperCase();
 
