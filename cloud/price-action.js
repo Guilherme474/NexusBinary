@@ -199,8 +199,25 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     const mode=String(market).toUpperCase()==="REGULAR"?"REGULAR":"OTC";
     const target=profileOf(tf,mode);
     const canonical=value=>String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
-    const matches=op=>!!op&&canonical(op.asset||op.direct?.asset)===canonical(asset)&&
-      Number(op.entryAt||op.direct?.entryAt||0)===Number(entryAt);
+    const targetMinute="2026-12-02T02:21:00-03:00";
+    const targetMs=Date.parse(targetMinute);
+    const sameMinute=value=>{
+      if(value===undefined||value===null||value==="")return false;
+      let ms=Number(value);
+      if(!Number.isFinite(ms)||ms<=0)ms=Date.parse(String(value));
+      if(Number.isFinite(ms)&&ms>0){
+        if(ms<1e12)ms*=1000;
+        const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(ms));
+        const stamp=Object.fromEntries(parts.map(p=>[p.type,p.value]));
+        return stamp.year==="2026"&&stamp.month==="12"&&stamp.day==="02"&&stamp.hour==="02"&&stamp.minute==="21";
+      }
+      return String(value).trim().slice(0,5)==="02:21";
+    };
+    const matches=op=>{
+      if(!op||canonical(op.asset||op.direct?.asset)!==canonical(asset))return false;
+      const values=[op.entryAt,op.direct?.entryAt,op.createdAt,op.time,op.entryTime,op.direct?.time,op.direct?.entryTime];
+      return values.some(sameMinute)||Number(op.entryAt||op.direct?.entryAt||0)===Number(entryAt);
+    };
     const removed={operation:false,queuedOperation:false,history:0,ids:[]};
     for(const field of ["operation","queuedOperation"]){
       if(matches(target[field])){
