@@ -3689,8 +3689,10 @@ function startG1(scan, o, decisionMeta = {}) {
     String(operation.profileKey || "").toUpperCase() === "M5:REGULAR" &&
     operation.isOtc !== true &&
     String(operation.direct?.timeframe || "").toUpperCase() === "M5";
-  const g1Timeframe = isM5Regular ? "M5" : strategyTimeframe();
-  const g1Duration = isM5Regular ? M5 : strategyDuration();
+  const directTimeframe = String(operation.direct?.timeframe || strategyTimeframe()).toUpperCase();
+  const g1Timeframe = directTimeframe === "M5" ? "M5" : "M1";
+  const g1Duration = Number(operation.direct?.settlementDurationMs) ||
+    (g1Timeframe === "M5" ? M5 : M1);
 
   operation.status = "MG1";
   operation.g1 = {
@@ -4630,11 +4632,16 @@ function eligibleAssets() {
 
 function executionMarketAllowed(o) {
   if (!o) return false;
-  const mode = currentEnginePrefs().marketMode;
   const isOtc = Boolean(o.isOtc) || String(o.asset || "").toUpperCase().endsWith("-OTC");
-  if (mode === "REGULAR") return !isOtc;
-  if (mode === "OTC") return isOtc;
-  return true;
+  // A operação mantém seu perfil de origem mesmo quando o loop alterna
+  // entre M1/M5 e Mercado/OTC. Nunca validar o G1 pelo contexto global ativo.
+  const profile = String(
+    operation?.profileKey || o.profileKey || o.marketMode || o.market || ""
+  ).toUpperCase();
+  if (profile.includes("PRICE_ACTION")) return true;
+  if (profile.endsWith(":OTC") || profile === "OTC") return isOtc;
+  if (profile.endsWith(":REGULAR") || profile === "REGULAR") return !isOtc;
+  return isOtc === (operation?.isOtc === true || String(operation?.asset || "").toUpperCase().endsWith("-OTC"));
 }
 
 function cooldownActive() {
