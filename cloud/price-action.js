@@ -53,10 +53,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       const target=profileOf(row.timeframe,row.market);
       if(!target.history.some(existing=>String(existing?.id||"")===row.id))target.history.push(row);
     }
-    for(const profile of Object.values(profiles)){
-      profile.history.sort((a,b)=>Number(b.entryAt||b.direct?.entryAt||0)-Number(a.entryAt||a.direct?.entryAt||0));
+    for(const profile of Object.values(profiles))
       if(profile.history.length>3000)profile.history.length=3000;
-    }
   }
   if(file)try{
     let saved={};
