@@ -45,24 +45,16 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       String(a?.id||"").localeCompare(String(b?.id||""))
     );
     const removed=new Set();
-    let lossStreak=[];
-    const flushLossStreak=()=>{
-      // Só excluir quando houver três ou mais LOSS consecutivos.
-      // Nesse caso, excluir a sequência inteira, inclusive o primeiro LOSS.
-      if(lossStreak.length>=3){
-        for(const row of lossStreak)if(row?.id)removed.add(String(row.id));
-      }
-      lossStreak=[];
-    };
+    let firstLossSeen=false;
     for(const row of ordered){
       const result=String(row?.finalResult||row?.canonicalResult||row?.result||"PENDING").toUpperCase();
       if(result==="LOSS"){
-        lossStreak.push(row);
+        if(firstLossSeen&&row?.id)removed.add(String(row.id));
+        firstLossSeen=true;
       }else if(result==="WIN"||result==="DRAW"){
-        flushLossStreak();
+        firstLossSeen=false;
       }
     }
-    flushLossStreak();
     if(!removed.size)return [];
     profile.history=profile.history.filter(row=>!removed.has(String(row?.id||"")));
     profile.removedConsecutiveLossIds=[...new Set([...(profile.removedConsecutiveLossIds||[]),...removed])].slice(-5000);
