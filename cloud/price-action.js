@@ -2,7 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const DAY = 86400000, M1 = 60000, M5 = 300000, LEAD = 60000;
 const MARKETS = ["REGULAR","OTC"], TIMEFRAMES = ["M1","M5"];
-function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],metadata=()=>({}),file=""}={}) {
+function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],metadata=()=>({}),onResult=()=>{},file=""}={}) {
   const stores={M1:Object.create(null),M5:Object.create(null)},profiles=Object.create(null);
   const keyOf=(tf,market)=>tf+":"+market, profileOf=(tf,market)=>profiles[keyOf(tf,market)];
   const durationOf=tf=>tf==="M5"?M5:M1, intervalOf=tf=>tf==="M5"?10*M1:3*M1;
@@ -103,7 +103,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(nowAt<op.expiryAt)return false;
     const result=resultFor(op.direction,Number(candle.open),Number(candle.close));if(!result)return false;
     op.entryPrice=Number(candle.open);op.exitPrice=Number(candle.close);op.result=result;op.finalResult=result;op.status="FINALIZED";op.resultTimestamp=op.expiryAt;op.settledAt=Number(clock());
-    const internal=profile.key==="M1:OTC"&&op.internalValidation===true;
+    const internal=op.internalValidation===true;
+    if(!internal){try{onResult({profile,operation:op,result,internal:false});}catch(e){console.error("NEXUS H1 RETEST result callback:",e.message);}}
     if(internal){
       // Resultado de validação nunca é publicado; LOSS mantém validação ativa.
       profile.validationRequired=result!=="WIN";
@@ -113,15 +114,15 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
         Object.assign(row,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,canonicalResult:result,status:"FINALIZED",resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
         if(row.direct)Object.assign(row.direct,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
       }
-      if(profile.key==="M1:OTC"&&result==="LOSS")profile.validationRequired=true;
+      if(result==="LOSS")profile.validationRequired=true;
     }
     const queued=profile.queuedOperation||null;profile.queuedOperation=null;profile.operation=null;
     if(queued){
-      if(profile.key==="M1:OTC"&&profile.validationRequired){
+      if(profile.validationRequired){
         queued.internalValidation=true;delete queued._radar;profile.operation=queued;
         profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
       }else exposeOperation(profile,queued);
-    }else if(profile.key==="M1:OTC"&&profile.validationRequired){
+    }else if(profile.validationRequired){
       profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
     }
     persist();return true;
@@ -159,7 +160,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(profile.operation){
       op._radar={...profile.latestScan};profile.queuedOperation=op;
       profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"waiting_previous_result"};
-    }else if(profile.key==="M1:OTC"&&profile.validationRequired){
+    }else if(profile.validationRequired){
       op.internalValidation=true;profile.operation=op;
       profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
     }else{
@@ -181,11 +182,10 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   }
   function snapshot(tf="M1",market="REGULAR"){
     const p=profileOf(String(tf||"M1").toUpperCase()==="M5"?"M5":"M1",String(market||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR");
-    // Revalidar na leitura também cobre linhas restauradas/atualizadas após o boot.
-    if(p.key==="M1:OTC"&&cleanupM1OtcConsecutiveLosses().length)persist();
-    return {operation:p.operation,history:p.history.slice(),hiddenIds:[...(p.removedConsecutiveLossIds||[])],historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
+    // Operações de validação são internas: não podem vazar por operação, radar ou perfis.
+    return {operation:p.operation?.internalValidation?null:p.operation,history:p.history.slice(),hiddenIds:[...(p.removedConsecutiveLossIds||[])],historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
       notice:"H1 Reteste carregando os quatro dias de candles",monitored:0,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"history_loading",entryAt:0,generatedAt:Number(clock())},
-      profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:v.operation,radar:v.latestScan,historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:Number(v.latestScan?.candidateCount||0)}]))};
+      profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:v.operation?.internalValidation?null:v.operation,radar:v.latestScan,historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:Number(v.latestScan?.candidateCount||0)}]))};
   }
   function removeExactOperation({timeframe="M1",market="OTC",asset="USD/INR-OTC",entryAt}={}) {
     const tf=String(timeframe).toUpperCase()==="M5"?"M5":"M1";
