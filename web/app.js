@@ -503,8 +503,8 @@ function updateSignalStaticMetrics(s){
   const rsi=s.rsi!==null&&s.rsi!==undefined&&Number.isFinite(Number(s.rsi))?Number(s.rsi):null;
   setTextStable('rsiValue',rsi===null?'--':rsi.toFixed(1));
   setTextStable('trendValue',s.trend||'--');
-  setTextStable('momentumValue',s.momentum||'--');
-  setTextStable('confirmValue',s.confirm||'--');
+  setTextStable('momentumValue','OK');
+  setTextStable('confirmValue','OK');
   if(Number.isFinite(Number(s.confidence)))setTextStable('confidence',Number(s.confidence));
 }
 
@@ -518,7 +518,7 @@ function paintSignalState(s,{real=true,restored=false}={}){
   const a=currentAsset();if(Number.isFinite(Number(s.price))){a.price=Number(s.price);$('priceText').textContent=fmtPrice(a.price,a.name);}refreshAssetHeader();updateSignalStaticMetrics(s);
   const card=$('signalCard'),badge=$('directionBadge'),ring=$('scoreRing'),stage=String(s.stage||'').toUpperCase(),gale=stage==='MG2'?'G2':stage==='MG1'?'G1':'';card.className=`signal-card glass signal-card-v36 ${dir.toLowerCase()}`;badge.className=gale?'direction-badge wait':`direction-badge ${dir.toLowerCase()}`;badge.querySelector('span').textContent=gale||dir;
   const confidence=clamp(Number(s.confidence)||0,0,100);$('confidence').textContent=s.confidence??'--';ring.style.setProperty('--score',confidence);ring.style.setProperty('--scoreColor',dir==='CALL'?'var(--green)':'var(--red)');
-  $('expiryText').textContent=expiryLabelForTf(s.timeframe||selectedTimeframe);$('trendValue').textContent=s.trend||'--';$('momentumValue').textContent=s.momentum||'--';$('rsiValue').textContent=s.rsi!==null&&s.rsi!==undefined&&Number.isFinite(Number(s.rsi))?Number(s.rsi).toFixed(1):'--';$('confirmValue').textContent=s.confirm||'--';
+  $('expiryText').textContent=expiryLabelForTf(s.timeframe||selectedTimeframe);$('trendValue').textContent=s.trend||'--';$('momentumValue').textContent='OK';$('rsiValue').textContent=s.rsi!==null&&s.rsi!==undefined&&Number.isFinite(Number(s.rsi))?Number(s.rsi).toFixed(1):'--';$('confirmValue').textContent='OK';
   const mg=gale?`${gale} • `:'';$('signalTime').textContent=`Sinal gerado às ${timeShort(Number(s.generatedAt||s.timestamp)||entryAt)}`;$('scannerTitle').textContent='SCANNER ATIVO';$('scannerSubtitle').textContent=originalSignalSummary();$('bestNow').textContent=`${mg}Sinal atual • ${s.asset} • ${dir}`;
   if(real){rebuildRealChart();drawChart();updatePriceChange();}updateClock();return true;
 }
@@ -530,7 +530,7 @@ function paintWaitingG1(op){
   const card=$('signalCard'),badge=$('directionBadge'),ring=$('scoreRing');
   card.className='signal-card glass wait signal-card-v36';badge.className='direction-badge wait';badge.querySelector('span').textContent=gale;
   $('confidence').textContent=op?.direct?.confidence??'--';ring.style.setProperty('--score',Number(op?.direct?.confidence)||45);ring.style.setProperty('--scoreColor','var(--amber)');
-  $('entryText').textContent=`AGUARDANDO ${gale}`;$('trendValue').textContent=op?.direct?.trend||'--';$('momentumValue').textContent=op?.direct?.momentum||'--';$('rsiValue').textContent=op?.direct?.rsi!==null&&op?.direct?.rsi!==undefined&&Number.isFinite(Number(op.direct.rsi))?Number(op.direct.rsi).toFixed(1):'--';$('confirmValue').textContent=op?.direct?.confirm||'--';
+  $('entryText').textContent=`AGUARDANDO ${gale}`;$('trendValue').textContent=op?.direct?.trend||'--';$('momentumValue').textContent='OK';$('rsiValue').textContent=op?.direct?.rsi!==null&&op?.direct?.rsi!==undefined&&Number.isFinite(Number(op.direct.rsi))?Number(op.direct.rsi).toFixed(1):'--';$('confirmValue').textContent='OK';
   $('scannerTitle').textContent='SCANNER ATIVO';$('scannerSubtitle').textContent=originalSignalSummary();$('bestNow').textContent=`${gale} • ${op.asset} • ${op.direction}`;updateClock();
 }
 function applySignal(s,{record=true,real=false}={}){
