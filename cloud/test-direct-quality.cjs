@@ -31,11 +31,11 @@ assert.equal(M5_MIN_SCORE_REGULAR,85);
 assert.equal(M5_MIN_SCORE_OTC,85);
 
 // Keep the requested M1/M5 cadence unchanged.
-assert.equal(SIGNAL_INTERVAL_MS,4*M1);
+assert.equal(SIGNAL_INTERVAL_MS,3*M1);
 assert.equal(M5_SIGNAL_INTERVAL_MS,5*M1);
 
 // Four permanent engines remain available and distinct.
-setUserPrefs('confidence-test',{timeframe:'M1',marketMode:'OTC',recovery:'G2'});
+setUserPrefs('confidence-test',{timeframe:'M1',marketMode:'OTC',recovery:'G1'});
 assert.deepEqual([...requestedEngineKeys()].sort(),['M1:OTC','M1:REGULAR','M5:OTC','M5:REGULAR'].sort());
 
 // M1 strict and bounded fallback paths must both reject scores below 85.
@@ -85,4 +85,4 @@ for(const mode of ['REGULAR','OTC']){
 }
 `,context);
 
-console.log('PASS: 85-point floor on M1/M5 Mercado/OTC strict and fallback paths; 4-minute M1 and native 5-minute M5 cadence; four isolated engine profiles; real M5 scorer rejects sub-85 fallback candidates.');
+console.log('PASS: 85-point floor on M1/M5 Mercado/OTC strict and fallback paths; 3-minute M1 and native 5-minute M5 cadence; four isolated engine profiles; real M5 scorer rejects sub-85 fallback candidates.');
