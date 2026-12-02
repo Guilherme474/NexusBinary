@@ -86,6 +86,10 @@ function open(){ensure();overlay.classList.add('open');render();void refresh();i
 function close(){if(overlay)overlay.classList.remove('open');if(pollTimer){clearInterval(pollTimer);pollTimer=null}}
 let resultToastTimer=null;
 function showResultToast(title,body,data={}){
+ if(typeof window.NexusBinaryShowResultToast==='function'){
+  window.NexusBinaryShowResultToast({...data,body:body||data.body||title});
+  return;
+ }
  const result=String(data.result||title||'').toUpperCase().includes('LOSS')?'LOSS':'WIN';
  let el=document.getElementById('nexusResultToast');
  if(!el){el=document.createElement('div');el.id='nexusResultToast';el.setAttribute('role','status');el.setAttribute('aria-live','polite');document.body.appendChild(el);}
