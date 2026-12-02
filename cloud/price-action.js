@@ -113,8 +113,20 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   }
   function resultFor(direction,entry,exit){if(!Number.isFinite(entry)||!Number.isFinite(exit))return null;if(Math.abs(exit-entry)<1e-12)return "DRAW";return direction==="CALL"?(exit>entry?"WIN":"LOSS"):(exit<entry?"WIN":"LOSS");}
   function settle(profile){
-    const op=profile.operation;if(!op)return false;const candle=candleAt(profile.timeframe,op.asset,op.entryAt);
-    if(!candle||Number(clock())<op.expiryAt)return false;const result=resultFor(op.direction,Number(candle.open),Number(candle.close));if(!result)return false;
+    const op=profile.operation;if(!op)return false;
+    const nowAt=Number(clock()),candle=candleAt(profile.timeframe,op.asset,op.entryAt);
+    if(!candle){
+      // Uma vela ausente não pode bloquear o perfil indefinidamente.
+      if(nowAt>=Number(op.expiryAt||0)+5*M1){
+        profile.history=profile.history.filter(row=>String(row?.id||"")!==String(op.id||""));
+        profile.operation=null;
+        if(profile.queuedOperation&&nowAt>=Number(profile.queuedOperation.expiryAt||0)+5*M1)profile.queuedOperation=null;
+        persist();return true;
+      }
+      return false;
+    }
+    if(nowAt<op.expiryAt)return false;
+    const result=resultFor(op.direction,Number(candle.open),Number(candle.close));if(!result)return false;
     op.entryPrice=Number(candle.open);op.exitPrice=Number(candle.close);op.result=result;op.finalResult=result;op.status="FINALIZED";op.resultTimestamp=op.expiryAt;op.settledAt=Number(clock());
     const row=profile.history.find(x=>x.id===op.id);
     if(row){
@@ -181,10 +193,12 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   function tick(){
     const t=Number(clock());
     for(const profile of Object.values(profiles)){
-      settle(profile);const interval=intervalOf(profile.timeframe),currentSlot=Math.floor(t/interval)*interval,entryAt=currentSlot+interval;
-      if(t-currentSlot>15000||entryAt===profile.lastAttemptSlot)continue;
+      settle(profile);const interval=intervalOf(profile.timeframe),currentSlot=Math.floor(t/interval)*interval;
+      // Não perder a janela de análise se a conexão voltar depois dos primeiros 15 segundos.
+      const entryAt=currentSlot+interval+(t-currentSlot>interval-LEAD?interval:0);
+      if(currentSlot===profile.lastAttemptSlot)continue;
       if(profile.operation&&profile.queuedOperation)continue;
-      profile.lastAttemptSlot=entryAt;scan(profile,entryAt);persist();
+      profile.lastAttemptSlot=currentSlot;scan(profile,entryAt);persist();
     }
   }
   function snapshot(tf="M1",market="REGULAR"){
