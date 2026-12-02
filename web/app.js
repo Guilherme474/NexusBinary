@@ -71,7 +71,7 @@ let historySelectedDate='';
 let priceActionHistoryResetAt=0;
 const H1_M1_OTC_HIDDEN_IDS_KEY='nexusH1M1OtcHiddenIdsV1';
 let h1M1OtcHiddenIds=new Set();
-try{const saved=JSON.parse(localStorage.getItem(H1_M1_OTC_HIDDEN_IDS_KEY)||'[]');if(Array.isArray(saved))h1M1OtcHiddenIds=new Set(saved.map(String).filter(id=>/^H1R-M1:OTC-\\d+-/.test(id)).slice(-5000));}catch(e){}
+try{const saved=JSON.parse(localStorage.getItem(H1_M1_OTC_HIDDEN_IDS_KEY)||'[]');if(Array.isArray(saved))h1M1OtcHiddenIds=new Set(saved.map(String).filter(id=>/^H1R-M1:OTC-[0-9]+-/.test(id)).slice(-5000));}catch(e){}
 let cloudHistoryStats=null;
 let cloudHistoryDays=[];
 const cloudHistoryViewCache=new Map();
@@ -563,7 +563,7 @@ function isRemovedHistoryRow(x){
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
   const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
   const id=String(x?.id||'');
-  if(/^H1R-M1:OTC-\\d+-/.test(id)&&h1M1OtcHiddenIds.has(id))return true;
+  if(/^H1R-M1:OTC-[0-9]+-/.test(id)&&h1M1OtcHiddenIds.has(id))return true;
 
   // Limpeza pontual: M5 OTC das 14:50.
   if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
@@ -579,7 +579,7 @@ function isRemovedHistoryRow(x){
   return false;
 }
 function rememberH1M1OtcHiddenIds(ids){
-  const incoming=(Array.isArray(ids)?ids:[]).map(String).filter(id=>/^H1R-M1:OTC-\\d+-/.test(id));
+  const incoming=(Array.isArray(ids)?ids:[]).map(String).filter(id=>/^H1R-M1:OTC-[0-9]+-/.test(id));
   if(!incoming.length)return;
   for(const id of incoming)h1M1OtcHiddenIds.add(id);
   h1M1OtcHiddenIds=new Set([...h1M1OtcHiddenIds].slice(-5000));
