@@ -143,10 +143,12 @@ function formatCountdown(ms){
   return `${pad(m)}:${pad(s)}`;
 }
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._x);t._x=setTimeout(()=>t.classList.remove('show'),2600);}
-let nexusResultToastTimer=null;
-function showNexusResultToast(evt){
-  const result=String(evt?.result||'').toUpperCase();
-  if(!['WIN','LOSS'].includes(result))return;
+let nexusResultToastTimer=null,nexusResultToastActive=false;
+const nexusResultToastQueue=[];
+function showNextNexusResultToast(){
+  if(nexusResultToastActive||!nexusResultToastQueue.length)return;
+  const evt=nexusResultToastQueue.shift(),result=String(evt?.result||'').toUpperCase();
+  if(!['WIN','LOSS'].includes(result)){showNextNexusResultToast();return;}
   let el=document.getElementById('nexusResultToast');
   if(!el){
     el=document.createElement('div');el.id='nexusResultToast';el.setAttribute('role','status');el.setAttribute('aria-live','polite');
@@ -158,19 +160,32 @@ function showNexusResultToast(evt){
     const body=document.createElement('div');body.id='nexusResultToastBody';body.style.cssText='font-size:12px;line-height:1.45;color:#f3f5f3;overflow-wrap:anywhere';
     const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Fechar notificação');
     close.style.cssText='position:absolute;right:9px;top:5px;border:0;background:transparent;color:#fff;font-size:22px;cursor:pointer';
-    close.onclick=()=>el.classList.remove('show');
+    close.onclick=()=>{if(nexusResultToastTimer)clearTimeout(nexusResultToastTimer);el.classList.remove('show');el.style.opacity='0';nexusResultToastActive=false;nexusResultToastTimer=setTimeout(showNextNexusResultToast,180);};
     el.append(heading,body,close);document.body.appendChild(el);
   }
-  const eventKey=String(evt?.signal_id||evt?.signalId||evt?.id||[evt?.asset,evt?.entryAt,evt?.result].join('|'));
-  if(eventKey&&localStorage.getItem('nexusLastInAppResultToast')===eventKey)return;
-  if(eventKey)localStorage.setItem('nexusLastInAppResultToast',eventKey);
+  nexusResultToastActive=true;
   el.style.border=result==='WIN'?'2px solid #39e66b':'2px solid #ff4d5b';
-  el.querySelector('#nexusResultToastTitle').textContent=result==='WIN'?'✓  WIN CONFIRMADO':'✕  LOSS CONFIRMADO';
+  el.querySelector('#nexusResultToastTitle').textContent=result==='WIN'?'✓  WIN DO RADAR':'✕  LOSS DO RADAR';
   el.querySelector('#nexusResultToastTitle').style.color=result==='WIN'?'#39e66b':'#ff6570';
   el.querySelector('#nexusResultToastBody').textContent=evt?.body||[evt?.asset,evt?.timeframe,evt?.direction].filter(Boolean).join(' • ');
   el.classList.add('show');el.style.opacity='1';el.style.transform='translate(-50%, 0)';
   if(nexusResultToastTimer)clearTimeout(nexusResultToastTimer);
-  nexusResultToastTimer=setTimeout(()=>{el.style.opacity='0';el.style.transform='translate(-50%, -14px)';el.classList.remove('show');},8500);
+  nexusResultToastTimer=setTimeout(()=>{
+    el.style.opacity='0';el.style.transform='translate(-50%, -14px)';el.classList.remove('show');
+    nexusResultToastActive=false;nexusResultToastTimer=setTimeout(showNextNexusResultToast,180);
+  },8500);
+}
+function showNexusResultToast(evt){
+  const result=String(evt?.result||'').toUpperCase();
+  if(!['WIN','LOSS'].includes(result))return;
+  const eventKey=String(evt?.signal_id||evt?.signalId||evt?.id||[evt?.asset,evt?.entryAt,evt?.result].join('|'));
+  if(!eventKey)return;
+  let seen=[];
+  try{seen=JSON.parse(localStorage.getItem('nexusRadarResultToastIds')||'[]');if(!Array.isArray(seen))seen=[];}catch(_){}
+  if(seen.includes(eventKey)||nexusResultToastQueue.some(x=>String(x?.signal_id||x?.id||'')===eventKey))return;
+  seen.push(eventKey);try{localStorage.setItem('nexusRadarResultToastIds',JSON.stringify(seen.slice(-100)));}catch(_){}
+  nexusResultToastQueue.push(evt);
+  showNextNexusResultToast();
 }
 window.NexusBinaryShowResultToast=showNexusResultToast;
 function notify(title,body){
@@ -2009,9 +2024,12 @@ function applyCloudSnapshot(s){
   cloudSnapshotReceived=true;
   cloudLastSnapshotAt=Date.now();
   syncServerClock(Number(s.sync?.serverTime||s.time)||Date.now(),Number(s.__requestStartedAt||0),Date.now());
-  const brokerResult=s.latestBotExecutionResult;
-  if(brokerResult&&Number(brokerResult.createdAt||0)>0&&Math.abs(serverNow()-Number(brokerResult.createdAt))<=120000){
-    showNexusResultToast(brokerResult);
+  // O aviso flutuante é exclusivamente o resultado calculado pelo Radar do Binary.
+  // Resultado de execução do Nexus Bot não alimenta esta interface.
+  const radarResults=Array.isArray(s.radarResults)?s.radarResults:[];
+  for(const radarResult of radarResults){
+    if(Number(radarResult?.createdAt||0)>0&&Math.abs(serverNow()-Number(radarResult.createdAt))<=10*60*1000)
+      showNexusResultToast(radarResult);
   }
   cloudSetOnline(true,Boolean(s.connected));
   cacheCloudTimeframes(s);
