@@ -6351,40 +6351,18 @@ function publishPriceActionEntries(){
       console.log("NEXUS H1 RETEST SIGNAL",JSON.stringify({profile:profileKey,asset:op.asset,direction:op.direction,entryAt:op.entryAt}));
   }
 }
-function tickPriceActionFeed(){
-  if(!connected)return;
-  retryStalePaHistoryRequests();
-  for(const [activeId,asset] of ACTIVES)requestPaHistoryForAsset(activeId,asset);
-  priceAction.tick();publishPriceActionEntries();
-}
-const paHistoryPages=new Map(),paHistoryCompleted=new Set(),paHistoryRetryAt=new Map();
-const PA_HISTORY_REQUEST_TIMEOUT_MS=15000,PA_HISTORY_RETRY_MS=60000,PA_HISTORY_MAX_RETRIES=4;
+function tickPriceActionFeed(){if(connected){priceAction.tick();publishPriceActionEntries();}}
+const paHistoryPages=new Map();
 function requestPaHistoryPage(activeId,asset,size,toSec,page=0){
   send({name:"sendMessage",msg:{name:"get-candles",version:"2.0",body:{active_id:Number(activeId),size:Number(size),to:Number(toSec),count:1000}},
     request_id:"pa4d-"+size+"-"+activeId+"-"+page+"-"+toSec});
 }
 function requestPaHistoryForAsset(activeId,asset){
   if(!connected||!activeId||!asset)return;
-  const nowAt=now(),nowSec=Math.floor(nowAt/1000);
+  const nowSec=Math.floor(now()/1000);
   for(const size of [60,300]){
-    const key=size+":"+activeId;
-    if(paHistoryCompleted.has(key)||paHistoryPages.has(key)||nowAt<Number(paHistoryRetryAt.get(key)||0))continue;
-    const state={activeId:Number(activeId),asset,size,page:0,to:nowSec,requestedAt:nowAt,attempts:0};
-    paHistoryPages.set(key,state);requestPaHistoryPage(activeId,asset,size,nowSec,0);
-  }
-}
-function retryStalePaHistoryRequests(){
-  const nowAt=now();
-  for(const [key,state] of paHistoryPages){
-    if(nowAt-Number(state.requestedAt||0)<PA_HISTORY_REQUEST_TIMEOUT_MS)continue;
-    if(Number(state.attempts||0)<PA_HISTORY_MAX_RETRIES){
-      state.attempts=Number(state.attempts||0)+1;state.requestedAt=nowAt;
-      requestPaHistoryPage(state.activeId,state.asset,state.size,state.to,state.page);
-      console.warn("NEXUS H1 HISTORY RETRY",JSON.stringify({key,page:state.page,attempt:state.attempts}));
-    }else{
-      paHistoryPages.delete(key);paHistoryRetryAt.set(key,nowAt+PA_HISTORY_RETRY_MS);
-      console.error("NEXUS H1 HISTORY TIMEOUT",JSON.stringify({key,page:state.page,attempts:state.attempts}));
-    }
+    const key=size+":"+activeId;if(paHistoryPages.has(key))continue;
+    paHistoryPages.set(key,{asset,size,page:0,to:nowSec,requestedAt:now(),attempts:0});requestPaHistoryPage(activeId,asset,size,nowSec,0);
   }
 }
 function handlePaHistory(root){
@@ -6402,15 +6380,14 @@ function handlePaHistory(root){
       if(normalized.length>0&&page+1<maxPages&&earliest>coverageCutoff){
         state.page=page+1;state.to=Math.floor(earliest/1000)-1;state.requestedAt=now();state.attempts=0;
         requestPaHistoryPage(activeId,asset,size,state.to,state.page);
+      }else if(normalized.length===0||(earliest>coverageCutoff&&page+1>=maxPages)){
+        // Resposta vazia ou cobertura incompleta não pode encerrar o pedido:
+        // o watchdog já existente reenviará esta página após 15 segundos.
+        state.page=0;state.to=Math.floor(now()/1000);state.requestedAt=now();state.attempts=0;
+        console.warn("NEXUS H1 HISTORY RETRY",JSON.stringify({key,rows:normalized.length,earliest,coverageCutoff}));
       }else{
         paHistoryPages.delete(key);
-        if(normalized.length>0&&earliest<=coverageCutoff){
-          paHistoryCompleted.add(key);paHistoryRetryAt.delete(key);
-          console.log("NEXUS H1 HISTORY READY",JSON.stringify({key,earliest,coverageCutoff,rows:normalized.length}));
-        }else{
-          paHistoryRetryAt.set(key,now()+PA_HISTORY_RETRY_MS);
-          console.warn("NEXUS H1 HISTORY INCOMPLETE",JSON.stringify({key,page,rows:normalized.length,earliest,coverageCutoff}));
-        }
+        console.log("NEXUS H1 HISTORY READY",JSON.stringify({key,earliest,coverageCutoff,rows:normalized.length}));
       }
     }
     priceAction.tick();return true;
@@ -6707,8 +6684,6 @@ async function startIq() {
     if (ws !== socket) return;
     connected = false;
     if(typeof paHistoryPages!=="undefined")paHistoryPages.clear();
-    if(typeof paHistoryCompleted!=="undefined")paHistoryCompleted.clear();
-    if(typeof paHistoryRetryAt!=="undefined")paHistoryRetryAt.clear();
     lastLiveCandleAt = 0;
     lastOperationHistoryRequestAt = 0;
     clearInterval(metaTimer);
@@ -7066,7 +7041,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     m5DirectionPolicy:"TREND_FOLLOWING_20261020",
     newSignalMinIntervalMs:{M1:SIGNAL_INTERVAL_MS,M5:M5_SIGNAL_INTERVAL_MS,PRICE_ACTION:SIGNAL_INTERVAL_MS},
     priceActionPolicy:"H1_RETEST_M1_CONFIRM_M5_EXPIRY_NO_GALE_20261121",
-    priceActionDiagnostics:{h1Assets:Object.values(candlesH1).filter(rows=>rows.filter(c=>c.confirmed).length>=24).length,historyRequestsPending:paHistoryPages.size,historyRequestsCompleted:paHistoryCompleted.size,historyRequestsRetrying:paHistoryRetryAt.size,active:!!priceAction.operation,retainedSignals:priceAction.snapshot().history.length,profiles:Object.fromEntries(["M1:REGULAR","M1:OTC","M5:REGULAR","M5:OTC"].map(key=>{const [tf,mode]=key.split(":");const p=priceAction.snapshot(tf,mode);const radar=p.radar||{};return [key,{operation:Boolean(p.operation),queued:Boolean(priceAction.profiles[key]?.queuedOperation),historyCount:p.history.length,monitored:Number(radar.monitored||0),candidateCount:Number(radar.candidateCount||0),lastScanAt:Number(radar.generatedAt||0),reason:radar.signalRejectedReason||null,rejectionCounts:radar.rejectionCounts||{},historyCoverage:radar.historyCoverage||null,sampleRejections:radar.sampleRejections||[]}];}))},m1SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
+    priceActionDiagnostics:{h1Assets:Object.values(candlesH1).filter(rows=>rows.filter(c=>c.confirmed).length>=24).length,active:!!priceAction.operation,retainedSignals:priceAction.snapshot().history.length,profiles:Object.fromEntries(["M1:REGULAR","M1:OTC","M5:REGULAR","M5:OTC"].map(key=>{const [tf,mode]=key.split(":");const p=priceAction.snapshot(tf,mode);const radar=p.radar||{};return [key,{operation:Boolean(p.operation),queued:Boolean(priceAction.profiles[key]?.queuedOperation),historyCount:p.history.length,monitored:Number(radar.monitored||0),candidateCount:Number(radar.candidateCount||0),lastScanAt:Number(radar.generatedAt||0),reason:radar.signalRejectedReason||null,rejectionCounts:radar.rejectionCounts||{},historyCoverage:radar.historyCoverage||null,sampleRejections:radar.sampleRejections||[]}];}))},m1SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     m5SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     iq:Boolean(connected),
     time:now(),
