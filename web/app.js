@@ -325,7 +325,12 @@ function paintMarketMode(){
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
   qsa('[data-strategy-tf]').forEach(b=>b.disabled=false);
   qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='NONE');
-  qsa('[data-pa-market]').forEach(b=>b.classList.toggle('selected',b.dataset.paMarket===priceActionMarket()));
+  qsa('[data-pa-market]').forEach(b=>{
+    const selected=b.dataset.paMarket===priceActionMarket();
+    b.classList.toggle('selected',selected);
+    b.style.background=selected?'rgba(0,230,118,.12)':'transparent';
+    b.style.borderColor=selected?'rgba(0,230,118,.42)':'var(--line,rgba(255,255,255,.12))';
+  });
   const mode=marketMode();
   qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.marketMode===mode));
 }
