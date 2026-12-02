@@ -245,11 +245,9 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
 }
 
 async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1") {
-  // Public relay is forbidden for every signal generated during the post-LOSS
-  // recovery window, even if an operation flag was lost during engine switching.
-  const internalRecoverySignal = recoveryPublicationBlocked === true ||
-    engines[activeEngineKey]?.recoveryPublicationBlocked === true ||
-    operation?.internalRecovery === true || queuedDirect?.internalRecovery === true;
+  // Autonomous rotation publishes every scheduled signal; LOSS does not
+  // create a hidden recovery cycle or suppress the next public entry.
+  const internalRecoverySignal = operation?.internalRecovery === true || queuedDirect?.internalRecovery === true;
   if (internalRecoverySignal) {
     console.warn("NEXUS INTERNAL RECOVERY PUBLICATION BLOCKED", JSON.stringify({timeframe,stage,engine:activeEngineKey}));
     return false;
@@ -3410,7 +3408,7 @@ function buildDirectOperation(scan, o) {
     g1: null,
     g2: null,
     finalResult: null,
-    internalRecovery: recoveryPublicationBlocked === true || engines[activeEngineKey]?.recoveryPublicationBlocked === true
+    internalRecovery: false
   };
 }
 
@@ -3449,7 +3447,7 @@ function queueNextDirect(scan, o) {
   if (history.some(row => String(row?.id || "") === id)) return true;
 
   queuedDirect = buildDirectOperation(scan, o);
-  queuedDirect.internalRecovery = recoveryPublicationBlocked === true || engines[activeEngineKey]?.recoveryPublicationBlocked === true;
+  queuedDirect.internalRecovery = false;
   recordOperationObject(queuedDirect);
   lastTimedEntryAt = scan.entryAt;
   void sendNexusPush("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe);
@@ -3588,8 +3586,9 @@ function finalize(result, reason = null) {
   }
   // LOSS público inicia recuperação oculta; LOSS interno mantém; WIN interno libera
   // somente o próximo sinal, nunca publica o próprio WIN de recuperação.
-  if (wasInternalRecovery && result.startsWith("WIN")) recoveryPublicationBlocked = false;
-  else if (!wasInternalRecovery && result === "LOSS") recoveryPublicationBlocked = true;
+  // LOSS is a historical result only. It does not invert direction,
+  // quarantine assets, or hide the next autonomous rotation entry.
+  recoveryPublicationBlocked = false;
   const recoveryStateKey = finishedProfileKey || activeEngineKey;
   if (recoveryStateKey && engines[recoveryStateKey]) engines[recoveryStateKey].recoveryPublicationBlocked = recoveryPublicationBlocked;
   if (wasInternalRecovery && latestScan) {
@@ -3768,6 +3767,7 @@ function resolveOperation() {
 
 
 function pairIsQuarantined(asset) {
+  if (currentEnginePrefs().marketMode !== "PRICE_ACTION") return false;
   const state = pairRecovery?.[asset];
   if (!state?.blocked) return false;
 
@@ -3799,7 +3799,7 @@ function pairIsQuarantined(asset) {
 }
 
 function quarantinePair(asset, reason = "loss") {
-  if (!asset) return;
+  if (!asset || currentEnginePrefs().marketMode !== "PRICE_ACTION") return;
   const previous = pairRecovery[asset] || {};
   const isM5 = activeEngineTf === "M5" || String(previous.timeframe || "").toUpperCase() === "M5";
   const isOtc = market[asset]?.isOtc === true || /-OTC$/i.test(String(asset || ""));
@@ -4535,80 +4535,97 @@ function priceActionRetestTick(boundary) {
   saveState();
 }
 
-function m1AutonomousCandidate(pool, entryAt, isOtc) {
-  // M1 analisa no mínimo 30 candles fechados (30 minutos) para identificar
-  // tendência; não decide direção olhando apenas 3 candles.
-  const boundary = Number(entryAt) - M1;
-  const candidates = [];
+function autonomousRotationCandidate(pool, entryAt, timeframe) {
+  const tf = String(timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
+  const engine = engines[activeEngineKey] || {};
+  const rotation = engine.rotation && typeof engine.rotation === "object"
+    ? engine.rotation
+    : { cursor:0, usedAssets:[], nextDirection:"CALL", sequence:0 };
+  const assets = [...new Set(pool || [])].filter(Boolean).sort((a,b)=>String(a).localeCompare(String(b)));
+  if (!assets.length) return null;
 
-  for (const asset of pool) {
-    const rows = (candles[asset] || [])
-      .filter(c => c && Number(c.to) <= boundary && c.confirmed !== false)
-      .slice(-30);
-    if (rows.length < 30) continue;
+  rotation.cursor = Math.max(0, Number(rotation.cursor) || 0) % assets.length;
+  rotation.usedAssets = Array.isArray(rotation.usedAssets)
+    ? rotation.usedAssets.filter(asset=>assets.includes(asset))
+    : [];
+  if (rotation.usedAssets.length >= assets.length) {
+    rotation.usedAssets = [];
+    rotation.sequence = (Number(rotation.sequence) || 0) + 1;
+  }
 
-    let bullish = 0, bearish = 0, netBody = 0, totalBody = 0;
-    for (const candle of rows) {
-      const body = Number(candle.close) - Number(candle.open);
-      if (!Number.isFinite(body)) continue;
-      if (body > 0) bullish += 1;
-      else if (body < 0) bearish += 1;
-      netBody += body;
-      totalBody += Math.abs(body);
-    }
+  const direction = String(rotation.nextDirection || "CALL").toUpperCase() === "PUT" ? "PUT" : "CALL";
+  const boundary = Number(entryAt) - (tf === "M5" ? M5 : M1);
+  const lookback = tf === "M5" ? 20 : 30;
+
+  for (let offset=0; offset<assets.length; offset++) {
+    const index = (rotation.cursor + offset) % assets.length;
+    const asset = assets[index];
+    if (rotation.usedAssets.includes(asset)) continue;
+    const rows = (tf === "M5" ? (candlesM5[asset] || []) : (candles[asset] || []))
+      .filter(c=>c && Number(c.to)<=boundary && c.confirmed!==false)
+      .slice(-lookback);
+    if (rows.length < lookback) continue;
 
     const first = rows[0], last = rows.at(-1);
     const movement = Number(last.close) - Number(first.open);
-    const direction = movement > 0 ? "CALL" : movement < 0 ? "PUT" : null;
-    if (!direction) continue;
-
-    const alignedCandles = direction === "CALL" ? bullish : bearish;
-    const consistency = alignedCandles / rows.length;
-    const directionalBody = totalBody > 0 ? Math.abs(netBody) / totalBody : 0;
-    // Exige predominância direcional no conjunto inteiro; evita CALL
-    // contra uma sequência claramente descendente (e vice-versa).
-    if (consistency < 0.57 || directionalBody < 0.18) continue;
+    const bullish = rows.filter(c=>Number(c.close)>Number(c.open)).length;
+    const bearish = rows.filter(c=>Number(c.close)<Number(c.open)).length;
+    const totalBody = rows.reduce((sum,c)=>sum+Math.abs(Number(c.close)-Number(c.open)),0);
+    const netBody = rows.reduce((sum,c)=>sum+(Number(c.close)-Number(c.open)),0);
+    const directionalConsistency = direction === "CALL" ? bullish/lookback : bearish/lookback;
+    const directionalBody = totalBody > 0 ? Math.abs(netBody)/totalBody : 0;
+    const aligned = direction === "CALL"
+      ? movement > 0 && bullish > bearish
+      : movement < 0 && bearish > bullish;
+    // O gráfico é usado somente como filtro direcional: nunca muda a direção
+    // programada; se estiver contra ela, o ativo é ignorado nesta rodada.
+    if (!aligned || directionalConsistency < 0.50 || directionalBody < 0.10) continue;
 
     const meta = market[asset] || {};
     const candidate = {
-      asset,
-      direction,
-      timeframe: "M1",
-      isOtc: Boolean(meta.isOtc),
-      payout: knownPayout(meta) ?? meta.payout ?? null,
-      price: finite(last.close) ?? 0,
-      confidence: 60 + Math.round(consistency * 10),
-      edge: 20,
-      rsi: null,
-      trend: direction === "CALL" ? "Alta" : "Baixa",
-      momentum: "Tendência das últimas 30 velas",
-      confirm: "ANÁLISE DE 30 VELAS",
-      trendAligned: true,
-      dataFresh: true,
-      regimeOk: true,
-      volatilityOk: true,
-      reversalBlocked: false,
-      reversalGuard: { blocked: false, level: "CLEAR", riskScore: 0 },
-      executionMode: isOtc ? "M1_OTC_AUTONOMOUS" : "M1_MARKET_AUTONOMOUS",
-      selectionConsistency: consistency,
-      selectionDirectionalBody: directionalBody,
-      analyzedCandles: rows.length,
-      monitoredPairs: pool.length
+      asset, direction, timeframe:tf, isOtc:Boolean(meta.isOtc),
+      payout:knownPayout(meta) ?? meta.payout ?? null,
+      price:finite(last.close) ?? 0,
+      confidence:60 + Math.round(directionalConsistency*20),
+      edge:20, rsi:null,
+      trend:direction==="CALL"?"Alta":"Baixa",
+      momentum:"Rotação autônoma • filtro de tendência",
+      confirm:"DIREÇÃO PROGRAMADA • TENDÊNCIA ALINHADA",
+      trendAligned:true, dataFresh:true, regimeOk:true, volatilityOk:true,
+      reversalBlocked:false, reversalGuard:{blocked:false,level:"CLEAR",riskScore:0},
+      executionMode:"AUTONOMOUS_NO_REPEAT_ROTATION",
+      analyzedCandles:lookback, monitoredPairs:assets.length,
+      rotationIndex:index, rotationDirection:direction
     };
-
-    if (!repeatGuardAllows(candidate, boundary)) continue;
-    candidates.push(candidate);
+    return candidate;
   }
-
-  candidates.sort((a, b) =>
-    (Number(b.selectionConsistency) || 0) - (Number(a.selectionConsistency) || 0) ||
-    (Number(b.selectionDirectionalBody) || 0) - (Number(a.selectionDirectionalBody) || 0) ||
-    (Number(b.payout) || 0) - (Number(a.payout) || 0) ||
-    String(a.asset).localeCompare(String(b.asset))
-  );
-  return candidates[0] || null;
+  return null;
 }
 
+function commitAutonomousRotation(candidate) {
+  if (!candidate?.asset || !engines[activeEngineKey]) return false;
+  const engine = engines[activeEngineKey];
+  const rotation = engine.rotation && typeof engine.rotation === "object"
+    ? engine.rotation
+    : { cursor:0, usedAssets:[], nextDirection:"CALL", sequence:0 };
+  const assets = [...new Set(ACTIVES.values())]
+    .filter(asset=>market[asset] && Boolean(market[asset].isOtc) === Boolean(candidate.isOtc))
+    .sort((a,b)=>String(a).localeCompare(String(b)));
+  rotation.usedAssets = Array.isArray(rotation.usedAssets) ? rotation.usedAssets : [];
+  if (!rotation.usedAssets.includes(candidate.asset)) rotation.usedAssets.push(candidate.asset);
+  rotation.cursor = assets.length ? (Math.max(0,assets.indexOf(candidate.asset))+1)%assets.length : 0;
+  rotation.nextDirection = candidate.direction === "CALL" ? "PUT" : "CALL";
+  rotation.lastAsset = candidate.asset;
+  rotation.lastDirection = candidate.direction;
+  rotation.lastEntryAt = Number(candidate.entryAt) || now();
+  engine.rotation = rotation;
+  saveState();
+  return true;
+}
+
+function m1AutonomousCandidate(pool, entryAt, isOtc) {
+  return autonomousRotationCandidate(pool, entryAt, "M1");
+}
 function autonomousCandidateForEntry(entryAt) {
   const tf = strategyTimeframe();
   const mode = String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase();
@@ -4690,6 +4707,7 @@ function autonomousM1Tick(boundary) {
     latestScan={...scanState,signalAccepted:false,signalRejectedReason:"direct_start_blocked"};
     return;
   }
+  commitAutonomousRotation(candidate);
   lastTimedEntryAt=scheduledEntryAt;
   latestScan={...scanState,signalAccepted:true,signalRejectedReason:null};
   saveState();
@@ -5380,41 +5398,16 @@ function m5FreshScan(boundary) {
 
   if (Number(lastTimedEntryAt) === Number(scheduledEntryAt)) return;
 
-  // Seleção real do M5: candles nativos de 300s, tendência, filtros de
-  // qualidade, disponibilidade e confirmação M15. Não usar rotação sintética
-  // de pares/direções como se fosse análise do mercado.
-
-  const liveAssets = [...new Set(ACTIVES.values())].filter(asset=>executionMarketAllowed({asset,isOtc:market[asset]?.isOtc}));
-  let opportunities = liveAssets
-    .map(asset => m5FreshCandidate(asset, boundary))
-    .filter(Boolean)
-    .filter(executionMarketAllowed)
-    .filter(entryMarketAvailable)
-    .filter(o => !pairIsQuarantined(o.asset))
-    .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
-
-  // Também conta a espera quando o perfil ainda não concluiu a primeira operação.
-  const qualityWaitSince = opportunities.length ? 0 :
-    directQualityWaitSince(boundary, latestScan?.qualityWaitSince);
-  const silentFor = qualityWaitSince ? Number(boundary) - qualityWaitSince : 0;
-  let fallbackUsed = false;
-  if (!opportunities.length && silentFor >= DIRECT_QUALITY_WAIT_MS) {
-    opportunities = liveAssets
-      .map(asset => m5FreshCandidate(asset, boundary, {relaxed:true}))
-      .filter(Boolean)
-      .filter(executionMarketAllowed)
-      .filter(entryMarketAvailable)
-      .filter(o => !pairIsQuarantined(o.asset))
-      .sort((a,b) => (Number(b.qualityScore) || 0) - (Number(a.qualityScore) || 0) || (b.confidence - a.confidence) || (b.edge - a.edge));
-    fallbackUsed = opportunities.length > 0;
-  }
-
-  // M5 follows its native-candle trend and preserves all analysis guards.
-  const trendOpportunities = opportunities
-    .map(trendCandidate)
-    .filter(Boolean)
-    .filter(o => repeatGuardAllows(o, boundary));
-  const best = trendOpportunities[0] || null;
+  // Rotação autônoma M5: percorre os ativos sem repetir até completar
+  // o ciclo. A direção alterna por entrada e não é invertida após LOSS.
+  // O gráfico M5 serve exclusivamente para bloquear entrada contra a tendência.
+  const liveAssets = [...new Set(ACTIVES.values())]
+    .filter(asset=>executionMarketAllowed({asset,isOtc:market[asset]?.isOtc}))
+    .filter(asset=>entryMarketAvailable({asset,isOtc:Boolean(market[asset]?.isOtc)}));
+  const best = autonomousRotationCandidate(liveAssets, scheduledEntryAt, "M5");
+  const trendOpportunities = best ? [best] : [];
+  const qualityWaitSince = best ? 0 : Number(latestScan?.qualityWaitSince || boundary);
+  const fallbackUsed = false;
   latestScan = {
     event:'scan', scannerId:'NEXUS-CLOUD-M5-TREND-20261020', timeframe:'M5',
     generatedAt:boundary, receivedAt:now(), boundary, entryAt:scheduledEntryAt,
@@ -5424,7 +5417,7 @@ function m5FreshScan(boundary) {
     qualityWaitSince,
     qualityFallbackUsed:fallbackUsed,
     signalRejectedReason: best ? null : 'no_m5_fresh_candidate',
-    selectionMode:fallbackUsed?'M5_FRESH_NATIVE_300_M15_FALLBACK':'M5_FRESH_NATIVE_300_M15'
+    selectionMode:'M5_AUTONOMOUS_NO_REPEAT_ROTATION'
   };
 
   if (!best) return;
@@ -5440,6 +5433,7 @@ function m5FreshScan(boundary) {
     saveState();
     return;
   }
+  commitAutonomousRotation(best);
   lastTimedEntryAt = scheduledEntryAt;
   latestScan = {...latestScan, signalAccepted:true, signalRejectedReason:null, qualityWaitSince:0};
   saveState();
