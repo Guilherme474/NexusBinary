@@ -6157,7 +6157,7 @@ function requestPaHistoryForAsset(activeId,asset){
   const nowSec=Math.floor(now()/1000);
   for(const size of [60,300]){
     const key=size+":"+activeId;if(paHistoryPages.has(key))continue;
-    paHistoryPages.set(key,{asset,size,page:0,to:nowSec});requestPaHistoryPage(activeId,asset,size,nowSec,0);
+    paHistoryPages.set(key,{asset,size,page:0,to:nowSec,requestedAt:now(),attempts:0});requestPaHistoryPage(activeId,asset,size,nowSec,0);
   }
 }
 function handlePaHistory(root){
@@ -6173,7 +6173,7 @@ function handlePaHistory(root){
       const coverageCutoff=now()-4*24*60*60*1000-15*60*1000;
       const maxPages=size===60?16:8;
       if(normalized.length>0&&page+1<maxPages&&earliest>coverageCutoff){
-        state.page=page+1;state.to=Math.floor(earliest/1000)-1;
+        state.page=page+1;state.to=Math.floor(earliest/1000)-1;state.requestedAt=now();state.attempts=0;
         requestPaHistoryPage(activeId,asset,size,state.to,state.page);
       }else paHistoryPages.delete(key);
     }
@@ -6790,7 +6790,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     m5DirectionPolicy:"TREND_FOLLOWING_20261020",
     newSignalMinIntervalMs:{M1:SIGNAL_INTERVAL_MS,M5:M5_SIGNAL_INTERVAL_MS,PRICE_ACTION:SIGNAL_INTERVAL_MS},
     priceActionPolicy:"H1_RETEST_M1_CONFIRM_M5_EXPIRY_NO_GALE_20261121",
-    priceActionDiagnostics:{h1Assets:Object.values(candlesH1).filter(rows=>rows.filter(c=>c.confirmed).length>=24).length,active:!!priceAction.operation,retainedSignals:priceAction.snapshot().history.length},m1SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
+    priceActionDiagnostics:{h1Assets:Object.values(candlesH1).filter(rows=>rows.filter(c=>c.confirmed).length>=24).length,active:!!priceAction.operation,retainedSignals:priceAction.snapshot().history.length,profiles:Object.fromEntries(["M1:REGULAR","M1:OTC","M5:REGULAR","M5:OTC"].map(key=>{const [tf,mode]=key.split(":");const p=priceAction.snapshot(tf,mode);const radar=p.radar||{};return [key,{operation:Boolean(p.operation),queued:Boolean(priceAction.profiles[key]?.queuedOperation),historyCount:p.history.length,monitored:Number(radar.monitored||0),candidateCount:Number(radar.candidateCount||0),lastScanAt:Number(radar.generatedAt||0),reason:radar.signalRejectedReason||null,rejectionCounts:radar.rejectionCounts||{},historyCoverage:radar.historyCoverage||null,sampleRejections:radar.sampleRejections||[]}];}))},m1SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     m5SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     iq:Boolean(connected),
     time:now(),
@@ -8150,6 +8150,9 @@ process.on("uncaughtException",err=>{
 
 app.listen(PORT, () => {
   setInterval(()=>{try{tickPriceActionFeed();}catch(e){console.error("PRICE ACTION:",e.message);}},500);
+  // Repetir pedidos pa4d que não receberam resposta da corretora; um pacote perdido
+  // não pode deixar o perfil H1 Reteste sem histórico de quatro dias indefinidamente.
+  setInterval(()=>{try{for(const [key,state] of paHistoryPages){if(now()-Number(state.requestedAt||0)<15000)continue;if(Number(state.attempts||0)>=3){state.attempts=0;state.requestedAt=now();}else{state.attempts=Number(state.attempts||0)+1;state.requestedAt=now();}const activeId=Number(ASSET_TO_ID.get(state.asset)||market[state.asset]?.activeId);if(Number.isFinite(activeId))requestPaHistoryPage(activeId,state.asset,state.size,state.to,state.page);}}catch(e){console.error("PRICE ACTION HISTORY RETRY:",e.message);}},5000);
   console.log(`NEXUS Cloud v3.27.1 — regular live-feed authority fallback ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
