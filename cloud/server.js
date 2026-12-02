@@ -6499,20 +6499,26 @@ async function startIq() {
 
   ssid = await login();
 
-  ws = new WebSocket(WS_URL, {
+  const socket = new WebSocket(WS_URL, {
     headers: {
       Origin: "https://iqoption.com",
       "User-Agent": "NEXUS-Cloud/1.0"
     }
   });
+  ws = socket;
 
-  ws.on("open", () => {
+  socket.on("open", () => {
+    if (ws !== socket) return;
     send({ name: "ssid", msg: ssid });
   });
 
-  ws.on("message", handleSocketMessage);
+  socket.on("message", raw => {
+    if (ws === socket) handleSocketMessage(raw);
+  });
 
-  ws.on("close", () => {
+  socket.on("close", () => {
+    // Um socket antigo não pode derrubar uma sessão nova.
+    if (ws !== socket) return;
     connected = false;
     if(typeof paHistoryPages!=="undefined")paHistoryPages.clear();
     lastLiveCandleAt = 0;
@@ -6525,9 +6531,23 @@ async function startIq() {
     scheduleReconnect();
   });
 
-  ws.on("error", err => {
+  socket.on("error", err => {
+    if (ws !== socket) return;
     connected = false;
-    console.error("WebSocket:", err.message);
+    console.error("WebSocket IQ Option:", err.message);
+    clearInterval(metaTimer);
+    metaTimer = null;
+    clearInterval(scanWatchdog);
+    scanWatchdog = null;
+    // O evento 'error' nem sempre é seguido por 'close'. Encerrar o socket
+    // explicitamente garante que o fluxo de reconexão seja acionado.
+    try {
+      if (typeof socket.terminate === "function") socket.terminate();
+      else socket.close();
+    } catch (closeError) {
+      console.error("Falha ao encerrar WebSocket com erro:", closeError.message);
+    }
+    scheduleReconnect();
   });
 }
 
