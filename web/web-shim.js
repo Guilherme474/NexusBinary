@@ -138,10 +138,13 @@
             const n=payload?.notification||{},d=payload?.data||{};
             const title=String(n.title||d.title||'NEXUS');
             const body=String(n.body||d.body||'');
-            if(String(d.kind||'').toUpperCase()==='RESULT' || ['WIN','LOSS'].includes(String(d.result||'').toUpperCase())){
-              window.dispatchEvent(new CustomEvent('nexus:push-result',{detail:{title,body,data:d}}));
+            if(String(d.kind||'').toUpperCase()==='RADAR_RESULT' && String(d.source||'')==='NEXUS_BINARY_RADAR'){
+              window.dispatchEvent(new CustomEvent('nexus:radar-result',{detail:{title,body,data:d}}));
               return;
             }
+            // Broker execution results are not Binary Radar results and must
+            // never trigger the Radar's floating in-app result notification.
+            if(String(d.kind||'').toUpperCase()==='RESULT' || ['WIN','LOSS'].includes(String(d.result||'').toUpperCase()))return;
             if(Notification.permission==='granted')new Notification(title,{body});
           }catch(e){}
         });
