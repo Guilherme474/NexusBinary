@@ -161,6 +161,9 @@ function showNexusResultToast(evt){
     close.onclick=()=>el.classList.remove('show');
     el.append(heading,body,close);document.body.appendChild(el);
   }
+  const eventKey=String(evt?.signal_id||evt?.signalId||evt?.id||[evt?.asset,evt?.entryAt,evt?.result].join('|'));
+  if(eventKey&&localStorage.getItem('nexusLastInAppResultToast')===eventKey)return;
+  if(eventKey)localStorage.setItem('nexusLastInAppResultToast',eventKey);
   el.style.border=result==='WIN'?'2px solid #39e66b':'2px solid #ff4d5b';
   el.querySelector('#nexusResultToastTitle').textContent=result==='WIN'?'✓  WIN CONFIRMADO':'✕  LOSS CONFIRMADO';
   el.querySelector('#nexusResultToastTitle').style.color=result==='WIN'?'#39e66b':'#ff6570';
@@ -2006,6 +2009,10 @@ function applyCloudSnapshot(s){
   cloudSnapshotReceived=true;
   cloudLastSnapshotAt=Date.now();
   syncServerClock(Number(s.sync?.serverTime||s.time)||Date.now(),Number(s.__requestStartedAt||0),Date.now());
+  const brokerResult=s.latestBotExecutionResult;
+  if(brokerResult&&Number(brokerResult.createdAt||0)>0&&Math.abs(serverNow()-Number(brokerResult.createdAt))<=120000){
+    showNexusResultToast(brokerResult);
+  }
   cloudSetOnline(true,Boolean(s.connected));
   cacheCloudTimeframes(s);
   paintEngineStatuses(s.engineStatus);
