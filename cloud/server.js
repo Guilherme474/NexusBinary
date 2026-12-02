@@ -6155,7 +6155,7 @@ function handlePaHistory(root){
     const key=size+":"+activeId,state=paHistoryPages.get(key);
     if(state&&page===state.page){
       const earliest=normalized.length?Math.min(...normalized.map(c=>Number(c.from))):0,maxPages=size===60?6:2;
-      if(normalized.length>=900&&page+1<maxPages&&earliest>0){state.page=page+1;state.to=Math.floor(earliest/1000)-1;requestPaHistoryPage(activeId,asset,size,state.to,state.page);}
+      if(normalized.length>0&&page+1<maxPages&&earliest>0){state.page=page+1;state.to=Math.floor(earliest/1000)-1;requestPaHistoryPage(activeId,asset,size,state.to,state.page);}
       else paHistoryPages.delete(key);
     }
     priceAction.tick();return true;
