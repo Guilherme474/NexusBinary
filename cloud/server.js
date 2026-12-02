@@ -8523,7 +8523,7 @@ try {
 
 // One-shot exact cleanup: stuck USDCHF-OTC M1 PUT at 19:09 (São Paulo time), 2026-12-02.
 // Removes only the unresolved PENDING row and releases its M1:OTC operation; never fabricates a result.
-const USDCHF_OTC_M1_PUT_1909_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdchf-otc-m1-put-20261202-1909-removed.done");
+const USDCHF_OTC_M1_PUT_1909_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdchf-otc-m1-put-20261202-1909-normal-v2.done");
 function isUsdchf1909PendingTarget(op) {
   if (!op || typeof op !== "object") return false;
   const asset = String(op.asset || op.direct?.asset || "").toUpperCase().replace(/[^A-Z0-9]/g,"");
@@ -8536,9 +8536,7 @@ function isUsdchf1909PendingTarget(op) {
     String(op.direction || op.direct?.direction || "").toUpperCase() === "PUT" &&
     (op.isOtc === true || String(op.market || "").toUpperCase() === "OTC" || profile.endsWith(":OTC")) &&
     String(op.direct?.timeframe || op.timeframe || op.interval || "").toUpperCase() === "M1" &&
-    String(op.profileKey || "").toUpperCase().includes("M1:OTC") &&
-    !String(op.profileKey || "").toUpperCase().includes("H1") &&
-    localDate === "2026-12-02" && localTime === "19:09" &&
+     localDate === "2026-12-02" && localTime === "19:09" &&
     ["WAIT_G1","MG1","PENDING","AWAITING_G1"].includes(String(op.status || "").toUpperCase()) &&
     !op.finalResult;
 }
@@ -8546,7 +8544,7 @@ try {
   if (!fs.existsSync(USDCHF_OTC_M1_PUT_1909_CLEANUP_MARKER)) {
     let released = 0;
     for (const [key, engine] of Object.entries(engines)) {
-      if (String(key).toUpperCase().includes("M1:OTC") && !String(key).toUpperCase().includes("H1") && isUsdchf1909PendingTarget(engine?.operation)) {
+      if (String(key).toUpperCase() === "M1:OTC" && isUsdchf1909PendingTarget(engine?.operation)) {
         const removedOperationId = String(engine.operation.id || "");
         const staleExpiryAt = Number(engine.operation?.direct?.expiryAt || engine.operation?.expiryAt || 0);
         engine.operation = null;
@@ -8561,7 +8559,7 @@ try {
     const out = runHistoryRowRemoval({date:"2026-12-02",
       targets:[{time:"19:09",asset:"USDCHF-OTC",direction:"PUT",timeframe:"M1",market:"OTC",result:"PENDING"}],
       apply:true,strict:false,actor:"startup-job:usdchf-otc-m1-put-1909-stale-pending"});
-    if (released || out.applied || out.status === "already_removed") {
+    if (released || out.applied) {
       const saved = saveState();
       fs.writeFileSync(USDCHF_OTC_M1_PUT_1909_CLEANUP_MARKER,JSON.stringify({
         at:now(),releasedOperations:released,historyStatus:out.status,
@@ -8571,7 +8569,7 @@ try {
         releasedOperations:released,historyStatus:out.status,removedIds:out.removedIds||[],stateSaved:saved
       }));
     } else {
-      console.warn("NEXUS_USDCHF_OTC_M1_PUT_1909_CLEANUP_NOT_MATCHED",JSON.stringify({historyStatus:out.status,reason:out.reason||null}));
+      console.warn("NEXUS_USDCHF_OTC_M1_PUT_1909_CLEANUP_NOT_MATCHED",JSON.stringify({releasedOperations:released,historyStatus:out.status,reason:out.reason||null}));
     }
   }
 } catch (err) {
