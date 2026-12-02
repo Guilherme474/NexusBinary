@@ -6711,7 +6711,11 @@ function requestChartCandleRefresh(prefs) {
   const key = `${tf}:${asset}:${currentFrom}`;
   const requestedAt = Number(chartRefreshRequests.get(key) || 0);
   const timestamp = now();
-  if (timestamp - currentFrom > 25000 || timestamp - requestedAt < 1200) return;
+  // A solicitação de recuperação não pode expirar 25s após a abertura da vela:
+  // se o histórico inicial falhar ou chegar vazio, o gráfico ficaria em branco
+  // até a próxima reconexão. Reconsulta o ativo enquanto a última vela estiver
+  // ausente/atrasada, com intervalo limitado para não sobrecarregar a corretora.
+  if (timestamp - requestedAt < 15000) return;
   chartRefreshRequests.set(key, timestamp);
   if (chartRefreshRequests.size > 80) {
     for (const [k, at] of chartRefreshRequests) if (timestamp - at > 10 * 60 * 1000) chartRefreshRequests.delete(k);
@@ -6722,7 +6726,7 @@ function requestChartCandleRefresh(prefs) {
     msg: {
       name: "get-candles",
       version: "2.0",
-      body: { active_id: activeId, size: interval / 1000, to: Math.floor(timestamp / 1000), count: 3 }
+      body: { active_id: activeId, size: interval / 1000, to: Math.floor(timestamp / 1000), count: 60 }
     },
     request_id: `chart${tf === "M5" ? "5" : "1"}-${activeId}-${currentFrom}`
   });
