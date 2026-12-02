@@ -3677,7 +3677,7 @@ function activateQueuedDirectIfFree() {
 
 function startG1(scan, o, decisionMeta = {}) {
   if (!operation || operation.status !== "WAIT_G1") return;
-  if (!o || !recoveryAllows(1) || !executionMarketAllowed(o)) return;
+  if (!o || !recoveryAllows(1) || !executionMarketAllowed(o, operation.profileKey)) return;
 
   // G1 é SEMPRE a vela imediatamente seguinte à entrada direta.
   // Ex.: direto 16:05 -> fecha 16:06 -> G1 entra 16:06 e fecha 16:07.
@@ -3689,10 +3689,8 @@ function startG1(scan, o, decisionMeta = {}) {
     String(operation.profileKey || "").toUpperCase() === "M5:REGULAR" &&
     operation.isOtc !== true &&
     String(operation.direct?.timeframe || "").toUpperCase() === "M5";
-  const directTimeframe = String(operation.direct?.timeframe || strategyTimeframe()).toUpperCase();
-  const g1Timeframe = directTimeframe === "M5" ? "M5" : "M1";
-  const g1Duration = Number(operation.direct?.settlementDurationMs) ||
-    (g1Timeframe === "M5" ? M5 : M1);
+  const g1Timeframe = isM5Regular ? "M5" : strategyTimeframe();
+  const g1Duration = isM5Regular ? M5 : strategyDuration();
 
   operation.status = "MG1";
   operation.g1 = {
@@ -3735,7 +3733,7 @@ function startG1(scan, o, decisionMeta = {}) {
 
 function startG2(scan, o, decisionMeta = {}) {
   if (!operation || operation.status !== "WAIT_G2") return;
-  if (!o || !recoveryAllows(2) || !executionMarketAllowed(o)) return;
+  if (!o || !recoveryAllows(2) || !executionMarketAllowed(o, operation.profileKey)) return;
   const g2EntryAt = Number(operation.waitG2Since || operation.g1?.expiryAt || scan.generatedAt);
   const selectedDirection = String(operation.direct?.direction || operation.direction || "").toUpperCase();
   operation.status = "MG2";
@@ -3945,12 +3943,28 @@ function resolveOperation() {
         return true;
       }
 
-      // Segurança extrema: em condições normais selectImmediateG1Candidate() já
-      // devolve a direção original como fallback. Se ainda assim não houver candidato,
-      // mantém a operação aguardando a próxima atualização em vez de transformar em LOSS.
-      operation.status = "WAIT_G1";
-      recordOperation();
-      return false;
+      // Nunca manter a operação presa em WAIT_G1: se a pré-análise falhar,
+      // iniciar o G1 com a própria entrada direta, preservando ativo e direção.
+      const fallback = compactG1Candidate(operation.direct) || {
+        ...operation.direct,
+        asset: operation.asset,
+        direction: String(operation.direct?.direction || operation.direction || "").toUpperCase(),
+        isOtc: Boolean(operation.isOtc),
+        confidence: Number(operation.direct?.confidence) || 60,
+        edge: Number(operation.direct?.edge) || 20,
+        payout: Number(operation.direct?.payout) || Number(operation.payout) || 0,
+        price: Number(operation.direct?.price) || 0,
+        rsi: Number(operation.direct?.rsi) || 50,
+        trend: operation.direct?.trend || "Direção original",
+        momentum: operation.direct?.momentum || "G1 fixo",
+        confirm: operation.direct?.confirm || "DIREÇÃO ORIGINAL"
+      };
+      startG1(
+        { ...(latestScan || {}), generatedAt: now(), entryAt: g1EntryAt, timeframe: operation.direct?.timeframe || "M1" },
+        fallback,
+        { source: "DIRECT_FALLBACK_NO_STALL", analyzedAt: now() }
+      );
+      return operation?.status === "MG1";
     }
 
     finalize("LOSS", "g1_disabled");
@@ -4630,18 +4644,17 @@ function eligibleAssets() {
   return allAssets.filter(asset => marketUsable(asset));
 }
 
-function executionMarketAllowed(o) {
+function executionMarketAllowed(o, profileKey = null) {
   if (!o) return false;
+  const mode = profileKey
+    ? String(profileKey).toUpperCase().endsWith(":OTC") ? "OTC"
+      : String(profileKey).toUpperCase().endsWith(":REGULAR") ? "REGULAR"
+      : currentEnginePrefs().marketMode
+    : currentEnginePrefs().marketMode;
   const isOtc = Boolean(o.isOtc) || String(o.asset || "").toUpperCase().endsWith("-OTC");
-  // A operação mantém seu perfil de origem mesmo quando o loop alterna
-  // entre M1/M5 e Mercado/OTC. Nunca validar o G1 pelo contexto global ativo.
-  const profile = String(
-    operation?.profileKey || o.profileKey || o.marketMode || o.market || ""
-  ).toUpperCase();
-  if (profile.includes("PRICE_ACTION")) return true;
-  if (profile.endsWith(":OTC") || profile === "OTC") return isOtc;
-  if (profile.endsWith(":REGULAR") || profile === "REGULAR") return !isOtc;
-  return isOtc === (operation?.isOtc === true || String(operation?.asset || "").toUpperCase().endsWith("-OTC"));
+  if (mode === "REGULAR") return !isOtc;
+  if (mode === "OTC") return isOtc;
+  return true;
 }
 
 function cooldownActive() {
