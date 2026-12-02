@@ -6120,13 +6120,15 @@ async function sendPriceActionWebPush(op){
 }
 function publishPriceActionEntries(){
   for(const profile of Object.values(priceAction.profiles||{})){
-    const op=profile.operation;if(!op||priceActionPushSent.has(op.id))continue;
-    priceActionPushSent.add(op.id);
-    const profileKey="PRICE_ACTION:"+op.timeframe+":"+op.market;
-    void botRelay.entry({stage:"ENTRY",asset:op.asset,direction:op.direction,entryAt:op.entryAt,
-      timeframe:op.timeframe,marketMode:op.market,profileKey,internalRecovery:false});
-    void sendPriceActionWebPush(op);
-    console.log("NEXUS H1 RETEST SIGNAL",JSON.stringify({profile:profileKey,asset:op.asset,direction:op.direction,entryAt:op.entryAt}));
+    for(const op of [profile.operation,profile.queuedOperation]){
+      if(!op||priceActionPushSent.has(op.id))continue;
+      priceActionPushSent.add(op.id);
+      const profileKey="PRICE_ACTION:"+op.timeframe+":"+op.market;
+      void botRelay.entry({stage:"ENTRY",asset:op.asset,direction:op.direction,entryAt:op.entryAt,
+        timeframe:op.timeframe,marketMode:op.market,profileKey,internalRecovery:false});
+      void sendPriceActionWebPush(op);
+      console.log("NEXUS H1 RETEST SIGNAL",JSON.stringify({profile:profileKey,asset:op.asset,direction:op.direction,entryAt:op.entryAt}));
+    }
   }
 }
 function tickPriceActionFeed(){if(connected){priceAction.tick();publishPriceActionEntries();}}
