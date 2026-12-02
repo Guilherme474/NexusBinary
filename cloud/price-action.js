@@ -49,7 +49,12 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],file
     const op=profile.operation;if(!op)return false;const candle=candleAt(profile.timeframe,op.asset,op.entryAt);
     if(!candle||Number(clock())<op.expiryAt)return false;const result=resultFor(op.direction,Number(candle.open),Number(candle.close));if(!result)return false;
     op.entryPrice=Number(candle.open);op.exitPrice=Number(candle.close);op.result=result;op.finalResult=result;op.status="FINALIZED";op.resultTimestamp=op.expiryAt;op.settledAt=Number(clock());
-    const row=profile.history.find(x=>x.id===op.id);if(row)Object.assign(row,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,status:"FINALIZED",resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
+    const row=profile.history.find(x=>x.id===op.id);
+    if(row){
+      Object.assign(row,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,canonicalResult:result,status:"FINALIZED",resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
+      if(row.direct)Object.assign(row.direct,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
+    }
+    if(op.direct)Object.assign(op.direct,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
     profile.operation=profile.queuedOperation||null;profile.queuedOperation=null;persist();return true;
   }
   function candidateFor(profile,asset,entryAt){
