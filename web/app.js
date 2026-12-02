@@ -1208,6 +1208,10 @@ function setPriceActionMarket(mode,showToast=false){
   const next=String(mode||'REGULAR').toUpperCase();
   if(!['REGULAR','OTC'].includes(next)||next===priceActionMarket())return;
   saveHistoryViewCache();localStorage.setItem('nexusPriceActionMarket',next);
+  // H1 Reteste: o mercado selecionado no Radar também define o escopo do Histórico.
+  // Isso evita manter linhas/placar OTC ao alternar para Mercado (e vice-versa).
+  historyMarketFilter=next;
+  qsa('[data-history-market]').forEach(b=>b.classList.toggle('selected',String(b.dataset.historyMarket||'ALL').toUpperCase()===next));
   qsa('[data-pa-market]').forEach(b=>b.classList.toggle('selected',b.dataset.paMarket===next));
   latestScan=null;lastCloudRawSnapshot=null;cloudLiveByTf.M1={operation:null,radar:null,chart:null};cloudLiveByTf.M5={operation:null,radar:null,chart:null};scansByTf={};
   nexusOperation=null;activeSignal=null;lastCloudSignalPaintKey='';
@@ -1271,8 +1275,8 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   localStorage.setItem('nexusOTC',mode==='REGULAR'?'0':'1');
   paintMarketMode();
 
-  historyMarketFilter='ALL';
-  qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',String(x.dataset.historyMarket||'ALL').toUpperCase()==='ALL'));
+  historyMarketFilter=mode==='PRICE_ACTION'?priceActionMarket():'ALL';
+  qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',String(x.dataset.historyMarket||'ALL').toUpperCase()===historyMarketFilter));
   cloudHistoryStats=null;
   cloudStatsMatrix=null;
   cloudStatsScope=null;
