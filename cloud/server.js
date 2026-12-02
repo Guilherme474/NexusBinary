@@ -6429,6 +6429,13 @@ function handleSocketMessage(raw) {
     connected = true;
     reconnectAttempt = 0;
     lastLiveCandleAt = now();
+    // Inicia a janela de observação mesmo se um dos quatro fluxos não
+    // entregar o primeiro candle após autenticação.
+    for (const tf of ["M1","M5"]) for (const marketType of ["OTC","REGULAR"]) {
+      liveFeedHealth[tf][marketType].at = now();
+      liveFeedHealth[tf][marketType].count = 0;
+    }
+    lastFeedHealthLogAt = 0;
     subscribeMarket();
     requestMarketMeta();
     subscribeCommission();
