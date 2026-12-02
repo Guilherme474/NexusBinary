@@ -6126,11 +6126,15 @@ function priceActionTradeability(asset,timeframe="M1") {
 const candlesH1 = {};
 const priceAction = require('./price-action').createPriceAction({
   file:path.join(DATA_DIR,'price-action-state.json'),clock:now,minute:candles,m5:candlesM5,hour:candlesH1,
-  available:(marketMode,timeframe)=>[...new Set(ACTIVES.values())].filter(a=>
-    (market[a]?.isOtc?"OTC":"REGULAR")===String(marketMode||"REGULAR").toUpperCase() &&
-    priceActionTradeability(a,timeframe).available
+  // Mostrar todos os pares conhecidos da corretora no contador do H1 Reteste.
+  // A elegibilidade de negociação é verificada separadamente em candidateFor;
+  // assim, um catálogo temporariamente sem payout/frescor não zera o Radar.
+  available:(marketMode)=>[...new Set(ACTIVES.values())].filter(a=>
+    Boolean(market[a]) &&
+    (market[a]?.isOtc?"OTC":"REGULAR")===String(marketMode||"REGULAR").toUpperCase()
   ),
   metadata:(asset,timeframe)=>({
+    available:priceActionTradeability(asset,timeframe).available,
     payout:priceActionTradeability(asset,timeframe).payout,
     price:Number((String(timeframe).toUpperCase()==="M5"?candlesM5:candles)[asset]?.at(-1)?.close)||null
   }),
@@ -6161,7 +6165,7 @@ const priceAction = require('./price-action').createPriceAction({
   metadata:a=>({isOtc:!!market[a]?.isOtc,open:true,payout:market[a]?.payout??null})
 });
 // One-shot cleanup: USD/INR-OTC 02:21 preso especificamente no H1 Reteste (PRICE_ACTION M1 OTC).
-const H1_RETEST_USDINR_0221_MARKER = path.join(DATA_DIR,"nexus-h1-retest-usdinr-20261202-0221-history-v2.done");
+const H1_RETEST_USDINR_0221_MARKER = path.join(DATA_DIR,"nexus-h1-retest-usdinr-20261202-0221-history-v3.done");
 try {
   if (!fs.existsSync(H1_RETEST_USDINR_0221_MARKER)) {
     const entryAt = Date.parse("2026-12-02T02:21:00-03:00");
