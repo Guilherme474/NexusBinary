@@ -31,6 +31,16 @@ function style(){
  .nexus-notice-item p{margin:0;color:#fff;opacity:.94;font-size:11px;line-height:1.45;white-space:pre-wrap}
  .nexus-notice-item time{display:block;margin-top:7px;color:#c4ccc7;font-size:9px}
  .nexus-notice-empty,.nexus-notice-error{padding:18px 8px;text-align:center;color:#fff;font-size:11px;line-height:1.4}
+ #nexusResultToast{position:fixed;z-index:100000;top:calc(12px + env(safe-area-inset-top));left:50%;width:min(92vw,440px);transform:translate(-50%,-18px);opacity:0;pointer-events:none;transition:opacity .22s ease,transform .22s ease;background:#07110b;border:1px solid #00e676;border-radius:15px;padding:13px 15px;box-shadow:0 14px 44px #000b;color:#fff;display:flex;align-items:flex-start;gap:11px}
+ #nexusResultToast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+ #nexusResultToast.loss{border-color:#ff5364}
+ #nexusResultToast .nexus-result-icon{width:30px;height:30px;flex:0 0 30px;border-radius:50%;display:grid;place-items:center;background:rgba(0,230,118,.15);color:#00e676;font-weight:950;font-size:15px}
+ #nexusResultToast.loss .nexus-result-icon{background:rgba(255,83,100,.15);color:#ff5364}
+ #nexusResultToast .nexus-result-copy{min-width:0;flex:1}
+ #nexusResultToast strong{display:block;color:#fff;font-size:13px;line-height:1.3;letter-spacing:.04em}
+ #nexusResultToast p{margin:4px 0 0;color:#fff;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+ #nexusResultToast button{border:0;background:transparent;color:#fff;opacity:.75;font-size:18px;line-height:1;padding:0 0 5px 8px}
+ @media(prefers-reduced-motion:reduce){#nexusResultToast{transition:none}}
  #bellBtn{position:relative}
  #bellBtn .nexus-notice-count{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:#f0445e;color:#fff;border:2px solid var(--bg,#000);font:800 9px/13px system-ui;text-align:center;display:none}
  #bellBtn .nexus-notice-count.show{display:block}
@@ -74,11 +84,29 @@ async function refresh(){
 }
 function open(){ensure();overlay.classList.add('open');render();void refresh();if(pollTimer)clearInterval(pollTimer);pollTimer=setInterval(()=>{if(overlay?.classList.contains('open'))void refresh()},30000)}
 function close(){if(overlay)overlay.classList.remove('open');if(pollTimer){clearInterval(pollTimer);pollTimer=null}}
+let resultToastTimer=null;
+function showResultToast(title,body,data={}){
+ const result=String(data.result||title||'').toUpperCase().includes('LOSS')?'LOSS':'WIN';
+ let el=document.getElementById('nexusResultToast');
+ if(!el){el=document.createElement('div');el.id='nexusResultToast';el.setAttribute('role','status');el.setAttribute('aria-live','polite');document.body.appendChild(el);}
+ el.className=result==='LOSS'?'loss':'';
+ const heading=result==='WIN'?'WIN CONFIRMADO':'LOSS CONFIRMADO';
+ const detail=String(body||[data.asset,data.direction,data.timeframe].filter(Boolean).join(' • ')||'Resultado confirmado pela corretora.');
+ el.innerHTML='<span class="nexus-result-icon">'+(result==='WIN'?'✓':'!')+'</span><div class="nexus-result-copy"><strong>'+esc(heading)+'</strong><p>'+esc(detail)+'</p></div><button type="button" aria-label="Fechar notificação">×</button>';
+ el.querySelector('button').onclick=()=>{el.classList.remove('show');if(resultToastTimer)clearTimeout(resultToastTimer)};
+ requestAnimationFrame(()=>el.classList.add('show'));
+ if(resultToastTimer)clearTimeout(resultToastTimer);
+ resultToastTimer=setTimeout(()=>el.classList.remove('show'),8500);
+}
+window.addEventListener('nexus:push-result',event=>{
+ const detail=event.detail||{};
+ showResultToast(detail.title||'Resultado NEXUS',detail.body||'',detail.data||{});
+});
 function init(){
  ensure();const bell=document.getElementById('bellBtn');if(bell)bell.onclick=e=>{e.preventDefault();open()};
  const auth=window.firebase?.auth?.();if(auth?.onAuthStateChanged)auth.onAuthStateChanged(u=>{if(u)void refresh();else badge(0)});
  if(user())void refresh();
 }
-window.NexusNoticeCenter={open,close,refresh};
+window.NexusNoticeCenter={open,close,refresh,showResultToast};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
