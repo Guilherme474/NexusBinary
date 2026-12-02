@@ -13,6 +13,7 @@ const TARGET_FIELDS = ['time', 'asset', 'direction', 'timeframe', 'market', 'res
 const FINAL_RESULTS = ['PENDING', 'LOSS', 'WIN_DIRECT', 'WIN_G1', 'WIN_G2', 'DRAW'];
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const upper = v => String(v == null ? '' : v).trim().toUpperCase();
+const assetKey = v => upper(v).replace(/[^A-Z0-9-]/g, '');
 
 function createHistoryRowRemoval({ dataDir, historyDir, rowEpoch, dateKeyOf, now = Date.now, log = console }) {
   const backupDir = path.join(dataDir, 'history-row-removal-backups');
@@ -24,7 +25,7 @@ function createHistoryRowRemoval({ dataDir, historyDir, rowEpoch, dateKeyOf, now
 
   function describe(row) {
     const epoch = rowEpoch(row);
-    const asset = upper(row?.asset || row?.direct?.asset || row?.symbol || row?.pair);
+    const asset = assetKey(row?.asset || row?.direct?.asset || row?.symbol || row?.pair);
     const market = upper(row?.market || row?.marketMode || row?.direct?.market || row?.direct?.marketMode);
     const isOtc = row?.isOtc === true || market.includes('OTC') || asset.endsWith('-OTC');
     return {
@@ -44,7 +45,7 @@ function createHistoryRowRemoval({ dataDir, historyDir, rowEpoch, dateKeyOf, now
     if (!Array.isArray(targets) || !targets.length || targets.length > MAX_TARGETS) throw fail('targets_invalid');
     const out = targets.map(t => {
       const n = {};
-      for (const f of TARGET_FIELDS) n[f] = upper(t?.[f]);
+      for (const f of TARGET_FIELDS) n[f] = f === 'asset' ? assetKey(t?.[f]) : upper(t?.[f]);
       if (!/^\d{2}:\d{2}$/.test(n.time) || !['CALL', 'PUT'].includes(n.direction) ||
           !['M1', 'M5'].includes(n.timeframe) || !['OTC', 'REGULAR'].includes(n.market) ||
           !n.asset || !FINAL_RESULTS.includes(n.result)) throw fail('target_incomplete');
