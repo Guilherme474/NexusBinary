@@ -69,6 +69,9 @@ let cloudHistoryRetryAt=0;
 let cloudTodayKey='';
 let historySelectedDate='';
 let priceActionHistoryResetAt=0;
+const H1_M1_OTC_HIDDEN_IDS_KEY='nexusH1M1OtcHiddenIdsV1';
+let h1M1OtcHiddenIds=new Set();
+try{const saved=JSON.parse(localStorage.getItem(H1_M1_OTC_HIDDEN_IDS_KEY)||'[]');if(Array.isArray(saved))h1M1OtcHiddenIds=new Set(saved.map(String).filter(id=>/^H1R-M1:OTC-\\d+-/.test(id)).slice(-5000));}catch(e){}
 let cloudHistoryStats=null;
 let cloudHistoryDays=[];
 const cloudHistoryViewCache=new Map();
@@ -559,6 +562,8 @@ function isRemovedHistoryRow(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
   const at=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||0);
+  const id=String(x?.id||'');
+  if(/^H1R-M1:OTC-\\d+-/.test(id)&&h1M1OtcHiddenIds.has(id))return true;
 
   // Limpeza pontual: M5 OTC das 14:50.
   if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
@@ -572,6 +577,16 @@ function isRemovedHistoryRow(x){
   if(!isOtc&&at>=REMOVED_HISTORY_REGULAR_1800_START&&at<=REMOVED_HISTORY_REGULAR_1800_END)return true;
 
   return false;
+}
+function rememberH1M1OtcHiddenIds(ids){
+  const incoming=(Array.isArray(ids)?ids:[]).map(String).filter(id=>/^H1R-M1:OTC-\\d+-/.test(id));
+  if(!incoming.length)return;
+  for(const id of incoming)h1M1OtcHiddenIds.add(id);
+  h1M1OtcHiddenIds=new Set([...h1M1OtcHiddenIds].slice(-5000));
+  try{localStorage.setItem(H1_M1_OTC_HIDDEN_IDS_KEY,JSON.stringify([...h1M1OtcHiddenIds]));}catch(e){}
+  saveRealHistory(getRealHistory());
+  cloudPagedHistory=cloudPagedHistory.filter(row=>!isRemovedHistoryRow(row));
+  for(const cached of cloudHistoryViewCache.values())if(Array.isArray(cached?.rows))cached.rows=cached.rows.filter(row=>!isRemovedHistoryRow(row));
 }
 const MANUALLY_EXCLUDED_HISTORY_ENTRIES = [
   {date:'2026-11-21',timeframe:'M1',asset:'USD/JPY-OTC',direction:'PUT',time:'19:04'},
@@ -608,7 +623,7 @@ function getRealHistory(){
   }catch(e){return[]}
 }
 function saveDemoHistory(h){localStorage.setItem('nexusHistoryDemoV3',JSON.stringify(h.slice(0,120)))}
-function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify((Array.isArray(h)?h:[]).filter(x=>!isManuallyExcludedHistoryRow(x)).slice(0,1000)))}
+function saveRealHistory(h){localStorage.setItem('nexusHistoryRealV3',JSON.stringify((Array.isArray(h)?h:[]).filter(x=>!isManuallyExcludedHistoryRow(x)&&!isRemovedHistoryRow(x)).slice(0,1000)))}
 function upsert(list,item){const i=list.findIndex(x=>String(x.id)===String(item.id));if(i>=0){const prev=list[i],pf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(prev?.result||'').toUpperCase()),nf=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(item?.result||'').toUpperCase());if(pf&&!nf)return list;if(nf&&!pf||historyRowFreshness(item)>=historyRowFreshness(prev))list[i]={...prev,...item};}else list.unshift(item);return list;}
 function upsertDemo(item){saveDemoHistory(upsert(getDemoHistory(),item));}
 function upsertReal(item){saveRealHistory(upsert(getRealHistory(),item));}
@@ -1941,6 +1956,8 @@ function applyCloudSnapshot(s){
   if(!s||s.nexus!=='online')return;
   const reconnected=!cloudLastSnapshotAt||Date.now()-cloudLastSnapshotAt>=7000;
   if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();}
+  // Tombstones do Cloud precisam ser aplicados antes de mesclar o snapshot com o localStorage.
+  rememberH1M1OtcHiddenIds(s.hiddenIds);
   lastCloudRawSnapshot=s;
   cloudSnapshotReceived=true;
   cloudLastSnapshotAt=Date.now();
@@ -2129,6 +2146,7 @@ window.NexusCloud={
       }
       cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=true;
       lastPendingHistoryRefreshAt=Date.now();
+      rememberH1M1OtcHiddenIds(payload?.hiddenIds);
       const hiddenIds=new Set((Array.isArray(payload?.hiddenIds)?payload.hiddenIds:[]).map(String));
       if(hiddenIds.size){
         saveRealHistory(getRealHistory().filter(row=>!hiddenIds.has(String(row?.id||""))));
