@@ -6071,6 +6071,10 @@ const priceAction = require('./price-action').createPriceAction({
     (market[a]?.isOtc?"OTC":"REGULAR")===String(marketMode||"REGULAR").toUpperCase() &&
     priceActionTradeability(a,timeframe).available
   ),
+  metadata:(asset,timeframe)=>({
+    payout:priceActionTradeability(asset,timeframe).payout,
+    price:Number((String(timeframe).toUpperCase()==="M5"?candlesM5:candles)[asset]?.at(-1)?.close)||null
+  }),
   trend:(asset,boundary)=>{
     const scored=scoreAsset(asset,boundary,{timeframe:"M1",independentM1:true});
     if(!scored)return null;
