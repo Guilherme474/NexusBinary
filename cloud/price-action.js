@@ -59,7 +59,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     }
   }
   if(file)try{
-    if(fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,"utf8"));historyInversionApplied=saved?.historyInversionApplied===true;for(const [key,src] of Object.entries(saved?.profiles||{})){
+    let saved={};
+    if(fs.existsSync(file)){saved=JSON.parse(fs.readFileSync(file,"utf8"));historyInversionApplied=saved?.historyInversionApplied===true;for(const [key,src] of Object.entries(saved?.profiles||{})){
       if(!profiles[key]||!src||typeof src!=="object")continue;
       profiles[key].operation=src.operation||null;profiles[key].queuedOperation=src.queuedOperation||null;profiles[key].validationRequired=src.validationRequired===true;profiles[key].history=Array.isArray(src.history)?src.history.slice(-3000):[];
       // Restaurar os tombstones junto com o histórico: sem isso, o PWA pode reexibir
