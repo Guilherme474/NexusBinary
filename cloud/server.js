@@ -1514,6 +1514,7 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   if (["NONE","G1","G2"].includes(rec)) out.recovery = rec;
   if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;
   else if (mode === "BOTH") out.marketMode = "REGULAR";
+  else if (mode === "PRICE_ACTION") out.marketMode = "PRICE_ACTION";
   if (["REGULAR","OTC"].includes(paMarket)) out.priceActionMarket = paMarket;
   if (!["REGULAR","OTC"].includes(String(out.priceActionMarket||"").toUpperCase())) out.priceActionMarket = "REGULAR";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
