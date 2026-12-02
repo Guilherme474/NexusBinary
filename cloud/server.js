@@ -248,12 +248,17 @@ function captureRadarSignalRecipients(signalKey,timeframe,marketMode,priceAction
   const submarket=String(priceActionMarket||"").toUpperCase(),recipients=[];
   for(const [uid,record] of Object.entries(webPushTokens)){
     const prefs=getUserPrefs(uid);
-    if(prefs.notifications===false||String(prefs.timeframe||"M1").toUpperCase()!==tf)continue;
+    const hasRegisteredDevice=(Array.isArray(record?.tokens)?record.tokens:[]).some(Boolean);
+    if(!hasRegisteredDevice)continue;
+    // Resultados do radar principal são eventos internos do Nexus Binary:
+    // não dependem do toggle de push nem do filtro atualmente selecionado.
+    // H1 Reteste continua isolado por timeframe e submercado.
     if(mode==="PRICE_ACTION"){
-      if(String(prefs.marketMode||"").toUpperCase()!=="PRICE_ACTION"||
+      if(prefs.notifications===false||String(prefs.timeframe||"M1").toUpperCase()!==tf||
+         String(prefs.marketMode||"").toUpperCase()!=="PRICE_ACTION"||
          String(prefs.priceActionMarket||"REGULAR").toUpperCase()!==submarket)continue;
-    }else if(String(prefs.marketMode||"REGULAR").toUpperCase()!==mode)continue;
-    if((Array.isArray(record?.tokens)?record.tokens:[]).some(Boolean))recipients.push(String(uid));
+    }
+    recipients.push(String(uid));
   }
   radarSignalRecipients.set(String(signalKey),recipients);
   while(radarSignalRecipients.size>5000)radarSignalRecipients.delete(radarSignalRecipients.keys().next().value);
@@ -283,10 +288,13 @@ async function publishRadarResult({signalKey,signalId,asset,direction,timeframe,
     createdAt:Date.now(),title,body,source:"NEXUS_BINARY_RADAR"};
   let sent=0;
   for(const uid of uids){
-    const record=webPushTokens[uid];if(!record||getUserPrefs(uid).notifications===false)continue;
+    const record=webPushTokens[uid];if(!record)continue;
     const queue=(radarResultEvents.get(uid)||[]).filter(item=>Date.now()-Number(item.createdAt||0)<=10*60*1000);
     if(!queue.some(item=>String(item.id)===dedupeKey))queue.push(event);
     radarResultEvents.set(uid,queue.slice(-30));
+    // O aviso flutuante já foi enfileirado acima; a preferência controla
+    // somente o envio FCM, nunca a notificação dentro do Nexus Binary.
+    if(getUserPrefs(uid).notifications===false)continue;
     for(const token of Array.isArray(record.tokens)?record.tokens:[]){
       try{
         if(await sendFcmTokenMessage(token,null,{kind:"RADAR_RESULT",source:event.source,id:event.id,signal_id:event.signal_id,
