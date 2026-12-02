@@ -2347,11 +2347,11 @@ try {
   console.error("NEXUS_M5_REGULAR_WINDOW_PURGE_FAILED", e.message);
 }
 
-const NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER = path.join(DATA_DIR, "nexus-m1-otc-usdinr-20261202-0121-v2.done");
+const NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER = path.join(DATA_DIR, "nexus-m1-otc-usdinr-20261202-0221-v1.done");
 try {
   if (!fs.existsSync(NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER)) {
     const targetDate = "2026-12-02";
-    const targetMinute = Math.floor(Date.parse("2026-12-02T01:21:00-03:00") / M1);
+    const targetMinute = Math.floor(Date.parse("2026-12-02T02:21:00-03:00") / M1);
     const canonicalAsset = value => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     const matchesTarget = (item, engineKey = "") => {
       if (!item || typeof item !== "object") return false;
@@ -2390,7 +2390,7 @@ try {
     const dailyAfter = dailyBefore.filter(row => !matchesTarget(row, row.profileKey || row.profile || row.engineKey || ""));
     const removedDailyRows = dailyBefore.length - dailyAfter.length;
     if (removedDailyRows) writeDailyHistory(targetDate, dailyAfter);
-    const report = {date:targetDate,time:"01:21",timezone:"America/Sao_Paulo",asset:"USD/INR-OTC",timeframe:"M1",removedOperations,removedQueuedDirect,removedMemoryRows,removedDailyRows,clearedSlots,at:now()};
+    const report = {date:targetDate,time:"02:21",timezone:"America/Sao_Paulo",asset:"USD/INR-OTC",timeframe:"M1",removedOperations,removedQueuedDirect,removedMemoryRows,removedDailyRows,clearedSlots,at:now()};
     fs.writeFileSync(NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER, JSON.stringify(report, null, 2));
     saveState();
     console.log("NEXUS_M1_OTC_USDINR_0121_PURGE", JSON.stringify(report));
