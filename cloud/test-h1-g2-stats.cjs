@@ -20,22 +20,23 @@ try{
  const op={id:'op-h1',asset:'TEST-OTC',direction:'CALL',engine:'PRICE_ACTION',status:'DIRECT',direct,g1:null,g2:null,recoveryMode:'NONE'};
  const legacy={id:'legacy',asset:'EUR/THB-OTC',engine:'PRICE_ACTION',status:'FINALIZED',direct:{entryAt:Date.parse('2026-10-20T03:07:00Z')},result:'LOSS'};
  fs.writeFileSync(file,JSON.stringify({history:[legacy],operation:op,seen:{}}));
- const candles=[],opts={file,clock:()=>clock,minute:{'TEST-OTC':candles},hour:{},available:()=>[],metadata:()=>({})};
+ const opts={file,clock:()=>clock,available:()=>[],metadata:()=>({})};
  let engine=createPriceAction(opts);
- assert.equal(engine.snapshot().history.length,1,'legacy H1 history remains visible and preserved');
+ assert.equal(engine.snapshot('M1','OTC').history.length,1,'legacy H1 history migrates to its inferred M1 OTC profile');
+ assert.equal(engine.snapshot('M5','OTC').history.length,1,'legacy active M5 OTC operation is restored into its own profile');
  function settle(close){
-  candles.push({from:at,to:at+M,open:100,close:100,confirmed:true},
-    {from:at+4*M,to:at+5*M,open:close,close,confirmed:true});
+  engine.ingest('TEST-OTC',{from:at,to:at+5*M,open:100,close,confirmed:true},'M5');
   clock=at+5*M;engine.tick();
  }
  settle(99);
  assert.equal(engine.operation,null,'H1 Reteste finalizes after its single M5 stage; no Gale');
- const row=engine.snapshot().history[0];
+ const row=engine.snapshot('M5','OTC').history[0];
  assert.equal(row.id,op.id);assert.equal(row.result,'LOSS');assert.equal(row.timeframe,'M5');
  assert.equal(row.direct.expiryAt,at+5*M);assert.equal(row.g1,null);assert.equal(row.g2,null);
  engine=createPriceAction(opts);
  assert.equal(engine.operation,null,'restart preserves finalized state');
- assert.equal(engine.snapshot().history.length,2,'restart preserves legacy and new history');
+ assert.equal(engine.snapshot('M1','OTC').history.length,1,'restart preserves legacy M1 OTC history');
+ assert.equal(engine.snapshot('M5','OTC').history.length,1,'restart preserves finalized M5 OTC history');
  assert.equal(context.projectHistoryRow(row,'NONE').result,'LOSS');
- console.log('PASS: H1 Reteste M5 expiry, no-Gale lifecycle, restart, legacy-history preservation, stats and recovery projections');
+ console.log('PASS: H1 Reteste M5 expiry, no-Gale lifecycle, legacy profile migration, restart, history preservation, stats and recovery projections');
 }finally{fs.rmSync(root,{recursive:true,force:true});}

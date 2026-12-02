@@ -21,6 +21,43 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     catch(e){console.error("NEXUS H1 RETEST persist:",e.message);}
   };
   for(const tf of TIMEFRAMES)for(const market of MARKETS){const key=keyOf(tf,market);profiles[key]={key,timeframe:tf,marketMode:market,operation:null,queuedOperation:null,validationRequired:false,history:[],latestScan:null,lastAttemptSlot:0};}
+  function normalizeLegacyRecord(src){
+    if(!src||typeof src!=="object")return null;
+    const direct=src.direct&&typeof src.direct==="object"?src.direct:{};
+    const asset=String(src.asset||direct.asset||src.pair||direct.pair||"");
+    if(!asset)return null;
+    const entryAt=Number(src.entryAt||direct.entryAt||src.createdAt||direct.createdAt||0);
+    const expiryAtRaw=Number(src.expiryAt||direct.expiryAt||0);
+    const duration=expiryAtRaw>entryAt?expiryAtRaw-entryAt:Number(src.durationMs||direct.durationMs||0);
+    const tf=String(src.timeframe||direct.timeframe||(duration>=M5?"M5":"M1")).toUpperCase()==="M5"?"M5":"M1";
+    const market=String(src.market||src.marketMode||direct.market||direct.marketMode||marketOf(asset)).toUpperCase()==="OTC"?"OTC":"REGULAR";
+    const expiryAt=expiryAtRaw>entryAt?expiryAtRaw:(entryAt?entryAt+durationOf(tf):0);
+    const direction=String(src.direction||direct.direction||"").toUpperCase();
+    const profileKey="PRICE_ACTION:"+tf+":"+market;
+    const row={...src,id:String(src.id||"H1R-LEGACY-"+tf+"-"+market+"-"+entryAt+"-"+asset.replace(/[^A-Z0-9]/gi,"")),
+      engine:"PRICE_ACTION",engineKey:profileKey,profileKey,asset,timeframe:tf,market,marketMode:market,
+      isOtc:market==="OTC",direction,entryAt,expiryAt,durationMs:durationOf(tf),
+      recoveryMode:"NONE",g1:null,g2:null};
+    row.direct={...direct,asset,timeframe:tf,market,marketMode:market,direction,entryAt,expiryAt,
+      durationMs:durationOf(tf),stage:"DIRECT"};
+    if(!row.result)row.result="PENDING";
+    if(!row.finalResult)row.finalResult=row.result;
+    if(!row.status)row.status=row.result==="PENDING"?"DIRECT":"FINALIZED";
+    return row;
+  }
+  function mergeLegacyHistory(rows){
+    for(const raw of Array.isArray(rows)?rows:[]){
+      const marker=String(raw?.engine||raw?.engineKey||raw?.profileKey||raw?.scannerId||"").toUpperCase();
+      if(marker&&!marker.includes("PRICE_ACTION")&&!marker.includes("H1_RETEST"))continue;
+      const row=normalizeLegacyRecord(raw);if(!row)continue;
+      const target=profileOf(row.timeframe,row.market);
+      if(!target.history.some(existing=>String(existing?.id||"")===row.id))target.history.push(row);
+    }
+    for(const profile of Object.values(profiles)){
+      profile.history.sort((a,b)=>Number(b.entryAt||b.direct?.entryAt||0)-Number(a.entryAt||a.direct?.entryAt||0));
+      if(profile.history.length>3000)profile.history.length=3000;
+    }
+  }
   if(file)try{
     if(fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,"utf8"));historyInversionApplied=saved?.historyInversionApplied===true;for(const [key,src] of Object.entries(saved?.profiles||{})){
       if(!profiles[key]||!src||typeof src!=="object")continue;
@@ -30,6 +67,22 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       profiles[key].removedConsecutiveLossIds=Array.isArray(src.removedConsecutiveLossIds)?src.removedConsecutiveLossIds.map(String).slice(-5000):[];
       profiles[key].latestScan=src.latestScan||null;profiles[key].lastAttemptSlot=Number(src.lastAttemptSlot||0);
     }}
+    // Migra o formato antigo de estado (history/operation no nível raiz) para
+    // os quatro perfis isolados, sem descartar histórico H1 Reteste legado.
+    mergeLegacyHistory(saved?.history);
+    const migratePending=(raw,field)=>{
+      if(!raw||typeof raw!=="object")return;
+      const normalized=normalizeLegacyRecord(raw);if(!normalized)return;
+      const target=profileOf(normalized.timeframe,normalized.market);
+      if(field==="operation"&&target.operation)return;
+      if(field==="queuedOperation"&&target.queuedOperation)return;
+      if(field==="operation")target.operation=normalized;
+      else target.queuedOperation=normalized;
+      if(!target.history.some(row=>String(row?.id||"")===normalized.id))
+        target.history.unshift({...normalized,direct:{...normalized.direct},g1:null,g2:null});
+    };
+    migratePending(saved?.operation,"operation");
+    migratePending(saved?.queuedOperation,"queuedOperation");
     if(!historyInversionApplied){
       const target=profiles["M5:OTC"];
       for(const row of target.history)invertHistoricalRow(row);
