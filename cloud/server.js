@@ -656,17 +656,9 @@ const ASSETS = [...ACTIVES.values()];
 // A initialization-data da IQ é a fonte de verdade. A whitelist é ampla,
 // mas continua restrita a moedas fiat para não misturar cripto/índices.
 const CORE_CURRENCIES = new Set([
-  // Principais moedas e moedas fiat adicionais usadas nos pares OTC da IQ.
-  // O catálogo da corretora continua sendo a fonte de verdade: esta lista
-  // apenas evita descartar pares legítimos antes de validar listagem, abertura
-  // e payout do produto.
-  "EUR","USD","GBP","JPY","AUD","CAD","CHF","NZD","RUB",
-  "ZAR","SGD","HKD","THB","ARS","DOP","COP","MXN","PEN","SAR",
-  "MYR","VND","NGN","PHP","BOB","CLP","BDT",
-  "PLN","TRY","SEK","NOK","CZK","HUF","ILS","CNY","INR","TWD",
-  "KRW","UAH","EGP","ISK","BRL","AED","QAR","KWD","BHD","OMR",
-  "JOD","KZT","UZS","AZN","GEL","MAD","TND","KES","UGX","GHS",
-  "RON","BGN","RSD","ALL","MKD","XOF","XAF","XPF"
+  // Universo de moedas do Radar normal: OTC usa estas mesmas moedas,
+  // mas a lista final de pares vem do catálogo real da corretora.
+  "EUR","USD","GBP","JPY","AUD","CAD","CHF","NZD"
 ]);
 
 function iqCodeToAsset(rawName) {
