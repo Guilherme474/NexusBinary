@@ -63,8 +63,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],file
     const checks=eligible.map(asset=>candidateFor(profile,asset,entryAt)),valid=checks.filter(x=>x.ok).sort((a,b)=>b.strength-a.strength),best=valid[0]||null;
     profile.latestScan={event:"scan",scannerId:"NEXUS_H1_RETEST_4DAY_COLOR_TREND_V1",engine:"PRICE_ACTION",timeframe:tf,marketMode:market,
       generatedAt:Number(clock()),entryAt,deadlineAt:entryAt-LEAD,monitored:eligible.length,candidateCount:valid.length,
-      opportunities:valid.slice(0,20).map(x=>({...x,open:true,confidence:100,edge:100,trend:x.direction==="CALL"?"Alta":"Baixa",trendAligned:true})),
-      best:best?{...best,open:true,confidence:100,edge:100,trend:best.direction==="CALL"?"Alta":"Baixa",trendAligned:true}:null,
+      opportunities:valid.slice(0,20).map(x=>({...x,engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,confidence:100,edge:100,trend:x.direction==="CALL"?"Alta":"Baixa",trendAligned:true})),
+      best:best?{...best,engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,confidence:100,edge:100,trend:best.direction==="CALL"?"Alta":"Baixa",trendAligned:true}:null,
       signalAccepted:false,signalRejectedReason:best?null:(eligible.length?"no_asset_passed_all_rules":"no_eligible_assets"),
       historyCoverage:{requiredDays:4,trendCandles:20,checkedAssets:eligible.length,validAssets:valid.length}};
     if(!best)return;
