@@ -6308,7 +6308,6 @@ function publishPriceActionEntries(){
         timeframe:op.timeframe,marketMode:op.market,profileKey,internalRecovery:false});
       void sendPriceActionWebPush(op);
       console.log("NEXUS H1 RETEST SIGNAL",JSON.stringify({profile:profileKey,asset:op.asset,direction:op.direction,entryAt:op.entryAt}));
-    }
   }
 }
 function tickPriceActionFeed(){if(connected){priceAction.tick();publishPriceActionEntries();}}
