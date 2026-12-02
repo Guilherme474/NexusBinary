@@ -38,41 +38,9 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       historyInversionApplied=true;persist();
     }
   }catch(e){console.error("NEXUS H1 RETEST restore:",e.message);}
-  // Regra exclusiva do H1 Reteste M1 OTC: preservar o primeiro LOSS
-  // e remover permanentemente os LOSS consecutivos seguintes do histórico.
-  function cleanupM1OtcConsecutiveLosses(){
-    const profile=profiles["M1:OTC"];
-    if(!profile)return [];
-    const ordered=[...profile.history].sort((a,b)=>
-      Number(a?.entryAt??a?.createdAt??0)-Number(b?.entryAt??b?.createdAt??0) ||
-      String(a?.id||"").localeCompare(String(b?.id||""))
-    );
-    const removed=new Set();
-    let firstLossSeen=false;
-    for(const row of ordered){
-      // Alguns registros legados mantêm finalResult="PENDING" mesmo depois
-      // de result/direct.result receber o fechamento. PENDING não pode
-      // mascarar um resultado terminal que já esteja gravado em outro campo.
-      const terminalResults=[
-        row?.finalResult,row?.canonicalResult,row?.result,
-        row?.direct?.finalResult,row?.direct?.canonicalResult,row?.direct?.result
-      ].map(value=>String(value||"").toUpperCase());
-      const result=terminalResults.find(value=>value==="WIN"||value==="LOSS"||value==="DRAW")||"PENDING";
-      if(result==="PENDING")continue;
-      if(result==="LOSS"){
-        if(firstLossSeen&&row?.id)removed.add(String(row.id));
-        firstLossSeen=true;
-      }else{
-        firstLossSeen=false;
-      }
-    }
-    if(!removed.size)return [];
-    profile.history=profile.history.filter(row=>!removed.has(String(row?.id||"")));
-    profile.removedConsecutiveLossIds=[...new Set([...(profile.removedConsecutiveLossIds||[]),...removed])].slice(-5000);
-    return [...removed];
-  }
-  // Corrige também o histórico já persistido, sem tocar nos outros perfis.
-  if(cleanupM1OtcConsecutiveLosses().length)persist();
+  // H1 Reteste M1 OTC: LOSS confirmado permanece no histórico.
+  // A validação seguinte é interna e só pode ser publicada após WIN.
+  function cleanupM1OtcConsecutiveLosses(){return [];}
 
   function saoPauloMinute(timestamp){
     const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(Number(timestamp)));
@@ -134,15 +102,19 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       if(row.direct)Object.assign(row.direct,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
     }
     if(op.direct)Object.assign(op.direct,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
-    if(profile.key==="M1:OTC")cleanupM1OtcConsecutiveLosses();
-    const next=profile.queuedOperation||null;
+    const queued=profile.queuedOperation||null;
     profile.queuedOperation=null;
+    // No H1 Reteste M1 OTC, o candidato enfileirado é uma validação interna:
+    // só vira sinal público se a operação anterior fechar em WIN.
+    const next=profile.key==="M1:OTC"?(result==="WIN"?queued:null):queued;
     profile.operation=next;
     if(next){
       const radar=next._radar||null;delete next._radar;
       profile.history.unshift({...next,direct:{...next.direct},g1:null,g2:null});
       if(profile.history.length>3000)profile.history.length=3000;
       if(radar)profile.latestScan={...radar,signalAccepted:true,signalRejectedReason:null,best:{...(radar.best||{}),...next}};
+    }else if(profile.key==="M1:OTC"&&queued&&result!=="WIN"){
+      profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation_loss"};
     }
     persist();return true;
   }
