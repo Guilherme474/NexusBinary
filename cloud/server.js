@@ -6165,7 +6165,7 @@ const priceAction = require('./price-action').createPriceAction({
   metadata:a=>({isOtc:!!market[a]?.isOtc,open:true,payout:market[a]?.payout??null})
 });
 // One-shot cleanup: USD/INR-OTC 02:21 preso especificamente no H1 Reteste (PRICE_ACTION M1 OTC).
-const H1_RETEST_USDINR_0221_MARKER = path.join(DATA_DIR,"nexus-h1-retest-usdinr-20261202-0221-history-v3.done");
+const H1_RETEST_USDINR_0221_MARKER = path.join(DATA_DIR,"nexus-h1-retest-usdinr-20261202-0221-history-v4.done");
 try {
   if (!fs.existsSync(H1_RETEST_USDINR_0221_MARKER)) {
     const entryAt = Date.parse("2026-12-02T02:21:00-03:00");
