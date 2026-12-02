@@ -6101,7 +6101,35 @@ function requestPaCandles(activeId,size,to,count) {
   send({name:'sendMessage',msg:{name:'get-candles',version:'2.0',body:{active_id:activeId,size,to:Math.floor(to/1000),count}},request_id:`pa-${size}-${activeId}-${to}`});
 }
 let paLastMinute=0,paLastHour=0,paLastRetry=0;
-function tickPriceActionFeed(){if(connected)priceAction.tick();}
+const priceActionPushSent=new Set();
+async function sendPriceActionWebPush(op){
+  const title="NEXUS • H1 RETESTE";
+  const body=op.asset+" • "+op.timeframe+" • "+op.direction+" • "+nexusEntryTime(op.entryAt);
+  for(const [uid,record] of Object.entries(webPushTokens)){
+    const prefs=getUserPrefs(uid);
+    if(prefs.notifications===false||prefs.marketMode!=="PRICE_ACTION"||
+      String(prefs.timeframe).toUpperCase()!==String(op.timeframe).toUpperCase()||
+      String(prefs.priceActionMarket).toUpperCase()!==String(op.market).toUpperCase())continue;
+    for(const token of Array.isArray(record?.tokens)?record.tokens:[]){
+      try{await sendFcmTokenMessage(token,{title,body},{kind:"ENTRY",engine:"PRICE_ACTION",asset:op.asset,
+        direction:op.direction,timeframe:op.timeframe,marketMode:"PRICE_ACTION",priceActionMarket:op.market,
+        profileKey:op.profileKey,entryAt:op.entryAt,title,body});}
+      catch(err){console.error("NEXUS H1 RETEST PUSH:",String(err?.message||err).slice(0,240));}
+    }
+  }
+}
+function publishPriceActionEntries(){
+  for(const profile of Object.values(priceAction.profiles||{})){
+    const op=profile.operation;if(!op||priceActionPushSent.has(op.id))continue;
+    priceActionPushSent.add(op.id);
+    const profileKey="PRICE_ACTION:"+op.timeframe+":"+op.market;
+    void botRelay.entry({stage:"ENTRY",asset:op.asset,direction:op.direction,entryAt:op.entryAt,
+      timeframe:op.timeframe,marketMode:op.market,profileKey,internalRecovery:false});
+    void sendPriceActionWebPush(op);
+    console.log("NEXUS H1 RETEST SIGNAL",JSON.stringify({profile:profileKey,asset:op.asset,direction:op.direction,entryAt:op.entryAt}));
+  }
+}
+function tickPriceActionFeed(){if(connected){priceAction.tick();publishPriceActionEntries();}}
 const paHistoryPages=new Map();
 function requestPaHistoryPage(activeId,asset,size,toSec,page=0){
   send({name:"sendMessage",msg:{name:"get-candles",version:"2.0",body:{active_id:Number(activeId),size:Number(size),to:Number(toSec),count:1000}},
