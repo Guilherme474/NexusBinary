@@ -102,9 +102,9 @@ function showResultToast(title,body,data={}){
  if(resultToastTimer)clearTimeout(resultToastTimer);
  resultToastTimer=setTimeout(()=>el.classList.remove('show'),8500);
 }
-window.addEventListener('nexus:push-result',event=>{
+window.addEventListener('nexus:radar-result',event=>{
  const detail=event.detail||{};
- showResultToast(detail.title||'Resultado NEXUS',detail.body||'',detail.data||{});
+ showResultToast(detail.title||'Resultado do Radar',detail.body||'',detail.data||{});
 });
 function init(){
  ensure();const bell=document.getElementById('bellBtn');if(bell)bell.onclick=e=>{e.preventDefault();open()};
