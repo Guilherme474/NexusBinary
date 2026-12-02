@@ -95,6 +95,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       // Não entra no histórico nem no Radar antes de o resultado anterior ser exibido.
       op._radar={...profile.latestScan};
       profile.queuedOperation=op;
+      profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"waiting_previous_result"};
     }else{
       profile.operation=op;
       profile.history.unshift({...op,direct:{...op.direct},g1:null,g2:null});
