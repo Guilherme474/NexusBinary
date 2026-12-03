@@ -6373,6 +6373,7 @@ const priceAction = require('./price-action').createPriceAction({
       open:eligibility.available,price:Number(store[asset]?.at(-1)?.close)||null};
   },
   onResult:({profile,operation:op,result})=>{
+    if(op?.internalValidation===true)return; // validação interna nunca vai ao Bot, radar ou notificações
     const marketMode=profile.marketMode;
     const profileKey="PRICE_ACTION:"+profile.timeframe+":"+profile.marketMode;
     const relayResult=result==="WIN"?"WIN_DIRECT":result==="LOSS"?"LOSS":"DRAW";
@@ -6406,6 +6407,8 @@ function requestPaCandles(activeId,size,to,count) {
 let paLastMinute=0,paLastHour=0,paLastRetry=0;
 const priceActionPushSent=new Set();
 async function sendPriceActionWebPush(op){
+  // Última barreira: validação interna H1 Reteste nunca emite push.
+  if(!op||op.internalValidation===true)return;
   captureRadarSignalRecipients(op.id,op.timeframe,"PRICE_ACTION",op.market);
   const title="NEXUS • H1 RETESTE";
   const body=op.asset+" • "+op.timeframe+" • "+op.direction+" • "+nexusEntryTime(op.entryAt);
@@ -6425,11 +6428,11 @@ async function sendPriceActionWebPush(op){
 function publishPriceActionEntries(){
   for(const profile of Object.values(priceAction.profiles||{})){
     const op=profile.operation;
-    if(!op||op.internalValidation===true||priceActionPushSent.has(op.id))continue;
+    if(!op||!priceAction.isPublicOperation(profile,op)||priceActionPushSent.has(op.id))continue;
       priceActionPushSent.add(op.id);
       const profileKey="PRICE_ACTION:"+op.timeframe+":"+op.market;
       void botRelay.entry({stage:"ENTRY",asset:op.asset,direction:op.direction,entryAt:op.entryAt,
-        timeframe:op.timeframe,marketMode:op.market,profileKey,internalRecovery:false});
+        timeframe:op.timeframe,marketMode:op.market,profileKey,internalRecovery:false,internalValidation:op.internalValidation===true});
       void sendPriceActionWebPush(op);
       console.log("NEXUS H1 RETEST SIGNAL",JSON.stringify({profile:profileKey,asset:op.asset,direction:op.direction,entryAt:op.entryAt}));
   }
