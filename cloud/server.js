@@ -1326,9 +1326,9 @@ function rowsForDate(dateKey) {
   // Filter both archive + legacy memory before returning rows, so an old snapshot
   // cannot resurrect either record. Radar/engine operations are intentionally untouched.
   if (key === "2026-12-03") {
-    const targets = new Set([
-      "01:30|USDHKD-OTC|PUT|M1|OTC",
-      "01:33|JPYTHB-OTC|CALL|M1|OTC"
+    const targets = new Map([
+      ["USDHKD-OTC", "01:30"],
+      ["JPYTHB-OTC", "01:33"]
     ]);
     const describeTarget = row => {
       const epoch = historyRowEpoch(row);
@@ -1338,16 +1338,11 @@ function rowsForDate(dateKey) {
       }).format(new Date(epoch));
       const rawAsset = row?.asset || row?.direct?.asset || row?.g1?.asset || row?.g2?.asset || row?.symbol || row?.pair || "";
       const asset = String(rawAsset).trim().toUpperCase().replace(/[^A-Z0-9-]/g,"");
-      const direction = String(row?.direction || row?.direct?.direction || row?.g1?.direction || row?.g2?.direction || row?.side || "").trim().toUpperCase();
-      const profile = String(row?.profileKey || row?.profile || row?.engineKey || row?.engine || "").trim().toUpperCase();
-      const timeframe = String(row?.timeframe || row?.direct?.timeframe || row?.interval || (/^M1(?::|$)/.test(profile) ? "M1" : /^M5(?::|$)/.test(profile) ? "M5" : "")).trim().toUpperCase();
-      const marketValue = String(row?.market || row?.marketMode || row?.direct?.market || row?.direct?.marketMode || "").trim().toUpperCase();
-      const market = row?.isOtc === true || marketValue.includes("OTC") || asset.endsWith("-OTC") || /(?:^|:)OTC(?:$|:)/.test(profile) ? "OTC" : "REGULAR";
-      return [time,asset,direction,timeframe,market].join("|");
+      return targets.get(asset) === time ? asset + "|" + time : "";
     };
     let removedFromView = 0;
     for (const [id,row] of map) {
-      if (targets.has(describeTarget(row))) {
+      if (describeTarget(row)) {
         map.delete(id);
         removedFromView++;
       }
