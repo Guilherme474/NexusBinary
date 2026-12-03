@@ -8554,7 +8554,7 @@ const USDHKD_JPYTHB_M1_OTC_CLEANUP_MARKER = path.join(DATA_DIR,"NEXUS_USDHKD_JPY
 try {
   if (!fs.existsSync(USDHKD_JPYTHB_M1_OTC_CLEANUP_MARKER)) {
     const out = runHistoryRowRemoval({
-      date:"2026-12-02",
+      date:"2026-12-03",
       targets:[
         {time:"01:30",asset:"USD/HKD-OTC",direction:"PUT",timeframe:"M1",market:"OTC",result:"PENDING"},
         {time:"01:33",asset:"JPY/THB-OTC",direction:"CALL",timeframe:"M1",market:"OTC",result:"PENDING"}
