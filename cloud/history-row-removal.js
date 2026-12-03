@@ -36,7 +36,7 @@ function createHistoryRowRemoval({ dataDir, historyDir, rowEpoch, dateKeyOf, now
       direction: upper(row?.direction || row?.direct?.direction),
       timeframe: upper(row?.timeframe || row?.direct?.timeframe || row?.interval),
       market: isOtc ? 'OTC' : 'REGULAR',
-      result: (["WAIT_G1","MG1","AWAITING_G1","PENDING"].includes(upper(row?.status || row?.stage || row?.state)) && !upper(row?.result || row?.finalResult || row?.canonicalResult)) ? "PENDING" : upper(row?.result || row?.finalResult || row?.canonicalResult)
+      result: (["WAIT_G1","WAITING_G1","WAITING G1","AGUARDANDO_G1","AGUARDANDO G1","MG1","AWAITING_G1","PENDING","IN_PROGRESS","EM_ANDAMENTO","EM ANDAMENTO"].includes(upper(row?.status || row?.stage || row?.state)) || ["WAIT_G1","WAITING_G1","WAITING G1","AGUARDANDO_G1","AGUARDANDO G1","MG1","AWAITING_G1"].includes(upper(row?.result || row?.finalResult || row?.canonicalResult))) ? "PENDING" : upper(row?.result || row?.finalResult || row?.canonicalResult)
     };
   }
 
