@@ -36,7 +36,22 @@ function createHistoryRowRemoval({ dataDir, historyDir, rowEpoch, dateKeyOf, now
       direction: upper(row?.direction || row?.direct?.direction),
       timeframe: upper(row?.timeframe || row?.direct?.timeframe || row?.interval),
       market: isOtc ? 'OTC' : 'REGULAR',
-      result: (["WAIT_G1","WAITING_G1","WAITING G1","AGUARDANDO_G1","AGUARDANDO G1","MG1","AWAITING_G1","PENDING","IN_PROGRESS","EM_ANDAMENTO","EM ANDAMENTO"].includes(upper(row?.status || row?.stage || row?.state)) || ["WAIT_G1","WAITING_G1","WAITING G1","AGUARDANDO_G1","AGUARDANDO G1","MG1","AWAITING_G1"].includes(upper(row?.result || row?.finalResult || row?.canonicalResult))) ? "PENDING" : upper(row?.result || row?.finalResult || row?.canonicalResult)
+      result: (() => {
+        // Check every independent status/result field; a generic status must not mask AGUARDANDO G1.
+        const values = [
+          row?.status, row?.stage, row?.state,
+          row?.result, row?.finalResult, row?.canonicalResult,
+          row?.direct?.status, row?.direct?.stage, row?.direct?.state,
+          row?.direct?.result, row?.direct?.finalResult, row?.direct?.canonicalResult
+        ].map(upper).filter(Boolean);
+        const pending = new Set([
+          "WAIT_G1", "WAITING_G1", "WAITING G1", "AGUARDANDO_G1",
+          "AGUARDANDO G1", "MG1", "AWAITING_G1", "PENDING",
+          "IN_PROGRESS", "EM_ANDAMENTO", "EM ANDAMENTO"
+        ]);
+        if (values.some(v => pending.has(v))) return "PENDING";
+        return upper(row?.result || row?.finalResult || row?.canonicalResult || row?.direct?.result || row?.direct?.finalResult || row?.direct?.canonicalResult);
+      })()
     };
   }
 
