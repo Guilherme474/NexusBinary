@@ -1336,12 +1336,13 @@ function rowsForDate(dateKey) {
       const time = new Intl.DateTimeFormat("en-GB", {
         timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
       }).format(new Date(epoch));
-      const rawAsset = row?.asset || row?.direct?.asset || row?.symbol || row?.pair || "";
+      const rawAsset = row?.asset || row?.direct?.asset || row?.g1?.asset || row?.g2?.asset || row?.symbol || row?.pair || "";
       const asset = String(rawAsset).trim().toUpperCase().replace(/[^A-Z0-9-]/g,"");
-      const direction = String(row?.direction || row?.direct?.direction || "").trim().toUpperCase();
-      const timeframe = String(row?.timeframe || row?.direct?.timeframe || row?.interval || "").trim().toUpperCase();
+      const direction = String(row?.direction || row?.direct?.direction || row?.g1?.direction || row?.g2?.direction || row?.side || "").trim().toUpperCase();
+      const profile = String(row?.profileKey || row?.profile || row?.engineKey || row?.engine || "").trim().toUpperCase();
+      const timeframe = String(row?.timeframe || row?.direct?.timeframe || row?.interval || (/^M1(?::|$)/.test(profile) ? "M1" : /^M5(?::|$)/.test(profile) ? "M5" : "")).trim().toUpperCase();
       const marketValue = String(row?.market || row?.marketMode || row?.direct?.market || row?.direct?.marketMode || "").trim().toUpperCase();
-      const market = row?.isOtc === true || marketValue.includes("OTC") || asset.endsWith("-OTC") ? "OTC" : "REGULAR";
+      const market = row?.isOtc === true || marketValue.includes("OTC") || asset.endsWith("-OTC") || /(?:^|:)OTC(?:$|:)/.test(profile) ? "OTC" : "REGULAR";
       return [time,asset,direction,timeframe,market].join("|");
     };
     let removedFromView = 0;
