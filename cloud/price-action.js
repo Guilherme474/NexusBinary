@@ -294,15 +294,29 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       }
     }
   }
+  function validationIsActive(profile){
+    return profile?.validationRequired===true ||
+      profile?.operation?.internalValidation===true ||
+      profile?.operation?.internalRecovery===true ||
+      profile?.queuedOperation?.internalValidation===true ||
+      profile?.queuedOperation?.internalRecovery===true;
+  }
+  function publicRadar(profile){
+    const scan=profile?.latestScan||{engine:"PRICE_ACTION",timeframe:profile?.timeframe,marketMode:profile?.marketMode,
+      notice:"H1 Reteste carregando os quatro dias de candles",monitored:0,opportunities:[],best:null,
+      signalAccepted:false,signalRejectedReason:"history_loading",entryAt:0,generatedAt:Number(clock())};
+    if(!validationIsActive(profile))return scan;
+    return {...scan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
+  }
   function snapshot(tf="M1",market="REGULAR"){
     const p=profileOf(String(tf||"M1").toUpperCase()==="M5"?"M5":"M1",String(market||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR");
     const hiddenIds=cleanupM1OtcConsecutiveLosses(p);
     if(hiddenIds.length)persist();
     const hidden=new Set(hiddenIds);
-    // Operações de validação são internas: não podem vazar por operação, radar ou perfis.
-    return {operation:p.operation?.internalValidation?null:p.operation,history:p.history.filter(row=>!hidden.has(String(row?.id||""))).slice(),hiddenIds:[...hiddenIds],historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
-      notice:"H1 Reteste carregando os quatro dias de candles",monitored:0,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"history_loading",entryAt:0,generatedAt:Number(clock())},
-      profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:v.operation?.internalValidation?null:v.operation,radar:v.latestScan,historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:Number(v.latestScan?.candidateCount||0)}]))};
+    // A validação pós-LOSS bloqueia operação e radar; só volta a publicar após WIN interno.
+    const internal=validationIsActive(p);
+    return {operation:internal?null:p.operation,history:p.history.filter(row=>!hidden.has(String(row?.id||""))).slice(),hiddenIds:[...hiddenIds],historyResetAt:0,radar:publicRadar(p),
+      profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:validationIsActive(v)?null:v.operation,radar:publicRadar(v),historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:validationIsActive(v)?0:Number(v.latestScan?.candidateCount||0)}]))};
   }
   function removeExactOperation({timeframe="M1",market="OTC",asset="USD/INR-OTC",entryAt}={}) {
     const tf=String(timeframe).toUpperCase()==="M5"?"M5":"M1";
