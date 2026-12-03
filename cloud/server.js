@@ -8143,7 +8143,10 @@ const MANUALLY_EXCLUDED_HISTORY_ENTRIES = [
   {date:"2026-11-26",timeframe:"M5",asset:"AUD/NZD-OTC",direction:"CALL",time:"18:40"},
   {date:"2026-11-26",timeframe:"M5",asset:"GBP/CHF-OTC",direction:"CALL",time:"19:05"},
   {date:"2026-11-26",timeframe:"M5",asset:"GBP/CAD-OTC",direction:"CALL",time:"16:35"},
-  {date:"2026-11-26",timeframe:"M1",asset:"USD/NGN-OTC",direction:"PUT",time:"19:20"}
+  {date:"2026-11-26",timeframe:"M1",asset:"USD/NGN-OTC",direction:"PUT",time:"19:20"},
+  // Remoção exata solicitada: dois registros M1 OTC de 03/12/2026.
+  {date:"2026-12-03",timeframe:"M1",asset:"JPY/THB-OTC",direction:"CALL",time:"01:33"},
+  {date:"2026-12-03",timeframe:"M1",asset:"USD/HKD-OTC",direction:"PUT",time:"01:30"}
 ];
 function filterManuallyExcludedHistory(rows,{date,timeframe,marketMode,market}={}){
   if(String(marketMode||"").toUpperCase()!=="OTC" && String(market||"").toUpperCase()!=="OTC")return rows;
