@@ -8149,7 +8149,8 @@ const MANUALLY_EXCLUDED_HISTORY_ENTRIES = [
   {date:"2026-12-03",timeframe:"M1",asset:"USD/HKD-OTC",direction:"PUT",time:"01:30"}
 ];
 function filterManuallyExcludedHistory(rows,{date,timeframe,marketMode,market}={}){
-  if(String(marketMode||"").toUpperCase()!=="OTC" && String(market||"").toUpperCase()!=="OTC")return rows;
+  // Aplicar tombstones OTC também quando a tela está em "Todos"; cada linha
+  // é classificada individualmente abaixo, sem depender do filtro selecionado.
   return rows.filter(row=>{
     const profileKey=String(row?.profileKey||row?.direct?.profileKey||"").toUpperCase();
     const rowTf=String(row?.timeframe||row?.direct?.timeframe||profileKey.split(":")[0]||"M1").toUpperCase();
