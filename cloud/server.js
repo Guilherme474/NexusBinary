@@ -1348,7 +1348,7 @@ function rowsForDate(dateKey) {
       }
     }
     const beforeMemory = history.length;
-    history = history.filter(row => !targets.has(describeTarget(row)));
+    history = history.filter(row => !describeTarget(row));
     const removedFromMemory = beforeMemory - history.length;
     if (removedFromView || removedFromMemory) {
       const remaining = [...map.values()].filter(row => historyRowDateKey(row) === key);
