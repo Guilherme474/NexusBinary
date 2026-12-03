@@ -6464,7 +6464,10 @@ async function sendPriceActionWebPush(op){
 function publishPriceActionEntries(){
   for(const profile of Object.values(priceAction.profiles||{})){
     const op=profile.operation;
-    if(!op||op.internalValidation===true||priceActionPushSent.has(op.id))continue;
+    // Defesa adicional: enquanto a validação pós-LOSS estiver ativa, nada desse
+    // perfil pode chegar ao relay do Bot ou ao push, mesmo com estado legado.
+    if(profile.validationRequired===true || profile.queuedOperation?.internalValidation===true ||
+       !op || op.internalValidation===true || op.internalRecovery===true || priceActionPushSent.has(op.id))continue;
       priceActionPushSent.add(op.id);
       const profileKey="PRICE_ACTION:"+op.timeframe+":"+op.market;
       void botRelay.entry({stage:"ENTRY",asset:op.asset,direction:op.direction,entryAt:op.entryAt,
