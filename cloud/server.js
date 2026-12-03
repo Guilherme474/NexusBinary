@@ -1322,6 +1322,49 @@ function rowsForDate(dateKey) {
       console.error("NEXUS_HISTORY_TOMBSTONES_20261130_FAILED", err.message);
     }
   }
+  // Durable exact tombstones for the two M1 OTC history rows reported on 2026-12-03.
+  // Filter both archive + legacy memory before returning rows, so an old snapshot
+  // cannot resurrect either record. Radar/engine operations are intentionally untouched.
+  if (key === "2026-12-03") {
+    const targets = new Set([
+      "01:30|USDHKD-OTC|PUT|M1|OTC",
+      "01:33|JPYTHB-OTC|CALL|M1|OTC"
+    ]);
+    const describeTarget = row => {
+      const epoch = historyRowEpoch(row);
+      if (!epoch || historyRowDateKey(row) !== key) return "";
+      const time = new Intl.DateTimeFormat("en-GB", {
+        timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
+      }).format(new Date(epoch));
+      const rawAsset = row?.asset || row?.direct?.asset || row?.symbol || row?.pair || "";
+      const asset = String(rawAsset).trim().toUpperCase().replace(/[^A-Z0-9-]/g,"");
+      const direction = String(row?.direction || row?.direct?.direction || "").trim().toUpperCase();
+      const timeframe = String(row?.timeframe || row?.direct?.timeframe || row?.interval || "").trim().toUpperCase();
+      const marketValue = String(row?.market || row?.marketMode || row?.direct?.market || row?.direct?.marketMode || "").trim().toUpperCase();
+      const market = row?.isOtc === true || marketValue.includes("OTC") || asset.endsWith("-OTC") ? "OTC" : "REGULAR";
+      return [time,asset,direction,timeframe,market].join("|");
+    };
+    let removedFromView = 0;
+    for (const [id,row] of map) {
+      if (targets.has(describeTarget(row))) {
+        map.delete(id);
+        removedFromView++;
+      }
+    }
+    const beforeMemory = history.length;
+    history = history.filter(row => !targets.has(describeTarget(row)));
+    const removedFromMemory = beforeMemory - history.length;
+    if (removedFromView || removedFromMemory) {
+      const remaining = [...map.values()].filter(row => historyRowDateKey(row) === key);
+      const file = dailyHistoryFile(key);
+      if (remaining.length) writeDailyHistory(key,remaining);
+      else if (file && fs.existsSync(file)) fs.unlinkSync(file);
+      saveState();
+      console.log("NEXUS_M1_OTC_EXACT_HISTORY_TOMBSTONES_20261203",JSON.stringify({
+        removedFromView,removedFromMemory,remaining:remaining.length
+      }));
+    }
+  }
   return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
 }
 
