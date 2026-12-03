@@ -8550,33 +8550,47 @@ try {
 
 // One-shot audited cleanup: remove only the two exact M1 OTC rows from the 2026-12-02 history screenshot.
 // Strict matching means neither row is removed unless both resolve uniquely.
-const USDHKD_JPYTHB_M1_OTC_CLEANUP_MARKER = path.join(DATA_DIR,"NEXUS_USDHKD_JPYTHB_M1_OTC_20261202_HISTORY_ONLY.done");
-try {
-  if (!fs.existsSync(USDHKD_JPYTHB_M1_OTC_CLEANUP_MARKER)) {
+// Independent, one-shot history cleanup. Each exact row is handled separately so
+// one missing/mismatched row cannot block removal of the other.
+const M1_OTC_HISTORY_CLEANUPS = [
+  {
+    marker: "NEXUS_USDHKD_OTC_M1_PUT_20261203_HISTORY_ONLY_v2.done",
+    target: {time:"01:30",asset:"USD/HKD-OTC",direction:"PUT",timeframe:"M1",market:"OTC",result:"PENDING"}
+  },
+  {
+    marker: "NEXUS_JPYTHB_OTC_M1_CALL_20261203_HISTORY_ONLY_v2.done",
+    target: {time:"01:33",asset:"JPY/THB-OTC",direction:"CALL",timeframe:"M1",market:"OTC",result:"PENDING"}
+  }
+];
+for (const cleanup of M1_OTC_HISTORY_CLEANUPS) {
+  const markerFile = path.join(DATA_DIR, cleanup.marker);
+  try {
+    if (fs.existsSync(markerFile)) continue;
     const out = runHistoryRowRemoval({
       date:"2026-12-03",
-      targets:[
-        {time:"01:30",asset:"USD/HKD-OTC",direction:"PUT",timeframe:"M1",market:"OTC",result:"PENDING"},
-        {time:"01:33",asset:"JPY/THB-OTC",direction:"CALL",timeframe:"M1",market:"OTC",result:"PENDING"}
-      ],
-      apply:true,strict:true,actor:"startup-job:usd-hkd-jpy-thb-m1-otc-history-only"
+      targets:[cleanup.target],
+      apply:true,strict:true,actor:"startup-job:m1-otc-exact-history-only-v2"
     });
-    if (out.applied) {
-      fs.writeFileSync(USDHKD_JPYTHB_M1_OTC_CLEANUP_MARKER,JSON.stringify({
-        at:now(),historyStatus:out.status,removedIds:out.removedIds||[],stateSaved:out.stateSaved===true,
-        backupFile:out.backupFile||null
+    if (out.applied || out.status === "already_removed") {
+      fs.writeFileSync(markerFile,JSON.stringify({
+        at:now(),historyStatus:out.status,removedIds:out.removedIds||[],
+        stateSaved:out.stateSaved===true,backupFile:out.backupFile||null
       }));
-      console.log("NEXUS_USDHKD_JPYTHB_M1_OTC_HISTORY_ONLY_REMOVED",JSON.stringify({
-        historyStatus:out.status,removedIds:out.removedIds||[],stateSaved:out.stateSaved===true
+      console.log("NEXUS_M1_OTC_EXACT_HISTORY_ONLY",JSON.stringify({
+        target:cleanup.target,historyStatus:out.status,
+        removedIds:out.removedIds||[],stateSaved:out.stateSaved===true
       }));
     } else {
-      console.warn("NEXUS_USDHKD_JPYTHB_M1_OTC_HISTORY_ONLY_NOT_MATCHED",JSON.stringify({
-        historyStatus:out.status,reason:out.reason||null,targets:out.targets||[]
+      console.warn("NEXUS_M1_OTC_EXACT_HISTORY_ONLY_NOT_MATCHED",JSON.stringify({
+        target:cleanup.target,historyStatus:out.status,
+        reason:out.reason||null,targets:out.targets||[]
       }));
     }
+  } catch (err) {
+    console.error("NEXUS_M1_OTC_EXACT_HISTORY_ONLY_FAILED",JSON.stringify({
+      target:cleanup.target,error:String(err?.message||err).slice(0,300)
+    }));
   }
-} catch (err) {
-  console.error("NEXUS_USDHKD_JPYTHB_M1_OTC_HISTORY_ONLY_FAILED",String(err?.message||err).slice(0,300));
 }
 
 process.on("uncaughtException",err=>{
