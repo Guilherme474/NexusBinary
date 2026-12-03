@@ -153,21 +153,45 @@ function showNextNexusResultToast(){
   if(!el){
     el=document.createElement('div');el.id='nexusResultToast';el.setAttribute('role','status');el.setAttribute('aria-live','polite');
     Object.assign(el.style,{position:'fixed',top:'calc(env(safe-area-inset-top, 0px) + 14px)',left:'50%',transform:'translate(-50%, -14px)',
-      zIndex:'2147483000',width:'min(440px, calc(100vw - 24px))',boxSizing:'border-box',padding:'14px 16px',
-      borderRadius:'14px',background:'#101610',color:'#fff',boxShadow:'0 12px 36px rgba(0,0,0,.48)',
-      opacity:'0',transition:'opacity .22s ease, transform .22s ease',pointerEvents:'auto',fontFamily:'inherit'});
-    const heading=document.createElement('div');heading.id='nexusResultToastTitle';heading.style.cssText='font-weight:900;font-size:14px;letter-spacing:.5px;margin-bottom:5px';
-    const body=document.createElement('div');body.id='nexusResultToastBody';body.style.cssText='font-size:12px;line-height:1.45;color:#f3f5f3;overflow-wrap:anywhere';
-    const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Fechar notificação');
-    close.style.cssText='position:absolute;right:9px;top:5px;border:0;background:transparent;color:#fff;font-size:22px;cursor:pointer';
-    close.onclick=()=>{if(nexusResultToastTimer)clearTimeout(nexusResultToastTimer);el.classList.remove('show');el.style.opacity='0';nexusResultToastActive=false;nexusResultToastTimer=setTimeout(showNextNexusResultToast,180);};
-    el.append(heading,body,close);document.body.appendChild(el);
+      zIndex:'2147483000',width:'min(665px, calc(100vw - 28px))',boxSizing:'border-box',padding:'0',
+      borderRadius:'25px',background:'#030906',color:'#fff',boxShadow:'0 16px 42px rgba(0,0,0,.58)',
+      opacity:'0',transition:'opacity .22s ease, transform .22s ease',pointerEvents:'auto',fontFamily:'inherit',
+      overflow:'hidden',border:'1px solid rgba(0,230,118,.24)'});
+    const rail=document.createElement('div');rail.id='nexusResultToastRail';
+    Object.assign(rail.style,{position:'absolute',left:'0',top:'12px',bottom:'12px',width:'5px',borderRadius:'0 6px 6px 0',background:'#00e676',boxShadow:'0 0 16px rgba(0,230,118,.65)'});
+    const layout=document.createElement('div');
+    Object.assign(layout.style,{display:'grid',gridTemplateColumns:'66px minmax(0,1fr) auto',alignItems:'center',gap:'16px',padding:'20px 22px 20px 24px',minHeight:'112px'});
+    const icon=document.createElement('div');icon.id='nexusResultToastIcon';
+    Object.assign(icon.style,{width:'64px',height:'64px',borderRadius:'19px',display:'grid',placeItems:'center',fontSize:'35px',fontWeight:'900',background:'rgba(0,230,118,.10)',border:'1px solid rgba(0,230,118,.22)',color:'#00e676'});
+    const content=document.createElement('div');content.style.minWidth='0';
+    const kicker=document.createElement('div');kicker.textContent='NEXUS / RESULTADO';
+    Object.assign(kicker.style,{fontSize:'11px',fontWeight:'900',letterSpacing:'2px',color:'#aab7af',marginBottom:'7px'});
+    const heading=document.createElement('div');heading.id='nexusResultToastTitle';
+    Object.assign(heading.style,{fontWeight:'950',fontSize:'clamp(17px, 4.5vw, 25px)',letterSpacing:'.3px',lineHeight:'1.08',marginBottom:'8px'});
+    const body=document.createElement('div');body.id='nexusResultToastBody';
+    Object.assign(body.style,{fontSize:'clamp(11px, 2.8vw, 15px)',fontWeight:'650',lineHeight:'1.35',color:'#e4ebe6',overflowWrap:'anywhere'});
+    content.append(kicker,heading,body);
+    const badge=document.createElement('div');badge.id='nexusResultToastBadge';
+    Object.assign(badge.style,{padding:'8px 13px',borderRadius:'12px',fontSize:'12px',fontWeight:'950',letterSpacing:'.6px',background:'rgba(0,230,118,.10)',border:'1px solid rgba(0,230,118,.25)',color:'#00e676',whiteSpace:'nowrap',alignSelf:'center'});
+    layout.append(icon,content,badge);el.append(rail,layout);document.body.appendChild(el);
   }
   nexusResultToastActive=true;
-  el.style.border=result==='WIN'?'2px solid #39e66b':'2px solid #ff4d5b';
-  el.querySelector('#nexusResultToastTitle').textContent=result==='WIN'?'✓  WIN DO RADAR':'✕  LOSS DO RADAR';
-  el.querySelector('#nexusResultToastTitle').style.color=result==='WIN'?'#39e66b':'#ff6570';
-  el.querySelector('#nexusResultToastBody').textContent=evt?.body||[evt?.asset,evt?.timeframe,evt?.direction].filter(Boolean).join(' • ');
+  const win=result==='WIN',accent=win?'#00e676':'#ff4d68';
+  el.querySelector('#nexusResultToastRail').style.background=accent;
+  el.querySelector('#nexusResultToastRail').style.boxShadow='0 0 16px '+(win?'rgba(0,230,118,.65)':'rgba(255,77,104,.65)');
+  const icon=el.querySelector('#nexusResultToastIcon');
+  icon.textContent=win?'✓':'×';icon.style.color=accent;icon.style.borderColor=win?'rgba(0,230,118,.22)':'rgba(255,77,104,.25)';icon.style.background=win?'rgba(0,230,118,.10)':'rgba(255,77,104,.10)';
+  const title=el.querySelector('#nexusResultToastTitle');
+  const stage=String(evt?.stage||'').toUpperCase();
+  title.textContent=win?(stage==='MG1'?'WIN G1':stage==='MG2'?'WIN G2':'WIN DIRETO'):'LOSS';
+  title.style.color=accent;
+  const asset=String(evt?.asset||'').toUpperCase();
+  const tf=String(evt?.timeframe||'M1').toUpperCase();
+  const market=String(evt?.marketMode||evt?.market|| (asset.includes('OTC')?'OTC':'MERCADO')).toUpperCase();
+  const direction=String(evt?.direction||'').toUpperCase();
+  el.querySelector('#nexusResultToastBody').textContent=[asset,tf,market,direction].filter(Boolean).join(' • ');
+  const badge=el.querySelector('#nexusResultToastBadge');
+  badge.textContent=result;badge.style.color=accent;badge.style.borderColor=win?'rgba(0,230,118,.25)':'rgba(255,77,104,.28)';badge.style.background=win?'rgba(0,230,118,.10)':'rgba(255,77,104,.10)';
   el.classList.add('show');el.style.opacity='1';el.style.transform='translate(-50%, 0)';
   if(nexusResultToastTimer)clearTimeout(nexusResultToastTimer);
   nexusResultToastTimer=setTimeout(()=>{
