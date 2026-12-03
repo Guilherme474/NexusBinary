@@ -21,6 +21,41 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     catch(e){console.error("NEXUS H1 RETEST persist:",e.message);}
   };
   for(const tf of TIMEFRAMES)for(const market of MARKETS){const key=keyOf(tf,market);profiles[key]={key,timeframe:tf,marketMode:market,operation:null,queuedOperation:null,validationRequired:false,history:[],latestScan:null,lastAttemptSlot:0,lastAttemptAt:0};}
+  // Gate pós-LOSS reforçado: vale exclusivamente para H1 Reteste M1 OTC.
+  // Os outros três perfis mantêm exatamente o comportamento anterior.
+  const hardGated=profile=>Boolean(profile)&&profile.key==="M1:OTC";
+  const resultOfRow=row=>{
+    const found=[row?.result,row?.canonicalResult,row?.finalResult,row?.direct?.result,row?.direct?.canonicalResult,row?.direct?.finalResult]
+      .map(x=>String(x||"").toUpperCase()).find(x=>["WIN","LOSS","DRAW"].includes(x));
+    return found||"PENDING";
+  };
+  // Operação pública = a única que pode aparecer em Radar, Histórico, push, toast e Nexus Bot.
+  function isPublicOperation(profile,op){
+    if(!op||op.internalValidation===true)return false;
+    if(hardGated(profile)){
+      if(profile.validationRequired===true)return false;
+      if(profile.operation!==op)return false;
+    }
+    return true;
+  }
+  // Estado salvo sem a flag (versão anterior ao gate) ou com linhas internas no histórico:
+  // reconstrói a obrigação de validação a partir do último resultado público.
+  function restoreM1OtcGate(profile,src){
+    if(!hardGated(profile))return;
+    profile.history=profile.history.filter(row=>row?.internalValidation!==true);
+    if(typeof src?.validationRequired!=="boolean"){
+      const settled=[...profile.history].map(row=>({row,at:Number(row?.entryAt||row?.direct?.entryAt||row?.createdAt||0),result:resultOfRow(row)}))
+        .filter(x=>x.result!=="PENDING").sort((a,b)=>a.at-b.at).pop();
+      if(settled?.result==="LOSS")profile.validationRequired=true;
+    }
+    // Operação ainda pendente após um LOSS público nunca pode ser pública.
+    if(profile.validationRequired===true&&profile.operation&&profile.operation.internalValidation!==true&&resultOfRow(profile.operation)==="PENDING"){
+      const id=String(profile.operation.id||"");
+      profile.history=profile.history.filter(row=>String(row?.id||"")!==id);
+      profile.operation.internalValidation=true;
+    }
+    if(profile.queuedOperation)delete profile.queuedOperation.internalValidation;
+  }
   function normalizeLegacyRecord(src){
     if(!src||typeof src!=="object")return null;
     const direct=src.direct&&typeof src.direct==="object"?src.direct:{};
@@ -65,6 +100,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       // linhas antigas que já foram removidas antes do último restart do Cloud.
       profiles[key].removedConsecutiveLossIds=Array.isArray(src.removedConsecutiveLossIds)?src.removedConsecutiveLossIds.map(String).slice(-5000):[];
       profiles[key].latestScan=src.latestScan||null;profiles[key].lastAttemptSlot=Number(src.lastAttemptSlot||0);
+      restoreM1OtcGate(profiles[key],src);
     }}
     // Migra o formato antigo de estado (history/operation no nível raiz) para
     // os quatro perfis isolados, sem descartar histórico H1 Reteste legado.
@@ -152,8 +188,22 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     return {ok:Boolean(direction),direction,bullish,bearish,move,firstPrice:first.open,lastPrice:last.close,candles:20};
   }
   function resultFor(direction,entry,exit){if(!Number.isFinite(entry)||!Number.isFinite(exit))return null;if(Math.abs(exit-entry)<1e-12)return "DRAW";return direction==="CALL"?(exit>entry?"WIN":"LOSS"):(exit<entry?"WIN":"LOSS");}
+  function hideInternalScan(profile,reason="internal_validation"){
+    profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:reason};
+  }
+  // Ponto único de decisão: todo candidato passa por aqui antes de virar operação.
+  // Com validação pendente ele vira operação interna (nunca em histórico/radar/push/bot).
+  function placeOperation(profile,op){
+    if(!op)return;
+    if(profile.validationRequired===true){
+      op.internalValidation=true;delete op._radar;profile.operation=op;hideInternalScan(profile);
+    }else exposeOperation(profile,op);
+  }
   function exposeOperation(profile,op){
     if(!op)return;
+    if(hardGated(profile)&&profile.validationRequired===true){
+      op.internalValidation=true;delete op._radar;profile.operation=op;hideInternalScan(profile);return;
+    }
     op.internalValidation=false;profile.operation=op;
     profile.history.unshift({...op,direct:{...op.direct},g1:null,g2:null});
     if(profile.history.length>3000)profile.history.length=3000;
@@ -189,14 +239,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       if(result==="LOSS")profile.validationRequired=true;
     }
     const queued=profile.queuedOperation||null;profile.queuedOperation=null;profile.operation=null;
-    if(queued){
-      if(profile.validationRequired){
-        queued.internalValidation=true;delete queued._radar;profile.operation=queued;
-        profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
-      }else exposeOperation(profile,queued);
-    }else if(profile.validationRequired){
-      profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
-    }
+    if(queued)placeOperation(profile,queued);
+    else if(profile.validationRequired)hideInternalScan(profile);
     persist();return true;
   }
   function candidateFor(profile,asset,entryAt){
@@ -255,12 +299,10 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(profile.operation){
       op._radar={...profile.latestScan};profile.queuedOperation=op;
       profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"waiting_previous_result"};
-    }else if(profile.validationRequired){
-      op.internalValidation=true;profile.operation=op;
-      profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
     }else{
-      exposeOperation(profile,op);
-      profile.latestScan={...profile.latestScan,signalAccepted:true,signalRejectedReason:null,best:{...profile.latestScan.best,...op}};
+      placeOperation(profile,op);
+      if(profile.operation===op&&op.internalValidation!==true)
+        profile.latestScan={...profile.latestScan,signalAccepted:true,signalRejectedReason:null,best:{...profile.latestScan.best,...op}};
     }
     persist();
   }
@@ -299,10 +341,18 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     const hiddenIds=cleanupM1OtcConsecutiveLosses(p);
     if(hiddenIds.length)persist();
     const hidden=new Set(hiddenIds);
+    const publicOp=profile=>isPublicOperation(profile,profile.operation)?profile.operation:null;
+    // Última barreira (somente M1 OTC): com validação pendente o radar não carrega candidato.
+    const publicRadar=profile=>{
+      const scan=profile.latestScan;
+      if(!hardGated(profile)||!scan||(profile.validationRequired!==true&&profile.operation?.internalValidation!==true))return scan;
+      return {...scan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:scan.signalRejectedReason||"internal_validation"};
+    };
+    const rows=p.history.filter(row=>!hidden.has(String(row?.id||""))&&row?.internalValidation!==true);
     // Operações de validação são internas: não podem vazar por operação, radar ou perfis.
-    return {operation:p.operation?.internalValidation?null:p.operation,history:p.history.filter(row=>!hidden.has(String(row?.id||""))).slice(),hiddenIds:[...hiddenIds],historyResetAt:0,radar:p.latestScan||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
+    return {operation:publicOp(p),history:rows.slice(),hiddenIds:[...hiddenIds],historyResetAt:0,radar:publicRadar(p)||{engine:"PRICE_ACTION",timeframe:p.timeframe,marketMode:p.marketMode,
       notice:"H1 Reteste carregando os quatro dias de candles",monitored:0,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"history_loading",entryAt:0,generatedAt:Number(clock())},
-      profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:v.operation?.internalValidation?null:v.operation,radar:v.latestScan,historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:Number(v.latestScan?.candidateCount||0)}]))};
+      profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:publicOp(v),radar:publicRadar(v),historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:Number(v.latestScan?.candidateCount||0)}]))};
   }
   function removeExactOperation({timeframe="M1",market="OTC",asset="USD/INR-OTC",entryAt}={}) {
     const tf=String(timeframe).toUpperCase()==="M5"?"M5":"M1";
@@ -342,6 +392,6 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(removed.operation||removed.queuedOperation||removed.history)persist();
     return removed;
   }
-  return {tick,snapshot,ingest,ingestHistory,removeExactOperation,get operation(){return Object.values(profiles).find(p=>p.operation)?.operation||null;},get profiles(){return profiles;},get stores(){return stores;}};
+  return {tick,snapshot,isPublicOperation,ingest,ingestHistory,removeExactOperation,get operation(){return Object.values(profiles).find(p=>p.operation)?.operation||null;},get profiles(){return profiles;},get stores(){return stores;}};
 }
 module.exports={createPriceAction};
