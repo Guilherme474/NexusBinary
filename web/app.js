@@ -936,8 +936,8 @@ function updateHistoryScoreCards(){
 }
 function hideConsecutiveLossesFromRenderedHistory(rows){
   const source=Array.isArray(rows)?rows:[];
-  // H1 Reteste continua preservando todo o histórico, exceto M1 OTC,
-  // onde deve permanecer o primeiro LOSS e sumir o segundo e os seguintes.
+  // H1 Reteste: M1 Mercado, M5 Mercado e M1 OTC preservam somente
+  // o primeiro LOSS de cada sequência; perdas seguintes ficam ocultas.
   const isH1=row=>row?.engine==='PRICE_ACTION'||
     String(row?.profileKey||'').toUpperCase().includes('PRICE_ACTION')||
     String(row?.id||'').startsWith('H1R-');
@@ -946,9 +946,9 @@ function hideConsecutiveLossesFromRenderedHistory(rows){
     const tf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
     const asset=String(row?.asset||row?.direct?.asset||'').toUpperCase();
     const market=String(row?.market||row?.direct?.market||'').toUpperCase();
-    const otc=Boolean(row?.isOtc)||market==='OTC'||asset.endsWith('-OTC')||
-      String(row?.id||'').startsWith('H1R-M1:OTC-');
-    return tf==='M1'&&otc;
+    const id=String(row?.id||'').toUpperCase();
+    const otc=Boolean(row?.isOtc)||market==='OTC'||asset.endsWith('-OTC')||id.includes(':OTC-');
+    return tf==='M1'||(tf==='M5'&&!otc);
   };
   const targets=source.filter(isTarget);
   if(!targets.length)return source;
