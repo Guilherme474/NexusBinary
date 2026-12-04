@@ -3422,22 +3422,6 @@ function waitForResultData(stage) {
     recordOperation();
   }
 
-  // No M5 Mercado, nunca liberar o lock enquanto a etapa ainda não tiver
-  // candle confirmado. Liberar o motor aqui permitia abrir outra entrada M5
-  // enquanto a anterior continuava PENDING, criando várias linhas EM ANDAMENTO.
-  // Mantemos a mesma operação ativa e seguimos solicitando o histórico exato.
-  const isM5RegularActive =
-    activeEngineKey === "M5:REGULAR" &&
-    String(operation.profileKey || "").toUpperCase() === "M5:REGULAR" &&
-    operation.isOtc !== true &&
-    tf === "M5";
-  if (isM5RegularActive) {
-    operation.awaitingData = true;
-    operation.reason = "m5_regular_waiting_for_confirmed_result_no_overlap";
-    recordOperation();
-    return false;
-  }
-
   // Candle ausente/atrasado nunca vira DRAW. Nos demais motores, preservamos
   // o comportamento de liberação já existente.
   if (expiryAt > 0 && now() >= expiryAt + staleAfter) {
@@ -5189,15 +5173,11 @@ function requestOperationHistory(asset) {
   const activeId = Number(ASSET_TO_ID.get(asset) ?? market[asset]?.activeId);
   if (!Number.isFinite(activeId)) return false;
 
-  const isM5 = strategyTimeframe() === "M5";
-  const isM5Regular = isM5 &&
-    activeEngineKey === "M5:REGULAR" &&
-    String(operation?.profileKey || "").toUpperCase() === "M5:REGULAR" &&
-    operation?.isOtc !== true;
   const stage = operation?.g2 || operation?.g1 || operation?.direct;
-  const nowSec = isM5Regular
-    ? Math.floor(now() / 1000)
-    : Math.floor(Math.min(now(), Number(stage?.expiryAt || now()) + strategyDuration()) / 1000);
+  const isM5 = String(stage?.timeframe || "").toUpperCase() === "M5" ||
+    Number(stage?.settlementDurationMs || 0) >= M5 || strategyTimeframe() === "M5";
+  const duration = isM5 ? M5 : M1;
+  const nowSec = Math.floor(Math.min(now(), Number(stage?.expiryAt || now()) + duration) / 1000);
   send({
     name: "sendMessage",
     msg: {
@@ -5207,7 +5187,7 @@ function requestOperationHistory(asset) {
         active_id: activeId,
         size: isM5 ? 300 : 60,
         to: nowSec,
-        count: isM5Regular ? 100 : 40
+        count: isM5 ? 100 : 160
       }
     },
     request_id: `${isM5 ? "hist5" : "hist"}-${activeId}-operation-recovery-${now()}`
@@ -5497,8 +5477,9 @@ function m5FreshResolveOperation() {
 
   // Retoma a transição caso o processo tenha reiniciado entre o LOSS direto/G1
   // e a criação da próxima etapa. A direção original é preservada.
-  if (activeEngineKey === 'M5:REGULAR' &&
-      String(operation.profileKey || '').toUpperCase() === 'M5:REGULAR') {
+  if (String(strategyTimeframe()).toUpperCase() === 'M5' &&
+      String(operation.profileKey || '').toUpperCase() === String(activeEngineKey || '').toUpperCase() &&
+      String(operation.profileKey || '').toUpperCase().startsWith('M5:')) {
     if (operation.status === 'WAIT_G1' && !operation.g1) {
       const at = Number(operation.waitG1Since || operation.direct?.expiryAt || 0);
       if (at > 0) {
@@ -5764,8 +5745,8 @@ let lastHistoryReconcileAt = 0;
 const m5PendingHistoryRequests = new Map();
 const M5_HISTORY_RECOVERY_MAX_ATTEMPTS = 8;
 const M5_HISTORY_RECOVERY_WINDOW_MS = 120000;
-function requestM5PendingHistory(row) {
-  if (!row || String(row.profileKey || "").toUpperCase() !== "M5:REGULAR" || row.isOtc === true) return false;
+function requestPendingHistory(row) {
+  if (!row || !row.id) return false;
   const asset = String(row.asset || row.direct?.asset || "");
   const activeId = Number(ASSET_TO_ID.get(asset) ?? market[asset]?.activeId);
   if (!asset || !Number.isFinite(activeId) || !ws || ws.readyState !== WebSocket.OPEN) return false;
@@ -5779,24 +5760,26 @@ function requestM5PendingHistory(row) {
     .filter(([,stage]) => stage && String(stage.result || "PENDING").toUpperCase() === "PENDING")
     .filter(([,stage]) => {
       const entryAt = Number(stage.entryAt || 0);
-      return entryAt > 0 && now() >= entryAt + M5 + RESULT_SETTLE_DELAY_MS;
+      const tf = String(stage.timeframe || row.timeframe || "M1").toUpperCase();
+      const duration = tf === "M5" ? M5 : M1;
+      return entryAt > 0 && now() >= entryAt + duration + RESULT_SETTLE_DELAY_MS;
     });
   if (!pendingStages.length) return false;
-
-  // Busca uma janela ampla terminando no momento atual para incluir operações antigas.
-  // Isso evita depender da semântica inclusiva/exclusiva do timestamp de término da API.
+  const target = pendingStages[0][1];
+  const isM5 = String(target.timeframe || row.timeframe || "").toUpperCase() === "M5";
+  const size = isM5 ? 300 : 60;
   send({
     name: "sendMessage",
-    msg: {name:"get-candles",version:"2.0",body:{active_id:activeId,size:300,to:Math.floor(now()/1000),count:100}},
-    request_id: `hist5-${activeId}-pending-reconcile-${key}-BATCH`
+    msg: {name:"get-candles",version:"2.0",body:{active_id:activeId,size,to:Math.floor(now()/1000),count:isM5?100:160}},
+    request_id: `${isM5?"hist5":"hist"}-${activeId}-pending-reconcile-${key}-BATCH`
   });
   state.lastRequestAt = now();
   state.attempts = Number(state.attempts || 0) + 1;
   m5PendingHistoryRequests.set(key,state);
   return true;
 }
-function removeUnrecoverableM5PendingHistoryRow(row) {
-  if (!row?.id || String(row.profileKey || "").toUpperCase() !== "M5:REGULAR" || row.isOtc === true) return false;
+function removeUnrecoverablePendingHistoryRow(row) {
+  if (!row?.id) return false;
   const id = String(row.id);
   history = history.filter(item => String(item?.id || "") !== id);
   const day = historyRowDateKey(row);
@@ -5818,41 +5801,35 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
   for (const row of history) {
     if (!row?.id || activeIds.has(String(row.id))) continue;
     if (String(row.result || 'PENDING').toUpperCase() !== 'PENDING') continue;
-    if (onlyM5Regular && (String(row.profileKey || '').toUpperCase() !== 'M5:REGULAR' || row.isOtc === true)) continue;
-
-    const isM5RegularRow = String(row.profileKey || '').toUpperCase() === 'M5:REGULAR' && row.isOtc !== true;
-    // O perfil M5 Mercado é a fonte de verdade para registros antigos:
-    // alguns foram gravados com timeframe M1 por causa da preferência global.
-    const tf = isM5RegularRow ? 'M5' :
-      (String(row.timeframe || row.direct?.timeframe || 'M1').toUpperCase() === 'M5' ? 'M5' : 'M1');
+    const tf = [row.direct,row.g1,row.g2].some(stage =>
+      String(stage?.timeframe || '').toUpperCase() === 'M5' ||
+      Number(stage?.settlementDurationMs || 0) >= M5
+    ) || String(row.timeframe || '').toUpperCase() === 'M5' ||
+      String(row.profileKey || '').toUpperCase().startsWith('M5:') ? 'M5' : 'M1';
     const duration = tf === 'M5' ? M5 : M1;
     const store = tf === 'M5' ? candlesM5 : candles;
     const asset = row.asset || row.direct?.asset;
     const rows = store[asset] || [];
-    if (isM5RegularRow) {
-      const requested = requestM5PendingHistory(row);
-      const recovery = m5PendingHistoryRequests.get(String(row.id));
-      if (recovery && recovery.attempts >= M5_HISTORY_RECOVERY_MAX_ATTEMPTS &&
-          t - recovery.firstSeenAt >= M5_HISTORY_RECOVERY_WINDOW_MS) {
-        if (removeUnrecoverableM5PendingHistoryRow(row)) changed = true;
-        continue;
-      }
+    requestPendingHistory(row);
+    const recovery = m5PendingHistoryRequests.get(String(row.id));
+    if (recovery && recovery.attempts >= M5_HISTORY_RECOVERY_MAX_ATTEMPTS &&
+        t - recovery.firstSeenAt >= M5_HISTORY_RECOVERY_WINDOW_MS) {
+      if (removeUnrecoverablePendingHistoryRow(row)) changed = true;
+      continue;
     }
     if (!asset || !rows.length) continue;
 
     const settleStage = (stage) => {
       if (!stage || String(stage.result || 'PENDING').toUpperCase() !== 'PENDING') return false;
       const entryAt = Number(stage.entryAt || 0);
-      const expiryAt = isM5RegularRow ? entryAt + M5 : Number(stage.expiryAt || (entryAt + duration));
+      const expiryAt = Number(stage.expiryAt || (entryAt + duration));
       if (!entryAt || t < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
       const ref = rows.find(c => Number(c.from) === entryAt - duration);
       const out = rows.find(c => Number(c.from) === entryAt);
       if (!ref || !out) return false;
-      if (isM5RegularRow) {
-        stage.timeframe = 'M5';
-        stage.settlementDurationMs = M5;
-        stage.expiryAt = expiryAt;
-      }
+      stage.timeframe = tf;
+      stage.settlementDurationMs = duration;
+      stage.expiryAt = expiryAt;
       const confirmed = confirmedStagePrices({...stage,timeframe:tf,settlementDurationMs:duration,asset,expiryAt});
       if (!confirmed) return false;
       const {entry,exit} = confirmed;
@@ -5910,7 +5887,9 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     }
   }
 
-  // Keep unresolved M5 Mercado rows in history; never delete them just because data is delayed.
+  // Pending rows get a bounded broker-history recovery window. If the broker
+  // never returns the exact closed candles, the stale row is removed without
+  // inventing WIN, LOSS, or DRAW.
 
   if (changed) saveState();
   return changed;
@@ -6648,8 +6627,8 @@ function handleHistory(root) {
     else resolveOperation();
     if (strategyTimeframe() === "M1") recoverStuckOperation();
   });
-  // M5 Mercado history responses also settle detached pending rows after lock release.
-  if (isM5History) reconcileExpiredHistoryRows(true);
+  // Every history response can reconcile detached M1/M5 rows.
+  reconcileExpiredHistoryRows();
 }
 
 function handleLiveCandle(msg) {
