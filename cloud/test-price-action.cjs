@@ -185,11 +185,13 @@ try {
     assert.equal(resultCallbacks,1,'only the original public LOSS result may trigger callback');
 
     // Persisted internal state must remain hidden after Cloud restart.
-    gp.validationRequired=true;
-    gp.operation={id:'persisted-internal-'+tf+'-'+market,asset,market,marketMode:market,
-      timeframe:tf,direction:'CALL',entryAt:now,expiryAt:now+duration,internalValidation:true,status:'DIRECT'};
-    gate.tick();
-    const restored=createPriceAction({file:path.join(dir,'gate-'+tf+'-'+market+'.json'),clock:()=>now,
+    const stateFile=path.join(dir,'gate-'+tf+'-'+market+'.json');
+    fs.writeFileSync(stateFile,JSON.stringify({profiles:{
+      [tf+':'+market]:{validationRequired:true,operation:{id:'persisted-internal-'+tf+'-'+market,
+        asset,market,marketMode:market,timeframe:tf,direction:'CALL',entryAt:now,
+        expiryAt:now+duration,internalValidation:true,status:'DIRECT'},history:[]}
+    }}));
+    const restored=createPriceAction({file:stateFile,clock:()=>now,
       available:()=>[],metadata:()=>({available:true})});
     const restoredSnapshot=restored.snapshot(tf,market);
     assert.equal(restoredSnapshot.operation,null,tf+' '+market+' restored internal operation must stay hidden');
