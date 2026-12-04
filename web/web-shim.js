@@ -243,8 +243,7 @@
     setPushEnabled(v,requestPermission=false){notifications=Boolean(v);syncConfig();if(notifications)void ensureWebPush(Boolean(requestPermission));else void disableWebPush()},startCloud:start,pauseCloud:pause,requestCloudSync:poll,
     notifySignal(title,body){try{if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
     connectIqOption(){},forgetIqOptionSession(){},
-    requestCloudHistoryPage(offset,limit,tf,rec,market,date){return history(offset,limit,tf,rec,market,date)},
-    requestCloudHistoryPrefetch(offset,limit,tf,rec,market,date,callback){return history(offset,limit,tf,rec,market,date,callback)},
+    requestCloudHistoryPage(offset,limit,tf,rec,market,date,callback){return history(offset,limit,tf,rec,market,date,callback)},
     requestHistoryBackfill(offset,date,callback){
       // Backfill must reconcile every timeframe/recovery combination, not only
       // whichever filter happens to be selected when the page boots.
