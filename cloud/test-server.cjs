@@ -558,6 +558,55 @@ run(`{
 assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecord(row)'), 'startup must not archive history one record at a time');
 
 
+// Global silent post-LOSS validation for every standard engine profile.
+run(`
+  const savedBotResult=botRelay.result;
+  const savedPublishResult=publishRadarResult;
+  botRelay.result=async()=>({ok:true});
+  publishRadarResult=async()=>0;
+  for(const [tf,mode,asset] of [
+    ['M1','REGULAR','TEST'],['M1','OTC','TEST-OTC'],
+    ['M5','REGULAR','TEST'],['M5','OTC','TEST-OTC']
+  ]){
+    const key=tf+':'+mode;
+    enterEngine(key);
+    operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
+    recoveryPublicationBlocked=false;
+    engines[key].recoveryPublicationBlocked=false;
+    history=history.filter(row=>row.profileKey!==key);
+    let entry=Math.ceil((testTime+M1)/(tf==='M5'?M5:M1))*(tf==='M5'?M5:M1);
+    const start=(at)=>startDirect({generatedAt:testTime,entryAt:at,timeframe:tf},candidate(asset));
+    assert.equal(start(entry),true,key+' public signal starts');
+    assert.equal(operation.internalRecovery,false,key+' first signal is public');
+    finalize('LOSS','test_public_loss');
+    assert.equal(engines[key].recoveryPublicationBlocked,true,key+' public LOSS closes publication gate');
+    assert(history.some(row=>row.profileKey===key&&row.result==='LOSS'),key+' original public LOSS remains in history');
+    for(let n=0;n<2;n++){
+      repeatGuard=null;lastTimedEntryAt=0;entry+=(tf==='M5'?M5:3*M1);
+      assert.equal(start(entry),true,key+' internal validation '+n+' starts');
+      const internalId=operation.id;
+      assert.equal(operation.internalRecovery,true,key+' validation must be internal');
+      assert.equal(history.some(row=>row.id===internalId),false,key+' internal validation never enters history');
+      finalize('LOSS','test_internal_loss');
+      assert.equal(engines[key].recoveryPublicationBlocked,true,key+' internal LOSS keeps gate closed');
+      assert.equal(history.some(row=>row.id===internalId),false,key+' internal LOSS remains absent from history');
+    }
+    repeatGuard=null;lastTimedEntryAt=0;entry+=(tf==='M5'?M5:3*M1);
+    assert.equal(start(entry),true,key+' final internal validation starts');
+    const winId=operation.id;
+    assert.equal(operation.internalRecovery,true);
+    finalize('WIN_DIRECT','test_internal_win');
+    assert.equal(engines[key].recoveryPublicationBlocked,false,key+' internal WIN reopens gate');
+    assert.equal(history.some(row=>row.id===winId),false,key+' internal WIN remains absent from history');
+    repeatGuard=null;lastTimedEntryAt=0;entry+=(tf==='M5'?M5:3*M1);
+    assert.equal(start(entry),true,key+' next public signal starts after internal WIN');
+    assert.equal(operation.internalRecovery,false,key+' next signal is public');
+    operation=null;queuedDirect=null;recoveryPublicationBlocked=false;syncActiveEngine();leaveEngine();
+  }
+  botRelay.result=savedBotResult;
+  publishRadarResult=savedPublishResult;
+`);
+
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G1 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
 
