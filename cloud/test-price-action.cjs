@@ -47,6 +47,23 @@ try {
   const cleaned=engine.snapshot('M1','OTC');
   assert.deepEqual(cleaned.history.map(x=>x.id),['loss-1','win-1','loss-4','draw-1','loss-6']);
   assert.deepEqual(new Set(cleaned.hiddenIds),new Set(['loss-2','loss-3','loss-5']));
+  // H1 Reteste Mercado M1 and M5: hide every LOSS after the first one in each run.
+  for (const tf of ['M1','M5']) {
+    const profile=engine.profiles[tf+':REGULAR'];
+    profile.history=[
+      {id:tf+'-loss-1',entryAt:11,result:'LOSS'},
+      {id:tf+'-loss-2',entryAt:12,result:'LOSS'},
+      {id:tf+'-loss-3',entryAt:13,direct:{result:'LOSS'}},
+      {id:tf+'-win-1',entryAt:14,result:'WIN'},
+      {id:tf+'-loss-4',entryAt:15,result:'LOSS'},
+      {id:tf+'-loss-5',entryAt:16,result:'LOSS'}
+    ];
+    const result=engine.snapshot(tf,'REGULAR');
+    assert.deepEqual(result.history.map(x=>x.id),[tf+'-loss-1',tf+'-win-1',tf+'-loss-4'],
+      tf+' Mercado must hide consecutive LOSS rows from public history');
+    assert.deepEqual(new Set(result.hiddenIds),new Set([tf+'-loss-2',tf+'-loss-3',tf+'-loss-5']),
+      tf+' Mercado must persist tombstones for removed LOSS rows');
+  }
   const restored=createPriceAction({file:path.join(dir,'state.json'),clock:()=>t,available:()=>[],metadata:()=>({available:true})});
   const afterRestart=restored.snapshot('M1','OTC');
   assert.deepEqual(afterRestart.history.map(x=>x.id),cleaned.history.map(x=>x.id));
