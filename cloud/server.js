@@ -1702,7 +1702,8 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   const mode = String(input.marketMode || "").toUpperCase();
   const paMarket = String(input.priceActionMarket || "").toUpperCase();
   if (["M1","M5"].includes(tf)) out.timeframe = tf;
-  if (["NONE","G1","G2"].includes(rec)) out.recovery = rec;
+  if (["NONE","G1"].includes(rec)) out.recovery = rec;
+  else if (rec === "G2") out.recovery = "G1";
   if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;
   else if (mode === "BOTH") out.marketMode = "REGULAR";
   else if (mode === "PRICE_ACTION") out.marketMode = "PRICE_ACTION";
@@ -1992,7 +1993,7 @@ let config = {
   otc: true,
   marketMode: "REGULAR",
   timeframe: "M1",
-  recovery: "G2",
+  recovery: "G1",
   mg1: true
 };
 
@@ -2209,8 +2210,8 @@ function recoveryMode() {
 }
 
 function recoveryAllows(stageNumber) {
-  const r = recoveryMode();
-  return stageNumber === 1 ? (r === "G1" || r === "G2") : stageNumber === 2 ? r === "G2" : false;
+  // Nexus supports only Sem Gale and one recovery stage (G1).
+  return stageNumber === 1 && recoveryMode() === "G1";
 }
 
 function normalizeEpochMs(value) {
@@ -5756,7 +5757,7 @@ function requestPendingHistory(row) {
     m5PendingHistoryRequests.set(key,state);
     return false;
   }
-  const pendingStages = [["DIRECT",row.direct],["G1",row.g1],["G2",row.g2]]
+  const pendingStages = [["DIRECT",row.direct],["G1",row.g1]]
     .filter(([,stage]) => stage && String(stage.result || "PENDING").toUpperCase() === "PENDING")
     .filter(([,stage]) => {
       const entryAt = Number(stage.entryAt || 0);
@@ -5802,7 +5803,7 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
   for (const row of history) {
     if (!row?.id || activeIds.has(String(row.id))) continue;
     if (String(row.result || 'PENDING').toUpperCase() !== 'PENDING') continue;
-    const tf = [row.direct,row.g1,row.g2].some(stage =>
+    const tf = [row.direct,row.g1].some(stage =>
       String(stage?.timeframe || '').toUpperCase() === 'M5' ||
       Number(stage?.settlementDurationMs || 0) >= M5
     ) || String(row.timeframe || '').toUpperCase() === 'M5' ||
@@ -5848,11 +5849,11 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     let rowChanged = false;
     rowChanged = settleStage(row.direct) || rowChanged;
     rowChanged = settleStage(row.g1) || rowChanged;
-    rowChanged = settleStage(row.g2) || rowChanged;
+    // G2 is unsupported and is deliberately excluded from settlement.
 
     const d = String(row.direct?.result || '').toUpperCase();
     const g1 = String(row.g1?.result || '').toUpperCase();
-    const g2 = String(row.g2?.result || '').toUpperCase();
+    const g2 = '';
     const rec = String(row.recoveryMode || 'NONE').toUpperCase();
     let final = null;
     if (d === 'WIN') final = 'WIN_DIRECT';
@@ -5873,7 +5874,6 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
       row.result = final;
       row.status = 'FINALIZED';
       row.finalizedAt = Math.max(
-        Number(row.g2?.resultTimestamp || 0),
         Number(row.g1?.resultTimestamp || 0),
         Number(row.direct?.resultTimestamp || 0),
         t
