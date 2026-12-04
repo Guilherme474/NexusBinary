@@ -896,7 +896,10 @@ function isPersistentlyExcludedHistoryRow(row) {
 }
 
 function historyRowEpoch(row) {
-  const raw = row?.entryAt || row?.direct?.entryAt || row?.createdAt || row?.finalizedAt || row?.timestamp || row?.time || row?.entryTime || row?.created_at || row?.finalized_at || row?.direct?.timestamp || row?.direct?.time || 0;
+  const raw = row?.entryAt || row?.direct?.entryAt || row?.g1?.entryAt || row?.g2?.entryAt ||
+    row?.createdAt || row?.finalizedAt || row?.timestamp || row?.time || row?.entryTime ||
+    row?.created_at || row?.finalized_at || row?.direct?.timestamp || row?.direct?.time ||
+    row?.g1?.timestamp || row?.g1?.time || row?.g2?.timestamp || row?.g2?.time || 0;
   const numeric = Number(raw);
   if (Number.isFinite(numeric) && numeric > 0) return normalizeEpochMs(numeric);
   if (typeof raw === "string") {
@@ -8604,22 +8607,29 @@ function runHistoryRowRemoval({date,targets,apply=false,strict=false,actor="unkn
 // One-shot, exact cleanup requested from the 04/12/2026 screenshot.
 // Remove only the M5 OTC USD/PLN CALL at 02:35, and clear its matching live
 // operation slot so a later save/restart cannot recreate the history row.
-const USDPLN_M5_OTC_20261204_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdpln-m5-otc-20261204-0235-cleanup-v1.done");
+const USDPLN_M5_OTC_20261204_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdpln-m5-otc-20261204-0235-cleanup-v2.done");
 try {
   if (!fs.existsSync(USDPLN_M5_OTC_20261204_CLEANUP_MARKER)) {
     const targetAt = Date.parse("2026-12-04T02:35:00-03:00");
     const matchesTarget = row => {
       if (!row || typeof row !== "object") return false;
-      const stage = row.direct || row.g1 || row.g2 || row;
-      const asset = String(row.asset || stage.asset || "").toUpperCase().replace(/[^A-Z0-9]/g,"");
-      const direction = String(row.direction || stage.direction || "").toUpperCase();
-      const tf = String(stage.timeframe || row.timeframe || row.profileKey || "").toUpperCase();
-      const entryAt = Number(stage.entryAt || row.entryAt || row.createdAt || 0);
-      const result = String(row.result || row.finalResult || "PENDING").toUpperCase();
+      const stages = [row.direct,row.g1,row.g2,row].filter(Boolean);
+      const pick = key => stages.map(stage => stage?.[key]).find(value => value != null && value !== "");
+      const asset = String(row.asset || pick("asset") || row.symbol || row.pair || "").toUpperCase().replace(/[^A-Z0-9]/g,"");
+      const direction = String(row.direction || pick("direction") || "").toUpperCase();
+      const tf = String(row.timeframe || pick("timeframe") || row.profileKey || row.profile || row.engine || row.engineKey || "").toUpperCase();
+      const rawAt = row.entryAt || pick("entryAt") || row.createdAt || row.timestamp || row.time || row.entryTime || 0;
+      const numericAt = Number(rawAt);
+      const parsedAt = typeof rawAt === "string" && !/^\\d+(\\.\\d+)?$/.test(rawAt) ? Date.parse(rawAt) : NaN;
+      const entryAt = Number.isFinite(numericAt) && numericAt > 0 ? normalizeEpochMs(numericAt) : (Number.isFinite(parsedAt) ? parsedAt : 0);
+      const marketText = String(row.market || row.marketMode || pick("market") || pick("marketMode") || row.profileKey || row.engine || row.engineKey || "").toUpperCase();
+      const isOtc = row.isOtc === true || stages.some(stage => stage?.isOtc === true) || marketText.includes("OTC") || asset.endsWith("OTC");
+      const resultValues = [row.result,row.finalResult,row.canonicalResult,row.status,row.state,...stages.map(stage=>stage?.result),...stages.map(stage=>stage?.status)].map(value=>String(value||"").toUpperCase());
+      const pending = resultValues.some(value=>["PENDING","IN_PROGRESS","IN PROGRESS","EM_ANDAMENTO","EM ANDAMENTO","WAIT_G1","WAITING_G1","AGUARDANDO_G1",""].includes(value));
+      const final = resultValues.some(value=>["WIN","WIN_DIRECT","WIN_G1","LOSS","DRAW","EMPATE","FINALIZED"].includes(value));
       return asset === "USDPLNOTC" && direction === "CALL" &&
-        (tf === "M5" || tf.startsWith("M5:")) &&
-        Math.floor(entryAt / M1) === Math.floor(targetAt / M1) &&
-        ["PENDING","IN_PROGRESS","IN PROGRESS","EM_ANDAMENTO","EM ANDAMENTO",""].includes(result);
+        (tf === "M5" || tf.startsWith("M5:")) && isOtc &&
+        Math.floor(entryAt / M1) === Math.floor(targetAt / M1) && pending && !final;
     };
     const out = runHistoryRowRemoval({
       date:"2026-12-04",
@@ -8632,14 +8642,24 @@ try {
       if (matchesTarget(state?.queuedDirect)) { state.queuedDirect = null; clearedSlots++; }
     }
     if (matchesTarget(operation)) { operation = null; clearedSlots++; }
-    if (out.applied || out.status === "already_removed" || clearedSlots > 0) {
+    if (matchesTarget(queuedDirect)) { queuedDirect = null; clearedSlots++; }
+    const archiveStillHasTarget = readDailyHistory("2026-12-04").some(matchesTarget);
+    const memoryStillHasTarget = history.some(matchesTarget);
+    const engineStillHasTarget = Object.values(engines).some(state=>matchesTarget(state?.operation)||matchesTarget(state?.queuedDirect)) ||
+      matchesTarget(operation) || matchesTarget(queuedDirect);
+    if (!archiveStillHasTarget && !memoryStillHasTarget && !engineStillHasTarget) {
       saveState();
       fs.writeFileSync(USDPLN_M5_OTC_20261204_CLEANUP_MARKER,JSON.stringify({
-        at:now(),status:out.status,removedIds:out.removedIds||[],clearedSlots,stateSaved:true
+        at:now(),status:out.status,removedIds:out.removedIds||[],clearedSlots,stateSaved:true,
+        verifiedAbsent:true
       }));
-      console.log("NEXUS_USDPLN_M5_OTC_0235_CLEANUP",JSON.stringify({status:out.status,removedIds:out.removedIds||[],clearedSlots}));
+      console.log("NEXUS_USDPLN_M5_OTC_0235_CLEANUP_VERIFIED",JSON.stringify({
+        status:out.status,removedIds:out.removedIds||[],clearedSlots,verifiedAbsent:true
+      }));
     } else {
-      console.warn("NEXUS_USDPLN_M5_OTC_0235_NOT_MATCHED",JSON.stringify({status:out.status,reason:out.reason||null}));
+      console.error("NEXUS_USDPLN_M5_OTC_0235_CLEANUP_NOT_VERIFIED",JSON.stringify({
+        status:out.status,reason:out.reason||null,archiveStillHasTarget,memoryStillHasTarget,engineStillHasTarget
+      }));
     }
   }
 } catch (err) {
