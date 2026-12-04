@@ -983,7 +983,13 @@ function prefetchHistoryView(tf){
   try{
     historyPrefetchExpectedKey=scope.key;
     NexusAndroid.requestCloudHistoryPage(0,250,scope.tf,scope.recovery,scope.market,scope.date,callbackName);
-  }catch(e){try{delete window[callbackName]}catch(_){}historyPrefetchBusy=false;}
+    setTimeout(()=>{
+      if(historyPrefetchBusy&&historyPrefetchExpectedKey===scope.key){
+        historyPrefetchBusy=false;historyPrefetchExpectedKey='';
+        try{delete window[callbackName]}catch(e){}
+      }
+    },15000);
+  }catch(e){try{delete window[callbackName]}catch(_){}historyPrefetchBusy=false;historyPrefetchExpectedKey='';}
 }
 function runHistoryPrefetch(){
   if(historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode)return;
