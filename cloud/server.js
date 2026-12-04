@@ -249,7 +249,7 @@ function captureRadarSignalRecipients(signalKey,timeframe,marketMode,priceAction
   for(const [uid,record] of Object.entries(webPushTokens)){
     const prefs=getUserPrefs(uid);
     const hasRegisteredDevice=(Array.isArray(record?.tokens)?record.tokens:[]).some(Boolean);
-    if(!hasRegisteredDevice)continue;
+    if(!hasRegisteredDevice||prefs.notifications===false)continue;
     // Cada resultado só é entregue a quem está com o perfil correspondente selecionado.
     // Radar principal: timeframe + mercado. H1 Reteste: timeframe + motor + submercado.
     if(String(prefs.timeframe||"M1").toUpperCase()!==tf)continue;
@@ -290,15 +290,20 @@ async function publishRadarResult({signalKey,signalId,asset,direction,timeframe,
   let sent=0;
   for(const uid of uids){
     const record=webPushTokens[uid];if(!record)continue;
+    const prefs=getUserPrefs(uid);
+    if(prefs.notifications===false||String(prefs.timeframe||"M1").toUpperCase()!==tf)continue;
+    if(mode==="PRICE_ACTION"){
+      if(String(prefs.marketMode||"").toUpperCase()!=="PRICE_ACTION"||
+         String(prefs.priceActionMarket||"REGULAR").toUpperCase()!==submarket)continue;
+    }else if(String(prefs.marketMode||"REGULAR").toUpperCase()!==mode)continue;
     const queue=(radarResultEvents.get(uid)||[]).filter(item=>Date.now()-Number(item.createdAt||0)<=10*60*1000);
     if(!queue.some(item=>String(item.id)===dedupeKey))queue.push(event);
     radarResultEvents.set(uid,queue.slice(-30));
-    // O aviso flutuante já foi enfileirado acima; a preferência controla
-    // somente o envio FCM, nunca a notificação dentro do Nexus Binary.
-    if(getUserPrefs(uid).notifications===false)continue;
+    // Resultado também precisa de payload notification para aparecer na bandeja
+    // nativa do Android; payload somente de dados não gera aviso na barra do sistema.
     for(const token of Array.isArray(record.tokens)?record.tokens:[]){
       try{
-        if(await sendFcmTokenMessage(token,null,{kind:"RADAR_RESULT",source:event.source,id:event.id,signal_id:event.signal_id,
+        if(await sendFcmTokenMessage(token,{title,body},{kind:"RADAR_RESULT",source:event.source,id:event.id,signal_id:event.signal_id,
           asset:event.asset,direction:event.direction,timeframe:event.timeframe,result:event.result,marketMode:event.marketMode,
           priceActionMarket:event.priceActionMarket,engine:event.engine,entryAt:event.entryAt,title,body}))sent++;
       }catch(err){console.error("NEXUS RADAR RESULT PUSH:",String(err?.message||err).slice(0,240));}
