@@ -101,7 +101,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   // os LOSS consecutivos seguintes. Os IDs ocultados persistem como tombstones
   // para que snapshots e paginação do histórico não os reintroduzam após restart.
   function requiresSilentPostLoss(profile){
-    return ["M1:OTC","M1:REGULAR","M5:REGULAR"].includes(profile?.key);
+    return ["M1:OTC","M1:REGULAR","M5:OTC","M5:REGULAR"].includes(profile?.key);
   }
   function cleanupConsecutiveLosses(profile){
     if(!profile || !["M1:OTC","M1:REGULAR","M5:REGULAR"].includes(profile.key))return [];
