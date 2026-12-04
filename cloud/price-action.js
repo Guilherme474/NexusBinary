@@ -61,7 +61,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(fs.existsSync(file)){saved=JSON.parse(fs.readFileSync(file,"utf8"));historyInversionApplied=saved?.historyInversionApplied===true;for(const [key,src] of Object.entries(saved?.profiles||{})){
       if(!profiles[key]||!src||typeof src!=="object")continue;
       profiles[key].operation=src.operation||null;profiles[key].queuedOperation=src.queuedOperation||null;
-      // A validação silenciosa pós-LOSS é exclusiva do H1 Reteste M1 OTC.
+      // A validação silenciosa pós-LOSS vale para M1/M5 Mercado e M1 OTC.
       profiles[key].validationRequired=requiresSilentPostLoss(profiles[key])&&src.validationRequired===true;
       if(key!=="M1:OTC"){
         if(profiles[key].operation?.internalValidation===true){profiles[key].operation.internalValidation=false;delete profiles[key].operation.internalRecovery;}
@@ -103,8 +103,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   function requiresSilentPostLoss(profile){
     return ["M1:OTC","M1:REGULAR","M5:REGULAR"].includes(profile?.key);
   }
-  function cleanupM1OtcConsecutiveLosses(profile){
-    if(!profile || profile.key!=="M1:OTC")return [];
+  function cleanupConsecutiveLosses(profile){
+    if(!profile || !["M1:OTC","M1:REGULAR","M5:REGULAR"].includes(profile.key))return [];
     const hidden=new Set((profile.removedConsecutiveLossIds||[]).map(String));
     const ordered=[...profile.history].sort((a,b)=>
       Number(a.entryAt||a.direct?.entryAt||a.createdAt||0)-Number(b.entryAt||b.direct?.entryAt||b.createdAt||0));
@@ -331,7 +331,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   }
   function snapshot(tf="M1",market="REGULAR"){
     const p=profileOf(String(tf||"M1").toUpperCase()==="M5"?"M5":"M1",String(market||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR");
-    const hiddenIds=cleanupM1OtcConsecutiveLosses(p);
+    const hiddenIds=cleanupConsecutiveLosses(p);
     if(hiddenIds.length)persist();
     const hidden=new Set(hiddenIds);
     // A validação pós-LOSS bloqueia operação e radar; só volta a publicar após WIN interno.
