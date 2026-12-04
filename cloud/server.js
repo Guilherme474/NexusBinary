@@ -359,7 +359,7 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
     console.warn("NEXUS INTERNAL RECOVERY PUBLICATION BLOCKED", JSON.stringify({timeframe,stage,engine:activeEngineKey}));
     return false;
   }
-  const signalProfileKey = String(activeEngineKey || profileKey({timeframe,marketMode:"REGULAR",recovery:"G2"}));
+  const signalProfileKey = String(activeEngineKey || profileKey({timeframe,marketMode:"REGULAR",recovery:"G1"}));
   const signalMarketMode = String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase();
   try {
     // Os dois motores geram histórico em paralelo, mas o push acompanha o
@@ -4611,7 +4611,7 @@ function marketDiagnosticsSnapshot(timeframe = "M1", marketMode = "REGULAR") {
   const reasons = {};
   for (const row of rows) reasons[row.reason] = (reasons[row.reason] || 0) + 1;
 
-  const prefs = { timeframe: tf, marketMode: mode, recovery: "G2" };
+  const prefs = { timeframe: tf, marketMode: mode, recovery: "G1" };
   const state = engineData(tf, prefs);
   const scan = state?.latestScan || null;
 
@@ -5093,14 +5093,10 @@ function scan(boundary, { allowEntry = true } = {}) {
 
   // Enquanto houver uma operação real, ela tem prioridade. Cada timeframe mantém
   // sua própria operação e sua própria grade de slots.
-  if (operation?.status === "WAIT_G2") {
-    const g2EntryAt=Number(operation.waitG2Since||operation.g1?.expiryAt||boundary);
-    const decision=selectImmediateG1Candidate(g2EntryAt);
-    if(decision?.candidate){
-      startG2({...scanState,generatedAt:now(),entryAt:g2EntryAt},decision.candidate,decision);
-      latestScan={...scanState,entryAt:g2EntryAt,signalAccepted:true,best:operation?.g2||decision.candidate,selectionMode:"G2_FIXED_DIRECTION",signalRejectedReason:null};
-    }
-    return;
+  if (operation?.status === "WAIT_G2" || operation?.status === "MG2") {
+    // Estado de recuperação removida vindo de versão antiga: não retomar nem executar.
+    operation = null;
+    saveState();
   }
 
   if (operation?.status === "WAIT_G1") {
@@ -5244,8 +5240,8 @@ function requestOperationHistory(asset) {
 }
 
 function recoverStuckOperation() {
-  if (!operation || !["DIRECT","MG1","MG2"].includes(operation.status)) return false;
-  const stage=operation.status==="MG2"?operation.g2:operation.status==="MG1"?operation.g1:operation.direct;
+  if (!operation || !["DIRECT","MG1"].includes(operation.status)) return false;
+  const stage=operation.status==="MG1"?operation.g1:operation.direct;
   if (!stage?.entryAt || !stage?.expiryAt) return false;
   const t=now();
   if (t < Number(stage.expiryAt)+OPERATION_HISTORY_RETRY_AFTER_MS) return false;
@@ -6021,7 +6017,7 @@ function tickConfirmedSettlement() {
   if (!connected) return;
   forEachEngineContext(tf => {
     if (!operation) return;
-    const stage=operation.status==='MG2'?operation.g2:operation.status==='MG1'?operation.g1:operation.direct;
+    const stage=operation.status==='MG1'?operation.g1:operation.direct;
     if (!stage || now()<Number(stage.expiryAt)) return;
     if (tf === "M5") m5FreshResolveOperation();
     else resolveOperation();
@@ -7386,7 +7382,7 @@ app.get("/api/history", async (req, res) => {
   const limit = Math.max(1, Math.min(HISTORY_PAGE_MAX, Number(req.query.limit) || 250));
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const timeframe = normalizeHistoryFilter(req.query.timeframe, ["ALL", "M1", "M5"], "ALL");
-  const recovery = normalizeHistoryFilter(req.query.recovery, ["ALL", "NONE", "G1", "G2"], "ALL");
+  const recovery = normalizeHistoryFilter(req.query.recovery, ["ALL", "NONE", "G1"], "ALL");
   const marketFilter = normalizeHistoryFilter(req.query.market, ["ALL", "REGULAR", "OTC"], "ALL");
   const date = validDateKey(req.query.date) || saoPauloDateKey();
   const dayRows = rowsForDate(date);
@@ -8430,7 +8426,7 @@ async function serveMobileHistory(req,res){
   const user=await requireFirebaseUser(req,res);if(!user)return;
   const prefs=getUserPrefs(user.uid),date=validDateKey(req.query.date)||saoPauloDateKey();
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
-  const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
+  const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1"],prefs.recovery);
   const viewTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
   const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode==="PRICE_ACTION"?prefs.priceActionMarket:engineMode);
