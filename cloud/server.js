@@ -5183,7 +5183,7 @@ function scan(boundary, { allowEntry = true } = {}) {
       ...scanState,
       signalAccepted: false,
       signalRejectedReason: operation ? "active_operation" : "direct_start_blocked",
-      best: operation ? (operation.g2 || operation.g1 || operation.direct) : best
+      best: operation ? (operation.g1 || operation.direct) : best
     };
     saveState();
     return;
@@ -5217,7 +5217,7 @@ function requestOperationHistory(asset) {
   const activeId = Number(ASSET_TO_ID.get(asset) ?? market[asset]?.activeId);
   if (!Number.isFinite(activeId)) return false;
 
-  const stage = operation?.g2 || operation?.g1 || operation?.direct;
+  const stage = operation?.g1 || operation?.direct;
   const isM5 = String(stage?.timeframe || "").toUpperCase() === "M5" ||
     Number(stage?.settlementDurationMs || 0) >= M5 || strategyTimeframe() === "M5";
   const duration = isM5 ? M5 : M1;
@@ -5654,7 +5654,7 @@ function m5FreshScan(boundary) {
       ...latestScan,
       signalAccepted:false,
       signalRejectedReason:operation ? 'active_operation' : 'direct_start_blocked',
-      best:operation ? (operation.g2 || operation.g1 || operation.direct) : best
+      best:operation ? (operation.g1 || operation.direct) : best
     };
     saveState();
     return;
@@ -7400,7 +7400,7 @@ app.get("/api/history", async (req, res) => {
     limit,
     total: filtered.length,
     hasMore: offset + rows.length < filtered.length,
-    stats: { ...stats, total: filtered.filter(x => ["WIN_DIRECT","WIN_G1","WIN_G2","LOSS","DRAW"].includes(String(x.result))).length },
+    stats: { ...stats, total: filtered.filter(x => ["WIN_DIRECT","WIN_G1","LOSS","DRAW"].includes(String(x.result))).length },
     date,
     todayKey: saoPauloDateKey(),
     availableDays: listHistoryDays(),
@@ -7467,7 +7467,7 @@ function pruneHistoryProfileBefore(dateValue, timeframeValue, marketModeValue, b
     ...defaultUserPrefs(),
     timeframe,
     marketMode,
-    recovery:"G2"
+    recovery:"G1"
   });
   const removedIds = new Set(
     scopedRows
@@ -7594,7 +7594,7 @@ function radarForUser(scanState, prefs) {
   if (!scanState) {
     const state=engineData(prefs.timeframe,prefs);
     const op=state.queuedDirect||state.operation;
-    const stage=op?.status==="MG2"?op.g2:op?.status==="MG1"?op.g1:op?.direct;
+    const stage=op?.status==="MG1"?op.g1:op?.direct;
     // A sequence migrated during deployment already has an official signal.
     // Keep its radar visible until this profile performs its first new scan.
     scanState={timeframe:prefs.timeframe,generatedAt:Number(stage?.generatedAt||0),
