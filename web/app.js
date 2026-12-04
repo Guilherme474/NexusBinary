@@ -928,6 +928,7 @@ function requestMoreHistory(refresh=false){
 let historyPrefetchBusy=false;
 let historyPrefetchNextTf='M1';
 let historyPrefetchSequence=0;
+let historyPrefetchExpectedKey='';
 const HISTORY_PREFETCH_INTERVAL_MS=20000;
 const HISTORY_PREFETCH_STALE_MS=35000;
 function historyPrefetchScope(tf){
@@ -969,7 +970,7 @@ function prefetchHistoryView(tf){
   const scope=historyPrefetchScope(tf);if(!scope)return;
   const cached=cloudHistoryViewCache.get(scope.key);
   if(Date.now()-Number(cached?.refreshedAt||0)<HISTORY_PREFETCH_STALE_MS)return;
-  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPrefetch!=='function')return;
+  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function')return;
   historyPrefetchBusy=true;
   const callbackName='NexusHistoryPrefetch'+(++historyPrefetchSequence);
   window[callbackName]=payload=>{
@@ -977,7 +978,8 @@ function prefetchHistoryView(tf){
     applyHistoryPrefetchPage(payload,scope);
   };
   try{
-    NexusAndroid.requestCloudHistoryPrefetch(0,250,scope.tf,scope.recovery,scope.market,scope.date,callbackName);
+    historyPrefetchExpectedKey=scope.key;
+    NexusAndroid.requestCloudHistoryPage(0,250,scope.tf,scope.recovery,scope.market,scope.date,callbackName);
   }catch(e){try{delete window[callbackName]}catch(_){}historyPrefetchBusy=false;}
 }
 function runHistoryPrefetch(){
@@ -2332,7 +2334,12 @@ window.NexusCloud={
   },
   onHistoryPage(payload){
     try{
-      if(payload?.viewKey&&payload.viewKey!==historyViewKey())return;
+      if(payload?.viewKey&&payload.viewKey!==historyViewKey()){
+        if(historyPrefetchBusy&&historyPrefetchExpectedKey&&payload.viewKey===historyPrefetchExpectedKey){
+          applyHistoryPrefetchPage(payload,{key:historyPrefetchExpectedKey,date:String(payload.date||historySelectedDate||cloudTodayKey||saoPauloDateKey())});
+        }
+        return;
+      }
       if(payload?.date&&String(payload.date)!==String(historySelectedDate||cloudTodayKey||saoPauloDateKey()))return;
       if(payload?.error){
         cloudHistoryPageLoading=false;cloudHistoryRetryAt=Date.now()+3000;
