@@ -671,6 +671,24 @@ html[data-theme="light"] #home #signalCard .direction-badge.wait{background:#edf
 .nav-item:active{transform:scale(.97);}
 
 
+/* NEXUS mobile performance: reduce GPU-heavy fixed effects on touch devices. */
+@media (max-width: 760px), (hover: none) and (pointer: coarse) {
+  .noise { display: none !important; }
+  .ambient { display: none !important; }
+  .glass,
+  .bottom-nav,
+  .subscription-topbar {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .signal-card:before,
+  .auto-scanner:before {
+    filter: none !important;
+  }
+  .view { animation: none !important; }
+  .nav-item { touch-action: manipulation; }
+}
+
 /* NEXUS Trading Manager */
 .management-launch-card{display:flex;align-items:center;justify-content:space-between;gap:14px;border-color:rgba(0,230,118,.22)!important}
 .management-launch-card h3{margin:5px 0 6px!important;font-size:15px!important}
