@@ -793,7 +793,15 @@ function historyMatchesStrategy(x){
 }
 function historyMatchesEngineProfile(x){
   const mode=marketMode();
-  if(mode==='PRICE_ACTION'||x?.engine==='PRICE_ACTION'||x?.profileKey==='M1:PRICE_ACTION')return mode==='PRICE_ACTION'&&(x?.engine==='PRICE_ACTION'||x?.profileKey==='M1:PRICE_ACTION');
+  if(mode==='PRICE_ACTION'||x?.engine==='PRICE_ACTION'||String(x?.profileKey||'').toUpperCase().startsWith('PRICE_ACTION:')||x?.profileKey==='M1:PRICE_ACTION'){
+    if(mode!=='PRICE_ACTION'||!(x?.engine==='PRICE_ACTION'||String(x?.profileKey||'').toUpperCase().includes('PRICE_ACTION')))return false;
+    const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
+    if(tf!==selectedTimeframe)return false;
+    const asset=String(x?.asset||x?.direct?.asset||'').toUpperCase();
+    const market=String(x?.market||x?.marketMode||x?.direct?.market||'').toUpperCase();
+    const isOtc=Boolean(x?.isOtc||x?.direct?.isOtc)||market==='OTC'||asset.endsWith('-OTC');
+    return isOtc=== (priceActionMarket()==='OTC');
+  }
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const rawKey=String(x?.profileKey||'').toUpperCase();
   const m=rawKey.match(/^(M1|M5):(REGULAR|OTC|BOTH)(?::(?:NONE|G1|G2))?$/);
