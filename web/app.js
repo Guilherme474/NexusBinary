@@ -12,7 +12,7 @@ let assets=[...defaultAssets];
 let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
 let selectedRecovery=(localStorage.getItem('nexusRecoveryMode')||'G1').toUpperCase();
-if(selectedRecovery==='G2'){selectedRecovery='G1';localStorage.setItem('nexusRecoveryMode','G1');localStorage.setItem('nexusMG1','1');}
+if(!['NONE','G1'].includes(selectedRecovery)){selectedRecovery='G1';localStorage.setItem('nexusRecoveryMode','G1');localStorage.setItem('nexusMG1','1');}
 let points=[];
 let chartCandles=[];
 let demoMode=true;
@@ -576,7 +576,7 @@ function clearPersistedActive(){localStorage.removeItem('nexusActiveSignalId');}
 function saveOperation(op){nexusOperation=op||null;if(op)localStorage.setItem(OPERATION_KEY,JSON.stringify(op));else localStorage.removeItem(OPERATION_KEY);}
 function loadOperation(){try{return JSON.parse(localStorage.getItem(OPERATION_KEY)||'null')}catch(e){return null;}}
 function operationBusy(){return Boolean(nexusOperation&&nexusOperation.status&&nexusOperation.status!=='FINAL');}
-function currentStageSignal(){if(!nexusOperation)return null;if(nexusOperation.status==='MG2')return nexusOperation.g2||null;if(nexusOperation.status==='MG1')return nexusOperation.g1||null;if(nexusOperation.status==='DIRECT')return nexusOperation.direct||null;return null;}
+function currentStageSignal(){if(!nexusOperation)return null;if(nexusOperation.status==='MG1')return nexusOperation.g1||null;if(nexusOperation.status==='DIRECT')return nexusOperation.direct||null;return null;}
 
 function updateSignalStaticMetrics(s){
   if(!s)return;
@@ -718,7 +718,7 @@ function pendingHistoryLabel(x){
 function resultLabel(x){const r=String(x.result||'').toUpperCase();if(r==='WIN_DIRECT')return'WIN DIRETO';if(r==='WIN_G1')return'WIN G1';if(r==='WIN_G2')return'WIN G2';if(r==='WIN')return'WIN';if(r==='LOSS')return'LOSS';if(r==='DRAW')return'EMPATE';if(r==='PENDING'){const pending=pendingHistoryLabel(x);if(pending)return pending;if(x.phase==='WAIT_G1'||x.phase==='MG1')return'AGUARDANDO G1';if(x.phase==='WAIT_G2'||x.phase==='MG2')return'AGUARDANDO G2';const d=x.direct||x;const now=serverNow();if(now<Number(d.entryAt||0))return'PREPARAR';return'EM ANDAMENTO';}return r;}
 function recoveryLabel(mode){
   const m=String(mode||'NONE').toUpperCase();
-  return m==='G2'?'G2':m==='G1'?'G1':'SEM GALE';
+  return m==='G1'?'G1':'SEM GALE';
 }
 function projectHistoryForRecovery(row,recovery=selectedRecovery){
   if(!row)return row;
@@ -934,11 +934,11 @@ function updateHistoryLoadUi(loadedCount){
 
 function updateHistoryScoreCards(){
   const recovery=String(selectedRecovery||'NONE').toUpperCase();
-  const g1=$('histWinG1Card'),g2=$('histWinG2Card'),summary=document.querySelector('.history-summary');
-  if(g1) g1.style.display=(recovery==='G1'||recovery==='G2')?'':'none';
-  if(g2) g2.style.display=(recovery==='G2')?'':'none';
+  const g1=$('histWinG1Card'),summary=document.querySelector('.history-summary');
+  if(g1) g1.style.display=recovery==='G1'?'':'none';
+  const g2=$('histWinG2Card');if(g2)g2.style.display='none';
   if(summary){
-    const columns=recovery==='G2'?6:recovery==='G1'?5:4;
+    const columns=recovery==='G1'?5:4;
     summary.style.setProperty('--history-score-cols',String(columns));
   }
 }
@@ -1021,7 +1021,7 @@ function renderHistory(){
     .filter(historyMatchesEngineProfile)
     .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
   const scoped=historyMarketFilter==='ALL'?all:all.filter(x=>(x.isOtc||x.market==='OTC'?'OTC':'REGULAR')===historyMarketFilter);
-  const finals=['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'];
+  const finals=['WIN','WIN_DIRECT','WIN_G1','LOSS','DRAW'];
   // PENDING já exibido pertence ao histórico persistente do Cloud e não pode sumir só porque outro PREPARAR virou a operação ativa.
   const historyRows=filterStaleM5RegularHistory(scoped);
   const visible=hideConsecutiveLossesFromRenderedHistory(historyRows.filter(x=>finals.includes(String(x.result||'').toUpperCase())||String(x.result||'').toUpperCase()==='PENDING'));
@@ -1793,7 +1793,7 @@ function cloudScan(radar){
 function cloudPaintChart(chart,op){
   const chartTf=String(op?.timeframe||'').toUpperCase();
   if(chartTf && chartTf!==selectedTimeframe)return;
-  const stage=op?.status==='MG2'?op?.g2:op?.status==='MG1'?op?.g1:op?.direct;
+  const stage=op?.status==='MG1'?op?.g1:op?.direct;
   const asset=String(chart?.asset||stage?.asset||'').toUpperCase();
   const rows=Array.isArray(chart?.candles)?chart.candles:[];
   // O gráfico é independente da existência de um estágio de entrada:
