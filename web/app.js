@@ -1541,9 +1541,9 @@ qsa('#binaryNavSet .nav-item').forEach(b=>b.onclick=()=>{
   qsa('.view').forEach(v=>v.classList.toggle('active',v.id===target));
   const inBot=target==='nexusBot';setBinaryNavMode(inBot);
   if(inBot)sendBotNavigation('refresh');
-  // O histórico já carregado permanece visível ao voltar à aba.
-  // Só buscar a primeira página quando ainda não existe cache local.
-  if(target==='history'&&!cloudHistoryPageLoadedOnce)requestMoreHistory(true);
+  // Ao abrir Histórico, restaura imediatamente a visão mais recente mantida
+  // pelo sincronizador de background; a rede só é consultada se o cache venceu.
+  if(target==='history')switchHistoryViewInstant(true);
   window.scrollTo({top:0,behavior:'auto'});
   if(target==='home')requestAnimationFrame(()=>drawChart());
 });
