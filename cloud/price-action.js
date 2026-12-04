@@ -184,10 +184,15 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     const op=profile.operation;if(!op)return false;
     const nowAt=Number(clock()),candle=candleAt(profile.timeframe,op.asset,op.entryAt);
     if(!candle){
-      if(nowAt>=Number(op.expiryAt||0)+5*M1){
+      // Não manter uma operação expirada indefinidamente se a corretora não
+      // entregar o candle exato. O coletor tenta novamente a cada 15s; após
+      // 2 minutos de tolerância, liberar o perfil e retirar o PENDING sem
+      // fabricar WIN/LOSS a partir de candle ausente.
+      const settlementDeadline=Number(op.expiryAt||0)+2*M1;
+      if(nowAt>=settlementDeadline){
         if(!op.internalValidation)profile.history=profile.history.filter(row=>String(row?.id||"")!==String(op.id||""));
         profile.operation=null;
-        if(profile.queuedOperation&&nowAt>=Number(profile.queuedOperation.expiryAt||0)+5*M1)profile.queuedOperation=null;
+        if(profile.queuedOperation&&nowAt>=Number(profile.queuedOperation.expiryAt||0)+2*M1)profile.queuedOperation=null;
         persist();return true;
       }
       return false;
