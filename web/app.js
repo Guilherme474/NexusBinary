@@ -84,7 +84,7 @@ function saveHistoryViewCache(){
   cloudHistoryViewCache.delete(key);
   cloudHistoryViewCache.set(key,{
     rows:cloudPagedHistory.slice(),offset:cloudHistoryPageOffset,total:cloudHistoryPageTotal,
-    hasMore:cloudHistoryHasMore,stats:stats?{...stats}:null
+    hasMore:cloudHistoryHasMore,stats:stats?{...stats}:null,refreshedAt:Date.now()
   });
   if(cloudHistoryViewCache.size>24)cloudHistoryViewCache.delete(cloudHistoryViewCache.keys().next().value);
 }
@@ -925,6 +925,69 @@ function requestMoreHistory(refresh=false){
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
   try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
 }
+let historyPrefetchBusy=false;
+let historyPrefetchNextTf='M1';
+let historyPrefetchSequence=0;
+const HISTORY_PREFETCH_INTERVAL_MS=20000;
+const HISTORY_PREFETCH_STALE_MS=35000;
+function historyPrefetchScope(tf){
+  const date=historySelectedDate||cloudTodayKey||saoPauloDateKey();
+  if(date!==(cloudTodayKey||saoPauloDateKey()))return null;
+  return {tf,recovery:selectedRecovery,market:historyMarketFilter,date,engineMode:marketMode(),key:historyViewKey(tf,selectedRecovery,historyMarketFilter,date,marketMode())};
+}
+function applyHistoryPrefetchPage(payload,scope){
+  historyPrefetchBusy=false;
+  if(!payload||payload.error||!Array.isArray(payload.rows))return;
+  if(String(payload.date||scope.date)!==scope.date)return;
+  rememberH1M1OtcHiddenIds(payload.hiddenIds);
+  const hiddenIds=new Set((Array.isArray(payload.hiddenIds)?payload.hiddenIds:[]).map(String));
+  const freshRows=payload.rows.map(cloudHistoryRow).filter(row=>!isRemovedHistoryRow(row)&&!hiddenIds.has(String(row?.id||'')));
+  const previous=cloudHistoryViewCache.get(scope.key);
+  const freshIds=new Set(freshRows.map(row=>String(row.id)));
+  const oldestFresh=freshRows.length?Math.min(...freshRows.map(row=>Number(row.entryAt||row.direct?.entryAt||row.createdAt||0))):Infinity;
+  const olderRows=(previous?.rows||[]).filter(row=>{
+    const at=Number(row.entryAt||row.direct?.entryAt||row.createdAt||0);
+    return at<oldestFresh&&!freshIds.has(String(row.id))&&!hiddenIds.has(String(row.id||''))&&!isRemovedHistoryRow(row);
+  });
+  const rows=[...freshRows,...olderRows].slice(0,1000);
+  const cache={
+    rows,offset:Math.max(Number(payload.offset||0)+Number(payload.rows.length||0),Number(previous?.offset||0)),
+    total:Number(payload.total||0),hasMore:Boolean(payload.hasMore),stats:payload.stats?{...payload.stats}:previous?.stats||null,
+    refreshedAt:Date.now()
+  };
+  cloudHistoryViewCache.delete(scope.key);cloudHistoryViewCache.set(scope.key,cache);
+  while(cloudHistoryViewCache.size>24)cloudHistoryViewCache.delete(cloudHistoryViewCache.keys().next().value);
+  if(historyViewKey()===scope.key&&$('history')?.classList.contains('active')){
+    cloudPagedHistory=rows.slice();cloudHistoryPageOffset=cache.offset;cloudHistoryPageTotal=cache.total;
+    cloudHistoryHasMore=cache.hasMore;cloudHistoryPageLoadedOnce=true;cloudHistoryStats=cache.stats?{...cache.stats}:null;
+    renderHistory();
+  }
+}
+function prefetchHistoryView(tf){
+  if(historyPrefetchBusy||demoMode||document.hidden||!cloudTransportOnline||cloudHistoryPageLoading)return;
+  if(typeof nexusCloudSessionAuthorized==='function'&&!nexusCloudSessionAuthorized())return;
+  const scope=historyPrefetchScope(tf);if(!scope)return;
+  const cached=cloudHistoryViewCache.get(scope.key);
+  if(Date.now()-Number(cached?.refreshedAt||0)<HISTORY_PREFETCH_STALE_MS)return;
+  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPrefetch!=='function')return;
+  historyPrefetchBusy=true;
+  const callbackName='NexusHistoryPrefetch'+(++historyPrefetchSequence);
+  window[callbackName]=payload=>{
+    try{delete window[callbackName]}catch(e){}
+    applyHistoryPrefetchPage(payload,scope);
+  };
+  try{
+    NexusAndroid.requestCloudHistoryPrefetch(0,250,scope.tf,scope.recovery,scope.market,scope.date,callbackName);
+  }catch(e){try{delete window[callbackName]}catch(_){}historyPrefetchBusy=false;}
+}
+function runHistoryPrefetch(){
+  if(historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode)return;
+  const tf=historyPrefetchNextTf;historyPrefetchNextTf=tf==='M1'?'M5':'M1';
+  prefetchHistoryView(tf);
+}
+setInterval(runHistoryPrefetch,HISTORY_PREFETCH_INTERVAL_MS);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(runHistoryPrefetch,1200);});
+
 function updateHistoryLoadUi(loadedCount){
   const b=$('loadMoreHistory'),m=$('historyLoadMeta');if(!b||!m)return;
   if(demoMode){b.hidden=true;m.textContent='';return;}
