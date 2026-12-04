@@ -8624,9 +8624,14 @@ try {
       const entryAt = Number.isFinite(numericAt) && numericAt > 0 ? normalizeEpochMs(numericAt) : (Number.isFinite(parsedAt) ? parsedAt : 0);
       const marketText = String(row.market || row.marketMode || pick("market") || pick("marketMode") || row.profileKey || row.engine || row.engineKey || "").toUpperCase();
       const isOtc = row.isOtc === true || stages.some(stage => stage?.isOtc === true) || marketText.includes("OTC") || asset.endsWith("OTC");
-      const resultValues = [row.result,row.finalResult,row.canonicalResult,row.status,row.state,...stages.map(stage=>stage?.result),...stages.map(stage=>stage?.status)].map(value=>String(value||"").toUpperCase());
-      const pending = resultValues.some(value=>["PENDING","IN_PROGRESS","IN PROGRESS","EM_ANDAMENTO","EM ANDAMENTO","WAIT_G1","WAITING_G1","AGUARDANDO_G1",""].includes(value));
-      const final = resultValues.some(value=>["WIN","WIN_DIRECT","WIN_G1","LOSS","DRAW","EMPATE","FINALIZED"].includes(value));
+      // A perda do DIRECT não finaliza a sequência quando ela está aguardando/rodando G1.
+      // Somente o resumo/status da linha pode dizer se a operação inteira foi finalizada.
+      const summaryValues = [row.result,row.finalResult,row.canonicalResult,row.status,row.state]
+        .map(value=>String(value||"").toUpperCase()).filter(Boolean);
+      const stageStatuses = stages.map(stage=>String(stage?.status||"").toUpperCase()).filter(Boolean);
+      const pending = summaryValues.some(value=>["PENDING","IN_PROGRESS","IN PROGRESS","EM_ANDAMENTO","EM ANDAMENTO","WAIT_G1","WAITING_G1","AGUARDANDO_G1","MG1"].includes(value)) ||
+        stageStatuses.some(value=>["WAIT_G1","WAITING_G1","AGUARDANDO_G1","MG1"].includes(value));
+      const final = summaryValues.some(value=>["WIN","WIN_DIRECT","WIN_G1","LOSS","DRAW","EMPATE","FINALIZED"].includes(value));
       return asset === "USDPLNOTC" && direction === "CALL" &&
         (tf === "M5" || tf.startsWith("M5:")) && isOtc &&
         Math.floor(entryAt / M1) === Math.floor(targetAt / M1) && pending && !final;
