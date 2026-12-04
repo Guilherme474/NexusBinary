@@ -937,7 +937,7 @@ function historyPrefetchScope(tf){
   return {tf,recovery:selectedRecovery,market:historyMarketFilter,date,engineMode:marketMode(),key:historyViewKey(tf,selectedRecovery,historyMarketFilter,date,marketMode())};
 }
 function applyHistoryPrefetchPage(payload,scope){
-  historyPrefetchBusy=false;
+  historyPrefetchBusy=false;historyPrefetchExpectedKey='';
   if(!payload||payload.error||!Array.isArray(payload.rows))return;
   if(String(payload.date||scope.date)!==scope.date)return;
   rememberH1M1OtcHiddenIds(payload.hiddenIds);
@@ -2334,12 +2334,11 @@ window.NexusCloud={
   },
   onHistoryPage(payload){
     try{
-      if(payload?.viewKey&&payload.viewKey!==historyViewKey()){
-        if(historyPrefetchBusy&&historyPrefetchExpectedKey&&payload.viewKey===historyPrefetchExpectedKey){
-          applyHistoryPrefetchPage(payload,{key:historyPrefetchExpectedKey,date:String(payload.date||historySelectedDate||cloudTodayKey||saoPauloDateKey())});
-        }
+      if(historyPrefetchBusy&&!cloudHistoryPageLoading&&historyPrefetchExpectedKey&&(!payload?.viewKey||payload.viewKey===historyPrefetchExpectedKey)){
+        applyHistoryPrefetchPage(payload,{key:historyPrefetchExpectedKey,date:String(payload?.date||historySelectedDate||cloudTodayKey||saoPauloDateKey())});
         return;
       }
+      if(payload?.viewKey&&payload.viewKey!==historyViewKey())return;
       if(payload?.date&&String(payload.date)!==String(historySelectedDate||cloudTodayKey||saoPauloDateKey()))return;
       if(payload?.error){
         cloudHistoryPageLoading=false;cloudHistoryRetryAt=Date.now()+3000;
