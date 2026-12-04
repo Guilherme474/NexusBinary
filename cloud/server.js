@@ -3677,7 +3677,9 @@ function buildDirectOperation(scan, o) {
     g1: null,
     g2: null,
     finalResult: null,
-    internalRecovery: false
+    // Após LOSS, o próximo sinal deste perfil é uma validação interna.
+    // Ele é liquidado normalmente, mas nunca publicado no Radar/Histórico/Bot.
+    internalRecovery: recoveryPublicationBlocked === true
   };
 }
 
@@ -3716,7 +3718,7 @@ function queueNextDirect(scan, o) {
   if (history.some(row => String(row?.id || "") === id)) return true;
 
   queuedDirect = buildDirectOperation(scan, o);
-  queuedDirect.internalRecovery = false;
+  queuedDirect.internalRecovery = recoveryPublicationBlocked === true;
   recordOperationObject(queuedDirect);
   lastTimedEntryAt = scan.entryAt;
   void sendNexusPush("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe);
@@ -3856,11 +3858,13 @@ function finalize(result, reason = null) {
         timeframe:finishedTf,result:radarResult,marketMode:finishedMarketMode,engine:"STANDARD",entryAt:finishedEntryAt});
     }
   }
-  // LOSS público inicia recuperação oculta; LOSS interno mantém; WIN interno libera
-  // somente o próximo sinal, nunca publica o próprio WIN de recuperação.
-  // LOSS is a historical result only. It does not invert direction,
-  // quarantine assets, or hide the next autonomous rotation entry.
-  recoveryPublicationBlocked = false;
+  // Cada perfil (timeframe + mercado) mantém sua própria validação pós-LOSS.
+  // O próximo sinal e todas as tentativas seguintes ficam internos até um WIN.
+  // WIN direto ou WIN G1 libera somente os sinais seguintes.
+  const normalizedFinalResult=String(result||"").toUpperCase();
+  recoveryPublicationBlocked = wasInternalRecovery
+    ? !normalizedFinalResult.startsWith("WIN")
+    : normalizedFinalResult === "LOSS";
   const recoveryStateKey = finishedProfileKey || activeEngineKey;
   if (recoveryStateKey && engines[recoveryStateKey]) engines[recoveryStateKey].recoveryPublicationBlocked = recoveryPublicationBlocked;
   if (wasInternalRecovery && latestScan) {
