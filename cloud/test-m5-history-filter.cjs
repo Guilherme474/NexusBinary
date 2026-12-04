@@ -33,7 +33,6 @@ const priceActionPendingRow={...stale,id:'h1-reteste',engine:'PRICE_ACTION',prof
 const finalizedExpired={...stale,id:'finalized-but-pending-expired',status:'FINALIZED'};
 assert.equal(isStaleM5RegularPendingHistoryRow(stale,at),true);
 assert.equal(isStaleM5RegularPendingHistoryRow(activeStale,at),false,'active engine operations are never hidden');
-engines.M1.operation=null;
 assert.equal(isStaleM5RegularPendingHistoryRow(recent,at),false,'recent M5 PENDING remains visible');
 assert.equal(isStaleM5RegularPendingHistoryRow(missing,at),false,'cloud-missing flag alone cannot hide an unexpired PENDING');
 assert.equal(isStaleM5RegularPendingHistoryRow(otc,at),true,'expired M5 OTC PENDING is hidden');
@@ -50,6 +49,7 @@ assert.deepEqual(filtered.map(x=>x.id).sort(),['active-stale-pending','h1-retest
 assert.equal(filterStaleM5RegularPendingHistory([target],{timeframe:'M5',marketMode:'OTC',market:'OTC'}).length,0);
 assert.equal(filterStaleM5RegularPendingHistory([m1Otc],{timeframe:'M1',marketMode:'OTC',market:'OTC'}).length,0);
 assert.equal(filterStaleM5RegularPendingHistory([priceActionPendingRow],{timeframe:'M5',marketMode:'PRICE_ACTION',market:'OTC'}).length,1);
+engines.M1.operation=null;
 `,context);
 console.log('PASS: expired M1/M5 PENDING hidden across REGULAR/OTC; active, undated, final and PRICE_ACTION rows preserved');
 
