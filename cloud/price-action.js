@@ -61,12 +61,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(fs.existsSync(file)){saved=JSON.parse(fs.readFileSync(file,"utf8"));historyInversionApplied=saved?.historyInversionApplied===true;for(const [key,src] of Object.entries(saved?.profiles||{})){
       if(!profiles[key]||!src||typeof src!=="object")continue;
       profiles[key].operation=src.operation||null;profiles[key].queuedOperation=src.queuedOperation||null;
-      // A validação silenciosa pós-LOSS vale para M1/M5 Mercado e M1 OTC.
+      // Restaurar operações internas em qualquer perfil H1 Reteste, sem reexpor após restart.
       profiles[key].validationRequired=requiresSilentPostLoss(profiles[key])&&src.validationRequired===true;
-      if(key!=="M1:OTC"){
-        if(profiles[key].operation?.internalValidation===true){profiles[key].operation.internalValidation=false;delete profiles[key].operation.internalRecovery;}
-        if(profiles[key].queuedOperation?.internalValidation===true){profiles[key].queuedOperation.internalValidation=false;delete profiles[key].queuedOperation.internalRecovery;}
-      }
       profiles[key].history=Array.isArray(src.history)?src.history.slice(-3000):[];
       // Restaurar os tombstones junto com o histórico: sem isso, o PWA pode reexibir
       // linhas antigas que já foram removidas antes do último restart do Cloud.
