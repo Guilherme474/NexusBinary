@@ -1036,7 +1036,7 @@ function renderHistory(){
   const resolved=localResolved;
   const rate=resolved?Math.round(wins/resolved*100):0;
   const total=visible.length;
-  $('histRate').textContent=resolved?`${rate}%`:'--';$('histWinDirect').textContent=winDirect;$('histWinG1').textContent=winG1;$('histWinG2').textContent=winG2;$('histLoss').textContent=losses;
+  $('histRate').textContent=resolved?`${rate}%`:'--';$('histWinDirect').textContent=winDirect;$('histWinG1').textContent=winG1;const histWinG2El=$('histWinG2');if(histWinG2El)histWinG2El.textContent=winG2;$('histLoss').textContent=losses;
   const histRateVisible=$('histRateVisible');if(histRateVisible)histRateVisible.textContent=resolved?`${rate}%`:'--';
   const histWin=$('histWin');if(histWin)histWin.textContent=wins;
   const histLossVisible=$('histLossVisible');if(histLossVisible)histLossVisible.textContent=losses;
