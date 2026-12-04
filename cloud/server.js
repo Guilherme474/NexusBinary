@@ -352,8 +352,8 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
   return sent;
 }
 async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1") {
-  // Autonomous rotation publishes every scheduled signal; LOSS does not
-  // create a hidden recovery cycle or suppress the next public entry.
+  // Cada perfil M1/M5 + REGULAR/OTC mantém seu próprio ciclo pós-LOSS.
+  // Operações internas nunca são publicadas no Radar, Bot ou notificações.
   const internalRecoverySignal = operation?.internalRecovery === true || queuedDirect?.internalRecovery === true;
   if (internalRecoverySignal) {
     console.warn("NEXUS INTERNAL RECOVERY PUBLICATION BLOCKED", JSON.stringify({timeframe,stage,engine:activeEngineKey}));
@@ -3700,6 +3700,7 @@ function restorePendingOperationForActiveProfile() {
 
 function buildDirectOperation(scan, o) {
   const id = operationId(scan.entryAt);
+  const profileRecoveryBlocked = engines[activeEngineKey]?.recoveryPublicationBlocked === true;
   return {
     id,
     profileKey:activeEngineKey,
@@ -3738,9 +3739,9 @@ function buildDirectOperation(scan, o) {
     g1: null,
     g2: null,
     finalResult: null,
-    // Após LOSS, o próximo sinal deste perfil é uma validação interna.
-    // Ele é liquidado normalmente, mas nunca publicado no Radar/Histórico/Bot.
-    internalRecovery: recoveryPublicationBlocked === true
+    // Após LOSS, somente este perfil (timeframe + mercado) entra em validação interna.
+    // A validação só libera nova publicação depois de WIN; seu resultado permanece oculto.
+    internalRecovery: profileRecoveryBlocked
   };
 }
 
@@ -3779,7 +3780,7 @@ function queueNextDirect(scan, o) {
   if (history.some(row => String(row?.id || "") === id)) return true;
 
   queuedDirect = buildDirectOperation(scan, o);
-  queuedDirect.internalRecovery = recoveryPublicationBlocked === true;
+  queuedDirect.internalRecovery = engines[activeEngineKey]?.recoveryPublicationBlocked === true;
   recordOperationObject(queuedDirect);
   lastTimedEntryAt = scan.entryAt;
   void sendNexusPush("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe);
@@ -3903,15 +3904,17 @@ function finalize(result, reason = null) {
         timeframe:finishedTf,result:radarResult,marketMode:finishedMarketMode,engine:"STANDARD",entryAt:finishedEntryAt});
     }
   }
-  // Cada perfil (timeframe + mercado) mantém sua própria validação pós-LOSS.
-  // O próximo sinal e todas as tentativas seguintes ficam internos até um WIN.
-  // WIN direto ou WIN G1 libera somente os sinais seguintes.
-  const normalizedFinalResult=String(result||"").toUpperCase();
-  recoveryPublicationBlocked = wasInternalRecovery
+  // Ciclo isolado por perfil: M1 Mercado, M1 OTC, M5 Mercado e M5 OTC.
+  // LOSS público bloqueia apenas o próprio perfil. As operações seguintes ficam
+  // internas até WIN; WIN interno libera apenas a próxima operação desse perfil.
+  const normalizedFinalResult = String(result || "").toUpperCase();
+  const nextBlockedState = wasInternalRecovery
     ? !normalizedFinalResult.startsWith("WIN")
     : normalizedFinalResult === "LOSS";
   const recoveryStateKey = finishedProfileKey || activeEngineKey;
-  if (recoveryStateKey && engines[recoveryStateKey]) engines[recoveryStateKey].recoveryPublicationBlocked = recoveryPublicationBlocked;
+  const finishedEngine = recoveryStateKey ? engines[recoveryStateKey] : null;
+  if (finishedEngine) finishedEngine.recoveryPublicationBlocked = nextBlockedState;
+  if (activeEngineKey === recoveryStateKey) recoveryPublicationBlocked = nextBlockedState;
   if (wasInternalRecovery && latestScan) {
     latestScan = {...latestScan, signalAccepted:false, best:null, opportunities:[],
       signalRejectedReason:"recovery_signal_hidden"};
