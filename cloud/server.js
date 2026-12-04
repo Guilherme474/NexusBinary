@@ -250,13 +250,14 @@ function captureRadarSignalRecipients(signalKey,timeframe,marketMode,priceAction
     const prefs=getUserPrefs(uid);
     const hasRegisteredDevice=(Array.isArray(record?.tokens)?record.tokens:[]).some(Boolean);
     if(!hasRegisteredDevice)continue;
-    // Resultados do radar principal são eventos internos do Nexus Binary:
-    // não dependem do toggle de push nem do filtro atualmente selecionado.
-    // H1 Reteste continua isolado por timeframe e submercado.
+    // Cada resultado só é entregue a quem está com o perfil correspondente selecionado.
+    // Radar principal: timeframe + mercado. H1 Reteste: timeframe + motor + submercado.
+    if(String(prefs.timeframe||"M1").toUpperCase()!==tf)continue;
     if(mode==="PRICE_ACTION"){
-      if(prefs.notifications===false||String(prefs.timeframe||"M1").toUpperCase()!==tf||
-         String(prefs.marketMode||"").toUpperCase()!=="PRICE_ACTION"||
+      if(String(prefs.marketMode||"").toUpperCase()!=="PRICE_ACTION"||
          String(prefs.priceActionMarket||"REGULAR").toUpperCase()!==submarket)continue;
+    }else{
+      if(String(prefs.marketMode||"REGULAR").toUpperCase()!==mode)continue;
     }
     recipients.push(String(uid));
   }
