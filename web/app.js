@@ -153,26 +153,26 @@ function showNextNexusResultToast(){
   if(!el){
     el=document.createElement('div');el.id='nexusResultToast';el.setAttribute('role','status');el.setAttribute('aria-live','polite');
     Object.assign(el.style,{position:'fixed',top:'calc(env(safe-area-inset-top, 0px) + 14px)',left:'50%',transform:'translate(-50%, -14px)',
-      zIndex:'2147483000',width:'min(665px, calc(100vw - 28px))',boxSizing:'border-box',padding:'0',
+      zIndex:'2147483000',width:'min(520px, calc(100vw - 36px))',boxSizing:'border-box',padding:'0',
       borderRadius:'25px',background:'#030906',color:'#fff',boxShadow:'0 16px 42px rgba(0,0,0,.58)',
       opacity:'0',transition:'opacity .22s ease, transform .22s ease',pointerEvents:'auto',fontFamily:'inherit',
       overflow:'hidden',border:'1px solid rgba(0,230,118,.24)'});
     const rail=document.createElement('div');rail.id='nexusResultToastRail';
     Object.assign(rail.style,{position:'absolute',left:'0',top:'12px',bottom:'12px',width:'5px',borderRadius:'0 6px 6px 0',background:'#00e676',boxShadow:'0 0 16px rgba(0,230,118,.65)'});
     const layout=document.createElement('div');
-    Object.assign(layout.style,{display:'grid',gridTemplateColumns:'66px minmax(0,1fr) auto',alignItems:'center',gap:'16px',padding:'20px 22px 20px 24px',minHeight:'112px'});
+    Object.assign(layout.style,{display:'grid',gridTemplateColumns:'44px minmax(0,1fr) auto',alignItems:'center',gap:'11px',padding:'12px 14px 12px 16px',minHeight:'78px'});
     const icon=document.createElement('div');icon.id='nexusResultToastIcon';
-    Object.assign(icon.style,{width:'64px',height:'64px',borderRadius:'19px',display:'grid',placeItems:'center',fontSize:'35px',fontWeight:'900',background:'rgba(0,230,118,.10)',border:'1px solid rgba(0,230,118,.22)',color:'#00e676'});
+    Object.assign(icon.style,{width:'44px',height:'44px',borderRadius:'14px',display:'grid',placeItems:'center',fontSize:'25px',fontWeight:'900',background:'rgba(0,230,118,.10)',border:'1px solid rgba(0,230,118,.22)',color:'#00e676'});
     const content=document.createElement('div');content.style.minWidth='0';
     const kicker=document.createElement('div');kicker.textContent='NEXUS / RESULTADO';
-    Object.assign(kicker.style,{fontSize:'11px',fontWeight:'900',letterSpacing:'2px',color:'#aab7af',marginBottom:'7px'});
+    Object.assign(kicker.style,{fontSize:'9px',fontWeight:'900',letterSpacing:'1.5px',color:'#aab7af',marginBottom:'7px'});
     const heading=document.createElement('div');heading.id='nexusResultToastTitle';
-    Object.assign(heading.style,{fontWeight:'950',fontSize:'clamp(17px, 4.5vw, 25px)',letterSpacing:'.3px',lineHeight:'1.08',marginBottom:'8px'});
+    Object.assign(heading.style,{fontWeight:'950',fontSize:'clamp(15px, 3.8vw, 20px)',letterSpacing:'.3px',lineHeight:'1.08',marginBottom:'8px'});
     const body=document.createElement('div');body.id='nexusResultToastBody';
-    Object.assign(body.style,{fontSize:'clamp(11px, 2.8vw, 15px)',fontWeight:'650',lineHeight:'1.35',color:'#e4ebe6',overflowWrap:'anywhere'});
+    Object.assign(body.style,{fontSize:'clamp(10px, 2.5vw, 12px)',fontWeight:'650',lineHeight:'1.35',color:'#e4ebe6',overflowWrap:'anywhere'});
     content.append(kicker,heading,body);
     const badge=document.createElement('div');badge.id='nexusResultToastBadge';
-    Object.assign(badge.style,{padding:'8px 13px',borderRadius:'12px',fontSize:'12px',fontWeight:'950',letterSpacing:'.6px',background:'rgba(0,230,118,.10)',border:'1px solid rgba(0,230,118,.25)',color:'#00e676',whiteSpace:'nowrap',alignSelf:'center'});
+    Object.assign(badge.style,{padding:'6px 10px',borderRadius:'12px',fontSize:'10px',fontWeight:'950',letterSpacing:'.6px',background:'rgba(0,230,118,.10)',border:'1px solid rgba(0,230,118,.25)',color:'#00e676',whiteSpace:'nowrap',alignSelf:'center'});
     layout.append(icon,content,badge);el.append(rail,layout);document.body.appendChild(el);
   }
   nexusResultToastActive=true;
