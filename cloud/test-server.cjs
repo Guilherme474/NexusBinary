@@ -80,12 +80,13 @@ let cases=0;
 run(`{
   const legacy=normalizeUserPrefs({timeframe:'M1',marketMode:'BOTH',recovery:'G2'});
   assert.equal(legacy.marketMode,'REGULAR','legacy BOTH migrates to REGULAR');
+  assert.equal(legacy.recovery,'G1','legacy G2 preference is capped at G1');
   const keys=requestedEngineKeys();
   assert(!keys.has('M1:BOTH')&&!keys.has('M5:BOTH'),'BOTH engines must not exist');
 }`);
 for(const tf of ['M1','M5']){
   for(const mode of ['OTC','REGULAR']){
-    for(const viewRecovery of ['NONE','G1','G2']){
+    for(const viewRecovery of ['NONE','G1']){
       context.input={timeframe:tf,marketMode:mode,recovery:viewRecovery};
       context.caseIndex=cases;
       run(`{
@@ -126,15 +127,15 @@ for(const tf of ['M1','M5']){
           assert.equal(executionMarketAllowed(candidate(disallowed)),false,'market isolation');
         }
 
-        // Canonical G2 row projects correctly for NONE/G1/G2.
+        // Legacy G2 stage data cannot override the supported G1 result.
         const row={
           id:'projection-'+caseIndex,profileKey:profileKey(input),timeframe:input.timeframe,
           asset:allowed,isOtc:allowed.endsWith('-OTC'),market:allowed.endsWith('-OTC')?'OTC':'REGULAR',
-          result:'WIN_G2',direct:{result:'LOSS'},g1:{result:'LOSS'},g2:{result:'WIN'}
+          result:'PENDING',direct:{result:'LOSS'},g1:{result:'LOSS'},g2:{result:'WIN'}
         };
         assert.equal(projectHistoryRow(row,'NONE').result,'LOSS');
         assert.equal(projectHistoryRow(row,'G1').result,'LOSS');
-        assert.equal(projectHistoryRow(row,'G2').result,'WIN_G2');
+        assert.equal(projectHistoryRow(row,'G2').result,'LOSS');
 
         operation=null;queuedDirect=null;
         leaveEngine();
