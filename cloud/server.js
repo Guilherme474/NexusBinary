@@ -7022,6 +7022,10 @@ function isStaleM5RegularPendingHistoryRow(row, at = now()) {
 
   const result = String(row.canonicalResult || row.finalResult || row.result || "PENDING").toUpperCase();
   if (result !== "PENDING") return false;
+  const rowId = String(row.id || "");
+  if (rowId && Object.values(engines).some(engineState =>
+    String(engineState?.operation?.id || "") === rowId || String(engineState?.queuedDirect?.id || "") === rowId
+  )) return false;
 
   const duration = isM5 ? M5 : M1;
   const grace = isM5 ? M5_PENDING_HISTORY_GRACE_MS : STALE_OPERATION_RELEASE_M1_MS;
