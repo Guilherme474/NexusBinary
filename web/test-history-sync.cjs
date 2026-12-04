@@ -80,7 +80,7 @@ for(const [tf,market,expected] of [
  ['M1','OTC',['win-1','loss-1','win-2','loss-4']]
 ]){
  const rows=h1Rows(tf,market);
- assert.deepEqual(hideH1Losses(rows).map(r=>r.id.split('-').at(-1)),expected,
+ assert.deepEqual(hideH1Losses(rows).map(r=>r.id.slice(('H1R-'+tf+':'+market+'-').length)),expected,
   tf+' '+market+' H1 Reteste keeps only first LOSS in each run');
 }
 const m5Otc=h1Rows('M5','OTC');
