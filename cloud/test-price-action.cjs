@@ -134,54 +134,66 @@ try {
   assert.ok(isolated.snapshot('M1','OTC').operation,'M1 OTC must run despite M1 Mercado failure');
   assert.ok(isolated.snapshot('M5','REGULAR').operation,'valid M5 Mercado pair must survive another pair failure');
   assert.ok(isolated.snapshot('M5','OTC').operation,'M5 OTC must run despite failures in other profiles');
-  // H1 Reteste Mercado M1 and M5: after a public LOSS, every validation
-  // signal stays internal (not radar/history/callback) until an internal WIN.
-  for (const tf of ['M1','M5']) {
+  // Every H1 Reteste profile: after a public LOSS, every following
+  // validation signal stays internal until an internal WIN.
+  for (const [tf,market,asset] of [
+    ['M1','REGULAR','EUR/USD'],['M1','OTC','EUR/USD-OTC'],
+    ['M5','REGULAR','EUR/USD'],['M5','OTC','GBP/USD-OTC']
+  ]) {
     const duration=tf==='M1'?M:M5;
     let now=t+100*M;
     let resultCallbacks=0;
-    const gate=createPriceAction({file:path.join(dir,'gate-'+tf+'.json'),clock:()=>now,
+    const gate=createPriceAction({file:path.join(dir,'gate-'+tf+'-'+market+'.json'),clock:()=>now,
       available:()=>[],metadata:()=>({available:true}),onResult:()=>resultCallbacks++});
-    const gp=gate.profiles[tf+':REGULAR'];
+    const gp=gate.profiles[tf+':'+market];
     const publicEntry=now-duration;
-    gate.ingest('EUR/USD',{from:publicEntry,to:publicEntry+duration,open:100,close:99,confirmed:true},tf);
-    const publicOp={id:'public-loss-'+tf,asset:'EUR/USD',market:'REGULAR',marketMode:'REGULAR',
+    gate.ingest(asset,{from:publicEntry,to:publicEntry+duration,open:100,close:99,confirmed:true},tf);
+    const publicOp={id:'public-loss-'+tf+'-'+market,asset,market,marketMode:market,
       timeframe:tf,direction:'CALL',entryAt:publicEntry,expiryAt:publicEntry+duration,status:'DIRECT'};
     gp.operation=publicOp;
     gp.history.unshift({...publicOp,direct:{...publicOp}});
     now=publicEntry+duration+1000;
     gate.tick();
-    assert.equal(gp.validationRequired,true,tf+' Mercado must enter silent validation after public LOSS');
-    let snap=gate.snapshot(tf,'REGULAR');
-    assert.equal(snap.operation,null,tf+' Mercado radar must be hidden during validation');
+    assert.equal(gp.validationRequired,true,tf+' '+market+' must enter silent validation after public LOSS');
+    let snap=gate.snapshot(tf,market);
+    assert.equal(snap.operation,null,tf+' '+market+' radar must be hidden during validation');
     assert.equal(snap.radar.signalRejectedReason,'internal_validation');
     assert.equal(snap.history.length,1,'the original public LOSS remains in history');
 
-    // An internal LOSS keeps the gate closed and never creates a public row.
     const internalLossEntry=now;
-    gate.ingest('EUR/USD',{from:internalLossEntry,to:internalLossEntry+duration,open:100,close:99,confirmed:true},tf);
-    gp.operation={id:'internal-loss-'+tf,asset:'EUR/USD',market:'REGULAR',marketMode:'REGULAR',
+    gate.ingest(asset,{from:internalLossEntry,to:internalLossEntry+duration,open:100,close:99,confirmed:true},tf);
+    gp.operation={id:'internal-loss-'+tf+'-'+market,asset,market,marketMode:market,
       timeframe:tf,direction:'CALL',entryAt:internalLossEntry,expiryAt:internalLossEntry+duration,
       internalValidation:true,status:'DIRECT'};
     now=internalLossEntry+duration+1000;
     gate.tick();
-    snap=gate.snapshot(tf,'REGULAR');
-    assert.equal(gp.validationRequired,true,tf+' internal LOSS must keep validation active');
+    snap=gate.snapshot(tf,market);
+    assert.equal(gp.validationRequired,true,tf+' '+market+' internal LOSS must keep validation active');
     assert.equal(snap.operation,null);
     assert.equal(snap.history.length,1,'internal LOSS must never enter history');
 
-    // Only an internal WIN releases the gate; the validation WIN itself stays hidden.
     const internalWinEntry=now;
-    gate.ingest('EUR/USD',{from:internalWinEntry,to:internalWinEntry+duration,open:100,close:101,confirmed:true},tf);
-    gp.operation={id:'internal-win-'+tf,asset:'EUR/USD',market:'REGULAR',marketMode:'REGULAR',
+    gate.ingest(asset,{from:internalWinEntry,to:internalWinEntry+duration,open:100,close:101,confirmed:true},tf);
+    gp.operation={id:'internal-win-'+tf+'-'+market,asset,marketMode:market,market,
       timeframe:tf,direction:'CALL',entryAt:internalWinEntry,expiryAt:internalWinEntry+duration,
       internalValidation:true,status:'DIRECT'};
     now=internalWinEntry+duration+1000;
     gate.tick();
-    snap=gate.snapshot(tf,'REGULAR');
-    assert.equal(gp.validationRequired,false,tf+' internal WIN must release validation');
+    snap=gate.snapshot(tf,market);
+    assert.equal(gp.validationRequired,false,tf+' '+market+' internal WIN must release validation');
     assert.equal(snap.history.length,1,'internal WIN must never enter history');
     assert.equal(resultCallbacks,1,'only the original public LOSS result may trigger callback');
+
+    // Persisted internal state must remain hidden after Cloud restart.
+    gp.validationRequired=true;
+    gp.operation={id:'persisted-internal-'+tf+'-'+market,asset,market,marketMode:market,
+      timeframe:tf,direction:'CALL',entryAt:now,expiryAt:now+duration,internalValidation:true,status:'DIRECT'};
+    gate.tick();
+    const restored=createPriceAction({file:path.join(dir,'gate-'+tf+'-'+market+'.json'),clock:()=>now,
+      available:()=>[],metadata:()=>({available:true})});
+    const restoredSnapshot=restored.snapshot(tf,market);
+    assert.equal(restoredSnapshot.operation,null,tf+' '+market+' restored internal operation must stay hidden');
+    assert.equal(restoredSnapshot.radar.signalRejectedReason,'internal_validation');
   }
   // Missing exact M5 settlement candle must release the active slot after 2 minutes,
   // without inventing a result or leaving a public PENDING history row.
