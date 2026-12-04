@@ -1382,6 +1382,42 @@ function rowsForDate(dateKey) {
       }));
     }
   }
+  // Durable exact tombstone for the M5 OTC USD/PLN CALL shown at 02:35 on 2026-12-04.
+  // Match the visible identity, not the broker result/status: pending/G1 labels vary by adapter.
+  if (key === "2026-12-04") {
+    const targetTime = "02:35";
+    const describeUsdPlnTarget = row => {
+      const epoch = historyRowEpoch(row);
+      if (!epoch || historyRowDateKey(row) !== key) return false;
+      const time = new Intl.DateTimeFormat("en-GB", {
+        timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
+      }).format(new Date(epoch));
+      const rawAsset = row?.asset || row?.direct?.asset || row?.g1?.asset || row?.symbol || row?.pair || "";
+      const asset = String(rawAsset).trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
+      const direction = String(row?.direction || row?.direct?.direction || row?.g1?.direction || "").toUpperCase();
+      const tf = String(row?.timeframe || row?.direct?.timeframe || row?.g1?.timeframe || row?.profileKey || "").toUpperCase();
+      const market = row?.isOtc === true || String(row?.market || row?.marketMode || "").toUpperCase().includes("OTC") || asset.endsWith("OTC");
+      return time === targetTime && asset === "USDPLNOTC" && direction === "CALL" &&
+        (tf === "M5" || tf.startsWith("M5:")) && market;
+    };
+    let removedFromView = 0;
+    for (const [id,row] of map) {
+      if (describeUsdPlnTarget(row)) { map.delete(id); removedFromView++; }
+    }
+    const beforeMemory = history.length;
+    history = history.filter(row => !describeUsdPlnTarget(row));
+    const removedFromMemory = beforeMemory - history.length;
+    if (removedFromView || removedFromMemory) {
+      const remaining = [...map.values()].filter(row => historyRowDateKey(row) === key);
+      const file = dailyHistoryFile(key);
+      if (remaining.length) writeDailyHistory(key,remaining);
+      else if (file && fs.existsSync(file)) fs.unlinkSync(file);
+      saveState();
+      console.log("NEXUS_USDPLN_M5_OTC_0235_TOMBSTONE",JSON.stringify({
+        removedFromView,removedFromMemory,remaining:remaining.length
+      }));
+    }
+  }
   return [...map.values()].sort((a, b) => historyRowEpoch(b) - historyRowEpoch(a));
 }
 
