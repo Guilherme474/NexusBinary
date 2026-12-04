@@ -4,13 +4,13 @@ function fn(name){const a=source.indexOf('function '+name+'('),b=source.indexOf(
 const context={history:[],finite(v){if(v===null||v===undefined||v==='')return null;const n=Number(v);return Number.isFinite(n)?n:null;}};vm.createContext(context);
 vm.runInContext(`function tradeResult(direction,entry,exit){entry=finite(entry);exit=finite(exit);const d=String(direction||'').toUpperCase();if(!['CALL','PUT'].includes(d)||entry===null||exit===null)return null;if(entry===exit)return 'DRAW';return d==='CALL'?(exit>entry?'WIN':'LOSS'):(exit<entry?'WIN':'LOSS');}`,context);
 vm.runInContext(fn('buildStats')+fn('normalizeHistoryFilter')+fn('historyStageResult')+fn('projectHistoryRow'),context);
-const outcomes=['WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW','PENDING'];
+const outcomes=['WIN_DIRECT','WIN_G1','LOSS','DRAW','PENDING'];
 const stats=context.buildStats(outcomes.map(result=>({result})));
-assert.equal(stats.resolved,4);assert.equal(stats.total,5);assert.equal(stats.accuracy,75);assert.equal(stats.draws,1);
+assert.equal(stats.resolved,3);assert.equal(stats.total,4);assert.equal(stats.accuracy,66.7);assert.equal(stats.draws,1);assert.equal(stats.winG2,0);
 const legacy={result:'WIN_G2',direct:{result:'LOSS'}};
-assert.equal(context.projectHistoryRow(legacy,'G2').result,'PENDING','unconfirmed recovery cannot inherit a summary WIN_G2');
-const none=context.projectHistoryRow(legacy,'NONE');assert.equal(none.result,'LOSS');assert.equal(context.projectHistoryRow(none,'G2').result,'PENDING','recovery remains pending without a confirmed G1/G2 result');
-assert.equal(context.projectHistoryRow({result:'PENDING',direct:{result:'LOSS'},g1:{result:'LOSS'}},'G2').result,'PENDING');
+assert.equal(context.projectHistoryRow(legacy,'G1').result,'PENDING','legacy G2 summary is never promoted to a win');
+const none=context.projectHistoryRow(legacy,'NONE');assert.equal(none.result,'LOSS');assert.equal(context.projectHistoryRow(none,'G1').result,'PENDING','only direct and G1 stages are projected');
+assert.equal(context.projectHistoryRow({result:'PENDING',direct:{result:'LOSS'},g1:{result:'LOSS'},g2:{result:'WIN'}},'G1').result,'LOSS','legacy G2 data cannot override a G1 loss');
 assert.equal(context.projectHistoryRow({result:'PENDING',direct:{result:'LOSS'},g1:{result:'LOSS'}},'G1').result,'LOSS');
 const {createPriceAction}=require('./price-action'),M=60000,at=Date.parse('2026-10-20T12:00:00Z');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-h1-g2-'));
