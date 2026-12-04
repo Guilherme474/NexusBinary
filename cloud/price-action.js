@@ -60,7 +60,14 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     let saved={};
     if(fs.existsSync(file)){saved=JSON.parse(fs.readFileSync(file,"utf8"));historyInversionApplied=saved?.historyInversionApplied===true;for(const [key,src] of Object.entries(saved?.profiles||{})){
       if(!profiles[key]||!src||typeof src!=="object")continue;
-      profiles[key].operation=src.operation||null;profiles[key].queuedOperation=src.queuedOperation||null;profiles[key].validationRequired=src.validationRequired===true;profiles[key].history=Array.isArray(src.history)?src.history.slice(-3000):[];
+      profiles[key].operation=src.operation||null;profiles[key].queuedOperation=src.queuedOperation||null;
+      // A validação silenciosa pós-LOSS é exclusiva do H1 Reteste M1 OTC.
+      profiles[key].validationRequired=key==="M1:OTC"&&src.validationRequired===true;
+      if(key!=="M1:OTC"){
+        if(profiles[key].operation?.internalValidation===true){profiles[key].operation.internalValidation=false;delete profiles[key].operation.internalRecovery;}
+        if(profiles[key].queuedOperation?.internalValidation===true){profiles[key].queuedOperation.internalValidation=false;delete profiles[key].queuedOperation.internalRecovery;}
+      }
+      profiles[key].history=Array.isArray(src.history)?src.history.slice(-3000):[];
       // Restaurar os tombstones junto com o histórico: sem isso, o PWA pode reexibir
       // linhas antigas que já foram removidas antes do último restart do Cloud.
       profiles[key].removedConsecutiveLossIds=Array.isArray(src.removedConsecutiveLossIds)?src.removedConsecutiveLossIds.map(String).slice(-5000):[];
@@ -179,18 +186,18 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(!internal){try{onResult({profile,operation:op,result,internal:false});}catch(e){console.error("NEXUS H1 RETEST result callback:",e.message);}}
     if(internal){
       // Resultado de validação nunca é publicado; LOSS mantém validação ativa.
-      profile.validationRequired=result!=="WIN";
+      profile.validationRequired=profile.key==="M1:OTC"&&result!=="WIN";
     }else{
       const row=profile.history.find(x=>x.id===op.id);
       if(row){
         Object.assign(row,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,canonicalResult:result,status:"FINALIZED",resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
         if(row.direct)Object.assign(row.direct,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
       }
-      if(result==="LOSS")profile.validationRequired=true;
+      if(result==="LOSS"&&profile.key==="M1:OTC")profile.validationRequired=true;
     }
     const queued=profile.queuedOperation||null;profile.queuedOperation=null;profile.operation=null;
     if(queued){
-      if(profile.validationRequired){
+      if(profile.key==="M1:OTC"&&profile.validationRequired){
         queued.internalValidation=true;delete queued._radar;profile.operation=queued;
         profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
       }else exposeOperation(profile,queued);
@@ -255,7 +262,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(profile.operation){
       op._radar={...profile.latestScan};profile.queuedOperation=op;
       profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"waiting_previous_result"};
-    }else if(profile.validationRequired){
+    }else if(profile.key==="M1:OTC"&&profile.validationRequired){
       op.internalValidation=true;profile.operation=op;
       profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
     }else{
@@ -295,6 +302,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     }
   }
   function validationIsActive(profile){
+    if(profile?.key!=="M1:OTC")return false;
     return profile?.validationRequired===true ||
       profile?.operation?.internalValidation===true ||
       profile?.operation?.internalRecovery===true ||
