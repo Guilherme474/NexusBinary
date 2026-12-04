@@ -2074,9 +2074,25 @@ function applyCloudSnapshot(s){
   // O aviso flutuante é exclusivamente o resultado calculado pelo Radar do Binary.
   // Resultado de execução do Nexus Bot não alimenta esta interface.
   const radarResults=Array.isArray(s.radarResults)?s.radarResults:[];
+  // O primeiro snapshot serve apenas como linha de base: nunca reproduz resultados antigos.
+  // Nos snapshots seguintes, só notifica IDs inéditos cujo resultado acabou de acontecer.
+  if(!window.__nexusRadarToastSeenIds)window.__nexusRadarToastSeenIds=new Set();
+  const radarToastSeenIds=window.__nexusRadarToastSeenIds;
+  const radarToastBaselineReady=Boolean(window.__nexusRadarToastBaselineReady);
   for(const radarResult of radarResults){
-    if(Number(radarResult?.createdAt||0)>0&&Math.abs(serverNow()-Number(radarResult.createdAt))<=10*60*1000)
+    const resultId=String(radarResult?.signal_id||radarResult?.signalId||radarResult?.id||'');
+    if(!resultId)continue;
+    const alreadySeen=radarToastSeenIds.has(resultId);
+    radarToastSeenIds.add(resultId);
+    if(!radarToastBaselineReady||alreadySeen)continue;
+    const resultAt=Number(radarResult?.resultTimestamp||radarResult?.createdAt||radarResult?.timestamp||0);
+    if(resultAt>0&&serverNow()-resultAt>=0&&serverNow()-resultAt<=90000)
       showNexusResultToast(radarResult);
+  }
+  window.__nexusRadarToastBaselineReady=true;
+  if(radarToastSeenIds.size>500){
+    const recentIds=radarResults.map(x=>String(x?.signal_id||x?.signalId||x?.id||'')).filter(Boolean);
+    window.__nexusRadarToastSeenIds=new Set(recentIds);
   }
   cloudSetOnline(true,Boolean(s.connected));
   cacheCloudTimeframes(s);
