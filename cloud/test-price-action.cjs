@@ -19,7 +19,7 @@ try {
     const interval=tf==='M1'?3*M:10*M,entryAt=t+interval;
     for(const market of ['REGULAR','OTC']){
       const asset=assets[market][tf==='M1'?0:1];
-      for(let d=1;d<=4;d++)engine.ingest(asset,{from:entryAt-d*DAY,to:entryAt-d*DAY+(tf==='M1'?M:M5),open:100,close:101,confirmed:true},tf);
+      for(let d=1;d<=10;d++)engine.ingest(asset,{from:entryAt-d*DAY,to:entryAt-d*DAY+(tf==='M1'?M:M5),open:100,close:101,confirmed:true},tf);
       for(let i=20;i>=1;i--)engine.ingest(asset,{from:entryAt-i*M5,to:entryAt-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
     }
   }
@@ -106,7 +106,7 @@ try {
     ['M5','OTC','GBP/USD-OTC']
   ]){
     const interval=tf==='M1'?3*M:10*M,entry=isolatedNow+interval,duration=tf==='M1'?M:M5;
-    for(let d=1;d<=4;d++)isolated.ingest(asset,{from:entry-d*DAY,to:entry-d*DAY+duration,open:100,close:101,confirmed:true},tf);
+    for(let d=1;d<=10;d++)isolated.ingest(asset,{from:entry-d*DAY,to:entry-d*DAY+duration,open:100,close:101,confirmed:true},tf);
     for(let i=20;i>=1;i--)isolated.ingest(asset,{from:entry-i*M5,to:entry-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
   }
   // M5 Mercado also has a valid fallback pair after BROKEN/USD throws.
