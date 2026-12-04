@@ -980,40 +980,46 @@ function hideConsecutiveLossesFromRenderedHistory(rows){
   return source.filter(row=>!removed.has(String(row?.id||'')));
 }
 
+const M1_REGULAR_PENDING_GRACE_MS = 3 * 60 * 1000;
 const M5_REGULAR_PENDING_GRACE_MS = 10 * 60 * 1000;
 
-// Filtro único de exibição: não remove nem altera o histórico persistido.
+// Oculta somente linhas PENDING cujo prazo de expiração + folga já passou.
+// PRICE_ACTION (H1 Reteste) e operações ainda ativas permanecem intactas.
 function isStaleM5RegularHistoryRow(row, at = serverNow()){
   if(!row)return false;
   const tf=String(row.timeframe||row.direct?.timeframe||'').toUpperCase();
   const profile=String(row.profileKey||'').toUpperCase();
   const engine=String(row.engine||row.engineKey||'').toUpperCase();
-  const asset=String(row.asset||row.symbol||row.pair||row.direct?.asset||'').toUpperCase();
-  const isOtc=row.isOtc===true||
-    String(row.market||row.marketMode||row.direct?.market||'').toUpperCase()==='OTC'||
-    asset.endsWith('-OTC')||/(?:^|:)OTC(?:$|:)/.test(profile)||engine.includes('OTC');
-  if((tf!=='M5'&&!/^M5:/.test(profile))||isOtc)return false;
-  const result=String(row.canonicalResult||row.finalResult||row.result||'PENDING').toUpperCase();
+  if(engine.includes('PRICE_ACTION')||profile.includes('PRICE_ACTION'))return false;
+
+  const isM1=tf==='M1'||/^M1:/.test(profile);
+  const isM5=tf==='M5'||/^M5:/.test(profile);
+  if(!isM1&&!isM5)return false;
+
+  const result=String(row.canonicalResult||row.finalResult||row.result||row.direct?.result||'PENDING').toUpperCase();
   if(result!=='PENDING')return false;
-  if(String(row.status||'').toUpperCase()==='FINALIZED'||row.cloudRecordMissing===true||
-     String(row.reason||'')==='stale_operation_released_pending_reconciliation')return true;
+
+  const duration=isM5?5*60*1000:60*1000;
+  const grace=isM5?M5_REGULAR_PENDING_GRACE_MS:M1_REGULAR_PENDING_GRACE_MS;
   const stages=[row.direct,row.g1,row.g2].filter(stage=>stage&&typeof stage==='object');
-  let latestExpiry=0;
+  let latestExpiry=Number(row.expiryAt||0);
   for(const stage of stages){
     const entryAt=Number(stage.entryAt||0);
-    const expiryAt=Number(stage.expiryAt||0)||(entryAt>0?entryAt+300000:0);
+    const expiryAt=Number(stage.expiryAt||0)||(entryAt>0?entryAt+duration:0);
     latestExpiry=Math.max(latestExpiry,expiryAt);
   }
   if(!latestExpiry){
     const entryAt=Number(row.entryAt||row.createdAt||0);
-    latestExpiry=entryAt>0?entryAt+300000:0;
+    latestExpiry=entryAt>0?entryAt+duration:0;
   }
-  if(!latestExpiry)return true; // PENDING M5 sem referência temporal é inválido.
-  return Number(at)>=latestExpiry+M5_REGULAR_PENDING_GRACE_MS;
+  // Sem prazo verificável, preservar a linha para não ocultar sinal ativo.
+  if(!latestExpiry)return false;
+  return Number(at)>=latestExpiry+grace;
 }
 function filterStaleM5RegularHistory(rows,at=serverNow()){
   return (Array.isArray(rows)?rows:[]).filter(row=>!isStaleM5RegularHistoryRow(row,at));
 }
+
 function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
@@ -2052,6 +2058,15 @@ function applyCloudSnapshot(s){
   if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();}
   // Tombstones do Cloud precisam ser aplicados antes de mesclar o snapshot com o localStorage.
   rememberH1M1OtcHiddenIds(s.hiddenIds);
+  const hiddenIds=new Set((Array.isArray(s.hiddenIds)?s.hiddenIds:[]).map(id=>String(id||'')).filter(Boolean));
+  if(hiddenIds.size){
+    // Tombstones do Cloud valem para qualquer engine/timeframe/mercado.
+    saveRealHistory(getRealHistory().filter(row=>!hiddenIds.has(String(row?.id||''))));
+    cloudPagedHistory=cloudPagedHistory.filter(row=>!hiddenIds.has(String(row?.id||'')));
+    for(const cached of cloudHistoryViewCache.values()){
+      if(Array.isArray(cached?.rows))cached.rows=cached.rows.filter(row=>!hiddenIds.has(String(row?.id||'')));
+    }
+  }
   lastCloudRawSnapshot=s;
   cloudSnapshotReceived=true;
   cloudLastSnapshotAt=Date.now();
@@ -2108,7 +2123,7 @@ function applyCloudSnapshot(s){
     historySelectedDate=cloudTodayKey;cloudHistoryStats=null;resetHistoryPaging();
   }
   syncHistoryDateUi();
-  const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
+  const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow).filter(x=>!hiddenIds.has(String(x?.id||''))).filter(x=>!isRemovedHistoryRow(x));
   const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
   saveRealHistory(merged);
   if(s.statsByStrategy){
