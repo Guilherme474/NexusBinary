@@ -569,6 +569,7 @@ run(`
     ['M5','REGULAR','TEST'],['M5','OTC','TEST-OTC']
   ]){
     const key=tf+':'+mode;
+    setUserPrefs('silent-gate-test',{timeframe:tf,marketMode:mode,recovery:'G1'});
     enterEngine(key);
     operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
     recoveryPublicationBlocked=false;
