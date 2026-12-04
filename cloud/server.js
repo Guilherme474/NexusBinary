@@ -2032,8 +2032,7 @@ function getUserPrefs(uid) {
 }
 
 function setUserPrefs(uid, patch) {
-  // recovery e timeframe selecionados pertencem à interface. A execução mantém
-  // M1 e M5 ativos em paralelo; recovery operacional continua sempre G2.
+  // M1 e M5 permanecem ativos em paralelo; recuperação operacional é somente G1.
   const next = normalizeUserPrefs(patch, getUserPrefs(uid));
   userPreferences[uid] = next;
 
@@ -2298,7 +2297,7 @@ function loadState() {
           otc: true,
           marketMode: "REGULAR",
           timeframe: "M1",
-          recovery: "G2",
+          recovery: "G1",
           mg1: true
         };
       }
@@ -2311,7 +2310,7 @@ function loadState() {
         for (const [key,src] of Object.entries(raw.engines)) {
           const m = String(key).match(/^(M1|M5):(REGULAR|OTC)(?::(NONE|G1|G2))?$/);
           if (!m || !src || typeof src !== "object") continue;
-          const p = normalizeUserPrefs(src.prefs || {timeframe:m[1],marketMode:m[2],recovery:"G2"});
+          const p = normalizeUserPrefs(src.prefs || {timeframe:m[1],marketMode:m[2],recovery:"G1"});
           const destKey = `${p.timeframe}:${p.marketMode}`;
           const prev = migratedProfiles.get(destKey);
           const srcEntry = Number(src.operation?.direct?.entryAt || src.operation?.createdAt || 0);
@@ -2320,14 +2319,14 @@ function loadState() {
         }
         for (const [destKey,src] of migratedProfiles) {
           const [tf,mode] = destKey.split(":");
-          const base = ensureProfileEngine({timeframe:tf,marketMode:mode,recovery:"G2"});
-          engines[destKey] = {...base,...src,prefs:{timeframe:tf,marketMode:mode,recovery:"G2"}};
+          const base = ensureProfileEngine({timeframe:tf,marketMode:mode,recovery:"G1"});
+          engines[destKey] = {...base,...src,prefs:{timeframe:tf,marketMode:mode,recovery:"G1"}};
           if (engines[destKey].operation) {
-            engines[destKey].operation.recoveryMode = "G2";
+            engines[destKey].operation.recoveryMode = "G1";
             engines[destKey].operation.profileKey = destKey;
           }
           if (engines[destKey].queuedDirect) {
-            engines[destKey].queuedDirect.recoveryMode = "G2";
+            engines[destKey].queuedDirect.recoveryMode = "G1";
             engines[destKey].queuedDirect.profileKey = destKey;
           }
           if (String(engines[destKey].operation?.status || "").toUpperCase() === "FINALIZED") engines[destKey].operation = null;
@@ -2502,7 +2501,7 @@ try {
 // OTC ou REGULAR desligados para todos os clientes.
 config.otc = true;
 config.marketMode = "REGULAR";
-config.recovery = "G2";
+config.recovery = "G1";
 config.mg1 = true;
 config.timeframe = "M1";
 ensurePermanentEngineProfiles();
@@ -3855,27 +3854,11 @@ function startG1(scan, o, decisionMeta = {}) {
   );
 }
 
-function startG2(scan, o, decisionMeta = {}) {
-  if (!operation || operation.status !== "WAIT_G2") return;
-  if (!o || !recoveryAllows(2) || !executionMarketAllowed(o, operation.profileKey)) return;
-  const g2EntryAt = Number(operation.waitG2Since || operation.g1?.expiryAt || scan.generatedAt);
-  const selectedDirection = String(operation.direct?.direction || operation.direction || "").toUpperCase();
-  operation.status = "MG2";
-  operation.g2 = {
-    id:`${operation.id}-G2`,stage:"MG2",asset:operation.asset,direction:selectedDirection,
-    decisionSource:decisionMeta.source||"FIXED_DIRECT_DIRECTION",decisionAt:Number(decisionMeta.analyzedAt||scan.generatedAt||now()),decisionLatencyMs:Math.max(0,now()-g2EntryAt),
-    timeframe:strategyTimeframe(),confidence:o.confidence,edge:o.edge,payout:o.payout,price:o.price,rsi:o.rsi,trend:o.trend,momentum:o.momentum,confirm:o.confirm,
-    reversalGuard:o.reversalGuard||null,isOtc:Boolean(o.isOtc),generatedAt:scan.generatedAt,entryAt:g2EntryAt,expiryAt:g2EntryAt+strategyDuration(),entryPrice:null,exitPrice:null,result:"PENDING"
-  };
-  recordOperation();
-  void sendNexusPush("G2", operation.asset, selectedDirection, operation.g2.entryAt, operation.g2.timeframe);
-  console.log("NEXUS G2", operation.asset, selectedDirection, new Date(g2EntryAt).toISOString());
-}
-
+// Recuperação G2 removida; estados legados não são retomados.
 function finalize(result, reason = null) {
   if (!operation) return;
   if (result === "DRAW") {
-    const stage = operation.g2 || operation.g1 || operation.direct;
+    const stage = operation.g1 || operation.direct;
     const prices = confirmedStagePrices(stage);
     if (!prices || prices.entry !== prices.exit) return waitForResultData(stage);
   }
@@ -3890,7 +3873,7 @@ function finalize(result, reason = null) {
   // Usa o horário de fechamento da última etapa executada, não o instante
   // (alguns segundos depois) em que o servidor conseguiu confirmar o resultado.
   if (strategyTimeframe() === "M5") {
-    const lastStage = operation.g2 || operation.g1 || operation.direct;
+    const lastStage = operation.g1 || operation.direct;
     lastSequenceEndAt = Number(lastStage?.resultTimestamp || lastStage?.expiryAt || operation.finalizedAt) || operation.finalizedAt;
   }
   recordOperation();
@@ -3901,7 +3884,7 @@ function finalize(result, reason = null) {
   const finishedDirection = operation.direction;
   const finishedTf = operation.direct?.timeframe || strategyTimeframe();
   const finishedEntryAt = operation.direct?.entryAt || operation.createdAt || now();
-  const finishedStage = operation.g2 || operation.g1 || operation.direct;
+  const finishedStage = operation.g1 || operation.direct;
   repeatGuard = {
     asset: finishedAsset,
     direction: String(finishedDirection || finishedStage?.direction || "").toUpperCase(),
@@ -3942,9 +3925,9 @@ function finalize(result, reason = null) {
 
 function resolveOperation() {
   if (!operation) return false;
-  if (!["DIRECT", "MG1", "MG2"].includes(operation.status)) return false;
+  if (!["DIRECT", "MG1"].includes(operation.status)) return false;
 
-  const stage = operation.status === "MG2" ? operation.g2 : operation.status === "MG1" ? operation.g1 : operation.direct;
+  const stage = operation.status === "MG1" ? operation.g1 : operation.direct;
   if (!stage) return false;
 
   const entryAt = Number(stage.entryAt);
@@ -4101,22 +4084,9 @@ function resolveOperation() {
     operation.g1 = stage;
     if (r === "WIN") { finalize("WIN_G1"); return true; }
     if (r === "DRAW") { finalize("DRAW","g1_draw"); return true; }
-    if (recoveryAllows(2)) {
-      const g2EntryAt=Number(stage.expiryAt);
-      operation.status="WAIT_G2"; operation.waitG2Since=g2EntryAt; recordOperation();
-      const decision=selectImmediateG1Candidate(g2EntryAt);
-      if(decision?.candidate){
-        startG2({...(latestScan||{}),generatedAt:now(),entryAt:g2EntryAt},decision.candidate,decision);
-        latestScan={...(latestScan||{}),timeframe:strategyTimeframe(),generatedAt:now(),entryAt:g2EntryAt,signalAccepted:true,best:decision.candidate,selectionMode:"G2_FIXED_DIRECTION_FAST_VALIDATION",signalRejectedReason:null};
-        return true;
-      }
-      return false;
-    }
     finalize("LOSS","g1_loss"); return true;
   }
-  operation.g2=stage;
-  if(r==="WIN")finalize("WIN_G2"); else if(r==="DRAW")finalize("DRAW","g2_draw"); else finalize("LOSS","g2_loss");
-  return true;
+  return false;
 }
 
 
@@ -5564,17 +5534,11 @@ function m5FreshResolveOperation() {
         const candidate = m5FreshRecoveryCandidate(at);
         if (candidate) startG1({generatedAt:now(),entryAt:at,timeframe:'M5'},candidate,{source:'M5_REGULAR_RECOVERY_RESUME',analyzedAt:now()});
       }
-    } else if (operation.status === 'WAIT_G2' && !operation.g2) {
-      const at = Number(operation.waitG2Since || operation.g1?.expiryAt || 0);
-      if (at > 0) {
-        const candidate = m5FreshRecoveryCandidate(at);
-        if (candidate) startG2({generatedAt:now(),entryAt:at,timeframe:'M5'},candidate,{source:'M5_REGULAR_RECOVERY_RESUME',analyzedAt:now()});
-      }
     }
   }
 
-  if (!['DIRECT','MG1','MG2'].includes(operation.status)) return false;
-  const stage = operation.status === 'MG2' ? operation.g2 : operation.status === 'MG1' ? operation.g1 : operation.direct;
+  if (!['DIRECT','MG1'].includes(operation.status)) return false;
+  const stage = operation.status === 'MG1' ? operation.g1 : operation.direct;
   if (!stage || String(stage.timeframe || '').toUpperCase() !== 'M5') return false;
 
   const entryAt = Number(stage.entryAt);
@@ -5626,24 +5590,10 @@ function m5FreshResolveOperation() {
     operation.g1 = stage;
     if (r === 'WIN') { finalize('WIN_G1'); return true; }
     if (r === 'DRAW') { finalize('DRAW','m5_g1_draw'); return true; }
-    if (recoveryAllows(2)) {
-      operation.status = 'WAIT_G2';
-      operation.waitG2Since = expiryAt;
-      recordOperation();
-      const c = m5FreshRecoveryCandidate(expiryAt);
-      startG2({generatedAt: now(), entryAt: expiryAt, timeframe:'M5'}, c, {source:'M5_FRESH_FIXED_DIRECTION', analyzedAt:now()});
-      latestScan = {...(latestScan||{}), timeframe:'M5', entryAt:expiryAt, signalAccepted:true, best:c, selectionMode:'M5_FRESH_G2', signalRejectedReason:null};
-      return true;
-    }
     finalize('LOSS','m5_g1_loss');
     return true;
   }
-
-  operation.g2 = stage;
-  if (r === 'WIN') finalize('WIN_G2');
-  else if (r === 'DRAW') finalize('DRAW','m5_g2_draw');
-  else finalize('LOSS','m5_g2_loss');
-  return true;
+  return false;
 }
 
 function m5FreshScan(boundary) {
@@ -7149,7 +7099,7 @@ function historyForProfile(rows,prefs) {
 }
 function filterHistoryRows(rows = history, filters = {}) {
   const tf = normalizeHistoryFilter(filters.timeframe, ["ALL", "M1", "M5"], "ALL");
-  const recovery = normalizeHistoryFilter(filters.recovery, ["ALL", "NONE", "G1", "G2"], "ALL");
+  const recovery = normalizeHistoryFilter(filters.recovery, ["ALL", "NONE", "G1"], "ALL");
   const marketFilter = normalizeHistoryFilter(filters.market, ["ALL", "REGULAR", "OTC"], "ALL");
   const base = rows.filter(row => {
     if (isPersistentlyExcludedHistoryRow(row)) return false;
@@ -7166,12 +7116,12 @@ function buildStatsMatrix(rowsSource = history) {
   const out = {};
   for (const tf of ["M1", "M5"]) {
     out[tf] = {};
-    for (const recovery of ["NONE", "G1", "G2"]) {
+    for (const recovery of ["NONE", "G1"]) {
       out[tf][recovery] = {};
       for (const marketFilter of ["ALL", "REGULAR", "OTC"]) {
         const rows = filterHistoryRows(rowsSource, { timeframe: tf, recovery, market: marketFilter });
         const stats = buildStats(rows);
-        out[tf][recovery][marketFilter] = { ...stats, total: rows.filter(x => ["WIN_DIRECT","WIN_G1","WIN_G2","LOSS","DRAW"].includes(String(x.result))).length };
+        out[tf][recovery][marketFilter] = { ...stats, total: rows.filter(x => ["WIN_DIRECT","WIN_G1","LOSS","DRAW"].includes(String(x.result))).length };
       }
     }
   }
@@ -7805,7 +7755,7 @@ async function saveUserConfig(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
   const body = req.body || {};
-  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR","PRICE_ACTION"],priceActionMarket:["OTC","REGULAR"],recovery:String(body.marketMode||"").toUpperCase()==="PRICE_ACTION"?["NONE","REGULAR","OTC"]:["NONE","G1","G2"]})) {
+  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR","PRICE_ACTION"],priceActionMarket:["OTC","REGULAR"],recovery:String(body.marketMode||"").toUpperCase()==="PRICE_ACTION"?["NONE","REGULAR","OTC"]:["NONE","G1"]})) {
     if (body[field] !== undefined && !allowed.includes(String(body[field]).toUpperCase())) return res.status(400).json({ok:false,error:"invalid_config"});
   }
   res.set("Cache-Control","no-store").json({ok:true,config:setUserPrefs(user.uid,body)});
@@ -8277,7 +8227,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   const prefs=getUserPrefs(user.uid),date=validDateKey(req.query.date)||saoPauloDateKey();
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
-  const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1","G2"],prefs.recovery);
+  const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1"],prefs.recovery);
   const requestedTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
   const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
   const viewTf=requestedTf;
