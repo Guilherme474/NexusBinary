@@ -8607,7 +8607,7 @@ function runHistoryRowRemoval({date,targets,apply=false,strict=false,actor="unkn
 // One-shot, exact cleanup requested from the 04/12/2026 screenshot.
 // Remove only the M5 OTC USD/PLN CALL at 02:35, and clear its matching live
 // operation slot so a later save/restart cannot recreate the history row.
-const USDPLN_M5_OTC_20261204_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdpln-m5-otc-20261204-0235-cleanup-v2.done");
+const USDPLN_M5_OTC_20261204_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdpln-m5-otc-20261204-0235-cleanup-v3.done");
 try {
   if (!fs.existsSync(USDPLN_M5_OTC_20261204_CLEANUP_MARKER)) {
     const targetAt = Date.parse("2026-12-04T02:35:00-03:00");
@@ -8631,7 +8631,7 @@ try {
       const stageStatuses = stages.map(stage=>String(stage?.status||"").toUpperCase()).filter(Boolean);
       const pending = summaryValues.some(value=>["PENDING","IN_PROGRESS","IN PROGRESS","EM_ANDAMENTO","EM ANDAMENTO","WAIT_G1","WAITING_G1","AGUARDANDO_G1","MG1"].includes(value)) ||
         stageStatuses.some(value=>["WAIT_G1","WAITING_G1","AGUARDANDO_G1","MG1"].includes(value));
-      const final = summaryValues.some(value=>["WIN","WIN_DIRECT","WIN_G1","LOSS","DRAW","EMPATE","FINALIZED"].includes(value));
+      const final = !pending && summaryValues.some(value=>["WIN","WIN_DIRECT","WIN_G1","LOSS","DRAW","EMPATE","FINALIZED"].includes(value));
       return asset === "USDPLNOTC" && direction === "CALL" &&
         (tf === "M5" || tf.startsWith("M5:")) && isOtc &&
         Math.floor(entryAt / M1) === Math.floor(targetAt / M1) && pending && !final;
