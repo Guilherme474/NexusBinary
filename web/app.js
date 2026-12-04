@@ -160,7 +160,7 @@ function showNextNexusResultToast(){
     const rail=document.createElement('div');rail.id='nexusResultToastRail';
     Object.assign(rail.style,{position:'absolute',left:'0',top:'12px',bottom:'12px',width:'5px',borderRadius:'0 6px 6px 0',background:'#00e676',boxShadow:'0 0 16px rgba(0,230,118,.65)'});
     const layout=document.createElement('div');
-    Object.assign(layout.style,{display:'grid',gridTemplateColumns:'44px minmax(0,1fr) auto',alignItems:'center',gap:'11px',padding:'12px 14px 12px 16px',minHeight:'78px'});
+    Object.assign(layout.style,{display:'grid',width:'100%',gridTemplateColumns:'44px minmax(0,1fr) auto',alignItems:'center',gap:'11px',padding:'12px 14px 12px 16px',minHeight:'78px',boxSizing:'border-box'});
     const icon=document.createElement('div');icon.id='nexusResultToastIcon';
     Object.assign(icon.style,{width:'44px',height:'44px',borderRadius:'14px',display:'grid',placeItems:'center',fontSize:'25px',fontWeight:'900',background:'rgba(0,230,118,.10)',border:'1px solid rgba(0,230,118,.22)',color:'#00e676'});
     const content=document.createElement('div');content.style.minWidth='0';
@@ -172,7 +172,7 @@ function showNextNexusResultToast(){
     Object.assign(body.style,{fontSize:'clamp(10px, 2.5vw, 12px)',fontWeight:'650',lineHeight:'1.35',color:'#e4ebe6',overflowWrap:'anywhere'});
     content.append(kicker,heading,body);
     const badge=document.createElement('div');badge.id='nexusResultToastBadge';
-    Object.assign(badge.style,{padding:'6px 10px',borderRadius:'12px',fontSize:'10px',fontWeight:'950',letterSpacing:'.6px',background:'rgba(0,230,118,.10)',border:'1px solid rgba(0,230,118,.25)',color:'#00e676',whiteSpace:'nowrap',alignSelf:'center'});
+    Object.assign(badge.style,{padding:'6px 10px',borderRadius:'12px',fontSize:'10px',fontWeight:'950',letterSpacing:'.6px',background:'rgba(0,230,118,.10)',border:'1px solid rgba(0,230,118,.25)',color:'#00e676',whiteSpace:'nowrap',alignSelf:'center',justifySelf:'end',marginLeft:'auto'});
     layout.append(icon,content,badge);el.append(rail,layout);document.body.appendChild(el);
   }
   nexusResultToastActive=true;
