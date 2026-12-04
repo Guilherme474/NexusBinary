@@ -183,6 +183,19 @@ try {
     assert.equal(snap.history.length,1,'internal WIN must never enter history');
     assert.equal(resultCallbacks,1,'only the original public LOSS result may trigger callback');
   }
+  // Missing exact M5 settlement candle must release the active slot after 2 minutes,
+  // without inventing a result or leaving a public PENDING history row.
+  let missingNow=t+DAY;
+  const missing=createPriceAction({clock:()=>missingNow,available:()=>[]});
+  const mp=missing.profiles['M5:REGULAR'];
+  const missingEntry=missingNow-M5;
+  const missingOp={id:'missing-nzdusd-m5',asset:'NZD/USD',market:'REGULAR',timeframe:'M5',
+    direction:'CALL',entryAt:missingEntry,expiryAt:missingEntry+M5,status:'DIRECT'};
+  mp.operation=missingOp;mp.history.unshift({...missingOp,result:'PENDING'});
+  missingNow=missingOp.expiryAt+2*M;
+  missing.tick();
+  assert.equal(mp.operation,null,'missing settlement candle must not leave M5 operation stuck');
+  assert.equal(mp.history.some(row=>row.id===missingOp.id),false,'unverifiable PENDING row must be removed, not mislabeled WIN/LOSS');
   console.log('PASS: four independent H1 profiles, 4-day consensus, 20-candle trend, M5 OTC inversion, M1 OTC loss cleanup, persisted hidden IDs, internal LOSS/WIN never public');
 } finally {
   fs.rmSync(dir,{recursive:true,force:true});
