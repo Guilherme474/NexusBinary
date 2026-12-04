@@ -168,13 +168,91 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     return {ok:Boolean(direction),direction,bullish,bearish,move,firstPrice:first.open,lastPrice:last.close,candles:20};
   }
   function resultFor(direction,entry,exit){if(!Number.isFinite(entry)||!Number.isFinite(exit))return null;if(Math.abs(exit-entry)<1e-12)return "DRAW";return direction==="CALL"?(exit>entry?"WIN":"LOSS"):(exit<entry?"WIN":"LOSS");}
+  function analyzeM5Otc45(asset,entryAt){
+    const rows=(stores.M5[asset]||[]).filter(c=>c&&c.confirmed!==false&&Number(c.from)<Number(entryAt)).slice(-45);
+    if(rows.length<45)return {ok:false,reason:"analysis_45_candles_missing",candles:rows.length,required:45};
+    const avgRange=rows.reduce((sum,c)=>sum+Math.max(0,Number(c.high)-Number(c.low)),0)/45;
+    if(!Number.isFinite(avgRange)||avgRange<=0)return {ok:false,reason:"analysis_45_invalid_candles",candles:45};
+    const first=rows[0],last=rows[44],current=Number(last.close);
+    let call=50,put=50;
+    const evidence=[];
+    const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+    const net=Number(last.close)-Number(first.open);
+    const normalizedMove=net/(avgRange*45);
+    const trendPoints=clamp(Math.abs(normalizedMove)*180,0,12);
+    if(net>0){call+=trendPoints;put-=trendPoints;evidence.push("tendencia_45_alta");}
+    else if(net<0){put+=trendPoints;call-=trendPoints;evidence.push("tendencia_45_baixa");}
+    const bullish=rows.filter(c=>Number(c.close)>Number(c.open)).length;
+    const bearish=rows.filter(c=>Number(c.close)<Number(c.open)).length;
+    const candlePoints=clamp(Math.abs(bullish-bearish)/45*18,0,9);
+    if(bullish>bearish){call+=candlePoints;put-=candlePoints;evidence.push("predominio_candles_alta");}
+    else if(bearish>bullish){put+=candlePoints;call-=candlePoints;evidence.push("predominio_candles_baixa");}
+    const recent=rows.slice(-10);
+    const recentBody=recent.reduce((sum,c)=>sum+Math.abs(Number(c.close)-Number(c.open)),0);
+    const recentNet=recent.reduce((sum,c)=>sum+(Number(c.close)-Number(c.open)),0);
+    const momentum=recentBody>0?recentNet/recentBody:0;
+    const momentumPoints=clamp(Math.abs(momentum)*10,0,10);
+    if(momentum>0.12){call+=momentumPoints;put-=momentumPoints;evidence.push("momentum_recente_compra");}
+    else if(momentum< -0.12){put+=momentumPoints;call-=momentumPoints;evidence.push("momentum_recente_venda");}
+    const lows=rows.map(c=>Number(c.low)),highs=rows.map(c=>Number(c.high));
+    const support=Math.min(...lows),resistance=Math.max(...highs);
+    const nearSupport=current-support<=avgRange*1.5;
+    const nearResistance=resistance-current<=avgRange*1.5;
+    const recentFive=rows.slice(-5);
+    const upperReject=recentFive.filter(c=>{
+      const body=Math.abs(Number(c.close)-Number(c.open));
+      const wick=Number(c.high)-Math.max(Number(c.open),Number(c.close));
+      return wick>Math.max(body*1.2,avgRange*0.15);
+    }).length;
+    const lowerReject=recentFive.filter(c=>{
+      const body=Math.abs(Number(c.close)-Number(c.open));
+      const wick=Math.min(Number(c.open),Number(c.close))-Number(c.low);
+      return wick>Math.max(body*1.2,avgRange*0.15);
+    }).length;
+    if(nearSupport&&lowerReject>=2){call+=9;evidence.push("rejeicao_suporte_pavio_inferior");}
+    if(nearResistance&&upperReject>=2){put+=9;evidence.push("rejeicao_resistencia_pavio_superior");}
+    const prior=rows.slice(-11,-1);
+    const priorHigh=Math.max(...prior.map(c=>Number(c.high)));
+    const priorLow=Math.min(...prior.map(c=>Number(c.low)));
+    if(Number(last.high)>priorHigh&&current<priorHigh){put+=16;evidence.push("varredura_liquidez_acima");}
+    if(Number(last.low)<priorLow&&current>priorLow){call+=16;evidence.push("varredura_liquidez_abaixo");}
+    const callScore=Math.round(clamp(call,0,100)),putScore=Math.round(clamp(put,0,100));
+    const direction=callScore>putScore?"CALL":putScore>callScore?"PUT":null;
+    const score=Math.max(callScore,putScore),gap=Math.abs(callScore-putScore);
+    if(!direction||score<58||gap<9)return {ok:false,reason:"analysis_45_no_clear_edge",candles:45,callScore,putScore,gap,evidence};
+    return {ok:true,direction,score,callScore,putScore,gap,candles:45,
+      bullish,bearish,netMove:net,avgRange,nearSupport,nearResistance,upperReject,lowerReject,evidence};
+  }
   function exposeOperation(profile,op){
-    if(!op)return;
+    if(!op)return false;
+    // A leitura de 45 candles só é aplicada ao sinal público do H1 Reteste M5 OTC.
+    // Validações internas pós-LOSS nunca passam por esta análise nem são publicadas.
+    let analysis45=null;
+    if(profile.key==="M5:OTC"&&op.internalValidation!==true){
+      analysis45=analyzeM5Otc45(op.asset,op.entryAt);
+      if(!analysis45.ok){
+        profile.latestScan={...(op._radar||profile.latestScan||{}),opportunities:[],best:null,
+          signalAccepted:false,signalRejectedReason:analysis45.reason,analysis45};
+        delete op._radar;
+        return false;
+      }
+      const previousDirection=String(op.direction||"").toUpperCase();
+      op.directionBefore45Analysis=previousDirection;
+      op.direction=analysis45.direction;
+      op.directionInvertedBy45Analysis=previousDirection!==op.direction;
+      op.analysis45=analysis45;
+      if(op.direct){op.direct.direction=op.direction;op.direct.directionBefore45Analysis=previousDirection;
+        op.direct.directionInvertedBy45Analysis=op.directionInvertedBy45Analysis;op.direct.analysis45=analysis45;}
+    }
     op.internalValidation=false;profile.operation=op;
     profile.history.unshift({...op,direct:{...op.direct},g1:null,g2:null});
     if(profile.history.length>3000)profile.history.length=3000;
     const radar=op._radar||null;delete op._radar;
-    if(radar)profile.latestScan={...radar,signalAccepted:true,signalRejectedReason:null,best:{...(radar.best||{}),...op}};
+    if(radar)profile.latestScan={...radar,signalAccepted:true,signalRejectedReason:null,
+      analysis45:analysis45||radar.analysis45||null,best:{...(radar.best||{}),...op}};
+    else if(analysis45)profile.latestScan={...profile.latestScan,signalAccepted:true,
+      signalRejectedReason:null,analysis45,best:{...(profile.latestScan?.best||{}),...op}};
+    return true;
   }
   function settle(profile){
     const op=profile.operation;if(!op)return false;
@@ -280,8 +358,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       op.internalValidation=true;profile.operation=op;
       profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
     }else{
-      exposeOperation(profile,op);
-      profile.latestScan={...profile.latestScan,signalAccepted:true,signalRejectedReason:null,best:{...profile.latestScan.best,...op}};
+      const exposed=exposeOperation(profile,op);
+      if(exposed)profile.latestScan={...profile.latestScan,signalAccepted:true,signalRejectedReason:null,best:{...profile.latestScan.best,...op}};
     }
     persist();
   }
