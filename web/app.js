@@ -2533,7 +2533,8 @@ async function nexusRefreshAdmin(user){
   // Confirm admin identity with the Cloud API when available. The API remains
   // the authorization boundary for the admin dashboard and all admin actions.
   try{
-    const idToken=await user.getIdToken();
+    const idToken=await nexusWithTimeout(()=>user.getIdToken(),3000);
+    if(!idToken){accessPaintAccount();return false;}
     const response=await nexusWithTimeout(()=>fetch('/web-api/admin/overview',{headers:{Authorization:'Bearer '+idToken,'Cache-Control':'no-cache'},cache:'no-store'}),2200);
     const overview=response?await nexusWithTimeout(()=>response.json().catch(()=>null),1200):null;
     if(response?.ok&&overview?.ok&&overview?.admin===true){
@@ -2772,7 +2773,8 @@ function accessInitFirebase(){
         if(user){
           accessSaveAccount({uid:user.uid,name:user.displayName||'',email:user.email||''});
           try{
-            const idToken=await user.getIdToken();
+            const idToken=await nexusWithTimeout(()=>user.getIdToken(),3000);
+            if(!idToken)throw new Error('Firebase token timeout');
             if(window.NexusAndroid&&typeof NexusAndroid.setCloudAuthToken==='function')NexusAndroid.setCloudAuthToken(idToken);
             if(window.NexusAndroid&&typeof NexusAndroid.bindAccountSecure==='function')NexusAndroid.bindAccountSecure();
             // O token chegou: agora espelha no perfil do UID aquilo que o usuário
@@ -2817,6 +2819,19 @@ function nexusStartCloudTokenRefresh(user){
 }
 function accessInit(){
   const gate=$('accessGate');if(!gate)return;
+  // Never leave the native/PWA splash covering the login screen indefinitely.
+  // If Firebase's persisted-session callback stalls, reveal login while keeping
+  // the access gate locked; a later auth callback can still complete normally.
+  setTimeout(()=>{
+    if(nexusAuthReady)return;
+    nexusAuthReady=true;
+    accessSetAuthPending(false);
+    accessFinishBootVisual({hideGate:false});
+    accessShowView('accessHome');
+    accessSwitchPane('login');
+    const loadingText=$('accessAuthLoading')?.querySelector('.access-auth-text');
+    if(loadingText)loadingText.textContent='Entre na sua conta para continuar';
+  },8000);
   accessPaintAccount();accessPauseCloud();accessSetGate(true);accessSetAuthPending(true);accessShowView('accessHome');
   qsa('.access-eye').forEach(btn=>btn.addEventListener('click',()=>{const input=$(btn.dataset.password);if(input)input.type=input.type==='password'?'text':'password'}));
   $('accessLoginTab')?.addEventListener('click',()=>accessSwitchPane('login'));
