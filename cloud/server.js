@@ -33,7 +33,7 @@ function radarResultsForUser(uid){
   try{prefs=uid?(getUserPrefs(uid)||{}):{};}catch(_){prefs={};}
   const tf=String(prefs.timeframe||"M1").toUpperCase();
   const mode=String(prefs.marketMode||"REGULAR").toUpperCase();
-  if(prefs.notifications===false)return [];
+  // Avisos flutuantes do radar são independentes da preferência de push.
   const rows=radarResultFeed.filter(event=>{
     if(String(event.timeframe||"M1").toUpperCase()!==tf)return false;
     const eventMode=String(event.marketMode||"REGULAR").toUpperCase();
