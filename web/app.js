@@ -2765,18 +2765,37 @@ function accessInitFirebase(){
     if(!firebase.apps.length)firebase.initializeApp(cfg);
     nexusFirebaseAuth=firebase.auth();
     nexusFirebaseDb=firebase.firestore();
+    let authBootstrapFinished=false;
+    const authBootstrapWatchdog=setTimeout(()=>{
+      if(authBootstrapFinished)return;
+      // Nunca deixar todos os clientes presos na tela de carregamento se o
+      // Firebase demorar para restaurar a sessão. Isto só revela o login;
+      // não concede acesso nem ignora a autenticação.
+      accessSetAuthPending(false);
+      accessSetGate(true);
+      accessShowView('accessHome');
+      accessSwitchPane('login');
+      accessFinishBootVisual({hideGate:false});
+      const txt=$('accessAuthLoading')?.querySelector('.access-auth-text');
+      if(txt)txt.textContent='Conecte-se para continuar';
+    },8000);
     nexusFirebaseAuth.onAuthStateChanged(async user=>{
       nexusAuthReady=true;
+      authBootstrapFinished=true;
+      clearTimeout(authBootstrapWatchdog);
       try{
         if(user){
           accessSaveAccount({uid:user.uid,name:user.displayName||'',email:user.email||''});
           try{
-            const idToken=await user.getIdToken();
-            if(window.NexusAndroid&&typeof NexusAndroid.setCloudAuthToken==='function')NexusAndroid.setCloudAuthToken(idToken);
+            // getIdToken pode ficar pendente durante falha de rede do Firebase.
+            // Limite a espera para não bloquear a inicialização de todos os clientes.
+            const idToken=await Promise.race([
+              user.getIdToken(),
+              new Promise(resolve=>setTimeout(()=>resolve(null),3000))
+            ]);
+            if(idToken&&window.NexusAndroid&&typeof NexusAndroid.setCloudAuthToken==='function')NexusAndroid.setCloudAuthToken(idToken);
             if(window.NexusAndroid&&typeof NexusAndroid.bindAccountSecure==='function')NexusAndroid.bindAccountSecure();
-            // O token chegou: agora espelha no perfil do UID aquilo que o usuário
-            // realmente selecionou no aparelho, evitando defaults antigos.
-            setTimeout(()=>syncCloudStrategy(),120);
+            if(idToken)setTimeout(()=>syncCloudStrategy(),120);
             nexusStartCloudTokenRefresh(user);
           }catch(e){}
           const isAdmin=await nexusRefreshAdmin(user);
