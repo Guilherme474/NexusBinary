@@ -25,12 +25,24 @@ function latestBotExecutionResult(uid){
   const event=botExecutionResultEvents.get(String(uid||""));
   return event&&Date.now()-Number(event.createdAt||0)<=5*60*1000?event:null;
 }
+const radarResultFeed=[];
 function radarResultsForUser(uid){
-  const key=String(uid||"");
   const cutoff=Date.now()-10*60*1000;
-  const rows=(radarResultEvents.get(key)||[]).filter(event=>Number(event.createdAt||0)>=cutoff);
-  if(rows.length)radarResultEvents.set(key,rows);
-  else radarResultEvents.delete(key);
+  while(radarResultFeed.length&&Number(radarResultFeed[0].createdAt||0)<cutoff)radarResultFeed.shift();
+  let prefs={};
+  try{prefs=uid?(getUserPrefs(uid)||{}):{};}catch(_){prefs={};}
+  const tf=String(prefs.timeframe||"M1").toUpperCase();
+  const mode=String(prefs.marketMode||"REGULAR").toUpperCase();
+  if(prefs.notifications===false)return [];
+  const rows=radarResultFeed.filter(event=>{
+    if(String(event.timeframe||"M1").toUpperCase()!==tf)return false;
+    const eventMode=String(event.marketMode||"REGULAR").toUpperCase();
+    if(eventMode==="PRICE_ACTION"){
+      return mode==="PRICE_ACTION"&&
+        String(prefs.priceActionMarket||"REGULAR").toUpperCase()===String(event.priceActionMarket||"REGULAR").toUpperCase();
+    }
+    return mode===eventMode;
+  });
   return rows.slice(-30);
 }
 
@@ -287,6 +299,9 @@ async function publishRadarResult({signalKey,signalId,asset,direction,timeframe,
   const event={id:dedupeKey,signal_id:dedupeKey,asset,direction:String(direction||"").toUpperCase(),timeframe:tf,
     result:normalized,marketMode:mode,priceActionMarket:submarket,engine,entryAt:Number(entryAt)||0,
     createdAt:Date.now(),title,body,source:"NEXUS_BINARY_RADAR"};
+  // Feed global do aviso flutuante; a leitura filtra pelo perfil ativo de cada usuário.
+  radarResultFeed.push(event);
+  while(radarResultFeed.length>200)radarResultFeed.shift();
   let sent=0;
   for(const uid of uids){
     const record=webPushTokens[uid];if(!record)continue;
@@ -6548,7 +6563,7 @@ function handlePaHistory(root){
     const key=size+":"+activeId,state=paHistoryPages.get(key);
     if(state&&page===state.page){
       const earliest=normalized.length?Math.min(...normalized.map(c=>Number(c.from))):0;
-      const coverageCutoff=now()-4*24*60*60*1000-15*60*1000;
+      const coverageCutoff=now()-(/-OTC$/i.test(String(asset||""))?4:6)*24*60*60*1000-15*60*1000;
       const maxPages=size===60?16:8;
       if(normalized.length>0&&page+1<maxPages&&earliest>coverageCutoff){
         state.page=page+1;state.to=Math.floor(earliest/1000)-1;state.requestedAt=now();state.attempts=0;
@@ -7002,7 +7017,7 @@ function isStaleM5RegularPendingHistoryRow(row, at = now()) {
     String(row.market || row.marketMode || row.direct?.market || "").toUpperCase() === "OTC" ||
     asset.endsWith("-OTC") || /(?:^|:)OTC(?:$|:)/.test(profile) || engine.includes("OTC");
   const isM5 = tf === "M5" || /^M5:/.test(profile);
-  if (!isM5 || isOtc) return false;
+  if (engine.includes("PRICE_ACTION") || profile.startsWith("PRICE_ACTION")) return false;
 
   const result = String(row.canonicalResult || row.finalResult || row.result || "PENDING").toUpperCase();
   if (result !== "PENDING") return false;
@@ -7014,22 +7029,20 @@ function isStaleM5RegularPendingHistoryRow(row, at = now()) {
   let latestExpiry = 0;
   for (const stage of stages) {
     const entryAt = Number(stage.entryAt || 0);
-    const expiryAt = Number(stage.expiryAt || 0) || (entryAt > 0 ? entryAt + M5 : 0);
+    const expiryAt = Number(stage.expiryAt || 0) || (entryAt > 0 ? entryAt + (isM5 ? M5 : M1) : 0);
     latestExpiry = Math.max(latestExpiry, expiryAt);
   }
   if (!latestExpiry) {
     const entryAt = Number(row.entryAt || row.createdAt || 0);
-    latestExpiry = entryAt > 0 ? entryAt + M5 : 0;
+    latestExpiry = entryAt > 0 ? entryAt + (isM5 ? M5 : M1) : 0;
   }
   if (!latestExpiry) return true; // PENDING M5 sem qualquer referência temporal é registro inválido.
-  return Number(at) >= latestExpiry + M5_PENDING_HISTORY_GRACE_MS;
+  return Number(at) >= latestExpiry + (isM5 ? M5_PENDING_HISTORY_GRACE_MS : STALE_OPERATION_RELEASE_M1_MS);
 }
 
 function filterStaleM5RegularPendingHistory(rows, {timeframe="", marketMode="", market=""} = {}) {
   const list = Array.isArray(rows) ? rows : [];
-  if (String(timeframe).toUpperCase() !== "M5" ||
-      String(marketMode || market).toUpperCase() === "OTC" ||
-      String(marketMode).toUpperCase() === "PRICE_ACTION") return list;
+  if (String(marketMode).toUpperCase() === "PRICE_ACTION") return list;
   return list.filter(row => !isStaleM5RegularPendingHistoryRow(row));
 }
 
@@ -8222,7 +8235,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const profileRows=priceActionView
     ?priceActionSnapshot.history.filter(r=>historyRowDateKey(r)===date)
     :historyForProfile(rowsForDate(date),scopedPrefs);
-  const staleHistoryIds = engineMode==="REGULAR" && viewTf==="M5" && viewMarket!=="OTC"
+  const staleHistoryIds = engineMode!=="PRICE_ACTION"
     ? profileRows.filter(row=>isStaleM5RegularPendingHistoryRow(row)).map(row=>String(row.id||"")).filter(Boolean)
     : [];
   const manualFilteredRows=filterManuallyExcludedHistory(profileRows,{date,timeframe:viewTf,marketMode:engineMode,market:viewMarket});
