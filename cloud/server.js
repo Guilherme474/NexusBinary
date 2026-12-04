@@ -6925,12 +6925,12 @@ async function startIq() {
 
 function buildStats(rows = history) {
   const finalized = rows.filter(x =>
-    ["WIN", "WIN_DIRECT", "WIN_G1", "WIN_G2", "LOSS", "DRAW"].includes(String(x.result))
+    ["WIN", "WIN_DIRECT", "WIN_G1", "LOSS", "DRAW"].includes(String(x.result))
   );
 
   const direct = finalized.filter(x => x.result === "WIN_DIRECT" || x.result === "WIN").length;
   const g1 = finalized.filter(x => x.result === "WIN_G1").length;
-  const g2 = finalized.filter(x => x.result === "WIN_G2").length;
+  const g2 = 0;
   const losses = finalized.filter(x => x.result === "LOSS").length;
   const draws = finalized.filter(x => x.result === "DRAW").length;
   const resolved = direct + g1 + g2 + losses;
@@ -6966,38 +6966,32 @@ function historyStageResult(stage, fallbackDirection = "") {
   return ["WIN", "LOSS", "DRAW"].includes(saved) ? saved : "";
 }
 
-function projectHistoryRow(row, recovery = "G2") {
+function projectHistoryRow(row, recovery = "G1") {
   if (!row) return row;
-  const rec = normalizeHistoryFilter(recovery, ["NONE", "G1", "G2"], "G2");
+  const requestedRecovery = String(recovery || "G1").toUpperCase();
+  const rec = requestedRecovery === "NONE" ? "NONE" : "G1";
   const d = historyStageResult(row.direct, row.direction);
   const g1 = historyStageResult(row.g1, row.direction);
-  const g2 = historyStageResult(row.g2, row.direction);
   const original = String(row?.canonicalResult || row?.finalResult || row?.result || "PENDING").toUpperCase();
   let result = "PENDING";
 
-  const hasStageData = Boolean(d || g1 || g2);
+  const hasStageData = Boolean(d || g1);
   if (d === "WIN") result = "WIN_DIRECT";
   else if (d === "DRAW") result = "DRAW";
   else if (d === "LOSS") {
     if (rec === "NONE") result = "LOSS";
     else if (g1 === "WIN") result = "WIN_G1";
     else if (g1 === "DRAW") result = "DRAW";
-    else if (g1 === "LOSS") {
-      if (rec === "G1") result = "LOSS";
-      else if (g2 === "WIN") result = "WIN_G2";
-      else if (g2 === "DRAW") result = "DRAW";
-      else if (g2 === "LOSS") result = "LOSS";
-    }
+    else if (g1 === "LOSS") result = "LOSS";
   }
 
   // Só usa o resumo antigo quando não há nenhum resultado de etapa salvo.
   // Se o DIRECT já perdeu, mas o G1/G2 não tem resultado confirmado, a sequência
   // continua pendente: o LOSS do DIRECT não pode virar LOSS final da estratégia.
   if (!hasStageData && result === "PENDING" &&
-      ["WIN", "WIN_DIRECT", "WIN_G1", "WIN_G2", "LOSS", "DRAW"].includes(original)) {
+      ["WIN", "WIN_DIRECT", "WIN_G1", "LOSS", "DRAW"].includes(original)) {
     if (rec === "NONE") result = ["WIN", "WIN_DIRECT"].includes(original) ? "WIN_DIRECT" : original === "DRAW" ? "DRAW" : "LOSS";
-    else if (rec === "G1") result = original === "WIN_G2" ? "LOSS" : original;
-    else result = original;
+    else if (rec === "G1") result = original;
   }
   return { ...row, canonicalResult:original, recoveryMode: rec, strategyRecovery: rec, result };
 }
