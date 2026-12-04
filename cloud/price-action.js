@@ -149,7 +149,17 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   }
   function ingestHistory(asset,rows,tf){let count=0;for(const row of Array.isArray(rows)?rows:[])if(ingest(asset,row,tf))count++;return count;}
   function candleAt(tf,asset,from){return (stores[tf]?.[asset]||[]).find(c=>Number(c.from)===Number(from)&&c.confirmed!==false)||null;}
-  function previousFour(tf,asset,entryAt){const out=[];for(let day=1;day<=4;day++){const c=candleAt(tf,asset,entryAt-day*DAY);if(!c)return null;out.push(c);}return out;}
+  function previousFour(tf,asset,entryAt){
+    // Mercado regular: quatro candles diários de negociação, ignorando sábado e domingo.
+    // OTC permanece com quatro dias corridos.
+    const out=[],regular=marketOf(asset)==="REGULAR";
+    for(let day=1;day<=10&&out.length<4;day++){
+      const at=entryAt-day*DAY;
+      if(regular){const weekday=new Date(at).getUTCDay();if(weekday===0||weekday===6)continue;}
+      const c=candleAt(tf,asset,at);if(!c)return null;out.push(c);
+    }
+    return out.length===4?out:null;
+  }
   function candleDirection(c){if(!c)return null;if(Number(c.close)>Number(c.open))return "CALL";if(Number(c.close)<Number(c.open))return "PUT";return "DRAW";}
   function trendCheck(asset,entryAt){
     const rows=(stores.M5[asset]||[]).filter(c=>c.confirmed!==false&&Number(c.from)<entryAt).slice(-20);
