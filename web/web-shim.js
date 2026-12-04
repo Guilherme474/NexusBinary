@@ -169,7 +169,8 @@
     const o=Math.max(0,Number(offset)||0),l=Math.min(500,Math.max(1,Number(limit)||250));
     const t=String(tf||timeframe||'M1').toUpperCase(),r=String(rec||recovery||'NONE').toUpperCase(),m=String(market||'ALL').toUpperCase();
     const engineMode=String(localStorage.getItem('nexusMarketMode')||marketMode||'REGULAR').toUpperCase();
-    const viewKey=[String(date||''),t,r,m,engineMode].join('|');
+    const priceActionMarket=String(localStorage.getItem('nexusPriceActionMarket')||'REGULAR').toUpperCase();
+    const viewKey=[String(date||''),t,r,m,engineMode,priceActionMarket].join('|');
     const sequence=callback?0:++historySequence;
     const userId=window.firebase?.auth?.().currentUser?.uid;
     let controller=null;
