@@ -89,3 +89,23 @@ const regularNonH1=[{id:'normal-loss-1',timeframe:'M5',market:'REGULAR',entryAt:
  {id:'normal-loss-2',timeframe:'M5',market:'REGULAR',entryAt:2,result:'LOSS'}];
 assert.equal(hideH1Losses(regularNonH1).length,2,'normal M5 Mercado history remains unchanged');
 console.log('PASS: H1 Reteste consecutive LOSS cleanup for M1/M5 Mercado and existing M1 OTC; M5 OTC and normal engines preserved');
+
+const profileFilterContext={
+ marketMode:()=> 'PRICE_ACTION',
+ selectedTimeframe:'M1',
+ priceActionMarket:()=> 'REGULAR'
+};
+vm.createContext(profileFilterContext);
+vm.runInContext(segment('function historyMatchesEngineProfile','function refreshStrategyLabels')+
+ ';globalThis.matchesProfile=historyMatchesEngineProfile;',profileFilterContext);
+const matchesPa=profileFilterContext.matchesProfile;
+const paRegular={engine:'PRICE_ACTION',profileKey:'PRICE_ACTION:M1:REGULAR',timeframe:'M1',market:'REGULAR',asset:'NZD/USD'};
+const paOtc={engine:'PRICE_ACTION',profileKey:'PRICE_ACTION:M1:OTC',timeframe:'M1',market:'OTC',isOtc:true,asset:'NZD/USD-OTC'};
+const paM5={...paRegular,profileKey:'PRICE_ACTION:M5:REGULAR',timeframe:'M5'};
+assert.equal(matchesPa(paRegular),true,'H1 Reteste M1 Mercado stays in Mercado filter');
+assert.equal(matchesPa(paOtc),false,'H1 Reteste M1 OTC must not leak into Mercado');
+assert.equal(matchesPa(paM5),false,'H1 Reteste M5 must not leak into M1');
+profileFilterContext.priceActionMarket=()=> 'OTC';
+assert.equal(matchesPa(paOtc),true,'H1 Reteste M1 OTC stays in OTC filter');
+assert.equal(matchesPa(paRegular),false,'H1 Reteste Mercado must not leak into OTC');
+console.log('PASS: H1 Reteste history isolated by timeframe and selected market');
