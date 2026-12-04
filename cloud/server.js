@@ -5760,13 +5760,14 @@ function requestPendingHistory(row) {
     .filter(([,stage]) => stage && String(stage.result || "PENDING").toUpperCase() === "PENDING")
     .filter(([,stage]) => {
       const entryAt = Number(stage.entryAt || 0);
-      const tf = String(stage.timeframe || row.timeframe || "M1").toUpperCase();
-      const duration = tf === "M5" ? M5 : M1;
+      const tf = String(stage.timeframe || row.timeframe || row.profileKey || "M1").toUpperCase();
+      const duration = (tf === "M5" || tf.startsWith("M5:")) ? M5 : M1;
       return entryAt > 0 && now() >= entryAt + duration + RESULT_SETTLE_DELAY_MS;
     });
   if (!pendingStages.length) return false;
   const target = pendingStages[0][1];
-  const isM5 = String(target.timeframe || row.timeframe || "").toUpperCase() === "M5";
+  const targetTf = String(target.timeframe || row.timeframe || row.profileKey || "").toUpperCase();
+  const isM5 = targetTf === "M5" || targetTf.startsWith("M5:");
   const size = isM5 ? 300 : 60;
   send({
     name: "sendMessage",
@@ -5787,7 +5788,7 @@ function removeUnrecoverablePendingHistoryRow(row) {
   const kept = archived.filter(item => String(item?.id || "") !== id);
   if (kept.length !== archived.length) writeDailyHistory(day,kept);
   m5PendingHistoryRequests.delete(id);
-  console.warn("NEXUS M5 Mercado: registro pendente removido após esgotar recuperação histórica",id,day);
+  console.warn("NEXUS: registro PENDING removido após esgotar recuperação histórica",id,day);
   return true;
 }
 function reconcileExpiredHistoryRows(onlyM5Regular = false) {
@@ -8503,13 +8504,56 @@ const historyRowRemoval = createHistoryRowRemoval({
 function runHistoryRowRemoval({date,targets,apply=false,strict=false,actor="unknown"}) {
   const out = historyRowRemoval.run({date,targets,apply,strict,actor,memoryRows:history});
   if (out.applied) {
-    // Keep the in-memory history and the persisted state in step with the file,
-    // otherwise the next archive/saveState would bring the removed rows back.
     const ids = new Set(out.removedIds.map(String));
     history = history.filter(row => !ids.has(String(row?.id)));
     out.stateSaved = saveState();
   }
   return out;
+}
+
+// One-shot, exact cleanup requested from the 04/12/2026 screenshot.
+// Remove only the M5 OTC USD/PLN CALL at 02:35, and clear its matching live
+// operation slot so a later save/restart cannot recreate the history row.
+const USDPLN_M5_OTC_20261204_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdpln-m5-otc-20261204-0235-cleanup-v1.done");
+try {
+  if (!fs.existsSync(USDPLN_M5_OTC_20261204_CLEANUP_MARKER)) {
+    const targetAt = Date.parse("2026-12-04T02:35:00-03:00");
+    const matchesTarget = row => {
+      if (!row || typeof row !== "object") return false;
+      const stage = row.direct || row.g1 || row.g2 || row;
+      const asset = String(row.asset || stage.asset || "").toUpperCase().replace(/[^A-Z0-9]/g,"");
+      const direction = String(row.direction || stage.direction || "").toUpperCase();
+      const tf = String(stage.timeframe || row.timeframe || row.profileKey || "").toUpperCase();
+      const entryAt = Number(stage.entryAt || row.entryAt || row.createdAt || 0);
+      const result = String(row.result || row.finalResult || "PENDING").toUpperCase();
+      return asset === "USDPLNOTC" && direction === "CALL" &&
+        (tf === "M5" || tf.startsWith("M5:")) &&
+        Math.floor(entryAt / M1) === Math.floor(targetAt / M1) &&
+        ["PENDING","IN_PROGRESS","IN PROGRESS","EM_ANDAMENTO","EM ANDAMENTO",""].includes(result);
+    };
+    const out = runHistoryRowRemoval({
+      date:"2026-12-04",
+      targets:[{time:"02:35",asset:"USD/PLN-OTC",direction:"CALL",timeframe:"M5",market:"OTC",result:"PENDING"}],
+      apply:true,strict:false,actor:"startup-job:usdpln-m5-otc-20261204-0235"
+    });
+    let clearedSlots = 0;
+    for (const state of Object.values(engines)) {
+      if (matchesTarget(state?.operation)) { state.operation = null; clearedSlots++; }
+      if (matchesTarget(state?.queuedDirect)) { state.queuedDirect = null; clearedSlots++; }
+    }
+    if (matchesTarget(operation)) { operation = null; clearedSlots++; }
+    if (out.applied || out.status === "already_removed" || clearedSlots > 0) {
+      saveState();
+      fs.writeFileSync(USDPLN_M5_OTC_20261204_CLEANUP_MARKER,JSON.stringify({
+        at:now(),status:out.status,removedIds:out.removedIds||[],clearedSlots,stateSaved:true
+      }));
+      console.log("NEXUS_USDPLN_M5_OTC_0235_CLEANUP",JSON.stringify({status:out.status,removedIds:out.removedIds||[],clearedSlots}));
+    } else {
+      console.warn("NEXUS_USDPLN_M5_OTC_0235_NOT_MATCHED",JSON.stringify({status:out.status,reason:out.reason||null}));
+    }
+  }
+} catch (err) {
+  console.error("NEXUS_USDPLN_M5_OTC_0235_CLEANUP_FAILED",String(err?.message||err).slice(0,300));
 }
 
 app.post("/web-api/admin/history/remove-rows",async(req,res)=>{
