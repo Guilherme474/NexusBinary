@@ -2409,6 +2409,27 @@ function saveState() {
 let M5_REGULAR_ENGINE_RESET_AT = 0;
 let M5_REGULAR_ENGINE_RESET_DATE = "";
 loadState();
+// Reapply durable deletions to restored engine snapshots as well as history.
+// This prevents an old state backup from resurrecting a deleted radar operation.
+function stripTombstonedOperationsFromState() {
+  let changed = false;
+  const isDeleted = op => {
+    if (!op || typeof op !== "object") return false;
+    return [op.id,op.direct?.id,op.g1?.id,op.g2?.id].some(id => id != null && historyDeletionTombstones.has(String(id)));
+  };
+  for (const state of Object.values(engines)) {
+    if (isDeleted(state?.operation)) { state.operation = null; changed = true; }
+    if (isDeleted(state?.queuedDirect)) { state.queuedDirect = null; changed = true; }
+  }
+  if (isDeleted(operation)) { operation = null; changed = true; }
+  if (isDeleted(queuedDirect)) { queuedDirect = null; changed = true; }
+  history = history.filter(row => !isHistoryDeletionTombstoned(row));
+  if (changed) {
+    saveState();
+    console.log("NEXUS_HISTORY_TOMBSTONES_REAPPLIED",JSON.stringify({tombstones:historyDeletionTombstones.size}));
+  }
+}
+stripTombstonedOperationsFromState();
 // Exclusão física pontual do histórico persistido: USDMYR-OTC M5 PUT 03:30
 // em 23/11/2026 (horário de São Paulo). Não remove resultados finalizados.
 const USDMYR_M5_OTC_PURGE_MARKER = path.join(DATA_DIR,"nexus-usdmyr-otc-m5-put-2026-11-23-0330-v2.done");
