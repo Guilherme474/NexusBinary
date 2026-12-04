@@ -7013,32 +7013,33 @@ function isStaleM5RegularPendingHistoryRow(row, at = now()) {
   const tf = String(row.timeframe || row.direct?.timeframe || "").toUpperCase();
   const profile = String(row.profileKey || "").toUpperCase();
   const engine = String(row.engine || row.engineKey || "").toUpperCase();
-  const asset = String(row.asset || row.symbol || row.pair || row.direct?.asset || "").toUpperCase();
-  const isOtc = row.isOtc === true ||
-    String(row.market || row.marketMode || row.direct?.market || "").toUpperCase() === "OTC" ||
-    asset.endsWith("-OTC") || /(?:^|:)OTC(?:$|:)/.test(profile) || engine.includes("OTC");
-  const isM5 = tf === "M5" || /^M5:/.test(profile);
+  // H1 Reteste/PRICE_ACTION nunca participa deste filtro.
   if (engine.includes("PRICE_ACTION") || profile.startsWith("PRICE_ACTION")) return false;
+
+  const isM5 = tf === "M5" || /^M5:/.test(profile);
+  const isM1 = tf === "M1" || /^M1:/.test(profile);
+  if (!isM1 && !isM5) return false;
 
   const result = String(row.canonicalResult || row.finalResult || row.result || "PENDING").toUpperCase();
   if (result !== "PENDING") return false;
-  if (String(row.status || "").toUpperCase() === "FINALIZED" ||
-      row.cloudRecordMissing === true ||
-      String(row.reason || "") === "stale_operation_released_pending_reconciliation") return true;
 
+  const duration = isM5 ? M5 : M1;
+  const grace = isM5 ? M5_PENDING_HISTORY_GRACE_MS : STALE_OPERATION_RELEASE_M1_MS;
   const stages = [row.direct, row.g1, row.g2].filter(stage => stage && typeof stage === "object");
   let latestExpiry = 0;
   for (const stage of stages) {
     const entryAt = Number(stage.entryAt || 0);
-    const expiryAt = Number(stage.expiryAt || 0) || (entryAt > 0 ? entryAt + (isM5 ? M5 : M1) : 0);
+    const expiryAt = Number(stage.expiryAt || 0) || (entryAt > 0 ? entryAt + duration : 0);
     latestExpiry = Math.max(latestExpiry, expiryAt);
   }
   if (!latestExpiry) {
     const entryAt = Number(row.entryAt || row.createdAt || 0);
-    latestExpiry = entryAt > 0 ? entryAt + (isM5 ? M5 : M1) : 0;
+    latestExpiry = entryAt > 0 ? entryAt + duration : 0;
   }
-  if (!latestExpiry) return true; // PENDING M5 sem qualquer referência temporal é registro inválido.
-  return Number(at) >= latestExpiry + (isM5 ? M5_PENDING_HISTORY_GRACE_MS : STALE_OPERATION_RELEASE_M1_MS);
+  // Sem timestamp confiável não há como provar que o sinal expirou:
+  // preservar a linha é mais seguro do que ocultar um sinal possivelmente ativo.
+  if (!latestExpiry) return false;
+  return Number(at) >= latestExpiry + grace;
 }
 
 function filterStaleM5RegularPendingHistory(rows, {timeframe="", marketMode="", market=""} = {}) {
@@ -8448,7 +8449,7 @@ async function serveMobileHistory(req,res){
   // O reset inicial do M5 Mercado também precisa valer para dados que reapareçam
   // de snapshots/estado legado: nunca servir registros anteriores ao reset.
   const m5RegularResetAt = engineMode==="REGULAR" && viewTf==="M5" ? M5_REGULAR_ENGINE_RESET_AT : 0;
-  const staleHistoryIds = engineMode==="REGULAR" && viewTf==="M5" && viewMarket!=="OTC"
+  const staleHistoryIds = engineMode!=="PRICE_ACTION"
     ? profileRows.filter(row=>isStaleM5RegularPendingHistoryRow(row)).map(row=>String(row.id||"")).filter(Boolean)
     : [];
   const resetScopedRows = filterM5RegularHistoryAfterReset(profileRows,{
