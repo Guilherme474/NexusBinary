@@ -98,9 +98,13 @@ function restoreHistoryViewCache(){
 }
 function switchHistoryViewInstant(load=true){
   cloudHistoryStats=null;resetHistoryPaging();
-  restoreHistoryViewCache();
+  const restored=restoreHistoryViewCache();
+  const cached=cloudHistoryViewCache.get(historyViewKey());
+  // A view with a warm cache is ready immediately. Only fetch on entry when
+  // there is no cache or its background refresh has gone stale.
+  const cacheFresh=Boolean(cached&&Date.now()-Number(cached.refreshedAt||0)<HISTORY_PREFETCH_STALE_MS);
   renderHistory();
-  if(load)requestMoreHistory(true);
+  if(load&&(!restored||!cacheFresh))requestMoreHistory(true);
 }
 let nexusOperation=null;
 const CLOUD_SOURCE_OF_TRUTH=true;
