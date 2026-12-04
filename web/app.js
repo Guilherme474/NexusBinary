@@ -2485,15 +2485,6 @@ async function nexusLoadAdminOverview(force=false){
     nexusAdminOverviewLoading=false;
   }
 }
-async function nexusWithTimeout(task,ms){
-  let timer=null;
-  try{
-    return await Promise.race([
-      Promise.resolve().then(()=>typeof task==='function'?task():task),
-      new Promise(resolve=>{timer=setTimeout(()=>resolve(null),ms)})
-    ]);
-  }finally{if(timer)clearTimeout(timer)}
-}
 async function nexusRefreshAdmin(user){
   nexusIsAdmin=false;
   window.NEXUS_IS_ADMIN=false;
@@ -2502,7 +2493,7 @@ async function nexusRefreshAdmin(user){
   if(!user){accessPaintAccount();return false}
   try{
     if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
-      const rawOverview=await nexusWithTimeout(()=>NexusAndroid.getAdminOverview(),1800);
+      const rawOverview=await NexusAndroid.getAdminOverview();
       const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;
       if(overview?.ok&&overview?.admin===true){
         nexusIsAdmin=true;
@@ -2526,18 +2517,14 @@ async function nexusRefreshAdmin(user){
     window.NEXUS_IS_ADMIN=true;
     localStorage.setItem('nexusAdminV1','1');
     accessPaintAccount();
-    // Client allowlist only opens the app UI; privileged Cloud endpoints still
-    // verify the Firebase identity and enforce the server-side admin allowlist.
-    return true;
   }
   // Confirm admin identity with the Cloud API when available. The API remains
   // the authorization boundary for the admin dashboard and all admin actions.
   try{
-    const idToken=await nexusWithTimeout(()=>user.getIdToken(),3000);
-    if(!idToken){accessPaintAccount();return false;}
-    const response=await nexusWithTimeout(()=>fetch('/web-api/admin/overview',{headers:{Authorization:'Bearer '+idToken,'Cache-Control':'no-cache'},cache:'no-store'}),2200);
-    const overview=response?await nexusWithTimeout(()=>response.json().catch(()=>null),1200):null;
-    if(response?.ok&&overview?.ok&&overview?.admin===true){
+    const idToken=await user.getIdToken();
+    const response=await fetch('/web-api/admin/overview',{headers:{Authorization:'Bearer '+idToken,'Cache-Control':'no-cache'},cache:'no-store'});
+    const overview=await response.json().catch(()=>null);
+    if(response.ok&&overview?.ok&&overview?.admin===true){
       nexusIsAdmin=true;
       window.NEXUS_IS_ADMIN=true;
       localStorage.setItem('nexusAdminV1','1');
@@ -2548,8 +2535,7 @@ async function nexusRefreshAdmin(user){
   }catch(err){}
   if(!nexusFirebaseDb){accessPaintAccount();return false}
   try{
-    const snap=await nexusWithTimeout(()=>nexusFirebaseDb.collection('admins').doc(user.uid).get(),2200);
-    if(!snap){accessPaintAccount();return false}
+    const snap=await nexusFirebaseDb.collection('admins').doc(user.uid).get();
     const data=snap.exists?snap.data():null;
     nexusIsAdmin=!!(data&&data.role==='admin'&&data.active===true);
     window.NEXUS_IS_ADMIN=nexusIsAdmin;
@@ -2773,8 +2759,7 @@ function accessInitFirebase(){
         if(user){
           accessSaveAccount({uid:user.uid,name:user.displayName||'',email:user.email||''});
           try{
-            const idToken=await nexusWithTimeout(()=>user.getIdToken(),3000);
-            if(!idToken)throw new Error('Firebase token timeout');
+            const idToken=await user.getIdToken();
             if(window.NexusAndroid&&typeof NexusAndroid.setCloudAuthToken==='function')NexusAndroid.setCloudAuthToken(idToken);
             if(window.NexusAndroid&&typeof NexusAndroid.bindAccountSecure==='function')NexusAndroid.bindAccountSecure();
             // O token chegou: agora espelha no perfil do UID aquilo que o usuário
@@ -2819,19 +2804,6 @@ function nexusStartCloudTokenRefresh(user){
 }
 function accessInit(){
   const gate=$('accessGate');if(!gate)return;
-  // Never leave the native/PWA splash covering the login screen indefinitely.
-  // If Firebase's persisted-session callback stalls, reveal login while keeping
-  // the access gate locked; a later auth callback can still complete normally.
-  setTimeout(()=>{
-    if(nexusAuthReady)return;
-    nexusAuthReady=true;
-    accessSetAuthPending(false);
-    accessFinishBootVisual({hideGate:false});
-    accessShowView('accessHome');
-    accessSwitchPane('login');
-    const loadingText=$('accessAuthLoading')?.querySelector('.access-auth-text');
-    if(loadingText)loadingText.textContent='Entre na sua conta para continuar';
-  },8000);
   accessPaintAccount();accessPauseCloud();accessSetGate(true);accessSetAuthPending(true);accessShowView('accessHome');
   qsa('.access-eye').forEach(btn=>btn.addEventListener('click',()=>{const input=$(btn.dataset.password);if(input)input.type=input.type==='password'?'text':'password'}));
   $('accessLoginTab')?.addEventListener('click',()=>accessSwitchPane('login'));
