@@ -2491,25 +2491,14 @@ async function nexusRefreshAdmin(user){
   localStorage.removeItem('nexusAdminV1');
   nexusAdminOverview=null;nexusAdminOverviewAt=0;
   if(!user){accessPaintAccount();return false}
-  try{
-    if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
-      const rawOverview=await NexusAndroid.getAdminOverview();
-      const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;
-      if(overview?.ok&&overview?.admin===true){
-        nexusIsAdmin=true;
-        window.NEXUS_IS_ADMIN=true;
-        localStorage.setItem('nexusAdminV1','1');
-        nexusAdminOverview=overview;nexusAdminOverviewAt=Date.now();
-        accessPaintAccount();
-        void nexusLoadAdminOverview(false);
-        return true;
-      }
-    }
-  }catch(err){}
-  // Resolve the two explicitly authorized administrator identities before
-  // subscription/trial presentation. The Cloud still enforces this same
-  // allowlist on every privileged endpoint; this prevents a stale Android
-  // entitlement response from painting an administrator as PREMIUM.
+
+  // A verificação administrativa nunca pode bloquear a restauração da sessão.
+  // A autorização privilegiada continua sendo validada pelo servidor.
+  const withDeadline=(promise,ms,label)=>Promise.race([
+    Promise.resolve(promise),
+    new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+'_timeout')),ms))
+  ]);
+
   const verifiedEmail=String(user.email||'').trim().toLowerCase();
   const authorizedAdminEmails=new Set(['guilhermeferreira2819@gmail.com','eguedesdelatorre@gmail.com']);
   if(authorizedAdminEmails.has(verifiedEmail)){
@@ -2518,36 +2507,59 @@ async function nexusRefreshAdmin(user){
     localStorage.setItem('nexusAdminV1','1');
     accessPaintAccount();
   }
-  // Confirm admin identity with the Cloud API when available. The API remains
-  // the authorization boundary for the admin dashboard and all admin actions.
+
+  // Android bridge pode não existir no navegador; se existir, não pode travar o login.
   try{
-    const idToken=await user.getIdToken();
-    const response=await fetch('/web-api/admin/overview',{headers:{Authorization:'Bearer '+idToken,'Cache-Control':'no-cache'},cache:'no-store'});
-    const overview=await response.json().catch(()=>null);
-    if(response.ok&&overview?.ok&&overview?.admin===true){
-      nexusIsAdmin=true;
-      window.NEXUS_IS_ADMIN=true;
-      localStorage.setItem('nexusAdminV1','1');
-      nexusAdminOverview=overview;nexusAdminOverviewAt=Date.now();
-      accessPaintAccount();
-      return true;
+    if(window.NexusAndroid&&typeof NexusAndroid.getAdminOverview==='function'){
+      const rawOverview=await withDeadline(NexusAndroid.getAdminOverview(),2500,'android_admin');
+      const overview=typeof rawOverview==='string'?(()=>{try{return JSON.parse(rawOverview)}catch(e){return null}})():rawOverview;
+      if(overview?.ok&&overview?.admin===true){
+        nexusIsAdmin=true;window.NEXUS_IS_ADMIN=true;
+        localStorage.setItem('nexusAdminV1','1');
+        nexusAdminOverview=overview;nexusAdminOverviewAt=Date.now();
+        accessPaintAccount();void nexusLoadAdminOverview(false);return true;
+      }
     }
   }catch(err){}
-  if(!nexusFirebaseDb){accessPaintAccount();return false}
+
+  // A API tem prazo curto; indisponibilidade não impede usuário comum de entrar.
   try{
-    const snap=await nexusFirebaseDb.collection('admins').doc(user.uid).get();
-    const data=snap.exists?snap.data():null;
-    nexusIsAdmin=!!(data&&data.role==='admin'&&data.active===true);
-    window.NEXUS_IS_ADMIN=nexusIsAdmin;
-    if(nexusIsAdmin)localStorage.setItem('nexusAdminV1','1');
-    accessPaintAccount();
-    if(nexusIsAdmin)void nexusLoadAdminOverview(true);
-    return nexusIsAdmin;
-  }catch(err){
-    console.warn('[NEXUS Admin]',err);
-    accessPaintAccount();
-    return false;
+    const idToken=await withDeadline(user.getIdToken(),3500,'firebase_token');
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),4500);
+    try{
+      const response=await fetch('/web-api/admin/overview',{
+        headers:{Authorization:'Bearer '+idToken,'Cache-Control':'no-cache'},
+        cache:'no-store',signal:controller.signal
+      });
+      const overview=await response.json().catch(()=>null);
+      if(response.ok&&overview?.ok&&overview?.admin===true){
+        nexusIsAdmin=true;window.NEXUS_IS_ADMIN=true;
+        localStorage.setItem('nexusAdminV1','1');
+        nexusAdminOverview=overview;nexusAdminOverviewAt=Date.now();
+        accessPaintAccount();return true;
+      }
+    }finally{clearTimeout(timer)}
+  }catch(err){}
+
+  // Consulta Firestore também é limitada; falha de rede não mantém o gate aberto.
+  if(nexusFirebaseDb){
+    try{
+      const snap=await withDeadline(
+        nexusFirebaseDb.collection('admins').doc(user.uid).get(),
+        2500,'firestore_admin'
+      );
+      const data=snap.exists?snap.data():null;
+      nexusIsAdmin=!!(data&&data.role==='admin'&&data.active===true);
+      window.NEXUS_IS_ADMIN=nexusIsAdmin;
+      if(nexusIsAdmin)localStorage.setItem('nexusAdminV1','1');
+      accessPaintAccount();
+      if(nexusIsAdmin)void nexusLoadAdminOverview(true);
+      return nexusIsAdmin;
+    }catch(err){}
   }
+  accessPaintAccount();
+  return nexusIsAdmin;
 }
 function nexusHasAdminAccess(){return nexusIsAdmin===true}
 function accessPaintAccount(){
