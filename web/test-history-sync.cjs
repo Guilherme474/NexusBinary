@@ -56,3 +56,36 @@ vm.runInContext(`{
 }`,ctx);
 console.log('PASS: stale M5 Mercado rows hidden; fresh PENDING, M5 OTC, M1 and finalized results preserved');
 console.log('PASS: confirmed results win merges; delayed/missing labels; active/timeframe/market preservation; pagination safety; bounded refresh');
+
+const historyFilterSource=source.slice(source.indexOf('function hideConsecutiveLossesFromRenderedHistory'),source.indexOf('const M5_REGULAR_PENDING_GRACE_MS'));
+const historyFilterContext={};
+vm.createContext(historyFilterContext);
+vm.runInContext(historyFilterSource+';globalThis.hideConsecutiveLossesFromRenderedHistory=hideConsecutiveLossesFromRenderedHistory;',historyFilterContext);
+const hideH1Losses=historyFilterContext.hideConsecutiveLossesFromRenderedHistory;
+function h1Rows(tf,market){
+ const prefix='H1R-'+tf+':'+market+'-';
+ return [
+  {id:prefix+'win-1',engine:'PRICE_ACTION',timeframe:tf,market,entryAt:100,result:'WIN'},
+  {id:prefix+'loss-1',engine:'PRICE_ACTION',timeframe:tf,market,entryAt:200,result:'LOSS'},
+  {id:prefix+'loss-2',engine:'PRICE_ACTION',timeframe:tf,market,entryAt:300,result:'LOSS'},
+  {id:prefix+'loss-3',engine:'PRICE_ACTION',timeframe:tf,market,entryAt:400,result:'LOSS'},
+  {id:prefix+'win-2',engine:'PRICE_ACTION',timeframe:tf,market,entryAt:500,result:'WIN'},
+  {id:prefix+'loss-4',engine:'PRICE_ACTION',timeframe:tf,market,entryAt:600,result:'LOSS'},
+  {id:prefix+'loss-5',engine:'PRICE_ACTION',timeframe:tf,market,entryAt:700,result:'LOSS'}
+ ];
+}
+for(const [tf,market,expected] of [
+ ['M1','REGULAR',['win-1','loss-1','win-2','loss-4']],
+ ['M5','REGULAR',['win-1','loss-1','win-2','loss-4']],
+ ['M1','OTC',['win-1','loss-1','win-2','loss-4']]
+]){
+ const rows=h1Rows(tf,market);
+ assert.deepEqual(hideH1Losses(rows).map(r=>r.id.split('-').at(-1)),expected,
+  tf+' '+market+' H1 Reteste keeps only first LOSS in each run');
+}
+const m5Otc=h1Rows('M5','OTC');
+assert.equal(hideH1Losses(m5Otc).length,m5Otc.length,'M5 OTC behavior remains unchanged');
+const regularNonH1=[{id:'normal-loss-1',timeframe:'M5',market:'REGULAR',entryAt:1,result:'LOSS'},
+ {id:'normal-loss-2',timeframe:'M5',market:'REGULAR',entryAt:2,result:'LOSS'}];
+assert.equal(hideH1Losses(regularNonH1).length,2,'normal M5 Mercado history remains unchanged');
+console.log('PASS: H1 Reteste consecutive LOSS cleanup for M1/M5 Mercado and existing M1 OTC; M5 OTC and normal engines preserved');
