@@ -25,16 +25,16 @@ function createHistoryRowRemoval({ dataDir, historyDir, rowEpoch, dateKeyOf, now
 
   function describe(row) {
     const epoch = rowEpoch(row);
-    const asset = assetKey(row?.asset || row?.direct?.asset || row?.symbol || row?.pair);
-    const market = upper(row?.market || row?.marketMode || row?.direct?.market || row?.direct?.marketMode);
-    const isOtc = row?.isOtc === true || market.includes('OTC') || asset.endsWith('-OTC');
+    const asset = assetKey(row?.asset || row?.direct?.asset || row?.g1?.asset || row?.g2?.asset || row?.symbol || row?.pair);
+    const market = upper(row?.market || row?.marketMode || row?.direct?.market || row?.direct?.marketMode || row?.g1?.market || row?.g2?.market);
+    const isOtc = row?.isOtc === true || row?.direct?.isOtc === true || row?.g1?.isOtc === true || row?.g2?.isOtc === true || market.includes('OTC') || asset.endsWith('-OTC');
     return {
       id: row?.id == null ? null : String(row.id),
       date: epoch ? dateKeyOf(epoch) : '',
       time: epoch ? localTime(epoch) : '',
       asset,
       direction: upper(row?.direction || row?.direct?.direction),
-      timeframe: upper(row?.timeframe || row?.direct?.timeframe || row?.interval),
+      timeframe: upper(row?.timeframe || row?.direct?.timeframe || row?.g1?.timeframe || row?.g2?.timeframe || row?.interval || row?.profileKey || row?.profile || row?.engine || row?.engineKey),
       market: isOtc ? 'OTC' : 'REGULAR',
       result: (() => {
         // Check every independent status/result field; a generic status must not mask AGUARDANDO G1.
@@ -42,7 +42,9 @@ function createHistoryRowRemoval({ dataDir, historyDir, rowEpoch, dateKeyOf, now
           row?.status, row?.stage, row?.state,
           row?.result, row?.finalResult, row?.canonicalResult,
           row?.direct?.status, row?.direct?.stage, row?.direct?.state,
-          row?.direct?.result, row?.direct?.finalResult, row?.direct?.canonicalResult
+          row?.direct?.result, row?.direct?.finalResult, row?.direct?.canonicalResult,
+          row?.g1?.status, row?.g1?.stage, row?.g1?.state, row?.g1?.result, row?.g1?.finalResult, row?.g1?.canonicalResult,
+          row?.g2?.status, row?.g2?.stage, row?.g2?.state, row?.g2?.result, row?.g2?.finalResult, row?.g2?.canonicalResult
         ].map(upper).filter(Boolean);
         const pending = new Set([
           "WAIT_G1", "WAITING_G1", "WAITING G1", "AGUARDANDO_G1",
