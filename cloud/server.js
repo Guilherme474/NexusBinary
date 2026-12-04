@@ -578,6 +578,22 @@ const IQ_PASSWORD = String(process.env.IQ_PASSWORD || "");
 const API_KEY = String(process.env.NEXUS_API_KEY || "").trim();
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const HISTORY_DELETION_TOMBSTONES_FILE = path.join(DATA_DIR, "nexus-history-deletion-tombstones.json");
+let historyDeletionTombstones = new Set();
+try {
+  const saved = JSON.parse(fs.readFileSync(HISTORY_DELETION_TOMBSTONES_FILE, "utf8"));
+  if (Array.isArray(saved)) historyDeletionTombstones = new Set(saved.map(String).filter(Boolean));
+} catch (_) {}
+function persistHistoryDeletionTombstones() {
+  const tmp = HISTORY_DELETION_TOMBSTONES_FILE + ".tmp";
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(tmp, JSON.stringify([...historyDeletionTombstones].sort(), null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, HISTORY_DELETION_TOMBSTONES_FILE);
+}
+function isHistoryDeletionTombstoned(rowOrId) {
+  const id = rowOrId && typeof rowOrId === "object" ? rowOrId.id : rowOrId;
+  return id != null && historyDeletionTombstones.has(String(id));
+}
 const STATE_FILE = path.join(DATA_DIR, "nexus-state.json");
 const HISTORY_DIR = path.join(DATA_DIR, "history-daily");
 const WEB_PUSH_TOKENS_FILE = path.join(DATA_DIR, "nexus-web-push-tokens.json");
@@ -1019,7 +1035,7 @@ function readDailyHistory(dateKey) {
   if (!file) return [];
   try {
     const rows = JSON.parse(fs.readFileSync(file, "utf8"));
-    return Array.isArray(rows) ? rows.map(sanitizeLegacyDraw) : [];
+    return Array.isArray(rows) ? rows.map(sanitizeLegacyDraw).filter(row => !isHistoryDeletionTombstoned(row)) : [];
   } catch (_) { return []; }
 }
 
@@ -1045,7 +1061,7 @@ function writeDailyHistory(dateKey, rows) {
 
 
 function archiveHistoryRecord(rec) {
-  if (!rec?.id || isExplicitM5PendingRemoval20261123(rec)) return;
+  if (!rec?.id || isHistoryDeletionTombstoned(rec) || isExplicitM5PendingRemoval20261123(rec)) return;
   const dateKey = historyRowDateKey(rec);
   const rows = readDailyHistory(dateKey);
   const i = rows.findIndex(x => String(x?.id) === String(rec.id));
@@ -1057,7 +1073,7 @@ function archiveHistoryRecord(rec) {
 function archiveHistoryRecordsBatch(records) {
   const grouped = new Map();
   for (const rec of Array.isArray(records) ? records : []) {
-    if (!rec?.id || historyRowEpoch(rec) <= 0 || isExplicitM5PendingRemoval20261123(rec)) continue;
+    if (!rec?.id || isHistoryDeletionTombstoned(rec) || historyRowEpoch(rec) <= 0 || isExplicitM5PendingRemoval20261123(rec)) continue;
     const dateKey = historyRowDateKey(rec);
     if (!grouped.has(dateKey)) grouped.set(dateKey, []);
     grouped.get(dateKey).push(rec);
@@ -1217,7 +1233,8 @@ function rowsForDate(dateKey) {
   const key = validDateKey(dateKey) || saoPauloDateKey();
   const map = new Map();
   for (const row of readDailyHistory(key)) if (row?.id && historyRowEpoch(row) > 0 && historyRowDateKey(row) === key) map.set(String(row.id), row);
-  for (const row of history) if (row?.id && historyRowEpoch(row) > 0 && historyRowDateKey(row) === key) map.set(String(row.id), row);
+  for (const row of history) if (row?.id && !isHistoryDeletionTombstoned(row) && historyRowEpoch(row) > 0 && historyRowDateKey(row) === key) map.set(String(row.id), row);
+  for (const [id] of map) if (isHistoryDeletionTombstoned(id)) map.delete(id);
 
   // Exclusão física e persistente dos 13 M5 Mercado EM ANDAMENTO informados
   // em 23/11/2026. Resultados finalizados nunca correspondem a este predicado.
@@ -2282,7 +2299,7 @@ function loadState() {
           mg1: true
         };
       }
-      if (Array.isArray(raw.history)) history = raw.history.slice(0, HISTORY_RETENTION).map(sanitizeLegacyDraw);
+      if (Array.isArray(raw.history)) history = raw.history.slice(0, HISTORY_RETENTION).map(sanitizeLegacyDraw).filter(row => !isHistoryDeletionTombstoned(row));
       if (raw.engines && typeof raw.engines === "object") {
         // Migra perfis antigos separados por recovery para um único motor por
         // timeframe + mercado. Se houver mais de um ativo legado, preserva o
@@ -8532,10 +8549,32 @@ const historyRowRemoval = createHistoryRowRemoval({
 });
 
 function runHistoryRowRemoval({date,targets,apply=false,strict=false,actor="unknown"}) {
+  // Register the durable tombstone before mutating the daily archive. Every
+  // subsequent archive, restore and history read rejects these immutable IDs.
+  if (apply) {
+    const plan = historyRowRemoval.run({date,targets,apply:false,strict,actor,memoryRows:history});
+    if (plan.status === "planned" && Array.isArray(plan.removedIds) && plan.removedIds.length) {
+      for (const id of plan.removedIds) historyDeletionTombstones.add(String(id));
+      persistHistoryDeletionTombstones();
+    }
+  }
   const out = historyRowRemoval.run({date,targets,apply,strict,actor,memoryRows:history});
   if (out.applied) {
     const ids = new Set(out.removedIds.map(String));
     history = history.filter(row => !ids.has(String(row?.id)));
+    const matchesRemovedOperation = op => {
+      if (!op || typeof op !== "object") return false;
+      return [op.id,op.direct?.id,op.g1?.id,op.g2?.id].some(id => id != null && ids.has(String(id)));
+    };
+    let clearedSlots = 0;
+    for (const state of Object.values(engines)) {
+      if (matchesRemovedOperation(state?.operation)) { state.operation = null; clearedSlots++; }
+      if (matchesRemovedOperation(state?.queuedDirect)) { state.queuedDirect = null; clearedSlots++; }
+    }
+    if (matchesRemovedOperation(operation)) { operation = null; clearedSlots++; }
+    if (matchesRemovedOperation(queuedDirect)) { queuedDirect = null; clearedSlots++; }
+    out.clearedOperationSlots = clearedSlots;
+    out.tombstonesPersisted = [...ids].every(id => historyDeletionTombstones.has(id));
     out.stateSaved = saveState();
   }
   return out;
