@@ -8287,9 +8287,21 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     (engineMode==="OTC" || viewMarket==="OTC")
     ? [...PERSISTENT_HISTORY_TOMBSTONES]
     : [];
+  // Invalidate stale PWA/local-cache copies of the specifically removed 04/12 row.
+  let explicitlyRemovedUsdPlnIds = [];
+  if (date === "2026-12-04" && viewTf === "M5" && (engineMode === "OTC" || viewMarket === "OTC" || viewMarket === "ALL")) {
+    try {
+      const cleanupMarker = path.join(DATA_DIR,"nexus-usdpln-m5-otc-20261204-0235-cleanup-v4.done");
+      if (fs.existsSync(cleanupMarker)) {
+        const saved = JSON.parse(fs.readFileSync(cleanupMarker,"utf8"));
+        explicitlyRemovedUsdPlnIds = Array.isArray(saved?.removedIds) ? saved.removedIds.map(String) : [];
+      }
+    } catch (err) { console.error("NEXUS_USDPLN_TOMBSTONES_RESPONSE_FAILED",err.message); }
+  }
   const hiddenIds=[...new Set([
     ...explicitlyRemovedHistoryIds,
     ...explicitlyRemovedM5OtcIds,
+    ...explicitlyRemovedUsdPlnIds,
     ...staleHistoryIds,
     ...manuallyExcludedIds,
     ...projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id)),
@@ -8550,66 +8562,46 @@ function runHistoryRowRemoval({date,targets,apply=false,strict=false,actor="unkn
   return out;
 }
 
-// One-shot, exact cleanup requested from the 04/12/2026 screenshot.
-// Remove only the M5 OTC USD/PLN CALL at 02:35, and clear its matching live
-// operation slot so a later save/restart cannot recreate the history row.
-const USDPLN_M5_OTC_20261204_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdpln-m5-otc-20261204-0235-cleanup-v3.done");
+// One-shot exact cleanup for USD/PLN-OTC CALL M5 at 02:35 on 2026-12-04.
+// Use the SAME row descriptor as the audited removal helper; do not maintain a
+// second, weaker matcher that can falsely mark the cleanup as complete.
+const USDPLN_M5_OTC_20261204_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdpln-m5-otc-20261204-0235-cleanup-v4.done");
+const isUsdPlnTargetRow = row => {
+  if (!row || typeof row !== "object") return false;
+  const d = historyRowRemoval.describe(row);
+  return d.date === "2026-12-04" && d.time === "02:35" &&
+    d.asset === "USDPLN-OTC" && d.direction === "CALL" &&
+    d.timeframe.startsWith("M5") && d.market === "OTC" && d.result === "PENDING";
+};
 try {
   if (!fs.existsSync(USDPLN_M5_OTC_20261204_CLEANUP_MARKER)) {
-    const targetAt = Date.parse("2026-12-04T02:35:00-03:00");
-    const matchesTarget = row => {
-      if (!row || typeof row !== "object") return false;
-      const stages = [row.direct,row.g1,row.g2,row].filter(Boolean);
-      const pick = key => stages.map(stage => stage?.[key]).find(value => value != null && value !== "");
-      const asset = String(row.asset || pick("asset") || row.symbol || row.pair || "").toUpperCase().replace(/[^A-Z0-9]/g,"");
-      const direction = String(row.direction || pick("direction") || "").toUpperCase();
-      const tf = String(row.timeframe || pick("timeframe") || row.profileKey || row.profile || row.engine || row.engineKey || "").toUpperCase();
-      const rawAt = row.entryAt || pick("entryAt") || row.createdAt || row.timestamp || row.time || row.entryTime || 0;
-      const numericAt = Number(rawAt);
-      const parsedAt = typeof rawAt === "string" && !/^\\d+(\\.\\d+)?$/.test(rawAt) ? Date.parse(rawAt) : NaN;
-      const entryAt = Number.isFinite(numericAt) && numericAt > 0 ? normalizeEpochMs(numericAt) : (Number.isFinite(parsedAt) ? parsedAt : 0);
-      const marketText = String(row.market || row.marketMode || pick("market") || pick("marketMode") || row.profileKey || row.engine || row.engineKey || "").toUpperCase();
-      const isOtc = row.isOtc === true || stages.some(stage => stage?.isOtc === true) || marketText.includes("OTC") || asset.endsWith("OTC");
-      // A perda do DIRECT não finaliza a sequência quando ela está aguardando/rodando G1.
-      // Somente o resumo/status da linha pode dizer se a operação inteira foi finalizada.
-      const summaryValues = [row.result,row.finalResult,row.canonicalResult,row.status,row.state]
-        .map(value=>String(value||"").toUpperCase()).filter(Boolean);
-      const stageStatuses = stages.map(stage=>String(stage?.status||"").toUpperCase()).filter(Boolean);
-      const pending = summaryValues.some(value=>["PENDING","IN_PROGRESS","IN PROGRESS","EM_ANDAMENTO","EM ANDAMENTO","WAIT_G1","WAITING_G1","AGUARDANDO_G1","MG1"].includes(value)) ||
-        stageStatuses.some(value=>["WAIT_G1","WAITING_G1","AGUARDANDO_G1","MG1"].includes(value));
-      const final = !pending && summaryValues.some(value=>["WIN","WIN_DIRECT","WIN_G1","LOSS","DRAW","EMPATE","FINALIZED"].includes(value));
-      return asset === "USDPLNOTC" && direction === "CALL" &&
-        (tf === "M5" || tf.startsWith("M5:")) && isOtc &&
-        Math.floor(entryAt / M1) === Math.floor(targetAt / M1) && pending && !final;
-    };
     const out = runHistoryRowRemoval({
       date:"2026-12-04",
       targets:[{time:"02:35",asset:"USD/PLN-OTC",direction:"CALL",timeframe:"M5",market:"OTC",result:"PENDING"}],
-      apply:true,strict:false,actor:"startup-job:usdpln-m5-otc-20261204-0235"
+      apply:true,strict:false,actor:"startup-job:usdpln-m5-otc-20261204-0235-v4"
     });
     let clearedSlots = 0;
     for (const state of Object.values(engines)) {
-      if (matchesTarget(state?.operation)) { state.operation = null; clearedSlots++; }
-      if (matchesTarget(state?.queuedDirect)) { state.queuedDirect = null; clearedSlots++; }
+      if (isUsdPlnTargetRow(state?.operation)) { state.operation = null; clearedSlots++; }
+      if (isUsdPlnTargetRow(state?.queuedDirect)) { state.queuedDirect = null; clearedSlots++; }
     }
-    if (matchesTarget(operation)) { operation = null; clearedSlots++; }
-    if (matchesTarget(queuedDirect)) { queuedDirect = null; clearedSlots++; }
-    const archiveStillHasTarget = readDailyHistory("2026-12-04").some(matchesTarget);
-    const memoryStillHasTarget = history.some(matchesTarget);
-    const engineStillHasTarget = Object.values(engines).some(state=>matchesTarget(state?.operation)||matchesTarget(state?.queuedDirect)) ||
-      matchesTarget(operation) || matchesTarget(queuedDirect);
-    if (!archiveStillHasTarget && !memoryStillHasTarget && !engineStillHasTarget) {
+    if (isUsdPlnTargetRow(operation)) { operation = null; clearedSlots++; }
+    if (isUsdPlnTargetRow(queuedDirect)) { queuedDirect = null; clearedSlots++; }
+    const archiveStillHasTarget = readDailyHistory("2026-12-04").some(isUsdPlnTargetRow);
+    const memoryStillHasTarget = history.some(isUsdPlnTargetRow);
+    const engineStillHasTarget = Object.values(engines).some(state =>
+      isUsdPlnTargetRow(state?.operation) || isUsdPlnTargetRow(state?.queuedDirect)) ||
+      isUsdPlnTargetRow(operation) || isUsdPlnTargetRow(queuedDirect);
+    if (!archiveStillHasTarget && !memoryStillHasTarget && !engineStillHasTarget &&
+        (out.status === "removed" || out.status === "already_removed")) {
       saveState();
-      fs.writeFileSync(USDPLN_M5_OTC_20261204_CLEANUP_MARKER,JSON.stringify({
-        at:now(),status:out.status,removedIds:out.removedIds||[],clearedSlots,stateSaved:true,
-        verifiedAbsent:true
-      }));
-      console.log("NEXUS_USDPLN_M5_OTC_0235_CLEANUP_VERIFIED",JSON.stringify({
-        status:out.status,removedIds:out.removedIds||[],clearedSlots,verifiedAbsent:true
-      }));
+      const markerData = {at:now(),status:out.status,removedIds:out.removedIds||[],clearedSlots,verifiedAbsent:true};
+      fs.writeFileSync(USDPLN_M5_OTC_20261204_CLEANUP_MARKER,JSON.stringify(markerData));
+      console.log("NEXUS_USDPLN_M5_OTC_0235_CLEANUP_VERIFIED",JSON.stringify(markerData));
     } else {
       console.error("NEXUS_USDPLN_M5_OTC_0235_CLEANUP_NOT_VERIFIED",JSON.stringify({
-        status:out.status,reason:out.reason||null,archiveStillHasTarget,memoryStillHasTarget,engineStillHasTarget
+        status:out.status,reason:out.reason||null,archiveStillHasTarget,memoryStillHasTarget,engineStillHasTarget,
+        target:out.targets||null
       }));
     }
   }
