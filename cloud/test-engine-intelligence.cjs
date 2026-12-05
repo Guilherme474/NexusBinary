@@ -17,7 +17,7 @@ assert.equal(favorable.ready,true);
 assert.equal(favorable.blocked,false);
 
 const choppy = Array.from({length:30},(_,i)=>{
-  const open=100+(i%2)*0.03, close=open+(i%2?-0.02:0.02);
+  const open=100+(i%2)*0.03, close=open+(i%5===0?0.02:-0.02);
   return {open,close,high:100.08,low:99.92};
 });
 const adverse = evaluateSignalRisk({candles:choppy,direction:"CALL",learning:{outcomes:["LOSS","LOSS","LOSS","LOSS","LOSS","LOSS"],winRate:0,lossStreak:6},timeframe:"M1"});
