@@ -605,6 +605,34 @@ run(`
     assert.equal(operation.internalRecovery,false,key+' next signal is public');
     operation=null;queuedDirect=null;recoveryPublicationBlocked=false;syncActiveEngine();leaveEngine();
   }
+  // Uma perda em um perfil não pode bloquear nenhum dos outros três.
+  for(const key of ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC']){
+    engines[key].recoveryPublicationBlocked=false;
+    engines[key].operation=null;
+    engines[key].queuedDirect=null;
+  }
+  enterEngine('M1:REGULAR');
+  operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
+  const isolatedEntry=Math.ceil((testTime+M1)/M1)*M1;
+  assert.equal(startDirect({generatedAt:testTime,entryAt:isolatedEntry,timeframe:'M1'},candidate('TEST')),true);
+  finalize('LOSS','test_market_gate_isolation');
+  assert.equal(engines['M1:REGULAR'].recoveryPublicationBlocked,true);
+  for(const other of ['M1:OTC','M5:REGULAR','M5:OTC']){
+    assert.equal(engines[other].recoveryPublicationBlocked,false,'M1 REGULAR LOSS must not block '+other);
+  }
+  leaveEngine();
+  enterEngine('M1:OTC');
+  operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
+  assert.equal(startDirect({generatedAt:testTime,entryAt:isolatedEntry+3*M1,timeframe:'M1'},candidate('TEST-OTC')),true,
+    'M1 OTC must remain publishable after M1 REGULAR LOSS');
+  assert.equal(operation.internalRecovery,false);
+  operation=null;queuedDirect=null;recoveryPublicationBlocked=false;syncActiveEngine();leaveEngine();
+  for(const key of ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC']){
+    engines[key].recoveryPublicationBlocked=false;
+    engines[key].operation=null;
+    engines[key].queuedDirect=null;
+  }
+
   botRelay.result=savedBotResult;
   publishRadarResult=savedPublishResult;
 `);
