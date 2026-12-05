@@ -1045,9 +1045,8 @@ function isStaleM5RegularHistoryRow(row, at = serverNow()){
   const engine=String(row.engine||row.engineKey||'').toUpperCase();
   if(engine.includes('PRICE_ACTION')||profile.includes('PRICE_ACTION'))return false;
 
-  const isM1=tf==='M1'||/^M1:/.test(profile);
   const isM5=tf==='M5'||/^M5:/.test(profile);
-  if(!isM1&&!isM5)return false;
+  if(!isM5)return false;
   const asset=String(row.asset||row.direct?.asset||'').toUpperCase();
   const market=String(row.market||row.marketMode||row.direct?.market||'').toUpperCase();
   if(row.isOtc===true||market==='OTC'||asset.endsWith('-OTC'))return false;
@@ -1055,8 +1054,8 @@ function isStaleM5RegularHistoryRow(row, at = serverNow()){
   const result=String(row.canonicalResult||row.finalResult||row.result||row.direct?.result||'PENDING').toUpperCase();
   if(result!=='PENDING')return false;
 
-  const duration=isM5?5*60*1000:60*1000;
-  const grace=isM5?M5_REGULAR_PENDING_GRACE_MS:M1_REGULAR_PENDING_GRACE_MS;
+  const duration=5*60*1000;
+  const grace=M5_REGULAR_PENDING_GRACE_MS;
   const stages=[row.direct,row.g1,row.g2].filter(stage=>stage&&typeof stage==='object');
   let latestExpiry=Number(row.expiryAt||0);
   for(const stage of stages){
