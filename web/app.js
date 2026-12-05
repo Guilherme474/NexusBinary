@@ -1069,8 +1069,8 @@ function isStaleM5RegularHistoryRow(row, at = serverNow()){
   }
   // Uma operação explicitamente ausente no Cloud não deve ficar presa como PENDING.
   if(row.cloudRecordMissing===true)return true;
-  // Sem prazo verificável, preservar a linha para não ocultar sinal ativo.
-  if(!latestExpiry)return false;
+  // PENDING M5 Mercado sem qualquer timestamp é um registro inválido, não um sinal ativo.
+  if(!latestExpiry)return true;
   return Number(at)>=latestExpiry+grace;
 }
 function filterStaleM5RegularHistory(rows,at=serverNow()){
