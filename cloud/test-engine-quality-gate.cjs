@@ -4,7 +4,7 @@ const {updateQualityGate,seedQualityWindow,detectRepeatedPattern}=require("./eng
 const seeded=seedQualityWindow([
   {result:"LOSS"},{result:"WIN_DIRECT"},{result:"WIN_G1"},{result:"LOSS"},{result:"WIN"},{result:"LOSS"},{result:"WIN"}
 ]);
-assert.deepEqual(seeded,["WIN","LOSS","WIN","LOSS","WIN","LOSS"],"seed keeps the six most recent outcomes for pattern detection");
+assert.deepEqual(seeded,["WIN","WIN","LOSS","WIN","LOSS","WIN"],"seed keeps the six most recent outcomes for pattern detection");
 
 const state={qualityWindow:["WIN","WIN","WIN","LOSS"],qualityPaused:false};
 let q=updateQualityGate(state,"LOSS");
@@ -14,9 +14,7 @@ q=updateQualityGate(state,"LOSS");
 assert.deepEqual(q.window,["WIN","WIN","LOSS","LOSS","LOSS"]);
 assert.equal(q.paused,true,"three LOSS among the latest four keep publication paused");
 
-// A repeated alternating cycle is detected even when a simple count could look acceptable.
-const alternating=["WIN","LOSS","WIN","LOSS"];
-assert.equal(detectRepeatedPattern(alternating).detected,true,"alternating WIN/LOSS pattern is detected");
+assert.equal(detectRepeatedPattern(["WIN","LOSS","WIN","LOSS"]).detected,true,"alternating WIN/LOSS pattern is detected");
 const repeatedTwoWinsLoss=["WIN","WIN","LOSS","WIN","WIN","LOSS"];
 assert.equal(detectRepeatedPattern(repeatedTwoWinsLoss).detected,true,"WIN, WIN, LOSS repeated twice is detected");
 
@@ -25,8 +23,6 @@ q=updateQualityGate(patternState,"LOSS");
 assert.equal(q.paused,true,"repeated WIN, WIN, LOSS cycle pauses publication");
 assert.equal(q.repeatedPattern.detected,true);
 
-// While paused, internal results keep updating the rolling window.
-// A WIN that creates a 2x2 tie cannot unlock; unlock requires WIN majority and no repeated loss cycle.
 const recovery={qualityWindow:["LOSS","LOSS","LOSS","WIN"],qualityPaused:true};
 q=updateQualityGate(recovery,"WIN");
 assert.equal(q.paused,true,"tie cannot unlock a paused motor");
