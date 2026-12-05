@@ -22,6 +22,13 @@ function updateLearningState(state, result) {
   next.lossStreak = streak;
   return next;
 }
+function seedLearningState(rows) {
+  let state = {};
+  for (const row of (Array.isArray(rows) ? rows : [])) {
+    state = updateLearningState(state, row?.result || row?.finalResult);
+  }
+  return state;
+}
 function evaluateSignalRisk({ candles, direction, learning, timeframe = "M1" } = {}) {
   const rows = (Array.isArray(candles) ? candles : []).filter(c =>
     c && Number.isFinite(Number(c.open)) && Number.isFinite(Number(c.close)) &&
@@ -73,4 +80,4 @@ function evaluateSignalRisk({ candles, direction, learning, timeframe = "M1" } =
     trendOpposes, winRate: learning?.winRate ?? null, lossStreak
   };
 }
-module.exports = { MAX_OUTCOMES, updateLearningState, evaluateSignalRisk };
+module.exports = { MAX_OUTCOMES, updateLearningState, seedLearningState, evaluateSignalRisk };
