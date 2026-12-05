@@ -14,8 +14,8 @@ try {
     available:market=>assets[market]||[],
     metadata:()=>({available:true,payout:90})
   });
-  // Four independent H1 Reteste profiles: M1/M5 x Mercado/OTC.
-  for(const tf of ['M1','M5']){
+  // H1 Reteste now runs only M1, independently for Mercado and OTC.
+  for(const tf of ['M1']){
     const interval=tf==='M1'?3*M:10*M,entryAt=t+interval;
     for(const market of ['REGULAR','OTC']){
       const asset=assets[market][tf==='M1'?0:1];
@@ -24,7 +24,7 @@ try {
     }
   }
   engine.tick();
-  for(const [tf,market] of [['M1','REGULAR'],['M1','OTC'],['M5','REGULAR'],['M5','OTC']]){
+  for(const [tf,market] of [['M1','REGULAR'],['M1','OTC']]){
     const snap=engine.snapshot(tf,market);
     assert.ok(snap.operation,tf+' '+market+' must publish a valid signal');
     assert.equal(snap.operation.timeframe,tf);
@@ -49,8 +49,8 @@ try {
   assert.deepEqual(cleaned.history.map(x=>x.id),p.history.map(x=>x.id),
     'H1 Reteste must retain every result that was publicly displayed');
   assert.deepEqual(cleaned.hiddenIds,[]);
-  // A mesma regra vale para Mercado M1/M5: LOSS público não pode ser apagado.
-  for (const tf of ['M1','M5']) {
+  // LOSS público de Mercado M1 permanece no histórico.
+  for (const tf of ['M1']) {
     const profile=engine.profiles[tf+':REGULAR'];
     profile.history=[
       {id:tf+'-loss-1',entryAt:11,result:'LOSS'},
@@ -120,27 +120,18 @@ try {
     metadata:(asset)=>{if(asset==='BROKEN/USD')throw new Error('simulated bad asset metadata');return {available:true,payout:90};}
   });
   for(const [tf,market,asset] of [
-    ['M1','OTC','EUR/USD-OTC'],
-    ['M5','REGULAR','EUR/USD'],
-    ['M5','OTC','GBP/USD-OTC']
+    ['M1','OTC','EUR/USD-OTC']
   ]){
     const interval=tf==='M1'?3*M:10*M,entry=isolatedNow+interval,duration=tf==='M1'?M:M5;
     for(let d=1;d<=10;d++)isolated.ingest(asset,{from:entry-d*DAY,to:entry-d*DAY+duration,open:100,close:101,confirmed:true},tf);
     for(let i=45;i>=1;i--)isolated.ingest(asset,{from:entry-i*M5,to:entry-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
   }
-  // M5 Mercado also has a valid fallback pair after BROKEN/USD throws.
-  for(let d=1;d<=4;d++)isolated.ingest('EUR/USD',{from:isolatedNow+10*M-d*DAY,to:isolatedNow+10*M-d*DAY+M5,open:100,close:101,confirmed:true},'M5');
-  for(let i=45;i>=1;i--)isolated.ingest('EUR/USD',{from:isolatedNow+10*M-i*M5,to:isolatedNow+10*M-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
   isolated.tick();
   assert.equal(isolated.snapshot('M1','REGULAR').operation,null,'failed M1 Mercado catalog must stay isolated');
   assert.ok(isolated.snapshot('M1','OTC').operation,'M1 OTC must run despite M1 Mercado failure');
-  assert.ok(isolated.snapshot('M5','REGULAR').operation,'valid M5 Mercado pair must survive another pair failure');
-  assert.ok(isolated.snapshot('M5','OTC').operation,'M5 OTC must run despite failures in other profiles');
-  // Every H1 Reteste profile: after a public LOSS, every following
-  // validation signal stays internal until an internal WIN.
+  // H1 Reteste M1: compare exactly four recent outcomes and keep recovery candidates private.
   for (const [tf,market,asset] of [
-    ['M1','REGULAR','EUR/USD'],['M1','OTC','EUR/USD-OTC'],
-    ['M5','REGULAR','EUR/USD'],['M5','OTC','GBP/USD-OTC']
+    ['M1','REGULAR','EUR/USD'],['M1','OTC','EUR/USD-OTC']
   ]) {
     const duration=tf==='M1'?M:M5;
     let now=t+100*M;
@@ -148,6 +139,7 @@ try {
     const gate=createPriceAction({file:path.join(dir,'gate-'+tf+'-'+market+'.json'),clock:()=>now,
       available:()=>[],metadata:()=>({available:true}),onResult:()=>resultCallbacks++});
     const gp=gate.profiles[tf+':'+market];
+    gp.qualityWindow=['LOSS','LOSS','LOSS'];gp.qualityPaused=false;gp.validationRequired=false;
     const publicEntry=now-duration;
     gate.ingest(asset,{from:publicEntry,to:publicEntry+duration,open:100,close:99,confirmed:true},tf);
     const publicOp={id:'public-loss-'+tf+'-'+market,asset,market,marketMode:market,
@@ -174,16 +166,20 @@ try {
     assert.equal(snap.operation,null);
     assert.equal(snap.history.length,1,'internal LOSS must never enter history');
 
-    const internalWinEntry=now;
-    gate.ingest(asset,{from:internalWinEntry,to:internalWinEntry+duration,open:100,close:101,confirmed:true},tf);
-    gp.operation={id:'internal-win-'+tf+'-'+market,asset,marketMode:market,market,
-      timeframe:tf,direction:'CALL',entryAt:internalWinEntry,expiryAt:internalWinEntry+duration,
-      internalValidation:true,status:'DIRECT'};
-    now=internalWinEntry+duration+1000;
-    gate.tick();
-    snap=gate.snapshot(tf,market);
-    assert.equal(gp.validationRequired,false,tf+' '+market+' internal WIN must release validation');
-    assert.equal(snap.history.length,1,'internal WIN must never enter history');
+    for(let n=1;n<=3;n++){
+      const internalWinEntry=now;
+      gate.ingest(asset,{from:internalWinEntry,to:internalWinEntry+duration,open:100,close:101,confirmed:true},tf);
+      gp.operation={id:'internal-win-'+n+'-'+tf+'-'+market,asset,marketMode:market,market,
+        timeframe:tf,direction:'CALL',entryAt:internalWinEntry,expiryAt:internalWinEntry+duration,
+        internalValidation:true,status:'DIRECT'};
+      now=internalWinEntry+duration+1000;
+      gate.tick();
+      snap=gate.snapshot(tf,market);
+      assert.equal(snap.history.length,1,'internal WIN must never enter history');
+      assert.equal(snap.operation,null,'validation WIN must never be exposed as an operation');
+      assert.equal(gp.validationRequired,n<3,tf+' '+market+' resumes only when WIN exceeds LOSS in the four-result window');
+    }
+    assert.deepEqual(gp.qualityWindow,['LOSS','WIN','WIN','WIN']);
     assert.equal(resultCallbacks,1,'only the original public LOSS result may trigger callback');
 
     // Persisted internal state must remain hidden after Cloud restart.
@@ -199,20 +195,9 @@ try {
     assert.equal(restoredSnapshot.operation,null,tf+' '+market+' restored internal operation must stay hidden');
     assert.equal(restoredSnapshot.radar.signalRejectedReason,'internal_validation');
   }
-  // Missing exact M5 settlement candle must release the active slot after 2 minutes,
-  // without inventing a result or leaving a public PENDING history row.
-  let missingNow=t+DAY;
-  const missing=createPriceAction({clock:()=>missingNow,available:()=>[]});
-  const mp=missing.profiles['M5:REGULAR'];
-  const missingEntry=missingNow-M5;
-  const missingOp={id:'missing-nzdusd-m5',asset:'NZD/USD',market:'REGULAR',timeframe:'M5',
-    direction:'CALL',entryAt:missingEntry,expiryAt:missingEntry+M5,status:'DIRECT'};
-  mp.operation=missingOp;mp.history.unshift({...missingOp,result:'PENDING'});
-  missingNow=missingOp.expiryAt+2*M;
-  missing.tick();
-  assert.equal(mp.operation,null,'missing settlement candle must not leave M5 operation stuck');
-  assert.equal(mp.history.some(row=>row.id===missingOp.id),false,'unverifiable PENDING row must be removed, not mislabeled WIN/LOSS');
-  console.log('PASS: four independent H1 profiles, 4-day consensus, 20-candle trend, M5 OTC inversion, M1 OTC loss cleanup, persisted hidden IDs, internal LOSS/WIN never public');
+  // Legacy M5 H1 requests are redirected to the remaining M1 profile.
+  assert.equal(engine.snapshot('M5','REGULAR').history.length,engine.snapshot('M1','REGULAR').history.length);
+  console.log('PASS: H1 Reteste M1 Mercado/OTC only, 4-day consensus, 20-candle trend, public history preservation, four-result adaptive gate and silent validation');
 } finally {
   fs.rmSync(dir,{recursive:true,force:true});
 }
