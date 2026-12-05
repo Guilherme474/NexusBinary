@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const DAY = 86400000, M1 = 60000, M5 = 300000, LEAD = 60000;
 const { updateQualityGate, seedQualityWindow } = require("./engine-quality-gate");
+const { updateLearningState, seedLearningState, evaluateSignalRisk } = require("./engine-intelligence");
 const MARKETS = ["REGULAR","OTC"], TIMEFRAMES = ["M1"];
 function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],metadata=()=>({}),onResult=()=>{},file=""}={}) {
   const stores={M1:Object.create(null),M5:Object.create(null)},profiles=Object.create(null);
@@ -21,7 +22,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     try{fs.mkdirSync(path.dirname(file),{recursive:true});const tmp=file+".tmp";fs.writeFileSync(tmp,JSON.stringify({version:2,historyInversionApplied,profiles},null,2));fs.renameSync(tmp,file);}
     catch(e){console.error("NEXUS H1 RETEST persist:",e.message);}
   };
-  for(const tf of TIMEFRAMES)for(const market of MARKETS){const key=keyOf(tf,market);profiles[key]={key,timeframe:tf,marketMode:market,operation:null,queuedOperation:null,validationRequired:false,qualityPaused:false,qualityWindow:[],history:[],latestScan:null,lastAttemptSlot:0,lastAttemptAt:0};}
+  for(const tf of TIMEFRAMES)for(const market of MARKETS){const key=keyOf(tf,market);profiles[key]={key,timeframe:tf,marketMode:market,operation:null,queuedOperation:null,validationRequired:false,qualityPaused:false,qualityWindow:[],history:[],latestScan:null,lastAttemptSlot:0,lastAttemptAt:0,aiLearning:{}};}
   function normalizeLegacyRecord(src){
     if(!src||typeof src!=="object")return null;
     const direct=src.direct&&typeof src.direct==="object"?src.direct:{};
@@ -69,6 +70,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       if(!profiles[key].qualityWindow.length)profiles[key].qualityWindow=seedQualityWindow(
         profiles[key].history.filter(row=>String(row?.result||row?.finalResult||"").toUpperCase()!=="PENDING")
           .sort((a,b)=>Number(a?.resultTimestamp||a?.entryAt||a?.createdAt||0)-Number(b?.resultTimestamp||b?.entryAt||b?.createdAt||0)));
+      profiles[key].aiLearning=src.aiLearning&&typeof src.aiLearning==="object"?src.aiLearning:{};
       profiles[key].qualityPaused=src.qualityPaused===true||src.validationRequired===true;
       profiles[key].validationRequired=profiles[key].qualityPaused;
       // Restaurar os tombstones junto com o histórico: sem isso, o PWA pode reexibir
@@ -78,6 +80,13 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     }}
     // Migra somente o perfil H1 Reteste M1; o motor M5 foi descontinuado.
     mergeLegacyHistory(saved?.history);
+    for(const profile of Object.values(profiles)){
+      if(!Array.isArray(profile.aiLearning?.outcomes)||!profile.aiLearning.outcomes.length){
+        const settled=profile.history.filter(row=>["WIN","WIN_DIRECT","WIN_G1","LOSS"].includes(String(row?.result||row?.finalResult||"").toUpperCase()))
+          .sort((a,b)=>Number(a?.resultTimestamp||a?.entryAt||a?.createdAt||0)-Number(b?.resultTimestamp||b?.entryAt||b?.createdAt||0));
+        profile.aiLearning=seedLearningState(settled);
+      }
+    }
     for(const profile of Object.values(profiles)){
       if(!profile.qualityWindow.length){
         const settled=profile.history.filter(row=>String(row?.result||row?.finalResult||"").toUpperCase()!=="PENDING")
@@ -272,6 +281,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     const result=resultFor(op.direction,Number(candle.open),Number(candle.close));if(!result)return false;
     op.entryPrice=Number(candle.open);op.exitPrice=Number(candle.close);op.result=result;op.finalResult=result;op.status="FINALIZED";op.resultTimestamp=op.expiryAt;op.settledAt=Number(clock());
     const internal=op.internalValidation===true;
+    profile.aiLearning=updateLearningState(profile.aiLearning,result);
     if(!internal){try{onResult({profile,operation:op,result,internal:false});}catch(e){console.error("NEXUS H1 RETEST result callback:",e.message);}}
     if(internal){
       // Resultado de validação nunca é publicado; LOSS mantém validação ativa.
@@ -341,12 +351,19 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       historyCoverage:{requiredDays:4,trendCandles:20,checkedAssets:eligible.length,validAssets:valid.length},
       rejectionCounts,sampleRejections:checks.filter(x=>!x.ok).slice(0,8).map(x=>({asset:x.asset,reason:x.reason,trend:x.trend||null,colors:x.colors||null}))};
     if(!best)return;
+    const riskRows=(stores[tf]?.[best.asset]||[]).filter(c=>Number(c.to)<=Number(entryAt)-LEAD&&c.confirmed!==false).slice(-30);
+    const aiRisk=evaluateSignalRisk({candles:riskRows,direction:signalDirection(best.direction),learning:profile.aiLearning,timeframe:tf});
+    if(aiRisk.blocked){
+      profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,
+        signalRejectedReason:"ai_risk_pause",aiRisk:{score:aiRisk.score,reasons:aiRisk.reasons}};
+      return;
+    }
     const duration=durationOf(tf),id="H1R-"+profile.key+"-"+entryAt+"-"+best.asset.replace(/[^A-Z0-9]/gi,"");
     const op={id,engine:"PRICE_ACTION",engineKey:"PRICE_ACTION:"+profile.key,profileKey:"PRICE_ACTION:"+profile.key,
       asset:best.asset,isOtc:market==="OTC",market,marketMode:market,timeframe:tf,direction:signalDirection(best.direction),directionInverted:invertDirection,price:best.price??null,payout:best.payout??null,
       createdAt:Number(clock()),generatedAt:Number(clock()),entryAt,expiryAt:entryAt+duration,durationMs:duration,
       recoveryMode:"NONE",status:"DIRECT",result:"PENDING",finalResult:"PENDING",consensusDays:4,consensusColors:best.colors,
-      trendCandles:20,trendBullishCandles:best.trend.bullish,trendBearishCandles:best.trend.bearish,trendMove:best.trend.move};
+      trendCandles:20,trendBullishCandles:best.trend.bullish,trendBearishCandles:best.trend.bearish,trendMove:best.trend.move,aiRisk};
     op.direct={...op,stage:"DIRECT"};
     if(profile.operation){
       op._radar={...profile.latestScan};profile.queuedOperation=op;
