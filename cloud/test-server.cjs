@@ -580,6 +580,8 @@ run(`
     operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
     recoveryPublicationBlocked=false;
     engines[key].recoveryPublicationBlocked=false;
+    engines[key].qualityPaused=false;
+    engines[key].qualityWindow=['LOSS','LOSS','LOSS'];
     history=history.filter(row=>row.profileKey!==key);
     let entry=Math.ceil((testTime+M1)/(tf==='M5'?M5:M1))*(tf==='M5'?M5:M1);
     const start=(at)=>startDirect({generatedAt:testTime,entryAt:at,timeframe:tf},candidate(asset));
@@ -598,15 +600,18 @@ run(`
       assert.equal(engines[key].recoveryPublicationBlocked,true,key+' internal LOSS keeps gate closed');
       assert.equal(history.some(row=>row.id===internalId),false,key+' internal LOSS remains absent from history');
     }
+    for(let n=1;n<=3;n++){
+      repeatGuard=null;lastTimedEntryAt=0;entry+=(tf==='M5'?M5:3*M1);
+      assert.equal(start(entry),true,key+' internal recovery WIN '+n+' starts');
+      const winId=operation.id;
+      assert.equal(operation.internalRecovery,true,key+' recovery WIN remains internal');
+      finalize('WIN_DIRECT','test_internal_win_'+n);
+      assert.equal(history.some(row=>row.id===winId),false,key+' internal WIN remains absent from history');
+      assert.equal(engines[key].recoveryPublicationBlocked,n<3,key+' resumes only when WIN exceeds LOSS in the latest four');
+    }
+    assert.deepEqual(engines[key].qualityWindow,['LOSS','WIN','WIN','WIN']);
     repeatGuard=null;lastTimedEntryAt=0;entry+=(tf==='M5'?M5:3*M1);
-    assert.equal(start(entry),true,key+' final internal validation starts');
-    const winId=operation.id;
-    assert.equal(operation.internalRecovery,true);
-    finalize('WIN_DIRECT','test_internal_win');
-    assert.equal(engines[key].recoveryPublicationBlocked,false,key+' internal WIN reopens gate');
-    assert.equal(history.some(row=>row.id===winId),false,key+' internal WIN remains absent from history');
-    repeatGuard=null;lastTimedEntryAt=0;entry+=(tf==='M5'?M5:3*M1);
-    assert.equal(start(entry),true,key+' next public signal starts after internal WIN');
+    assert.equal(start(entry),true,key+' next public signal starts after quality recovery');
     assert.equal(operation.internalRecovery,false,key+' next signal is public');
     operation=null;queuedDirect=null;recoveryPublicationBlocked=false;syncActiveEngine();leaveEngine();
   }
@@ -620,6 +625,8 @@ run(`
   history=history.filter(row=>!['M1:REGULAR','M1:OTC'].includes(row.profileKey));
   enterEngine('M1:REGULAR');
   operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
+  engines['M1:REGULAR'].qualityWindow=['LOSS','LOSS','LOSS'];
+  engines['M1:REGULAR'].qualityPaused=false;
   const isolatedEntry=Math.ceil((testTime+M1)/M1)*M1+5*M1;
   assert.equal(startDirect({generatedAt:testTime,entryAt:isolatedEntry,timeframe:'M1'},candidate('TEST')),true);
   finalize('LOSS','test_market_gate_isolation');

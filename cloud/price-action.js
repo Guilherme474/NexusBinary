@@ -1,7 +1,8 @@
 const fs = require("fs");
 const path = require("path");
 const DAY = 86400000, M1 = 60000, M5 = 300000, LEAD = 60000;
-const MARKETS = ["REGULAR","OTC"], TIMEFRAMES = ["M1","M5"];
+const { updateQualityGate, seedQualityWindow } = require("./engine-quality-gate");
+const MARKETS = ["REGULAR","OTC"], TIMEFRAMES = ["M1"];
 function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],metadata=()=>({}),onResult=()=>{},file=""}={}) {
   const stores={M1:Object.create(null),M5:Object.create(null)},profiles=Object.create(null);
   const keyOf=(tf,market)=>tf+":"+market, profileOf=(tf,market)=>profiles[keyOf(tf,market)];
@@ -20,7 +21,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     try{fs.mkdirSync(path.dirname(file),{recursive:true});const tmp=file+".tmp";fs.writeFileSync(tmp,JSON.stringify({version:2,historyInversionApplied,profiles},null,2));fs.renameSync(tmp,file);}
     catch(e){console.error("NEXUS H1 RETEST persist:",e.message);}
   };
-  for(const tf of TIMEFRAMES)for(const market of MARKETS){const key=keyOf(tf,market);profiles[key]={key,timeframe:tf,marketMode:market,operation:null,queuedOperation:null,validationRequired:false,history:[],latestScan:null,lastAttemptSlot:0,lastAttemptAt:0};}
+  for(const tf of TIMEFRAMES)for(const market of MARKETS){const key=keyOf(tf,market);profiles[key]={key,timeframe:tf,marketMode:market,operation:null,queuedOperation:null,validationRequired:false,qualityPaused:false,qualityWindow:[],history:[],latestScan:null,lastAttemptSlot:0,lastAttemptAt:0};}
   function normalizeLegacyRecord(src){
     if(!src||typeof src!=="object")return null;
     const direct=src.direct&&typeof src.direct==="object"?src.direct:{};
@@ -50,6 +51,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       const marker=String(raw?.engine||raw?.engineKey||raw?.profileKey||raw?.scannerId||"").toUpperCase();
       if(marker&&!marker.includes("PRICE_ACTION")&&!marker.includes("H1_RETEST"))continue;
       const row=normalizeLegacyRecord(raw);if(!row)continue;
+      if(row.timeframe!=="M1")continue;
       const target=profileOf(row.timeframe,row.market);
       if(!target.history.some(existing=>String(existing?.id||"")===row.id))target.history.push(row);
     }
@@ -62,19 +64,31 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       if(!profiles[key]||!src||typeof src!=="object")continue;
       profiles[key].operation=src.operation||null;profiles[key].queuedOperation=src.queuedOperation||null;
       // Restaurar operações internas em qualquer perfil H1 Reteste, sem reexpor após restart.
-      profiles[key].validationRequired=requiresSilentPostLoss(profiles[key])&&src.validationRequired===true;
       profiles[key].history=Array.isArray(src.history)?src.history.slice(-3000):[];
+      profiles[key].qualityWindow=Array.isArray(src.qualityWindow)?src.qualityWindow.map(x=>String(x).toUpperCase()).filter(x=>x==="WIN"||x==="LOSS").slice(-4):[];
+      if(!profiles[key].qualityWindow.length)profiles[key].qualityWindow=seedQualityWindow(
+        profiles[key].history.filter(row=>String(row?.result||row?.finalResult||"").toUpperCase()!=="PENDING")
+          .sort((a,b)=>Number(a?.resultTimestamp||a?.entryAt||a?.createdAt||0)-Number(b?.resultTimestamp||b?.entryAt||b?.createdAt||0)));
+      profiles[key].qualityPaused=src.qualityPaused===true||src.validationRequired===true;
+      profiles[key].validationRequired=profiles[key].qualityPaused;
       // Restaurar os tombstones junto com o histórico: sem isso, o PWA pode reexibir
       // linhas antigas que já foram removidas antes do último restart do Cloud.
       profiles[key].removedConsecutiveLossIds=Array.isArray(src.removedConsecutiveLossIds)?src.removedConsecutiveLossIds.map(String).slice(-5000):[];
       profiles[key].latestScan=src.latestScan||null;profiles[key].lastAttemptSlot=Number(src.lastAttemptSlot||0);
     }}
-    // Migra o formato antigo de estado (history/operation no nível raiz) para
-    // os quatro perfis isolados, sem descartar histórico H1 Reteste legado.
+    // Migra somente o perfil H1 Reteste M1; o motor M5 foi descontinuado.
     mergeLegacyHistory(saved?.history);
+    for(const profile of Object.values(profiles)){
+      if(!profile.qualityWindow.length){
+        const settled=profile.history.filter(row=>String(row?.result||row?.finalResult||"").toUpperCase()!=="PENDING")
+          .sort((a,b)=>Number(a?.resultTimestamp||a?.entryAt||a?.createdAt||0)-Number(b?.resultTimestamp||b?.entryAt||b?.createdAt||0));
+        profile.qualityWindow=seedQualityWindow(settled);
+      }
+    }
     const migratePending=(raw,field)=>{
       if(!raw||typeof raw!=="object")return;
       const normalized=normalizeLegacyRecord(raw);if(!normalized)return;
+      if(normalized.timeframe!=="M1")return;
       const target=profileOf(normalized.timeframe,normalized.market);
       if(field==="operation"&&target.operation)return;
       if(field==="queuedOperation"&&target.queuedOperation)return;
@@ -85,17 +99,18 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     };
     migratePending(saved?.operation,"operation");
     migratePending(saved?.queuedOperation,"queuedOperation");
-    if(!historyInversionApplied){
-      const target=profiles["M5:OTC"];
-      for(const row of target.history)invertHistoricalRow(row);
-      if(target.operation)invertHistoricalRow(target.operation);
-      if(target.queuedOperation)invertHistoricalRow(target.queuedOperation);
-      historyInversionApplied=true;persist();
-    }
+    // A inversão histórica do antigo H1 Reteste M5 OTC não é mais aplicada:
+    // esse motor foi removido e seus registros legados não são reativados.
   }catch(e){console.error("NEXUS H1 RETEST restore:",e.message);}
   // Todos os perfis do H1 Reteste usam recuperação interna após LOSS público.
   function requiresSilentPostLoss(profile){
-    return ["M1:OTC","M1:REGULAR","M5:OTC","M5:REGULAR"].includes(profile?.key);
+    return ["M1:OTC","M1:REGULAR"].includes(profile?.key);
+  }
+  function updateProfileQuality(profile,result){
+    const state={qualityWindow:profile.qualityWindow,qualityPaused:profile.qualityPaused,recoveryPublicationBlocked:profile.qualityPaused};
+    const quality=updateQualityGate(state,result);
+    profile.qualityWindow=quality.window;profile.qualityPaused=quality.paused;profile.validationRequired=quality.paused;
+    return quality;
   }
   function cleanupConsecutiveLosses(profile){
     // Nunca ocultar nem remover resultados que já foram públicos.
@@ -260,18 +275,18 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(!internal){try{onResult({profile,operation:op,result,internal:false});}catch(e){console.error("NEXUS H1 RETEST result callback:",e.message);}}
     if(internal){
       // Resultado de validação nunca é publicado; LOSS mantém validação ativa.
-      profile.validationRequired=requiresSilentPostLoss(profile)&&result!=="WIN";
+      updateProfileQuality(profile,result);
     }else{
       const row=profile.history.find(x=>x.id===op.id);
       if(row){
         Object.assign(row,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,canonicalResult:result,status:"FINALIZED",resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
         if(row.direct)Object.assign(row.direct,{entryPrice:op.entryPrice,exitPrice:op.exitPrice,result,finalResult:result,resultTimestamp:op.resultTimestamp,settledAt:op.settledAt});
       }
-      if(result==="LOSS"&&requiresSilentPostLoss(profile))profile.validationRequired=true;
+      updateProfileQuality(profile,result);
     }
     const queued=profile.queuedOperation||null;profile.queuedOperation=null;profile.operation=null;
     if(queued){
-      if(requiresSilentPostLoss(profile)&&profile.validationRequired){
+      if(requiresSilentPostLoss(profile)&&profile.qualityPaused){
         queued.internalValidation=true;delete queued._radar;profile.operation=queued;
         profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
       }else exposeOperation(profile,queued);
@@ -336,7 +351,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(profile.operation){
       op._radar={...profile.latestScan};profile.queuedOperation=op;
       profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"waiting_previous_result"};
-    }else if(requiresSilentPostLoss(profile)&&profile.validationRequired){
+    }else if(requiresSilentPostLoss(profile)&&profile.qualityPaused){
       op.internalValidation=true;profile.operation=op;
       profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
     }else{
@@ -377,7 +392,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   }
   function validationIsActive(profile){
     if(!requiresSilentPostLoss(profile))return false;
-    return profile?.validationRequired===true ||
+    return profile?.qualityPaused===true || profile?.validationRequired===true ||
       profile?.operation?.internalValidation===true ||
       profile?.operation?.internalRecovery===true ||
       profile?.queuedOperation?.internalValidation===true ||
@@ -391,7 +406,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     return {...scan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
   }
   function snapshot(tf="M1",market="REGULAR"){
-    const p=profileOf(String(tf||"M1").toUpperCase()==="M5"?"M5":"M1",String(market||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR");
+    // H1 Reteste M5 foi removido; chamadas legadas são redirecionadas ao M1.
+    const p=profileOf("M1",String(market||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR");
     const hiddenIds=cleanupConsecutiveLosses(p);
     if(hiddenIds.length)persist();
     const hidden=new Set(hiddenIds);
@@ -401,7 +417,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:validationIsActive(v)?null:v.operation,radar:publicRadar(v),historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:validationIsActive(v)?0:Number(v.latestScan?.candidateCount||0)}]))};
   }
   function removeExactOperation({timeframe="M1",market="OTC",asset="USD/INR-OTC",entryAt}={}) {
-    const tf=String(timeframe).toUpperCase()==="M5"?"M5":"M1";
+    const tf="M1";
     const mode=String(market).toUpperCase()==="REGULAR"?"REGULAR":"OTC";
     const target=profileOf(tf,mode);
     const canonical=value=>String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");

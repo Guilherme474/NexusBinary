@@ -7,6 +7,7 @@ const https = require("https");
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 const { createHistoryRowRemoval } = require("./history-row-removal");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
+const { updateQualityGate, seedQualityWindow } = require("./engine-quality-gate");
 
 // NEXUS Push (FCM HTTP v1) — sem dependências extras.
 // Configure no Railway FIREBASE_SERVICE_ACCOUNT_JSON ou FIREBASE_SERVICE_ACCOUNT_B64.
@@ -1685,6 +1686,7 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
   if(out.marketMode==="PRICE_ACTION"){
     if(["REGULAR","OTC"].includes(rec))out.priceActionMarket=rec;
+    out.timeframe="M1";
     out.recovery="NONE";
   }
   return out;
@@ -2002,8 +2004,8 @@ let recoveryPublicationBlocked = false;
 let activeEngineTf = null;
 let activeEngineKey = null;
 const engines = {
-  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false },
-  M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false }
+  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false, qualityPaused:false, qualityWindow:[] },
+  M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false, qualityPaused:false, qualityWindow:[] }
 };
 
 function syncActiveEngine() {
@@ -2072,10 +2074,18 @@ function ensureProfileEngine(prefs) {
     operation:null,queuedDirect:null,latestScan:null,pairRecovery:{},
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
-    lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null,recoveryPublicationBlocked:false
+    lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null,recoveryPublicationBlocked:false,
+    qualityPaused:false,qualityWindow:[]
   };
   // A execução autônoma está limitada a G1 em todos os perfis.
   engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G1"};
+  if(!Array.isArray(engines[key].qualityWindow)||engines[key].qualityWindow.length===0){
+    const seeded=history.filter(row=>String(row?.profileKey||"")===key)
+      .sort((a,b)=>Number(a?.finalizedAt||a?.direct?.resultTimestamp||a?.createdAt||0)-Number(b?.finalizedAt||b?.direct?.resultTimestamp||b?.createdAt||0));
+    engines[key].qualityWindow=seedQualityWindow(seeded);
+  }
+  engines[key].qualityPaused=engines[key].qualityPaused===true||engines[key].recoveryPublicationBlocked===true;
+  engines[key].recoveryPublicationBlocked=engines[key].qualityPaused;
   if (engines[key].operation) engines[key].operation.recoveryMode = "G1";
   if (engines[key].queuedDirect) engines[key].queuedDirect.recoveryMode = "G1";
   return engines[key];
@@ -3861,12 +3871,16 @@ function finalize(result, reason = null) {
   // LOSS público bloqueia apenas o próprio perfil. As operações seguintes ficam
   // internas até WIN; WIN interno libera apenas a próxima operação desse perfil.
   const normalizedFinalResult = String(result || "").toUpperCase();
-  const nextBlockedState = wasInternalRecovery
-    ? !normalizedFinalResult.startsWith("WIN")
-    : normalizedFinalResult === "LOSS";
   const recoveryStateKey = finishedProfileKey || activeEngineKey;
   const finishedEngine = recoveryStateKey ? engines[recoveryStateKey] : null;
-  if (finishedEngine) finishedEngine.recoveryPublicationBlocked = nextBlockedState;
+  // Avalia somente os quatro sinais concluídos mais recentes deste perfil.
+  // Resultados internos também entram na janela, mas nunca são publicados.
+  const quality = finishedEngine ? updateQualityGate(finishedEngine, normalizedFinalResult) : null;
+  const nextBlockedState = quality ? quality.paused : recoveryPublicationBlocked;
+  if (finishedEngine) {
+    finishedEngine.qualityPaused = nextBlockedState;
+    finishedEngine.recoveryPublicationBlocked = nextBlockedState;
+  }
   if (activeEngineKey === recoveryStateKey) recoveryPublicationBlocked = nextBlockedState;
   if (wasInternalRecovery && latestScan) {
     latestScan = {...latestScan, signalAccepted:false, best:null, opportunities:[],
@@ -6353,8 +6367,9 @@ function emitCommission(msg, requestId = "") {
   refreshMarketAggregate(asset);
 }
 
-// H1 Reteste avalia Mercado/OTC e M1/M5 de forma independente.
-// Para FX REGULAR, o feed nativo continua sendo autoridade quando o catálogo
+// H1 Reteste avalia Mercado/OTC somente no M1; candles M5 seguem como
+// referência técnica para o filtro de tendência de 20 candles. Para FX REGULAR,
+// o feed nativo continua sendo autoridade quando o catálogo
 // não representa o par; catálogo parcial não pode bloquear candles M1/M5 vivos.
 function priceActionTradeability(asset,timeframe="M1") {
   const m=market[asset],tf=String(timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
@@ -6550,15 +6565,15 @@ function handlePaHistory(root){
   priceAction.tick();return true;
 }
 function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{timeframe:"M1",priceActionMarket:"REGULAR"}){
-  const tf=String(prefs.timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
+  const tf="M1"; // H1 Reteste M5 foi descontinuado.
   const paMarket=String(prefs.priceActionMarket||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR";
   const p=priceAction.snapshot(tf,paMarket),today=saoPauloDateKey();
   const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,tf,"PRICE_ACTION");
   const op=p.operation,chart={asset:op?.asset,candles:op?(priceAction.stores[tf][op.asset]||[]).slice(-60):[]};
   return {nexus:"online",connected,time:now(),latestBotExecutionResult:latestBotExecutionResult(uid),radarResults:radarResultsForUser(uid),historyResetAt:p.historyResetAt||0,version:"PRICE_ACTION_H1_V2",
-    config:{timeframe:tf,recovery:"NONE",marketMode:"PRICE_ACTION",priceActionMarket:paMarket,engineLabel:"H1 Reteste",mg1:false,analysisTimeframe:"M5",expirationTimeframe:tf==="M5"?"M5":"M1"},
-    operation:op,operations:{M1:tf==="M1"?op:null,M5:tf==="M5"?op:null},radar:p.radar,radars:{M1:tf==="M1"?p.radar:null,M5:tf==="M5"?p.radar:null},
-    chart,charts:{M1:tf==="M1"?chart:null,M5:tf==="M5"?chart:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),hiddenIds:paMarket==="OTC"&&tf==="M1"?[...(p.hiddenIds||[])]:[],
+    config:{timeframe:"M1",recovery:"NONE",marketMode:"PRICE_ACTION",priceActionMarket:paMarket,engineLabel:"H1 Reteste",mg1:false,analysisTimeframe:"M5",expirationTimeframe:"M1"},
+    operation:op,operations:{M1:op,M5:null},radar:p.radar,radars:{M1:p.radar,M5:null},
+    chart,charts:{M1:chart,M5:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),hiddenIds:paMarket==="OTC"?[...(p.hiddenIds||[])]:[],
     historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),
     market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0,priceActionProfiles:p.profiles};
 }
@@ -8167,11 +8182,10 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1"],prefs.recovery);
   const requestedTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
   const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
-  const viewTf=requestedTf;
+  const viewTf=engineMode==="PRICE_ACTION"?"M1":requestedTf;
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode==="PRICE_ACTION"?prefs.priceActionMarket:engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
-  // H1 Reteste é exibido e consultado no perfil M5; M1 fica apenas
-  // como granularidade interna de confirmação do motor.
+  // H1 Reteste é exibido e consultado somente no perfil M1.
   const priceActionView=engineMode==="PRICE_ACTION";
   const priceActionSnapshot=priceActionView?priceAction.snapshot(viewTf,viewMarket==="OTC"?"OTC":viewMarket==="REGULAR"?"REGULAR":prefs.priceActionMarket):null;
   const profileRows=priceActionView
