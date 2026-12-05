@@ -24,6 +24,8 @@ function createBotRelay({url,token,fetchImpl=globalThis.fetch,clock=Date.now,log
       }catch(_){log.warn('NEXUS_BOT_RELAY_NETWORK',kind);}
       if(attempt<2&&clock()+300<deadline)await wait(300);
     }
+    // Falha de rede/5xx esgotou as tentativas: libera a chave para que um novo envio
+    // (ainda dentro do prazo) não seja descartado como duplicado. Sucesso e 4xx mantêm a chave.
     seen.delete(key);
     return false;
   }
