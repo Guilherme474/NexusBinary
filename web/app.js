@@ -1028,41 +1028,9 @@ function updateHistoryScoreCards(){
   }
 }
 function hideConsecutiveLossesFromRenderedHistory(rows){
-  const source=Array.isArray(rows)?rows:[];
-  // H1 Reteste: M1 Mercado, M5 Mercado e M1 OTC preservam somente
-  // o primeiro LOSS de cada sequência; perdas seguintes ficam ocultas.
-  const isH1=row=>row?.engine==='PRICE_ACTION'||
-    String(row?.profileKey||'').toUpperCase().includes('PRICE_ACTION')||
-    String(row?.id||'').startsWith('H1R-');
-  const isTarget=row=>{
-    if(!isH1(row))return false;
-    const tf=String(row?.timeframe||row?.direct?.timeframe||'M1').toUpperCase();
-    const asset=String(row?.asset||row?.direct?.asset||'').toUpperCase();
-    const market=String(row?.market||row?.direct?.market||'').toUpperCase();
-    const id=String(row?.id||'').toUpperCase();
-    const otc=Boolean(row?.isOtc)||market==='OTC'||asset.endsWith('-OTC')||id.includes(':OTC-');
-    return tf==='M1'||(tf==='M5'&&!otc);
-  };
-  const targets=source.filter(isTarget);
-  if(!targets.length)return source;
-  const ordered=[...targets].sort((a,b)=>
-    Number(a?.entryAt||a?.direct?.entryAt||a?.createdAt||0)-Number(b?.entryAt||b?.direct?.entryAt||b?.createdAt||0)||
-    String(a?.id||'').localeCompare(String(b?.id||''))
-  );
-  const removed=new Set();
-  let previousWasLoss=false;
-  for(const row of ordered){
-    const results=[row?.finalResult,row?.canonicalResult,row?.result,
-      row?.direct?.finalResult,row?.direct?.canonicalResult,row?.direct?.result]
-      .map(value=>String(value||'').toUpperCase());
-    const result=results.find(value=>value==='WIN'||value==='LOSS'||value==='DRAW')||'PENDING';
-    if(result==='PENDING')continue;
-    if(result==='LOSS'){
-      if(previousWasLoss&&row?.id)removed.add(String(row.id));
-      previousWasLoss=true;
-    }else previousWasLoss=false;
-  }
-  return source.filter(row=>!removed.has(String(row?.id||'')));
+  // LOSS já exibido no Radar é resultado público e deve permanecer no histórico.
+  // A validação silenciosa acontece antes da publicação, no motor Cloud.
+  return Array.isArray(rows)?rows:[];
 }
 
 const M1_REGULAR_PENDING_GRACE_MS = 3 * 60 * 1000;
@@ -1097,6 +1065,8 @@ function isStaleM5RegularHistoryRow(row, at = serverNow()){
     const entryAt=Number(row.entryAt||row.createdAt||0);
     latestExpiry=entryAt>0?entryAt+duration:0;
   }
+  // Uma operação explicitamente ausente no Cloud não deve ficar presa como PENDING.
+  if(row.cloudRecordMissing===true)return true;
   // Sem prazo verificável, preservar a linha para não ocultar sinal ativo.
   if(!latestExpiry)return false;
   return Number(at)>=latestExpiry+grace;
