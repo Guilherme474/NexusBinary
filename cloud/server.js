@@ -8,6 +8,7 @@ const { DeviceProofAuthority, proofError: deviceProofError } = require("./device
 const { createHistoryRowRemoval } = require("./history-row-removal");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
 const { updateQualityGate, seedQualityWindow } = require("./engine-quality-gate");
+const { updateLearningState, evaluateSignalRisk } = require("./engine-intelligence");
 
 // NEXUS Push (FCM HTTP v1) — sem dependências extras.
 // Configure no Railway FIREBASE_SERVICE_ACCOUNT_JSON ou FIREBASE_SERVICE_ACCOUNT_B64.
@@ -3681,6 +3682,7 @@ function buildDirectOperation(scan, o) {
       timeframe: strategyTimeframe(),
       confidence: o.confidence,
       edge: o.edge,
+      aiRisk: o.aiRisk || null,
       payout: o.payout,
       price: o.price,
       rsi: o.rsi,
@@ -3878,6 +3880,7 @@ function finalize(result, reason = null) {
   // Avalia somente os quatro sinais concluídos mais recentes deste perfil.
   // Resultados internos também entram na janela, mas nunca são publicados.
   const quality = finishedEngine ? updateQualityGate(finishedEngine, normalizedFinalResult) : null;
+  if (finishedEngine) finishedEngine.aiLearning = updateLearningState(finishedEngine.aiLearning, normalizedFinalResult);
   const nextBlockedState = quality ? quality.paused : recoveryPublicationBlocked;
   if (finishedEngine) {
     finishedEngine.qualityPaused = nextBlockedState;
@@ -4888,6 +4891,18 @@ function autonomousCandidateForEntry(entryAt) {
   };
 }
 
+function evaluateNexusIntelligence(candidate, entryAt) {
+  if (!candidate?.asset || !activeEngineKey || !engines[activeEngineKey]) {
+    return { score:0, blocked:false, ready:false, reasons:["engine_context_unavailable"] };
+  }
+  const tf = String(candidate.timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
+  const boundary = Number(entryAt) - (tf === "M5" ? M5 : M1);
+  const source = tf === "M5" ? (candlesM5[candidate.asset] || []) : (candles[candidate.asset] || []);
+  const rows = source.filter(c => c && Number(c.to) <= boundary && c.confirmed !== false).slice(-30);
+  const state = engines[activeEngineKey];
+  return evaluateSignalRisk({ candles:rows, direction:candidate.direction, learning:state.aiLearning, timeframe:tf });
+}
+
 function autonomousM1Tick(boundary) {
   if (!connected) return;
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
@@ -4924,6 +4939,17 @@ function autonomousM1Tick(boundary) {
       signalRejectedReason:"no_tradeable_pair",opportunities:[]};
     return;
   }
+  const aiRisk = evaluateNexusIntelligence(candidate, scheduledEntryAt);
+  if (aiRisk.blocked) {
+    lastTimedEntryAt = scheduledEntryAt;
+    latestScan={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",timeframe:"M1",
+      generatedAt:boundary,entryAt:scheduledEntryAt,receivedAt:now(),opportunities:[],
+      best:null,signalAccepted:false,signalRejectedReason:"ai_risk_pause",
+      aiRisk:{score:aiRisk.score,reasons:aiRisk.reasons},selectionMode:"ADAPTIVE_RISK_GUARD"};
+    saveState();
+    return;
+  }
+  candidate.aiRisk = aiRisk;
   const scanState={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",
     timeframe:"M1",generatedAt:boundary,entryAt:scheduledEntryAt,receivedAt:now(),
     opportunities:[candidate],best:candidate,signalAccepted:false,
@@ -5619,6 +5645,18 @@ function m5FreshScan(boundary) {
   };
 
   if (!best) return;
+
+  const aiRisk = evaluateNexusIntelligence(best, scheduledEntryAt);
+  if (aiRisk.blocked) {
+    lastTimedEntryAt = scheduledEntryAt;
+    latestScan = {...latestScan, opportunities:[], best:null, signalAccepted:false,
+      signalRejectedReason:"ai_risk_pause", aiRisk:{score:aiRisk.score,reasons:aiRisk.reasons},
+      selectionMode:"ADAPTIVE_RISK_GUARD"};
+    saveState();
+    return;
+  }
+  best.aiRisk = aiRisk;
+  latestScan = {...latestScan, opportunities:[best], best};
 
   const started = startDirect({...latestScan, entryAt:scheduledEntryAt}, best);
   if (!started) {
