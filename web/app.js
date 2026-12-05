@@ -401,7 +401,13 @@ function paintMarketMode(){
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
   qsa('[data-strategy-tf]').forEach(b=>{b.disabled=pa&&b.dataset.strategyTf==='M5';});
   qsa('.tf-grid button').forEach(b=>{b.disabled=pa&&b.dataset.tf==='M5';});
-  if(pa&&selectedTimeframe!=='M1')setTimeframe('M1',true);
+  if(pa&&selectedTimeframe!=='M1'){
+    selectedTimeframe='M1';
+    localStorage.setItem('nexusStrategyTf','M1');
+    localStorage.setItem('nexusTf','M1');
+    if($('timeframe'))$('timeframe').textContent='M1';
+    qsa('.tf-grid button').forEach(b=>b.classList.toggle('selected',b.dataset.tf==='M1'));
+  }
   qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='NONE');
   qsa('[data-pa-market]').forEach(b=>{
     const selected=b.dataset.paMarket===priceActionMarket();
