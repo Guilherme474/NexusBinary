@@ -93,31 +93,13 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       historyInversionApplied=true;persist();
     }
   }catch(e){console.error("NEXUS H1 RETEST restore:",e.message);}
-  // H1 Reteste M1 OTC: mantém o primeiro LOSS de cada sequência e oculta
-  // os LOSS consecutivos seguintes. Os IDs ocultados persistem como tombstones
-  // para que snapshots e paginação do histórico não os reintroduzam após restart.
+  // Todos os perfis do H1 Reteste usam recuperação interna após LOSS público.
   function requiresSilentPostLoss(profile){
     return ["M1:OTC","M1:REGULAR","M5:OTC","M5:REGULAR"].includes(profile?.key);
   }
   function cleanupConsecutiveLosses(profile){
-    if(!profile || !["M1:OTC","M1:REGULAR","M5:REGULAR"].includes(profile.key))return [];
-    const hidden=new Set((profile.removedConsecutiveLossIds||[]).map(String));
-    const ordered=[...profile.history].sort((a,b)=>
-      Number(a.entryAt||a.direct?.entryAt||a.createdAt||0)-Number(b.entryAt||b.direct?.entryAt||b.createdAt||0));
-    let previousWasLoss=false;
-    for(const row of ordered){
-      const candidates=[row?.result,row?.canonicalResult,row?.finalResult,
-        row?.direct?.result,row?.direct?.canonicalResult,row?.direct?.finalResult];
-      const result=candidates.map(x=>String(x||"").toUpperCase())
-        .find(x=>["WIN","LOSS","DRAW"].includes(x))||"PENDING";
-      if(result==="LOSS"){
-        const id=String(row?.id||"");
-        if(previousWasLoss&&id)hidden.add(id);
-        previousWasLoss=true;
-      }else if(result==="WIN"||result==="DRAW")previousWasLoss=false;
-    }
-    profile.removedConsecutiveLossIds=[...hidden].slice(-5000);
-    return profile.removedConsecutiveLossIds;
+    // Nunca ocultar nem remover resultados que já foram públicos.
+    return [];
   }
 
   function saoPauloMinute(timestamp){
