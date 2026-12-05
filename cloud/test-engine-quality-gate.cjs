@@ -18,7 +18,7 @@ assert.equal(detectRepeatedPattern(["WIN","LOSS","WIN","LOSS"]).detected,true,"a
 const repeatedTwoWinsLoss=["WIN","WIN","LOSS","WIN","WIN","LOSS"];
 assert.equal(detectRepeatedPattern(repeatedTwoWinsLoss).detected,true,"WIN, WIN, LOSS repeated twice is detected");
 
-const patternState={qualityWindow:["WIN","WIN","LOSS","WIN","WIN"],qualityPaused:false};
+const patternState={qualityWindow:["WIN","WIN","LOSS","WIN"],qualityPatternWindow:["WIN","WIN","LOSS","WIN","WIN"],qualityPaused:false};
 q=updateQualityGate(patternState,"LOSS");
 assert.equal(q.paused,true,"repeated WIN, WIN, LOSS cycle pauses publication");
 assert.equal(q.repeatedPattern.detected,true);
