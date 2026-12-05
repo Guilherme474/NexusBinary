@@ -15,7 +15,7 @@ function seedQualityWindow(rows) {
   return (Array.isArray(rows) ? rows : [])
     .map(row => normalizeQualityResult(row?.result || row?.finalResult))
     .filter(Boolean)
-    .slice(0, WINDOW_SIZE);
+    .slice(-WINDOW_SIZE);
 }
 
 function updateQualityGate(state, result) {
@@ -29,9 +29,8 @@ function updateQualityGate(state, result) {
   if (next.qualityWindow.length === WINDOW_SIZE) {
     const wins = next.qualityWindow.filter(value => value === "WIN").length;
     const losses = next.qualityWindow.filter(value => value === "LOSS").length;
-    if (losses > wins) paused = true;
-    else if (wins > losses) paused = false;
-    // A 2 x 2 tie preserves the current state; it cannot unlock a paused engine.
+    // Publish only when WIN is strictly greater than LOSS. A 2x2 tie pauses.
+    paused = losses >= wins;
   }
   next.qualityPaused = paused;
   // Keep the legacy field synchronized while older call sites are migrated.
