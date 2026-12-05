@@ -1114,11 +1114,8 @@ function persistConsecutiveLossTombstones(){
   fs.renameSync(tmp,CONSECUTIVE_LOSS_TOMBSTONES_FILE);
 }
 function consecutiveLossTombstoneIds(date,tf,market){
-  return Object.entries(consecutiveLossTombstones).filter(([,v])=>
-    String(v?.date||"")===String(date||"") &&
-    (!tf||String(v?.timeframe||"").toUpperCase()===String(tf).toUpperCase()) &&
-    (!market||String(v?.market||"").toUpperCase()===String(market).toUpperCase())
-  ).map(([id])=>String(id));
+  // LOSS públicos permanecem no histórico; tombstones antigos não são reaplicados.
+  return [];
 }
 
 function isPriceActionHistoryRow(row) {
@@ -1132,88 +1129,8 @@ function isPriceActionHistoryRow(row) {
 }
 
 function cleanupConsecutiveLossesAcrossEngines() {
-  let files = [];
-  try {
-    fs.mkdirSync(HISTORY_DIR, {recursive:true});
-    files = fs.readdirSync(HISTORY_DIR).filter(name => /^\d{4}-\d{2}-\d{2}\.json$/.test(name));
-  } catch (err) {
-    console.error("NEXUS consecutive-loss cleanup list:", err.message);
-    return {removed:0,changedDays:0,removedIds:[]};
-  }
-
-  const byId = new Map();
-  const byFile = new Map();
-  for (const name of files) {
-    const dateKey = name.slice(0,10);
-    const rows = readDailyHistory(dateKey);
-    byFile.set(dateKey, rows);
-    for (const row of rows) if (row?.id) byId.set(String(row.id), row);
-  }
-  for (const row of history) if (row?.id) byId.set(String(row.id), row);
-
-  const groups = new Map();
-  for (const row of byId.values()) {
-    // H1 Reteste é sem Gale e exige histórico integral: nunca entra na rotina
-    // legada que oculta/remove LOSS consecutivos dos quatro motores permanentes.
-    if (isPriceActionHistoryRow(row)) continue;
-    // Normalize recovery suffixes (NONE/G1/G2): they are visual settings,
-    // not separate engines. Consecutive results must be evaluated per
-    // timeframe + market, regardless of the recovery mode used at entry.
-    const normalizedKey = normalizedProfileKeyFromRow(row);
-    const engineKey = normalizedKey || String(row.profileKey || [
-      String(row.timeframe || row.direct?.timeframe || "M1").toUpperCase(),
-      String(row.market || row.direct?.market || (row.isOtc || row.direct?.isOtc ? "OTC" : "REGULAR")).toUpperCase()
-    ].join(":"));
-    if (!groups.has(engineKey)) groups.set(engineKey, []);
-    groups.get(engineKey).push(row);
-  }
-
-  const removedIds = new Set();
-  for (const rows of groups.values()) {
-    rows.sort((a,b) => historyRowEpoch(a)-historyRowEpoch(b) || String(a.id).localeCompare(String(b.id)));
-    let previousWasLoss = false;
-    for (const row of rows) {
-      // Persistir a remoção pelo resultado FINAL da estratégia, não pelo
-      // primeiro estágio DIRECT. Os motores M1/M5 executam G1; PRICE_ACTION
-      // não usa Gale. Assim um DIRECT LOSS recuperado em G1 não é apagado.
-      const recovery = String(row.engine || "").toUpperCase() === "PRICE_ACTION" ? "NONE" : "G1";
-      const result = String(projectHistoryRow(row, recovery)?.result || "PENDING").toUpperCase();
-      if (result === "PENDING" || !row.id) continue;
-      if (result === "LOSS") {
-        if (previousWasLoss) removedIds.add(String(row.id));
-        previousWasLoss = true;
-      } else {
-        previousWasLoss = false;
-      }
-    }
-  }
-
-  if (!removedIds.size) return {removed:0,changedDays:0,removedIds:[]};
-  // Registrar tombstones duráveis antes de remover os LOSS consecutivos.
-  // O app usa esses IDs para eliminar o PENDING local correspondente, sem
-  // convertê-lo em "SEM DADOS NO CLOUD".
-  for(const id of removedIds){
-    const row=byId.get(String(id));
-    if(!row)continue;
-    const asset=String(row?.asset||row?.direct?.asset||"").toUpperCase();
-    consecutiveLossTombstones[String(id)]={
-      date:historyRowDateKey(row),
-      timeframe:String(row?.timeframe||row?.direct?.timeframe||"M1").toUpperCase(),
-      market:(Boolean(row?.isOtc)||String(row?.market||"").toUpperCase()==="OTC"||asset.endsWith("-OTC"))?"OTC":"REGULAR",
-      removedAt:now()
-    };
-  }
-  try{persistConsecutiveLossTombstones();}catch(err){console.error("NEXUS loss tombstones save:",err.message)}
-  let changedDays = 0;
-  for (const [dateKey, rows] of byFile) {
-    const filtered = rows.filter(row => !removedIds.has(String(row?.id)));
-    if (filtered.length !== rows.length) {
-      writeDailyHistory(dateKey, filtered);
-      changedDays++;
-    }
-  }
-  history = history.filter(row => !removedIds.has(String(row?.id)));
-  return {removed:removedIds.size,changedDays,removedIds:[...removedIds]};
+  // Preservar todos os resultados públicos em todos os motores.
+  return {removed:0,changedDays:0,removedIds:[]};
 }
 
 const GLOBAL_HISTORY_CLEARS_FILE=path.join(DATA_DIR||".","nexus-global-history-clears.json");
@@ -3576,12 +3493,6 @@ function recordOperationObject(op, { honorHistoryReset = false } = {}) {
 
   history = history.slice(0, HISTORY_RETENTION);
   archiveHistoryRecord(rec);
-  if (String(rec.result || "PENDING").toUpperCase() !== "PENDING") {
-    const cleanup = cleanupConsecutiveLossesAcrossEngines();
-    if (cleanup.removed) {
-      console.log("NEXUS_CONSECUTIVE_LOSSES_CLEANUP", JSON.stringify({removed:cleanup.removed,changedDays:cleanup.changedDays}));
-    }
-  }
   saveState();
 }
 
@@ -3763,7 +3674,9 @@ function startDirect(scan, o) {
   lastG1PreviewAt = 0;
   operation = buildDirectOperation(scan, o);
   recordOperation();
-  void sendNexusPush("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe);
+  if (operation.internalRecovery !== true) {
+    void sendNexusPush("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe);
+  }
   console.log("NEXUS SIGNAL", operation.asset, operation.direction, knownPayout(operation) === null ? "payout indisponível" : operation.payout + "%");
   return true;
 }
@@ -3783,7 +3696,9 @@ function queueNextDirect(scan, o) {
   queuedDirect.internalRecovery = engines[activeEngineKey]?.recoveryPublicationBlocked === true;
   recordOperationObject(queuedDirect);
   lastTimedEntryAt = scan.entryAt;
-  void sendNexusPush("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe);
+  if (queuedDirect.internalRecovery !== true) {
+    void sendNexusPush("ENTRY", queuedDirect.asset, queuedDirect.direction, queuedDirect.direct.entryAt, queuedDirect.direct.timeframe);
+  }
   console.log("NEXUS M5 QUEUED DIRECT", queuedDirect.asset, queuedDirect.direction, new Date(scan.entryAt).toISOString());
   saveState();
   return true;
@@ -8203,28 +8118,8 @@ function filterManuallyExcludedHistory(rows,{date,timeframe,marketMode,market}={
 }
 
 function hideConsecutiveLossesInHistoryRows(rows) {
-  // H1 Reteste (M1/M5 Mercado/OTC) preserva todos os sinais, inclusive LOSS.
-  // Não aplicar a regra legada de ocultar perdas consecutivas neste motor.
-  if ((Array.isArray(rows) ? rows : []).some(isPriceActionHistoryRow)) return Array.isArray(rows) ? rows : [];
-  // A resposta do histórico é isolada por motor/mercado antes desta etapa.
-  // Ordenar cronologicamente evita que a ordem visual (mais recente primeiro)
-  // impeça a identificação de LOSS imediatamente consecutivos.
-  const ordered = [...(Array.isArray(rows) ? rows : [])].sort((a,b) =>
-    historyRowEpoch(a)-historyRowEpoch(b) || String(a?.id||"").localeCompare(String(b?.id||""))
-  );
-  const removed = new Set();
-  let previousWasLoss = false;
-  for (const row of ordered) {
-    const result = String(row?.result || row?.finalResult || "PENDING").toUpperCase();
-    if (!row?.id || result === "PENDING") continue;
-    if (result === "LOSS") {
-      if (previousWasLoss) removed.add(String(row.id));
-      previousWasLoss = true;
-    } else {
-      previousWasLoss = false;
-    }
-  }
-  return (Array.isArray(rows) ? rows : []).filter(row => !removed.has(String(row?.id||"")));
+  // Todo resultado que foi público continua no histórico, inclusive LOSS consecutivos.
+  return Array.isArray(rows) ? rows : [];
 }
 
 app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
