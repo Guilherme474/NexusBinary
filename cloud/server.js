@@ -2078,9 +2078,9 @@ function ensureProfileEngine(prefs) {
   };
   // A execução autônoma está limitada a G1 em todos os perfis.
   engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G1"};
-  if(!Array.isArray(engines[key].qualityWindow)){
+  if(!Array.isArray(engines[key].qualityWindow)||engines[key].qualityWindow.length===0){
     const seeded=history.filter(row=>String(row?.profileKey||"")===key)
-      .sort((a,b)=>Number(b?.finalizedAt||b?.direct?.resultTimestamp||b?.createdAt||0)-Number(a?.finalizedAt||a?.direct?.resultTimestamp||a?.createdAt||0));
+      .sort((a,b)=>Number(a?.finalizedAt||a?.direct?.resultTimestamp||a?.createdAt||0)-Number(b?.finalizedAt||b?.direct?.resultTimestamp||b?.createdAt||0));
     engines[key].qualityWindow=seedQualityWindow(seeded);
   }
   engines[key].qualityPaused=engines[key].qualityPaused===true||engines[key].recoveryPublicationBlocked===true;
