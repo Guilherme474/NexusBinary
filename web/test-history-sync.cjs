@@ -74,21 +74,19 @@ function h1Rows(tf,market){
   {id:prefix+'loss-5',engine:'PRICE_ACTION',timeframe:tf,market,entryAt:700,result:'LOSS'}
  ];
 }
-for(const [tf,market,expected] of [
- ['M1','REGULAR',['win-1','loss-1','win-2','loss-4']],
- ['M5','REGULAR',['win-1','loss-1','win-2','loss-4']],
- ['M1','OTC',['win-1','loss-1','win-2','loss-4']]
+for(const [tf,market] of [
+ ['M1','REGULAR'],['M5','REGULAR'],['M1','OTC'],['M5','OTC']
 ]){
  const rows=h1Rows(tf,market);
- assert.deepEqual(hideH1Losses(rows).map(r=>r.id.slice(('H1R-'+tf+':'+market+'-').length)),expected,
-  tf+' '+market+' H1 Reteste keeps only first LOSS in each run');
+ assert.deepEqual(hideH1Losses(rows).map(r=>r.id),rows.map(r=>r.id),
+  tf+' '+market+' H1 Reteste must retain every publicly displayed LOSS');
 }
 const m5Otc=h1Rows('M5','OTC');
-assert.equal(hideH1Losses(m5Otc).length,m5Otc.length,'M5 OTC behavior remains unchanged');
+assert.equal(hideH1Losses(m5Otc).length,m5Otc.length,'M5 OTC public history remains unchanged');
 const regularNonH1=[{id:'normal-loss-1',timeframe:'M5',market:'REGULAR',entryAt:1,result:'LOSS'},
  {id:'normal-loss-2',timeframe:'M5',market:'REGULAR',entryAt:2,result:'LOSS'}];
-assert.equal(hideH1Losses(regularNonH1).length,2,'normal M5 Mercado history remains unchanged');
-console.log('PASS: H1 Reteste consecutive LOSS cleanup for M1/M5 Mercado and existing M1 OTC; M5 OTC and normal engines preserved');
+assert.equal(hideH1Losses(regularNonH1).length,2,'normal M5 Mercado public history remains unchanged');
+console.log('PASS: all public H1 Reteste and standard-engine LOSS rows remain visible');
 
 const profileFilterContext={
  marketMode:()=> 'PRICE_ACTION',
