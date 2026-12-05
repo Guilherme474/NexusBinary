@@ -1,8 +1,9 @@
 "use strict";
 
-// Adaptive publication gate: compare the four most recent completed signals
-// for one engine profile. Internal validations count, but are never published.
+// Adaptive publication gate: the four latest outcomes control quality;
+// the six latest outcomes are also scanned for repeating loss-bearing cycles.
 const WINDOW_SIZE = 4;
+const PATTERN_WINDOW_SIZE = 6;
 
 function normalizeQualityResult(value) {
   const result = String(value || "").trim().toUpperCase();
@@ -15,28 +16,51 @@ function seedQualityWindow(rows) {
   return (Array.isArray(rows) ? rows : [])
     .map(row => normalizeQualityResult(row?.result || row?.finalResult))
     .filter(Boolean)
-    .slice(-WINDOW_SIZE);
+    .slice(-PATTERN_WINDOW_SIZE);
+}
+
+function detectRepeatedPattern(values) {
+  const window = Array.isArray(values) ? values.slice(-PATTERN_WINDOW_SIZE) : [];
+  for (const period of [2, 3]) {
+    const needed = period * 2;
+    if (window.length < needed) continue;
+    const cycle = window.slice(-needed);
+    const first = cycle.slice(0, period);
+    const second = cycle.slice(period);
+    if (first.every((value, index) => value === second[index]) && cycle.includes("LOSS")) {
+      return { detected: true, period, pattern: first.slice() };
+    }
+  }
+  return { detected: false, period: null, pattern: [] };
 }
 
 function updateQualityGate(state, result) {
   const normalized = normalizeQualityResult(result);
   const next = state && typeof state === "object" ? state : {};
-  const window = Array.isArray(next.qualityWindow) ? next.qualityWindow.slice(-WINDOW_SIZE) : [];
+  const window = Array.isArray(next.qualityWindow) ? next.qualityWindow.slice(-PATTERN_WINDOW_SIZE) : [];
   if (normalized) window.push(normalized);
-  next.qualityWindow = window.slice(-WINDOW_SIZE);
+  next.qualityWindow = window.slice(-PATTERN_WINDOW_SIZE);
+
+  const decisionWindow = next.qualityWindow.slice(-WINDOW_SIZE);
+  const wins = decisionWindow.filter(value => value === "WIN").length;
+  const losses = decisionWindow.filter(value => value === "LOSS").length;
+  const repeatedPattern = detectRepeatedPattern(next.qualityWindow);
 
   let paused = next.qualityPaused === true || next.recoveryPublicationBlocked === true;
-  if (next.qualityWindow.length === WINDOW_SIZE) {
-    const wins = next.qualityWindow.filter(value => value === "WIN").length;
-    const losses = next.qualityWindow.filter(value => value === "LOSS").length;
-    // Publish only when WIN is strictly greater than LOSS. A 2x2 tie pauses.
-    paused = losses >= wins;
+  if (decisionWindow.length === WINDOW_SIZE) {
+    // Either a tie/LOSS majority or a repeated cycle containing LOSS pauses.
+    paused = losses >= wins || repeatedPattern.detected;
   }
   next.qualityPaused = paused;
-  // Keep the legacy field synchronized while older call sites are migrated.
   next.recoveryPublicationBlocked = paused;
-  return { paused, window: next.qualityWindow.slice(), wins: next.qualityWindow.filter(x => x === "WIN").length,
-    losses: next.qualityWindow.filter(x => x === "LOSS").length, evaluated: next.qualityWindow.length === WINDOW_SIZE };
+  return {
+    paused,
+    window: next.qualityWindow.slice(),
+    wins,
+    losses,
+    evaluated: decisionWindow.length === WINDOW_SIZE,
+    repeatedPattern
+  };
 }
 
-module.exports = { WINDOW_SIZE, normalizeQualityResult, seedQualityWindow, updateQualityGate };
+module.exports = { WINDOW_SIZE, PATTERN_WINDOW_SIZE, normalizeQualityResult, seedQualityWindow, detectRepeatedPattern, updateQualityGate };
