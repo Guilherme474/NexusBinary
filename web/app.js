@@ -1357,8 +1357,9 @@ function setDisconnected(msg='Ponte NEXUS desconectada.'){
 function recoveryEnabled(){return selectedRecovery!=='NONE';}
 function mg1Enabled(){return recoveryEnabled();}
 function setStrategyTf(tf,showToast=false){
-  const next=String(tf||'M1').toUpperCase();
+  let next=String(tf||'M1').toUpperCase();
   if(!['M1','M5'].includes(next))return;
+  if(marketMode()==='PRICE_ACTION'&&next==='M5')next='M1';
   if(next===selectedTimeframe)return;
   saveHistoryViewCache();
   selectedTimeframe=next;
