@@ -17,6 +17,12 @@ const options={url,token:'test-secret',clock:()=>now,log:{info:(...x)=>logs.push
   assert.equal(await createBotRelay({...options,url:'https://evil.test/api/signal'}).entry(base),false);assert.equal(calls.length,count);
   let retries=0;const bodies=[];const retry=createBotRelay({...options,fetchImpl:async(u,o)=>{bodies.push(o.body);return {ok:++retries===2,status:retries===2?200:503};}});assert.equal(await retry.entry(base),true);assert.equal(retries,2);assert.equal(bodies[0],bodies[1]);
   retries=0;const denied=createBotRelay({...options,fetchImpl:async()=>{retries++;return {ok:false,status:401};}});assert.equal(await denied.entry(base),false);assert.equal(retries,1);
+  // NOVO: falha total (3x 503) não pode bloquear um reenvio posterior do mesmo sinal.
+  retries=0;let up=false;const flaky=createBotRelay({...options,fetchImpl:async()=>{retries++;return up?{ok:true,status:200}:{ok:false,status:503};}});
+  assert.equal(await flaky.entry(base),false);assert.equal(retries,3);
+  up=true;assert.equal(await flaky.entry(base),true);assert.equal(await flaky.entry(base),false);
+  // NOVO: 4xx continua sem reenvio automático.
+  retries=0;assert.equal(await denied.entry(base),false);assert.equal(retries,0);
   assert(!JSON.stringify(logs).includes('test-secret'));
-  console.log('PASS: M1/M5 and Mercado/OTC delivery; stable IDs; confirmed result relay; no G1/G2 duplicate entry; expired/misaligned signals blocked; origin restriction; retry idempotence; auth failure; no credentials in logs.');
+  console.log('PASS: M1/M5 and Mercado/OTC delivery; stable IDs; confirmed result relay; no G1/G2 duplicate entry; expired/misaligned signals blocked; origin restriction; retry idempotence; auth failure; failed delivery can be resent; no credentials in logs.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
