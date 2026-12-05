@@ -8,7 +8,7 @@ const { DeviceProofAuthority, proofError: deviceProofError } = require("./device
 const { createHistoryRowRemoval } = require("./history-row-removal");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
 const { updateQualityGate, seedQualityWindow } = require("./engine-quality-gate");
-const { updateLearningState, evaluateSignalRisk } = require("./engine-intelligence");
+const { updateLearningState, seedLearningState, evaluateSignalRisk } = require("./engine-intelligence");
 
 // NEXUS Push (FCM HTTP v1) — sem dependências extras.
 // Configure no Railway FIREBASE_SERVICE_ACCOUNT_JSON ou FIREBASE_SERVICE_ACCOUNT_B64.
@@ -2086,6 +2086,12 @@ function ensureProfileEngine(prefs) {
     const seededQuality=seedQualityWindow(seeded);
      engines[key].qualityWindow=seededQuality.slice(-4);
      engines[key].qualityPatternWindow=seededQuality.slice(-6);
+  }
+  if (!engines[key].aiLearning || !Array.isArray(engines[key].aiLearning.outcomes)) {
+    const learningRows = history.filter(row => String(row?.profileKey || "") === key)
+      .filter(row => ["WIN","WIN_DIRECT","WIN_G1","LOSS"].includes(String(row?.result || row?.finalResult || "").toUpperCase()))
+      .sort((a,b)=>Number(a?.finalizedAt||a?.direct?.resultTimestamp||a?.createdAt||0)-Number(b?.finalizedAt||b?.direct?.resultTimestamp||b?.createdAt||0));
+    engines[key].aiLearning = seedLearningState(learningRows);
   }
   engines[key].qualityPaused=engines[key].qualityPaused===true||engines[key].recoveryPublicationBlocked===true;
   engines[key].recoveryPublicationBlocked=engines[key].qualityPaused;
