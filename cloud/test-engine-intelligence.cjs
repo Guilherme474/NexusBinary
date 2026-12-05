@@ -1,6 +1,9 @@
 "use strict";
 const assert = require("node:assert/strict");
-const { updateLearningState, evaluateSignalRisk } = require("./engine-intelligence");
+const { updateLearningState, seedLearningState, evaluateSignalRisk } = require("./engine-intelligence");
+
+const seededLearning = seedLearningState([{result:"WIN_DIRECT"},{result:"LOSS"},{result:"WIN_G1"}]);
+assert.deepEqual(seededLearning.outcomes,["WIN","LOSS","WIN"]);
 
 let learning = {};
 for (const result of ["WIN","WIN","LOSS","WIN","LOSS","WIN"]) learning = updateLearningState(learning,result);
