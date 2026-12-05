@@ -278,7 +278,7 @@ function captureRadarSignalRecipients(signalKey,timeframe,marketMode,priceAction
 }
 async function publishRadarResult({signalKey,signalId,asset,direction,timeframe,result,marketMode="REGULAR",priceActionMarket="",engine="STANDARD",entryAt}){
   const rawResult=String(result||"").toUpperCase();
-  const normalized=rawResult.startsWith("WIN")?"WIN":rawResult==="LOSS"?"LOSS":"";
+  const normalized=rawResult.startsWith("WIN")?rawResult:rawResult==="LOSS"?"LOSS":"";
   if(!normalized||!asset||!signalId)return 0;
   const dedupeKey=String(signalId);
   if(radarResultSent.has(dedupeKey))return 0;
