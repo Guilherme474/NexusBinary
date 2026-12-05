@@ -24,6 +24,7 @@ function createBotRelay({url,token,fetchImpl=globalThis.fetch,clock=Date.now,log
       }catch(_){log.warn('NEXUS_BOT_RELAY_NETWORK',kind);}
       if(attempt<2&&clock()+300<deadline)await wait(300);
     }
+    seen.delete(key);
     return false;
   }
   function entry(e){
