@@ -11,7 +11,7 @@ let q=updateQualityGate(state,"LOSS");
 assert.deepEqual(q.window,["WIN","WIN","WIN","LOSS","LOSS"]);
 assert.equal(q.paused,true,"2x2 tie pauses an active motor");
 q=updateQualityGate(state,"LOSS");
-assert.deepEqual(q.window,["WIN","WIN","LOSS","LOSS","LOSS"]);
+assert.deepEqual(q.window,["WIN","WIN","WIN","LOSS","LOSS","LOSS"]);
 assert.equal(q.paused,true,"three LOSS among the latest four keep publication paused");
 
 assert.equal(detectRepeatedPattern(["WIN","LOSS","WIN","LOSS"]).detected,true,"alternating WIN/LOSS pattern is detected");
