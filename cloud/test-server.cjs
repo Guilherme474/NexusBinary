@@ -564,6 +564,7 @@ assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecor
 // Include OTC pending-row preservation in the web regression pass.
 // The web test harness imports M1 and M5 grace windows together.
 // M5 Mercado pending cleanup must not affect M1 or OTC history.
+// M5 Mercado PENDING rows without timestamps are invalid and are filtered.
 run(`
   const savedBotResult=botRelay.result;
   const savedPublishResult=publishRadarResult;
