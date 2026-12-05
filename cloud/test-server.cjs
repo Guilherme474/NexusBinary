@@ -611,6 +611,8 @@ run(`
     engines[key].operation=null;
     engines[key].queuedDirect=null;
   }
+  // Isola a fixture do teste: não reutiliza IDs nem espaçamento de cenários anteriores.
+  history=history.filter(row=>!['M1:REGULAR','M1:OTC'].includes(row.profileKey));
   enterEngine('M1:REGULAR');
   operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
   const isolatedEntry=Math.ceil((testTime+M1)/M1)*M1+5*M1;
