@@ -10,7 +10,7 @@ const ctx={assert,console,Date,document:{hidden:false},serverNow:()=>2000000,
  cloudHistoryPageLoading:false,historySelectedDate:'today',cloudTodayKey:'today',calls:0,requestMoreHistory:()=>ctx.calls++};
 vm.createContext(ctx);
 vm.runInContext(segment('function pendingHistoryLabel','function recoveryLabel')+segment('function preferHistoryRow','function resetHistoryPaging'),ctx);
-vm.runInContext(segment('const M5_REGULAR_PENDING_GRACE_MS','function renderHistory'),ctx);
+vm.runInContext(segment('const M1_REGULAR_PENDING_GRACE_MS','function renderHistory'),ctx);
 
 vm.runInContext(`{
  const pending={id:'lost',result:'PENDING',timeframe:'M1',market:'REGULAR',date:'today',entryAt:100000,direct:{entryAt:100000,expiryAt:160000,result:'PENDING'}};
