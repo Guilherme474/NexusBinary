@@ -1048,6 +1048,9 @@ function isStaleM5RegularHistoryRow(row, at = serverNow()){
   const isM1=tf==='M1'||/^M1:/.test(profile);
   const isM5=tf==='M5'||/^M5:/.test(profile);
   if(!isM1&&!isM5)return false;
+  const asset=String(row.asset||row.direct?.asset||'').toUpperCase();
+  const market=String(row.market||row.marketMode||row.direct?.market||'').toUpperCase();
+  if(row.isOtc===true||market==='OTC'||asset.endsWith('-OTC'))return false;
 
   const result=String(row.canonicalResult||row.finalResult||row.result||row.direct?.result||'PENDING').toUpperCase();
   if(result!=='PENDING')return false;
