@@ -7,6 +7,7 @@ const https = require("https");
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 const { createHistoryRowRemoval } = require("./history-row-removal");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
+const { updateQualityGate, seedQualityWindow } = require("./engine-quality-gate");
 
 // NEXUS Push (FCM HTTP v1) — sem dependências extras.
 // Configure no Railway FIREBASE_SERVICE_ACCOUNT_JSON ou FIREBASE_SERVICE_ACCOUNT_B64.
@@ -2002,8 +2003,8 @@ let recoveryPublicationBlocked = false;
 let activeEngineTf = null;
 let activeEngineKey = null;
 const engines = {
-  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false },
-  M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false }
+  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false, qualityPaused:false, qualityWindow:[] },
+  M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false, qualityPaused:false, qualityWindow:[] }
 };
 
 function syncActiveEngine() {
@@ -2072,10 +2073,18 @@ function ensureProfileEngine(prefs) {
     operation:null,queuedDirect:null,latestScan:null,pairRecovery:{},
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
-    lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null,recoveryPublicationBlocked:false
+    lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null,recoveryPublicationBlocked:false,
+    qualityPaused:false,qualityWindow:[]
   };
   // A execução autônoma está limitada a G1 em todos os perfis.
   engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G1"};
+  if(!Array.isArray(engines[key].qualityWindow)){
+    const seeded=history.filter(row=>String(row?.profileKey||"")===key)
+      .sort((a,b)=>Number(b?.finalizedAt||b?.direct?.resultTimestamp||b?.createdAt||0)-Number(a?.finalizedAt||a?.direct?.resultTimestamp||a?.createdAt||0));
+    engines[key].qualityWindow=seedQualityWindow(seeded);
+  }
+  engines[key].qualityPaused=engines[key].qualityPaused===true||engines[key].recoveryPublicationBlocked===true;
+  engines[key].recoveryPublicationBlocked=engines[key].qualityPaused;
   if (engines[key].operation) engines[key].operation.recoveryMode = "G1";
   if (engines[key].queuedDirect) engines[key].queuedDirect.recoveryMode = "G1";
   return engines[key];
@@ -3861,12 +3870,16 @@ function finalize(result, reason = null) {
   // LOSS público bloqueia apenas o próprio perfil. As operações seguintes ficam
   // internas até WIN; WIN interno libera apenas a próxima operação desse perfil.
   const normalizedFinalResult = String(result || "").toUpperCase();
-  const nextBlockedState = wasInternalRecovery
-    ? !normalizedFinalResult.startsWith("WIN")
-    : normalizedFinalResult === "LOSS";
   const recoveryStateKey = finishedProfileKey || activeEngineKey;
   const finishedEngine = recoveryStateKey ? engines[recoveryStateKey] : null;
-  if (finishedEngine) finishedEngine.recoveryPublicationBlocked = nextBlockedState;
+  // Avalia somente os quatro sinais concluídos mais recentes deste perfil.
+  // Resultados internos também entram na janela, mas nunca são publicados.
+  const quality = finishedEngine ? updateQualityGate(finishedEngine, normalizedFinalResult) : null;
+  const nextBlockedState = quality ? quality.paused : recoveryPublicationBlocked;
+  if (finishedEngine) {
+    finishedEngine.qualityPaused = nextBlockedState;
+    finishedEngine.recoveryPublicationBlocked = nextBlockedState;
+  }
   if (activeEngineKey === recoveryStateKey) recoveryPublicationBlocked = nextBlockedState;
   if (wasInternalRecovery && latestScan) {
     latestScan = {...latestScan, signalAccepted:false, best:null, opportunities:[],
