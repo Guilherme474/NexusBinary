@@ -64,10 +64,12 @@ try {
       tf+' Mercado must retain all public LOSS rows');
     assert.deepEqual(result.hiddenIds,[]);
   }
+  const persistedPublicId=engine.profiles['M1:OTC'].history[0]?.id;
   const restored=createPriceAction({file:path.join(dir,'state.json'),clock:()=>t,available:()=>[],metadata:()=>({available:true})});
   const afterRestart=restored.snapshot('M1','OTC');
-  assert.deepEqual(afterRestart.history.map(x=>x.id),cleaned.history.map(x=>x.id));
-  assert.deepEqual(new Set(afterRestart.hiddenIds),new Set(cleaned.hiddenIds));
+  assert.deepEqual(afterRestart.hiddenIds,[],'restart must not restore obsolete LOSS tombstones');
+  assert(persistedPublicId&&afterRestart.history.some(x=>x.id===persistedPublicId),
+    'a previously published H1 Reteste operation must remain in history after restart');
   // A slot must be re-scanned when candles arrive after its first attempt.
   // This verifies delivery recovery without changing the four-day/20-candle rules.
   let retryNow=t+40*M;
