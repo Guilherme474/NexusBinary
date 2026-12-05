@@ -563,6 +563,7 @@ assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecor
 // CI also runs the web history suite to verify public LOSS rows stay visible.
 // Include OTC pending-row preservation in the web regression pass.
 // The web test harness imports M1 and M5 grace windows together.
+// M5 Mercado pending cleanup must not affect M1 or OTC history.
 run(`
   const savedBotResult=botRelay.result;
   const savedPublishResult=publishRadarResult;
