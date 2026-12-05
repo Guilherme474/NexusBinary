@@ -3,7 +3,6 @@
 // Experimental, read-only Quotex market-data adapter.
 // This module has no account login, balance, order, or trade-execution methods.
 const EventEmitter = require("node:events");
-const WebSocket = require("ws");
 
 const API_BASE = "https://api.quantexbot.pro/v1";
 const MAX_PAIRS = 20;
@@ -53,13 +52,13 @@ function normalizeTick(message) {
 }
 
 class QuotexReadonlyFeed extends EventEmitter {
-  constructor({ apiKey, pairs, fetchImpl = globalThis.fetch, WebSocketImpl = WebSocket, reconnectDelayMs = 1500 } = {}) {
+  constructor({ apiKey, pairs, fetchImpl = globalThis.fetch, WebSocketImpl, reconnectDelayMs = 1500 } = {}) {
     super();
     this.apiKey = String(apiKey || "").trim();
     if (!this.apiKey) throw new Error("quotex_data_api_key_required");
     this.pairs = normalizePairs(pairs);
     this.fetchImpl = fetchImpl;
-    this.WebSocketImpl = WebSocketImpl;
+    this.WebSocketImpl = WebSocketImpl || require("ws");
     this.reconnectDelayMs = Math.max(500, Number(reconnectDelayMs) || 1500);
     this.stopped = true;
     this.socket = null;
