@@ -582,6 +582,7 @@ run(`
     engines[key].recoveryPublicationBlocked=false;
     engines[key].qualityPaused=false;
     engines[key].qualityWindow=['LOSS','LOSS','LOSS'];
+    engines[key].qualityPatternWindow=[];
     history=history.filter(row=>row.profileKey!==key);
     let entry=Math.ceil((testTime+M1)/(tf==='M5'?M5:M1))*(tf==='M5'?M5:M1);
     const start=(at)=>startDirect({generatedAt:testTime,entryAt:at,timeframe:tf},candidate(asset));
@@ -626,6 +627,7 @@ run(`
   enterEngine('M1:REGULAR');
   operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
   engines['M1:REGULAR'].qualityWindow=['LOSS','LOSS','LOSS'];
+  engines['M1:REGULAR'].qualityPatternWindow=[];
   engines['M1:REGULAR'].qualityPaused=false;
   const isolatedEntry=Math.ceil((testTime+M1)/M1)*M1+5*M1;
   assert.equal(startDirect({generatedAt:testTime,entryAt:isolatedEntry,timeframe:'M1'},candidate('TEST')),true);
