@@ -35,6 +35,7 @@ jobs:
           node --check cloud/bot-relay.js
           node --check cloud/device-proof.js
           node --check cloud/price-action.js
+          node --check cloud/quotex-direct-readonly-ws.js
       - name: Cloud engine and data regression tests
         run: |
           node cloud/test-m1-settlement.cjs
@@ -47,6 +48,7 @@ jobs:
           node cloud/test-price-action-integration.cjs
           node cloud/test-trend-policy.cjs
           node cloud/test-direct-quality.cjs
+          node cloud/test-quotex-direct-readonly-ws.cjs
       - name: Cloud integration and security tests
         run: |
           node cloud/test-bot-relay.cjs
