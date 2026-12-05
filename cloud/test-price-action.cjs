@@ -32,7 +32,7 @@ try {
     assert.equal(snap.operation.internalValidation,false);
     if(tf==='M5'&&market==='OTC')assert.equal(snap.operation.direction,snap.operation.analysis45.direction,'M5 OTC must follow its 45-candle analysis');
   }
-  // M1 OTC: preserve the first LOSS in a run; hide later consecutive LOSS rows.
+  // Resultados que já foram públicos permanecem no histórico, inclusive LOSS consecutivos.
   const p=engine.profiles['M1:OTC'];
   p.history=[
     {id:'loss-1',entryAt:1,result:'LOSS',finalResult:'PENDING'},
@@ -45,9 +45,10 @@ try {
     {id:'loss-6',entryAt:8,result:'LOSS',finalResult:'PENDING'}
   ];
   const cleaned=engine.snapshot('M1','OTC');
-  assert.deepEqual(cleaned.history.map(x=>x.id),['loss-1','win-1','loss-4','draw-1','loss-6']);
-  assert.deepEqual(new Set(cleaned.hiddenIds),new Set(['loss-2','loss-3','loss-5']));
-  // H1 Reteste Mercado M1 and M5: hide every LOSS after the first one in each run.
+  assert.deepEqual(cleaned.history.map(x=>x.id),p.history.map(x=>x.id),
+    'H1 Reteste must retain every result that was publicly displayed');
+  assert.deepEqual(cleaned.hiddenIds,[]);
+  // A mesma regra vale para Mercado M1/M5: LOSS público não pode ser apagado.
   for (const tf of ['M1','M5']) {
     const profile=engine.profiles[tf+':REGULAR'];
     profile.history=[
@@ -59,10 +60,9 @@ try {
       {id:tf+'-loss-5',entryAt:16,result:'LOSS'}
     ];
     const result=engine.snapshot(tf,'REGULAR');
-    assert.deepEqual(result.history.map(x=>x.id),[tf+'-loss-1',tf+'-win-1',tf+'-loss-4'],
-      tf+' Mercado must hide consecutive LOSS rows from public history');
-    assert.deepEqual(new Set(result.hiddenIds),new Set([tf+'-loss-2',tf+'-loss-3',tf+'-loss-5']),
-      tf+' Mercado must persist tombstones for removed LOSS rows');
+    assert.deepEqual(result.history.map(x=>x.id),profile.history.map(x=>x.id),
+      tf+' Mercado must retain all public LOSS rows');
+    assert.deepEqual(result.hiddenIds,[]);
   }
   const restored=createPriceAction({file:path.join(dir,'state.json'),clock:()=>t,available:()=>[],metadata:()=>({available:true})});
   const afterRestart=restored.snapshot('M1','OTC');
