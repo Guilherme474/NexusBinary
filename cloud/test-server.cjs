@@ -562,6 +562,7 @@ assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecor
 // Global silent post-LOSS validation for every standard engine profile.
 // CI also runs the web history suite to verify public LOSS rows stay visible.
 // Include OTC pending-row preservation in the web regression pass.
+// The web test harness imports M1 and M5 grace windows together.
 run(`
   const savedBotResult=botRelay.result;
   const savedPublishResult=publishRadarResult;
