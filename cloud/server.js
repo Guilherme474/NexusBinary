@@ -2004,7 +2004,7 @@ let recoveryPublicationBlocked = false;
 let activeEngineTf = null;
 let activeEngineKey = null;
 const engines = {
-  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false, qualityPaused:false, qualityWindow:[] },
+  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false, qualityPaused:false, qualityWindow:[], qualityPatternWindow:[] },
   M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false, qualityPaused:false, qualityWindow:[] }
 };
 
@@ -2075,14 +2075,16 @@ function ensureProfileEngine(prefs) {
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
     lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null,recoveryPublicationBlocked:false,
-    qualityPaused:false,qualityWindow:[]
+    qualityPaused:false,qualityWindow:[],qualityPatternWindow:[]
   };
   // A execução autônoma está limitada a G1 em todos os perfis.
   engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G1"};
   if(!Array.isArray(engines[key].qualityWindow)||engines[key].qualityWindow.length===0){
     const seeded=history.filter(row=>String(row?.profileKey||"")===key)
       .sort((a,b)=>Number(a?.finalizedAt||a?.direct?.resultTimestamp||a?.createdAt||0)-Number(b?.finalizedAt||b?.direct?.resultTimestamp||b?.createdAt||0));
-    engines[key].qualityWindow=seedQualityWindow(seeded);
+    const seededQuality=seedQualityWindow(seeded);
+     engines[key].qualityWindow=seededQuality.slice(-4);
+     engines[key].qualityPatternWindow=seededQuality.slice(-6);
   }
   engines[key].qualityPaused=engines[key].qualityPaused===true||engines[key].recoveryPublicationBlocked===true;
   engines[key].recoveryPublicationBlocked=engines[key].qualityPaused;
