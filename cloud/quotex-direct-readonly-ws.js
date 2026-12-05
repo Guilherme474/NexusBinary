@@ -4,7 +4,6 @@
 // the only outbound application events are authorization, depth/follow and
 // depth/unfollow. No order, balance, account-switch or trading API exists.
 const EventEmitter = require("node:events");
-const WebSocket = require("ws");
 
 const DEFAULT_URL = "wss://ws2.qxbroker.com/socket.io/?EIO=3&transport=websocket";
 const ALLOWED_OUTBOUND_EVENTS = new Set(["authorization", "depth/follow", "depth/unfollow"]);
