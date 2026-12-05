@@ -16,27 +16,22 @@ const {createPriceAction}=require('./price-action'),M=60000,at=Date.parse('2026-
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-h1-g2-'));
 try{
  const file=path.join(root,'H1.json');let clock=at;
- const direct={asset:'TEST-OTC',direction:'CALL',entryAt:at,expiryAt:at+5*M,zone:{type:'support',low:99,high:101},recoveryMode:'NONE'};
- const op={id:'op-h1',asset:'TEST-OTC',direction:'CALL',engine:'PRICE_ACTION',status:'DIRECT',direct,g1:null,g2:null,recoveryMode:'NONE'};
- const legacy={id:'legacy',asset:'EUR/THB-OTC',engine:'PRICE_ACTION',status:'FINALIZED',direct:{entryAt:Date.parse('2026-10-20T03:07:00Z')},result:'LOSS'};
- fs.writeFileSync(file,JSON.stringify({history:[legacy],operation:op,seen:{}}));
+ const legacy={id:'legacy',asset:'EUR/THB-OTC',engine:'PRICE_ACTION',status:'FINALIZED',
+   timeframe:'M1',direct:{entryAt:Date.parse('2026-10-20T03:07:00Z')},result:'LOSS'};
+ const removedM5={id:'removed-m5',asset:'TEST-OTC',direction:'CALL',engine:'PRICE_ACTION',status:'DIRECT',
+   timeframe:'M5',direct:{entryAt:at,expiryAt:at+5*M},result:'PENDING'};
+ fs.writeFileSync(file,JSON.stringify({history:[legacy],operation:removedM5,seen:{}}));
  const opts={file,clock:()=>clock,available:()=>[],metadata:()=>({})};
  let engine=createPriceAction(opts);
- assert.equal(engine.snapshot('M1','OTC').history.length,1,'legacy H1 history migrates to its inferred M1 OTC profile');
- assert.equal(engine.snapshot('M5','OTC').history.length,1,'legacy active M5 OTC operation is restored into its own profile');
- function settle(close){
-  engine.ingest('TEST-OTC',{from:at,to:at+5*M,open:100,close,confirmed:true},'M5');
-  clock=at+5*M;engine.tick();
- }
- settle(99);
- assert.equal(engine.operation,null,'H1 Reteste finalizes after its single M5 stage; no Gale');
- const row=engine.snapshot('M5','OTC').history[0];
- assert.equal(row.id,op.id);assert.equal(row.result,'LOSS');assert.equal(row.timeframe,'M5');
- assert.equal(row.direct.expiryAt,at+5*M);assert.equal(row.g1,null);assert.equal(row.g2,null);
+ assert.equal(engine.snapshot('M1','OTC').history.length,1,'legacy M1 H1 history remains available');
+ assert.equal(engine.snapshot('M5','OTC').history.length,1,'legacy M5 view redirects to the surviving M1 history');
+ assert.equal(engine.operation,null,'the discontinued H1 M5 active operation is not restored');
+ assert.deepEqual(Object.keys(engine.profiles).sort(),['M1:OTC','M1:REGULAR'],
+   'only the two independent H1 Reteste M1 profiles are created');
  engine=createPriceAction(opts);
- assert.equal(engine.operation,null,'restart preserves finalized state');
+ assert.equal(engine.operation,null,'restart does not reactivate the removed H1 M5 operation');
  assert.equal(engine.snapshot('M1','OTC').history.length,1,'restart preserves legacy M1 OTC history');
- assert.equal(engine.snapshot('M5','OTC').history.length,1,'restart preserves finalized M5 OTC history');
- assert.equal(context.projectHistoryRow(row,'NONE').result,'LOSS');
- console.log('PASS: H1 Reteste M5 expiry, no-Gale lifecycle, legacy profile migration, restart, history preservation, stats and recovery projections');
+ assert.equal(engine.snapshot('M5','OTC').history.length,1,'legacy M5 request remains mapped to M1');
+ assert.equal(context.projectHistoryRow(legacy,'NONE').result,'LOSS');
+ console.log('PASS: H1 Reteste M5 removed, M1 Mercado/OTC profiles retained, legacy M1 history and G1 projections preserved');
 }finally{fs.rmSync(root,{recursive:true,force:true});}
