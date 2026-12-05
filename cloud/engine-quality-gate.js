@@ -56,7 +56,8 @@ function updateQualityGate(state, result) {
   next.recoveryPublicationBlocked = paused;
   return {
     paused,
-    window: next.qualityWindow.slice(),
+    window: decisionWindow.slice(),
+    patternWindow: next.qualityWindow.slice(),
     wins,
     losses,
     evaluated: decisionWindow.length === WINDOW_SIZE,
