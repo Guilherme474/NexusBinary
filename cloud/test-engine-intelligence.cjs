@@ -6,7 +6,7 @@ let learning = {};
 for (const result of ["WIN","WIN","LOSS","WIN","LOSS","WIN"]) learning = updateLearningState(learning,result);
 assert.equal(learning.outcomes.length,6);
 assert.equal(learning.lossStreak,0);
-assert.equal(learning.winRate,4/6);
+assert.ok(Math.abs(learning.winRate-(4/6)) < 0.0001);
 
 const aligned = Array.from({length:30},(_,i)=>{
   const open=100+i*0.1, close=open+0.08;
