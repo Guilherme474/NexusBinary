@@ -613,7 +613,7 @@ run(`
   }
   enterEngine('M1:REGULAR');
   operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
-  const isolatedEntry=Math.ceil((testTime+M1)/M1)*M1;
+  const isolatedEntry=Math.ceil((testTime+M1)/M1)*M1+5*M1;
   assert.equal(startDirect({generatedAt:testTime,entryAt:isolatedEntry,timeframe:'M1'},candidate('TEST')),true);
   finalize('LOSS','test_market_gate_isolation');
   assert.equal(engines['M1:REGULAR'].recoveryPublicationBlocked,true);
