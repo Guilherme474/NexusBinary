@@ -45,7 +45,7 @@ function internal(pathname,method,bearer,body){return new Promise((resolve,rejec
   req.setTimeout(INTERNAL_TIMEOUT_MS,()=>req.destroy(new Error("internal_timeout")));
   req.on("error",reject);if(data)req.write(data);req.end();
 })}
-function bearerOf(req){return String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"").trim()}
+function bearerOf(req){return String(req.headers.authorization||"").replace(/^Bearer\s+/i,"").trim()}
 // Token inválido => 401. Falha ao validar (certificados do Google fora do ar) => 503.
 // Falha do servidor interno => 502 (antes tudo virava 401 e escondia o erro real).
 async function forward(req,res,target,method,body){
