@@ -152,7 +152,7 @@ const nexusResultToastQueue=[];
 function showNextNexusResultToast(){
   if(nexusResultToastActive||!nexusResultToastQueue.length)return;
   const evt=nexusResultToastQueue.shift(),result=String(evt?.result||'').toUpperCase();
-  if(!['WIN','LOSS'].includes(result)){showNextNexusResultToast();return;}
+  if(!['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS'].includes(result)){showNextNexusResultToast();return;}
   let el=document.getElementById('nexusResultToast');
   if(!el){
     el=document.createElement('div');el.id='nexusResultToast';el.setAttribute('role','status');el.setAttribute('aria-live','polite');
@@ -180,14 +180,14 @@ function showNextNexusResultToast(){
     layout.append(icon,content,badge);el.append(rail,layout);document.body.appendChild(el);
   }
   nexusResultToastActive=true;
-  const win=result==='WIN',accent=win?'#00e676':'#ff4d68';
+  const win=result.startsWith('WIN'),accent=win?'#00e676':'#ff4d68';
   el.querySelector('#nexusResultToastRail').style.background=accent;
   el.querySelector('#nexusResultToastRail').style.boxShadow='0 0 16px '+(win?'rgba(0,230,118,.65)':'rgba(255,77,104,.65)');
   const icon=el.querySelector('#nexusResultToastIcon');
   icon.textContent=win?'✓':'×';icon.style.color=accent;icon.style.borderColor=win?'rgba(0,230,118,.22)':'rgba(255,77,104,.25)';icon.style.background=win?'rgba(0,230,118,.10)':'rgba(255,77,104,.10)';
   const title=el.querySelector('#nexusResultToastTitle');
   const stage=String(evt?.stage||'').toUpperCase();
-  title.textContent=win?(stage==='MG1'?'WIN G1':stage==='MG2'?'WIN G2':'WIN DIRETO'):'LOSS';
+  title.textContent=win?(result==='WIN_G1'?'WIN G1':result==='WIN_G2'?'WIN G2':result==='WIN_DIRECT'?'WIN DIRETO':stage==='MG1'?'WIN G1':stage==='MG2'?'WIN G2':'WIN DIRETO'):'LOSS';
   title.style.color=accent;
   const asset=String(evt?.asset||'').toUpperCase();
   const tf=String(evt?.timeframe||'M1').toUpperCase();
@@ -195,7 +195,7 @@ function showNextNexusResultToast(){
   const direction=String(evt?.direction||'').toUpperCase();
   el.querySelector('#nexusResultToastBody').textContent=[asset,tf,market,direction].filter(Boolean).join(' • ');
   const badge=el.querySelector('#nexusResultToastBadge');
-  badge.textContent=result;badge.style.color=accent;badge.style.borderColor=win?'rgba(0,230,118,.25)':'rgba(255,77,104,.28)';badge.style.background=win?'rgba(0,230,118,.10)':'rgba(255,77,104,.10)';
+  badge.textContent=result==='WIN_G1'?'WIN G1':result==='WIN_G2'?'WIN G2':result==='WIN_DIRECT'?'WIN DIRETO':result;badge.style.color=accent;badge.style.borderColor=win?'rgba(0,230,118,.25)':'rgba(255,77,104,.28)';badge.style.background=win?'rgba(0,230,118,.10)':'rgba(255,77,104,.10)';
   el.classList.add('show');el.style.opacity='1';el.style.transform='translate(-50%, 0)';
   if(nexusResultToastTimer)clearTimeout(nexusResultToastTimer);
   nexusResultToastTimer=setTimeout(()=>{
