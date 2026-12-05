@@ -20,7 +20,7 @@ try {
     for(const market of ['REGULAR','OTC']){
       const asset=assets[market][tf==='M1'?0:1];
       for(let d=1;d<=10;d++)engine.ingest(asset,{from:entryAt-d*DAY,to:entryAt-d*DAY+(tf==='M1'?M:M5),open:100,close:101,confirmed:true},tf);
-      for(let i=20;i>=1;i--)engine.ingest(asset,{from:entryAt-i*M5,to:entryAt-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
+      for(let i=45;i>=1;i--)engine.ingest(asset,{from:entryAt-i*M5,to:entryAt-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
     }
   }
   engine.tick();
@@ -78,7 +78,7 @@ try {
   retry.tick(); // First scan has no candles yet.
   assert.equal(retry.snapshot('M1','OTC').operation,null);
   for(let d=1;d<=4;d++)retry.ingest(retryAsset,{from:retryEntry-d*DAY,to:retryEntry-d*DAY+M,open:100,close:101,confirmed:true},'M1');
-  for(let i=20;i>=1;i--)retry.ingest(retryAsset,{from:retryEntry-i*M5,to:retryEntry-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
+  for(let i=45;i>=1;i--)retry.ingest(retryAsset,{from:retryEntry-i*M5,to:retryEntry-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
   retryNow+=6000;retry.tick();
   assert.ok(retry.snapshot('M1','OTC').operation,'M1 OTC must retry the same slot after candles arrive');
   assert.equal(retry.snapshot('M1','OTC').operation.entryAt,retryEntry);
@@ -124,11 +124,11 @@ try {
   ]){
     const interval=tf==='M1'?3*M:10*M,entry=isolatedNow+interval,duration=tf==='M1'?M:M5;
     for(let d=1;d<=10;d++)isolated.ingest(asset,{from:entry-d*DAY,to:entry-d*DAY+duration,open:100,close:101,confirmed:true},tf);
-    for(let i=20;i>=1;i--)isolated.ingest(asset,{from:entry-i*M5,to:entry-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
+    for(let i=45;i>=1;i--)isolated.ingest(asset,{from:entry-i*M5,to:entry-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
   }
   // M5 Mercado also has a valid fallback pair after BROKEN/USD throws.
   for(let d=1;d<=4;d++)isolated.ingest('EUR/USD',{from:isolatedNow+10*M-d*DAY,to:isolatedNow+10*M-d*DAY+M5,open:100,close:101,confirmed:true},'M5');
-  for(let i=20;i>=1;i--)isolated.ingest('EUR/USD',{from:isolatedNow+10*M-i*M5,to:isolatedNow+10*M-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
+  for(let i=45;i>=1;i--)isolated.ingest('EUR/USD',{from:isolatedNow+10*M-i*M5,to:isolatedNow+10*M-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
   isolated.tick();
   assert.equal(isolated.snapshot('M1','REGULAR').operation,null,'failed M1 Mercado catalog must stay isolated');
   assert.ok(isolated.snapshot('M1','OTC').operation,'M1 OTC must run despite M1 Mercado failure');
