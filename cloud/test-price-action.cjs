@@ -30,7 +30,7 @@ try {
     assert.equal(snap.operation.timeframe,tf);
     assert.equal(snap.operation.market,market);
     assert.equal(snap.operation.internalValidation,false);
-    if(tf==='M5'&&market==='OTC')assert.equal(snap.operation.direction,'PUT','only M5 OTC keeps its existing inversion');
+    if(tf==='M5'&&market==='OTC')assert.equal(snap.operation.direction,snap.operation.analysis45.direction,'M5 OTC must follow its 45-candle analysis');
   }
   // M1 OTC: preserve the first LOSS in a run; hide later consecutive LOSS rows.
   const p=engine.profiles['M1:OTC'];
