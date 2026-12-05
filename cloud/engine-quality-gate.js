@@ -1,6 +1,7 @@
 "use strict";
 
-// Adaptive publication gate: the four latest outcomes control quality;
+// Adaptive publication gate: count-based quality and sequence-pattern guards operate independently.
+// The four latest outcomes control the quality score;
 // the six latest outcomes are also scanned for repeating loss-bearing cycles.
 const WINDOW_SIZE = 4;
 const PATTERN_WINDOW_SIZE = 6;
