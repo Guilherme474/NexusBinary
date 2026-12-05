@@ -2282,6 +2282,44 @@ function loadState() {
             }
             engines[tf].operation = null;
             engines[tf].queuedDirect = null;
+
+            // Migração segura do bloqueio pós-LOSS dos motores legados M1/M5.
+            // Nas versões antigas, esse booleano era compartilhado por Mercado
+            // e OTC. Associe-o somente ao mercado da recuperação ativa ou, sem
+            // operação ativa, ao mercado do último LOSS público daquele timeframe.
+            if (src.recoveryPublicationBlocked === true) {
+              const internalOp = [src.operation,src.queuedDirect].find(op =>
+                op && (op.internalRecovery === true || op.internalValidation === true)
+              );
+              let recoveryMarket = null;
+              if (internalOp) {
+                const asset = String(internalOp.asset || internalOp.direct?.asset || "").toUpperCase();
+                const market = String(internalOp.market || internalOp.marketMode || internalOp.direct?.market || "").toUpperCase();
+                recoveryMarket = internalOp.isOtc === true || market === "OTC" || asset.endsWith("-OTC")
+                  ? "OTC" : "REGULAR";
+              } else {
+                const latestPublicLoss = history
+                  .filter(row => {
+                    const rowTf = String(row?.timeframe || row?.direct?.timeframe || row?.profileKey || "").toUpperCase();
+                    return (rowTf === tf || rowTf.startsWith(tf + ":")) &&
+                      String(row?.result || row?.finalResult || "").toUpperCase() === "LOSS";
+                  })
+                  .sort((a,b) => Number(b?.entryAt || b?.direct?.entryAt || b?.createdAt || 0) -
+                    Number(a?.entryAt || a?.direct?.entryAt || a?.createdAt || 0))[0];
+                if (latestPublicLoss) {
+                  const asset = String(latestPublicLoss.asset || latestPublicLoss.direct?.asset || "").toUpperCase();
+                  const market = String(latestPublicLoss.market || latestPublicLoss.marketMode || "").toUpperCase();
+                  recoveryMarket = latestPublicLoss.isOtc === true || market === "OTC" || asset.endsWith("-OTC")
+                    ? "OTC" : "REGULAR";
+                }
+              }
+              if (recoveryMarket) {
+                const target = ensureProfileEngine({timeframe:tf,marketMode:recoveryMarket,recovery:"G1"});
+                target.recoveryPublicationBlocked = true;
+              }
+            }
+            // Os aliases legados não podem continuar servindo como estado ativo.
+            engines[tf].recoveryPublicationBlocked = false;
           }
         }
       } else if (raw.operation && typeof raw.operation === "object") {
