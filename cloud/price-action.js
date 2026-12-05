@@ -65,9 +65,10 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       profiles[key].operation=src.operation||null;profiles[key].queuedOperation=src.queuedOperation||null;
       // Restaurar operações internas em qualquer perfil H1 Reteste, sem reexpor após restart.
       profiles[key].history=Array.isArray(src.history)?src.history.slice(-3000):[];
-      profiles[key].qualityWindow=Array.isArray(src.qualityWindow)?src.qualityWindow.map(x=>String(x).toUpperCase()).filter(x=>x==="WIN"||x==="LOSS").slice(-4):seedQualityWindow(
+      profiles[key].qualityWindow=Array.isArray(src.qualityWindow)?src.qualityWindow.map(x=>String(x).toUpperCase()).filter(x=>x==="WIN"||x==="LOSS").slice(-4):[];
+      if(!profiles[key].qualityWindow.length)profiles[key].qualityWindow=seedQualityWindow(
         profiles[key].history.filter(row=>String(row?.result||row?.finalResult||"").toUpperCase()!=="PENDING")
-          .sort((a,b)=>Number(b?.resultTimestamp||b?.entryAt||b?.createdAt||0)-Number(a?.resultTimestamp||a?.entryAt||a?.createdAt||0)));
+          .sort((a,b)=>Number(a?.resultTimestamp||a?.entryAt||a?.createdAt||0)-Number(b?.resultTimestamp||b?.entryAt||b?.createdAt||0)));
       profiles[key].qualityPaused=src.qualityPaused===true||src.validationRequired===true;
       profiles[key].validationRequired=profiles[key].qualityPaused;
       // Restaurar os tombstones junto com o histórico: sem isso, o PWA pode reexibir
@@ -77,6 +78,13 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     }}
     // Migra somente o perfil H1 Reteste M1; o motor M5 foi descontinuado.
     mergeLegacyHistory(saved?.history);
+    for(const profile of Object.values(profiles)){
+      if(!profile.qualityWindow.length){
+        const settled=profile.history.filter(row=>String(row?.result||row?.finalResult||"").toUpperCase()!=="PENDING")
+          .sort((a,b)=>Number(a?.resultTimestamp||a?.entryAt||a?.createdAt||0)-Number(b?.resultTimestamp||b?.entryAt||b?.createdAt||0));
+        profile.qualityWindow=seedQualityWindow(settled);
+      }
+    }
     const migratePending=(raw,field)=>{
       if(!raw||typeof raw!=="object")return;
       const normalized=normalizeLegacyRecord(raw);if(!normalized)return;
@@ -91,13 +99,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     };
     migratePending(saved?.operation,"operation");
     migratePending(saved?.queuedOperation,"queuedOperation");
-    if(!historyInversionApplied){
-      const target=profiles["M5:OTC"];
-      for(const row of target.history)invertHistoricalRow(row);
-      if(target.operation)invertHistoricalRow(target.operation);
-      if(target.queuedOperation)invertHistoricalRow(target.queuedOperation);
-      historyInversionApplied=true;persist();
-    }
+    // A inversão histórica do antigo H1 Reteste M5 OTC não é mais aplicada:
+    // esse motor foi removido e seus registros legados não são reativados.
   }catch(e){console.error("NEXUS H1 RETEST restore:",e.message);}
   // Todos os perfis do H1 Reteste usam recuperação interna após LOSS público.
   function requiresSilentPostLoss(profile){
