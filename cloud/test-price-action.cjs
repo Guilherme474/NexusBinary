@@ -33,6 +33,7 @@ try {
     if(tf==='M5'&&market==='OTC')assert.equal(snap.operation.direction,snap.operation.analysis45.direction,'M5 OTC must follow its 45-candle analysis');
   }
   // Resultados que já foram públicos permanecem no histórico, inclusive LOSS consecutivos.
+  const persistedPublicId=engine.profiles['M1:OTC'].history[0]?.id;
   const p=engine.profiles['M1:OTC'];
   p.history=[
     {id:'loss-1',entryAt:1,result:'LOSS',finalResult:'PENDING'},
@@ -64,7 +65,6 @@ try {
       tf+' Mercado must retain all public LOSS rows');
     assert.deepEqual(result.hiddenIds,[]);
   }
-  const persistedPublicId=engine.profiles['M1:OTC'].history[0]?.id;
   const restored=createPriceAction({file:path.join(dir,'state.json'),clock:()=>t,available:()=>[],metadata:()=>({available:true})});
   const afterRestart=restored.snapshot('M1','OTC');
   assert.deepEqual(afterRestart.hiddenIds,[],'restart must not restore obsolete LOSS tombstones');
