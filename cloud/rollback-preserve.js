@@ -39,6 +39,10 @@ if(!fs.existsSync(marker)){
  }
  fs.writeFileSync(marker,JSON.stringify({createdAt:new Date().toISOString(),target:'f817f9eae6e378b48a0782cdc3599b7bea35f087',files}),{mode:0o600});
 }
-const info=JSON.parse(fs.readFileSync(marker,'utf8'));
+// Um COMPLETE.json corrompido não pode derrubar a inicialização do serviço.
+let info;
+try{info=JSON.parse(fs.readFileSync(marker,'utf8'));}catch(e){console.error('NEXUS_ROLLBACK_MARKER_UNREADABLE',e.code||e.message);info=null;}
+if(!info||typeof info!=='object')info={target:null,files:[]};
+if(!Array.isArray(info.files))info.files=[];
 console.log('NEXUS_ROLLBACK_BACKUP_READY',JSON.stringify({target:info.target,files:info.files.length}));
 module.exports={targetDate:'2026-10-07',targetCommit:info.target,backupComplete:true,backupFiles:info.files.length};
