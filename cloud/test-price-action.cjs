@@ -90,7 +90,7 @@ try {
   const internal=createPriceAction({file:path.join(dir,'internal.json'),clock:()=>now,available:()=>[],onResult:()=>callbackCount++});
   const ip=internal.profiles['M1:OTC'],asset='EUR/USD-OTC',entryAt=now-M;
   internal.ingest(asset,{from:entryAt,to:entryAt+M,open:100,close:99,confirmed:true},'M1');
-  ip.validationRequired=true;
+  ip.qualityWindow=['LOSS','LOSS','LOSS'];ip.qualityPaused=true;ip.validationRequired=true;
   ip.operation={id:'internal-loss',asset,market:'OTC',timeframe:'M1',direction:'CALL',entryAt,expiryAt:entryAt+M,internalValidation:true,status:'DIRECT'};
   now=entryAt+M+1000;internal.tick();
   const hiddenLoss=internal.snapshot('M1','OTC');
@@ -98,15 +98,17 @@ try {
   assert.equal(hiddenLoss.history.length,0);
   assert.equal(ip.validationRequired,true);
   assert.equal(callbackCount,0);
-  // An internal validation WIN clears the gate but is still never published.
-  now+=3*M;const winEntry=now-M;
-  internal.ingest(asset,{from:winEntry,to:winEntry+M,open:100,close:101,confirmed:true},'M1');
-  ip.operation={id:'internal-win',asset,market:'OTC',timeframe:'M1',direction:'CALL',entryAt:winEntry,expiryAt:winEntry+M,internalValidation:true,status:'DIRECT'};
-  now=winEntry+M+1000;internal.tick();
-  const hiddenWin=internal.snapshot('M1','OTC');
-  assert.equal(hiddenWin.operation,null);
-  assert.equal(hiddenWin.history.length,0);
-  assert.equal(ip.validationRequired,false);
+  // Internal WINS stay hidden; the gate reopens only when WINS exceed LOSS in the latest four.
+  for(let n=1;n<=3;n++){
+    const winEntry=now;
+    internal.ingest(asset,{from:winEntry,to:winEntry+M,open:100,close:101,confirmed:true},'M1');
+    ip.operation={id:'internal-win-'+n,asset,market:'OTC',timeframe:'M1',direction:'CALL',entryAt:winEntry,expiryAt:winEntry+M,internalValidation:true,status:'DIRECT'};
+    now=winEntry+M+1000;internal.tick();
+    const hiddenWin=internal.snapshot('M1','OTC');
+    assert.equal(hiddenWin.operation,null);
+    assert.equal(hiddenWin.history.length,0);
+    assert.equal(ip.validationRequired,n<3);
+  }
   assert.equal(callbackCount,0);
   // Falha em um perfil ou em um único ativo não pode interromper os outros motores.
   let isolatedNow=t+2*DAY;
