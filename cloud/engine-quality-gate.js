@@ -1,8 +1,7 @@
 "use strict";
 
 // Adaptive publication gate: count-based quality and sequence-pattern guards operate independently.
-// The four latest outcomes control the quality score;
-// the six latest outcomes are also scanned for repeating loss-bearing cycles.
+// Four latest outcomes control the quality score; six latest outcomes detect repeated loss-bearing cycles.
 const WINDOW_SIZE = 4;
 const PATTERN_WINDOW_SIZE = 6;
 
@@ -38,14 +37,22 @@ function detectRepeatedPattern(values) {
 function updateQualityGate(state, result) {
   const normalized = normalizeQualityResult(result);
   const next = state && typeof state === "object" ? state : {};
-  const window = Array.isArray(next.qualityWindow) ? next.qualityWindow.slice(-PATTERN_WINDOW_SIZE) : [];
-  if (normalized) window.push(normalized);
-  next.qualityWindow = window.slice(-PATTERN_WINDOW_SIZE);
+  const qualityWindow = Array.isArray(next.qualityWindow) ? next.qualityWindow.slice(-WINDOW_SIZE) : [];
+  const patternWindow = Array.isArray(next.qualityPatternWindow)
+    ? next.qualityPatternWindow.slice(-PATTERN_WINDOW_SIZE)
+    : qualityWindow.slice(-PATTERN_WINDOW_SIZE);
 
-  const decisionWindow = next.qualityWindow.slice(-WINDOW_SIZE);
+  if (normalized) {
+    qualityWindow.push(normalized);
+    patternWindow.push(normalized);
+  }
+  next.qualityWindow = qualityWindow.slice(-WINDOW_SIZE);
+  next.qualityPatternWindow = patternWindow.slice(-PATTERN_WINDOW_SIZE);
+
+  const decisionWindow = next.qualityWindow;
   const wins = decisionWindow.filter(value => value === "WIN").length;
   const losses = decisionWindow.filter(value => value === "LOSS").length;
-  const repeatedPattern = detectRepeatedPattern(next.qualityWindow);
+  const repeatedPattern = detectRepeatedPattern(next.qualityPatternWindow);
 
   let paused = next.qualityPaused === true || next.recoveryPublicationBlocked === true;
   if (decisionWindow.length === WINDOW_SIZE) {
@@ -57,7 +64,7 @@ function updateQualityGate(state, result) {
   return {
     paused,
     window: decisionWindow.slice(),
-    patternWindow: next.qualityWindow.slice(),
+    patternWindow: next.qualityPatternWindow.slice(),
     wins,
     losses,
     evaluated: decisionWindow.length === WINDOW_SIZE,
