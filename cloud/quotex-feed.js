@@ -8,6 +8,39 @@ const symbolOf = value => String(value || "").trim().replace("/", "").replace(/-
 const marketOf = symbol => /(?:_otc|-otc)$/i.test(String(symbol || "")) ? "OTC" : "REGULAR";
 const bucketOf = (ts, seconds) => Math.floor(Number(ts) / seconds) * seconds;
 
+function responseCookies(response) {
+  const headers = response?.headers;
+  if (!headers) return [];
+  if (typeof headers.getSetCookie === "function") return headers.getSetCookie();
+  const value = headers.get?.("set-cookie");
+  return value ? [value] : [];
+}
+function mergeCookies(current, setCookies) {
+  const jar = new Map();
+  for (const part of String(current || "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0) jar.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
+  }
+  for (const line of setCookies || []) {
+    const pair = String(line).split(";")[0], i = pair.indexOf("=");
+    if (i > 0) jar.set(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
+  }
+  return [...jar].map(([k, v]) => k + "=" + v).join("; ");
+}
+function extractFormToken(html) {
+  const text = String(html || "");
+  return text.match(/<input[^>]*name=["']_token["'][^>]*value=["']([^"']+)["']/i)?.[1]
+    || text.match(/<input[^>]*value=["']([^"']+)["'][^>]*name=["']_token["']/i)?.[1] || "";
+}
+function extractSessionToken(html) {
+  const text = String(html || "");
+  const settings = text.match(/window\.settings\s*=\s*(\{[\s\S]*?\})\s*;/i)?.[1];
+  if (settings) {
+    try { const parsed = JSON.parse(settings); if (parsed?.token) return String(parsed.token); } catch (_) {}
+  }
+  return text.match(/["']token["']\s*:\s*["']([^"']{8,})["']/i)?.[1] || "";
+}
+
 function ema(values, period) {
   if (!values.length) return 0;
   const alpha = 2 / (period + 1);
@@ -37,6 +70,12 @@ class QuotexFeed extends EventEmitter {
     this.url = options.url || process.env.QUOTEX_WS_URL || URL_DEFAULT;
     this.origin = options.origin || process.env.QUOTEX_WS_ORIGIN || "https://qxbroker.com";
     this.ssid = options.ssid || process.env.QUOTEX_SSID || "";
+    this.email = options.email || process.env.QUOTEX_EMAIL || "";
+    this.password = options.password || process.env.QUOTEX_PASSWORD || "";
+    this.otp = options.otp || process.env.QUOTEX_OTP || "";
+    this.fetch = options.fetch || globalThis.fetch;
+    this.cookies = options.cookies || "";
+    this.userAgent = options.userAgent || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     this.isDemo = options.isDemo ?? String(process.env.QUOTEX_IS_DEMO || "1") !== "0";
     this.WebSocket = options.WebSocket || null;
     this.socket = null; this.connected = false; this.authenticated = false; this.tickTimer = null;
@@ -50,18 +89,62 @@ class QuotexFeed extends EventEmitter {
 
   start() {
     this.stopped = false;
-    if (!this.ssid) {
-      this.lastError = "QUOTEX_SSID ausente; configure a sessão no Railway";
-      this.emit("status", this.status());
-      return this;
-    }
     this._connect(); return this;
   }
-  _connect() {
+  async _loginWithCredentials() {
+    if (!this.email || !this.password) throw new Error("Configure QUOTEX_EMAIL e QUOTEX_PASSWORD no Railway.");
+    if (typeof this.fetch !== "function") throw new Error("Fetch HTTP indisponível para autenticação Quotex.");
+    const base = this.origin.replace(/\/$/, "");
+    const lang = String(process.env.QUOTEX_LANG || "pt").replace(/[^a-z-]/gi, "");
+    const signIn = base + "/" + lang + "/sign-in";
+    const headers = { "User-Agent": this.userAgent, "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8", "Referer": signIn + "/" };
+    const tokenPage = await this.fetch(signIn + "/modal/", { method: "GET", headers, redirect: "follow" });
+    this.cookies = mergeCookies(this.cookies, responseCookies(tokenPage));
+    const tokenHtml = await tokenPage.text();
+    const csrf = extractFormToken(tokenHtml);
+    if (!tokenPage.ok || !csrf) throw new Error("Quotex não forneceu o token CSRF do formulário de login (HTTP " + tokenPage.status + ").");
+    const body = new URLSearchParams({ _token: csrf, email: this.email, password: this.password, remember: "1" });
+    if (this.otp) { body.set("keep_code", "1"); body.set("code", this.otp); }
+    const login = await this.fetch(signIn + "/", {
+      method: "POST", redirect: "follow",
+      headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded", "Cookie": this.cookies, "Origin": base },
+      body
+    });
+    this.cookies = mergeCookies(this.cookies, responseCookies(login));
+    let html = await login.text();
+    if (/name=["']keep_code["']|input[^>]+name=["']code["']/i.test(html) && !this.otp) {
+      throw new Error("QUOTEX_PIN_REQUIRED: a Quotex enviou um código ao e-mail. Configure QUOTEX_OTP com o código atual no Railway.");
+    }
+    if (!login.ok || /modal-sign__not-avalible|invalid credentials|senha incorreta|e-mail ou senha/i.test(html)) {
+      throw new Error("Quotex recusou o login por e-mail/senha (HTTP " + login.status + ").");
+    }
+    const profileUrl = login.url && /\/trade(?:\/|$)/.test(login.url) ? login.url : base + "/" + lang + "/trade";
+    const profile = await this.fetch(profileUrl, { method: "GET", headers: { ...headers, "Cookie": this.cookies }, redirect: "follow" });
+    this.cookies = mergeCookies(this.cookies, responseCookies(profile));
+    html = await profile.text();
+    const session = extractSessionToken(html);
+    if (!profile.ok || !session) throw new Error("Login Quotex não retornou o token de sessão. Pode ser necessário confirmar PIN ou validar a sessão no navegador.");
+    this.ssid = session;
+    this.emit("status", this.status());
+    return session;
+  }
+  async _connect() {
     if (this.stopped) return;
+    try {
+      if (!this.ssid) await this._loginWithCredentials();
+    } catch (error) {
+      this.lastError = String(error?.message || error).slice(0, 240);
+      this.emit("status", this.status());
+      this._reconnect(error);
+      return;
+    }
     if (!this.WebSocket) this.WebSocket = require("ws");
     let socket;
-    try { socket = new this.WebSocket(this.url, { headers: { Origin: this.origin, "User-Agent": "Mozilla/5.0 NexusBinary/1.0" }, handshakeTimeout: 15000 }); }
+    try {
+      const headers = { Origin: this.origin, "User-Agent": this.userAgent, "Referer": this.origin + "/" };
+      if (this.cookies) headers.Cookie = this.cookies;
+      socket = new this.WebSocket(this.url, { headers, handshakeTimeout: 15000 });
+    }
     catch (error) { this._reconnect(error); return; }
     this.socket = socket;
     socket.on("message", (raw, binary) => this._message(raw, binary));
@@ -108,7 +191,7 @@ class QuotexFeed extends EventEmitter {
     }
   }
   _payload(event, payload) {
-    if (event === "authorization/reject") { this.authenticated = false; this.lastError = "SSID Quotex recusado"; this.emit("status", this.status()); return; }
+    if (event === "authorization/reject") { this.authenticated = false; this.ssid = ""; this.lastError = "Sessão Quotex recusada ou expirada; tentando novo login"; this.emit("status", this.status()); this._reconnect(new Error(this.lastError)); return; }
     if (event === "s_authorization") { this.authenticated = true; this.emit("status", this.status()); return; }
     if (event === "instruments/list" && Array.isArray(payload)) {
       for (const row of payload) if (Array.isArray(row) && typeof row[1] === "string") {
@@ -254,9 +337,9 @@ class QuotexFeed extends EventEmitter {
       radar: p?.radar || null, radars: { M1: timeframe === "M1" ? p?.radar || null : null, M5: timeframe === "M5" ? p?.radar || null : null },
       chart, charts: { M1: timeframe === "M1" ? chart : null, M5: timeframe === "M5" ? chart : null },
       history: p?.history || [], historyDays: [...new Set((p?.history || []).map(x => new Date(Number(x.resultAt || x.generatedAt)).toISOString().slice(0, 10)))],
-      marketDiagnostics: { instruments: this.instruments.size, connected: this.connected, authenticated: this.authenticated, authRequired: !this.ssid, error: this.lastError } };
+      marketDiagnostics: { instruments: this.instruments.size, connected: this.connected, authenticated: this.authenticated, authRequired: !this.ssid && !(this.email && this.password), authMode: this.ssid ? "session" : (this.email && this.password ? "email_password" : "missing"), error: this.lastError } };
   }
-  status() { return { connected: this.connected, authenticated: this.authenticated, instruments: this.instruments.size, lastMessageAt: this.lastMessageAt, error: this.lastError }; }
+  status() { return { connected: this.connected, authenticated: this.authenticated, instruments: this.instruments.size, lastMessageAt: this.lastMessageAt, authMode: this.ssid ? "session" : (this.email && this.password ? "email_password" : "missing"), authRequired: !this.ssid && !(this.email && this.password), error: this.lastError }; }
   _reconnect(error) {
     if (this.stopped || this.reconnectTimer) return;
     this.connected = false; this.authenticated = false; this.lastError = String(error?.message || error || "connection_lost").slice(0, 240);
