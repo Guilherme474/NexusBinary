@@ -141,7 +141,7 @@ class QuotexFeed extends EventEmitter {
       const time = bucketOf(timestamp, seconds), rows = this.candles[tf].get(symbol) || [];
       let current = rows[rows.length - 1];
       if (!current || current.time !== time) {
-        if (current) { current.closed = true; this._evaluate(tf, marketOf(symbol), symbol, rows); }
+        if (current) { current.closed = true; this._evaluate(tf, marketOf(symbol), symbol, rows, time, price); }
         current = { time, open: price, close: price, high: price, low: price, closed: false };
         rows.push(current);
       } else {
@@ -151,7 +151,7 @@ class QuotexFeed extends EventEmitter {
       this.candles[tf].set(symbol, rows);
     }
   }
-  _evaluate(tf, market, symbol, rows) {
+  _evaluate(tf, market, symbol, rows, nextBucket, nextPrice) {
     const profile = this.profiles.get(tf + ":" + market);
     if (!profile) return;
     const op = profile.operation;
@@ -173,17 +173,16 @@ class QuotexFeed extends EventEmitter {
       .map(([asset, candles]) => ({ asset, analysis: evaluateCandles(candles) }))
       .filter(x => x.analysis).sort((a, b) => b.analysis.score - a.analysis.score);
     if (!candidates.length || candidates[0].asset !== symbol) return;
-    const ms = PERIODS[tf] * 1000, entryAt = (Math.floor(Date.now() / ms) + 1) * ms;
-    const current = rows[rows.length - 1];
-    const entryCandleAt = Math.floor(entryAt / 1000);
+    const entryCandleAt = Number(nextBucket);
+    const entryAt = entryCandleAt * 1000;
     const direct = { id: "QX-D-" + tf + "-" + market + "-" + symbol + "-" + entryAt, source: "QUOTEX",
       asset: symbol, direction: analysis.direction, timeframe: tf, market, isOtc: market === "OTC",
-      stage: "DIRECT", entryAt, expiryAt: entryAt + PERIODS[tf] * 1000, entryPrice: current.close,
+      stage: "DIRECT", entryAt, expiryAt: entryAt + PERIODS[tf] * 1000, entryPrice: Number(nextPrice),
       confidence: analysis.score, edge: analysis.edge, result: "PENDING", generatedAt: Date.now() };
     const operation = { id: "QX-" + tf + "-" + market + "-" + symbol + "-" + entryAt, source: "QUOTEX",
       asset: symbol, direction: analysis.direction, timeframe: tf, market, marketMode: market, isOtc: market === "OTC",
       status: "DIRECT", score: analysis.score, confidence: analysis.score, edge: analysis.edge,
-      entryAt, entryCandleAt, expiryAt: entryAt + PERIODS[tf] * 1000, entryPrice: current.close,
+      entryAt, entryCandleAt, expiryAt: entryAt + PERIODS[tf] * 1000, entryPrice: Number(nextPrice),
       direct, g1: null, result: "PENDING", generatedAt: Date.now() };
     profile.operation = operation; profile.lastSignalAt = last.time;
     profile.radar = { event: "scan", source: "QUOTEX", timeframe: tf, marketMode: market, generatedAt: Date.now(),
