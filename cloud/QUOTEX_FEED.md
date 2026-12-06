@@ -14,12 +14,10 @@ The Quotex source is isolated from the IQ Option engine and uses its own Socket.
 
 Each of the four profiles has its own candles, active operation, result state, and history:
 
-- M1 Mercado
 - M1 OTC
-- M5 Mercado
 - M5 OTC
 
-The connector subscribes to a balanced initial set of up to 40 Mercado and 40 OTC instruments. M1 and M5 candles are built/maintained separately. The IQ Option feed and its history are not used as Quotex data.
+The connector subscribes only to OTC instruments (up to 80). Mercado instruments are ignored. M1 and M5 OTC candles are built/maintained separately. The IQ Option feed and its history are not used as Quotex data.
 
 ## Signal safeguards
 
@@ -32,13 +30,6 @@ The connector subscribes to a balanced initial set of up to 40 Mercado and 40 OT
 
 The connector reports connection, authorization, instrument count, and last-message time in its snapshot. A successful WebSocket handshake alone does not prove that market candles are arriving. Confirm instrument events and fresh candle/tick updates before enabling downstream execution.
 
-## Nexus Bot relay
+## Execution scope
 
-The published Quotex signal event can be forwarded to the Nexus Bot execution API. Configure these variables in the Nexus Binary Cloud service:
-
-- `NEXUS_BOT_SIGNAL_URL=https://nexus-bot-production-eec9129e.up.railway.app/api/signal`
-- `NEXUS_BOT_SIGNAL_TOKEN` — same secret value configured as `NEXUS_SIGNAL_TOKEN` in the Nexus Bot service.
-
-Only the visible `signal` event is relayed. Internal post-loss validation candidates are never emitted and therefore cannot be executed. The Bot must also have **Quotex** selected and connected; its signal-ingest route rejects Quotex signals for every other selected broker.
-
-The relay uses the entry timestamp converted to São Paulo time and includes source, market, timeframe, direction, and the unique signal ID. Confirm both services' logs and start with a DEMO account. The relay is not active until the two Railway variables are configured.
+Quotex is a Radar-only source in this phase. No signal is forwarded to Nexus Bot and no order/trade command is sent to Quotex. Bot execution will be handled separately after Radar feed validation.
