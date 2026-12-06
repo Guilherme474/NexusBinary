@@ -32,6 +32,32 @@ function extractFormToken(html) {
   return text.match(/<input[^>]*name=["']_token["'][^>]*value=["']([^"']+)["']/i)?.[1]
     || text.match(/<input[^>]*value=["']([^"']+)["'][^>]*name=["']_token["']/i)?.[1] || "";
 }
+function safeAccessDiagnostics(response, html) {
+  const headers = response?.headers;
+  const get = name => {
+    const value = headers?.get?.(name);
+    return value ? String(value).slice(0, 120) : null;
+  };
+  const title = String(html || "").match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]
+    ?.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 100) || null;
+  const sample = String(html || "").slice(0, 12000).toLowerCase();
+  return {
+    httpStatus: Number(response?.status) || 0,
+    contentType: get("content-type"),
+    server: get("server"),
+    cfRay: get("cf-ray"),
+    cfMitigated: get("cf-mitigated"),
+    pageTitle: title,
+    challengeDetected: /cloudflare|turnstile|verify you are human|checking your browser|access denied|attention required/.test(sample)
+  };
+}
+function accessBlockedError(diagnostics) {
+  const error = new Error("A Quotex bloqueou a solicitação de autenticação (HTTP 403). A conexão foi pausada para não insistir contra a proteção anti-bot.");
+  error.code = "QUOTEX_ACCESS_BLOCKED";
+  error.diagnostics = diagnostics;
+  return error;
+}
+
 function extractSessionToken(html) {
   const text = String(html || "");
   const settings = text.match(/window\.settings\s*=\s*(\{[\s\S]*?\})\s*;/i)?.[1];
@@ -78,7 +104,7 @@ class QuotexFeed extends EventEmitter {
     this.userAgent = options.userAgent || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     this.isDemo = options.isDemo ?? String(process.env.QUOTEX_IS_DEMO || "1") !== "0";
     this.WebSocket = options.WebSocket || null;
-    this.socket = null; this.connected = false; this.authenticated = false; this.tickTimer = null;
+    this.socket = null; this.connected = false; this.authenticated = false; this.tickTimer = null;\n    this.authBlocked = false; this.authDiagnostics = null;
     this.stopped = true; this.reconnectTimer = null; this.reconnectAttempt = 0;
     this.pendingBinaryEvent = ""; this.instruments = new Map(); this.lastMessageAt = 0; this.lastError = "";
     this.candles = { M1: new Map(), M5: new Map() }; this.profiles = new Map();
@@ -352,9 +378,9 @@ class QuotexFeed extends EventEmitter {
       radar: p?.radar || null, radars: { M1: timeframe === "M1" ? p?.radar || null : null, M5: timeframe === "M5" ? p?.radar || null : null },
       chart, charts: { M1: timeframe === "M1" ? chart : null, M5: timeframe === "M5" ? chart : null },
       history: p?.history || [], historyDays: [...new Set((p?.history || []).map(x => new Date(Number(x.resultAt || x.generatedAt)).toISOString().slice(0, 10)))],
-      marketDiagnostics: { instruments: this.instruments.size, connected: this.connected, authenticated: this.authenticated, authRequired: !this.ssid && !(this.email && this.password), authMode: this.ssid ? "session" : (this.email && this.password ? "email_password" : "missing"), error: this.lastError } };
+      marketDiagnostics: { instruments: this.instruments.size, connected: this.connected, authenticated: this.authenticated, authRequired: !this.ssid && !(this.email && this.password), authMode: this.ssid ? "session" : (this.email && this.password ? "email_password" : "missing"), authBlocked: this.authBlocked, authDiagnostics: this.authDiagnostics, error: this.lastError } };
   }
-  status() { return { connected: this.connected, authenticated: this.authenticated, instruments: this.instruments.size, lastMessageAt: this.lastMessageAt, authMode: this.ssid ? "session" : (this.email && this.password ? "email_password" : "missing"), authRequired: !this.ssid && !(this.email && this.password), error: this.lastError }; }
+  status() { return { connected: this.connected, authenticated: this.authenticated, instruments: this.instruments.size, lastMessageAt: this.lastMessageAt, authMode: this.ssid ? "session" : (this.email && this.password ? "email_password" : "missing"), authRequired: !this.ssid && !(this.email && this.password), authBlocked: this.authBlocked, authDiagnostics: this.authDiagnostics, error: this.lastError }; }
   _reconnect(error) {
     if (this.stopped || this.reconnectTimer) return;
     this.connected = false; this.authenticated = false; this.lastError = String(error?.message || error || "connection_lost").slice(0, 240);
