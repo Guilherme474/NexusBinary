@@ -24,6 +24,7 @@ jobs:
         run: |
           node --check cloud/engine-quality-gate.js
           node --check cloud/server.js
+          node --check cloud/quotex-feed.js
           node --check cloud/account-device-bind.js
           node --check cloud/history-audit.js
           node --check cloud/web-gateway.js
@@ -37,6 +38,7 @@ jobs:
           node --check cloud/price-action.js
       - name: Cloud engine and data regression tests
         run: |
+          node cloud/test-quotex-feed.cjs
           node cloud/test-m1-settlement.cjs
           node cloud/test-m5-settlement.cjs
           node cloud/test-m5-history-filter.cjs
