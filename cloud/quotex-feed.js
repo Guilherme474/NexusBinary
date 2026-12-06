@@ -28,7 +28,8 @@ function evaluateCandles(rows) {
   if (!direction) return null;
   const strength = Math.abs(fast - slow) / range + Math.abs(impulse) / range;
   const score = Math.min(99, Math.round(65 + strength * 9));
-  return score >= 78 ? { direction, score, edge: Math.min(45, Math.round(strength * 8)) } : null;
+  const edge = Math.min(45, Math.round(strength * 8));
+  return score >= 85 && edge >= 20 ? { direction, score, edge } : null;
 }
 
 class QuotexFeed extends EventEmitter {
@@ -152,6 +153,13 @@ class QuotexFeed extends EventEmitter {
     for (const [tf, seconds] of Object.entries(PERIODS)) {
       const time = bucketOf(timestamp, seconds), rows = this.candles[tf].get(symbol) || [];
       let current = rows[rows.length - 1];
+      const profile = this.profiles.get(tf + ":" + marketOf(symbol));
+      const pending = profile?.operation?.asset === symbol ? profile.operation :
+        profile?.internalOperation?.asset === symbol ? profile.internalOperation : null;
+      if (pending && Number(pending.entryCandleAt) === time) {
+        pending.entryPrice = price;
+        if (pending.direct) pending.direct.entryPrice = price;
+      }
       if (!current || current.time !== time) {
         if (current) { current.closed = true; this._evaluate(tf, marketOf(symbol), symbol, rows, time, price); }
         current = { time, open: price, close: price, high: price, low: price, closed: false };
@@ -198,7 +206,7 @@ class QuotexFeed extends EventEmitter {
       .map(([asset, candles]) => ({ asset, analysis: evaluateCandles(candles) }))
       .filter(x => x.analysis).sort((a, b) => b.analysis.score - a.analysis.score);
     if (!candidates.length || candidates[0].asset !== symbol) return;
-    const entryCandleAt = Number(nextBucket);
+    const entryCandleAt = Number(nextBucket) + PERIODS[tf];
     const entryAt = entryCandleAt * 1000;
     const direct = { id: "QX-D-" + tf + "-" + market + "-" + symbol + "-" + entryAt, source: "QUOTEX",
       asset: symbol, direction: analysis.direction, timeframe: tf, market, isOtc: market === "OTC",
