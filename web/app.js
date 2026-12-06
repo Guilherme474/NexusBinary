@@ -12,6 +12,7 @@ let assets=[...defaultAssets];
 let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
 let selectedSignalSource=(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()==='QUOTEX'?'QUOTEX':'IQ_OPTION';
+let quotexHistoryRows=[];
 let selectedRecovery=(localStorage.getItem('nexusRecoveryMode')||'G1').toUpperCase();
 if(!['NONE','G1'].includes(selectedRecovery)){selectedRecovery='G1';localStorage.setItem('nexusRecoveryMode','G1');localStorage.setItem('nexusMG1','1');}
 let points=[];
@@ -1139,7 +1140,7 @@ function filterStaleM5RegularHistory(rows,at=serverNow()){
 
 function renderHistory(){
   updateHistoryScoreCards();
-  const all=(signalSource()==='QUOTEX'?[]:(demoMode?getDemoHistory():mergedRealHistory()))
+  const all=(signalSource()==='QUOTEX'?quotexHistoryRows:(demoMode?getDemoHistory():mergedRealHistory()))
     .filter(historyMatchesStrategy)
     .filter(historyMatchesEngineProfile)
     .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
@@ -2071,7 +2072,9 @@ function renderSelectedCloudTimeframe(){
 }
 
 function applyCloudLiveView(s,strictTf=false){
-  if(signalSource()==='QUOTEX')return;
+  if(!s||s.nexus!=='online')return;
+  if(signalSource()==='QUOTEX'&&s.source!=='QUOTEX')return;
+  if(signalSource()!=='QUOTEX'&&s.source==='QUOTEX')return;
   if(marketMode()==='PRICE_ACTION' && Number(s?.historyResetAt)>0)priceActionHistoryResetAt=Number(s.historyResetAt);
   if(!s||s.nexus!=='online')return;
   if(!strictTf)cacheCloudTimeframes(s);
@@ -2177,8 +2180,8 @@ function applyCloudSnapshot(s){
   const reconnected=!cloudLastSnapshotAt||Date.now()-cloudLastSnapshotAt>=7000;
   if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();}
   // Tombstones do Cloud precisam ser aplicados antes de mesclar o snapshot com o localStorage.
-  rememberH1M1OtcHiddenIds(s.hiddenIds);
-  const hiddenIds=new Set((Array.isArray(s.hiddenIds)?s.hiddenIds:[]).map(id=>String(id||'')).filter(Boolean));
+  if(signalSource()!=='QUOTEX')rememberH1M1OtcHiddenIds(s.hiddenIds);
+  const hiddenIds=new Set((signalSource()==='QUOTEX'?[]:(Array.isArray(s.hiddenIds)?s.hiddenIds:[])).map(id=>String(id||'')).filter(Boolean));
   if(hiddenIds.size){
     // Tombstones do Cloud valem para qualquer engine/timeframe/mercado.
     saveRealHistory(getRealHistory().filter(row=>!hiddenIds.has(String(row?.id||''))));
@@ -2214,7 +2217,7 @@ function applyCloudSnapshot(s){
     const recentIds=radarResults.map(x=>String(x?.signal_id||x?.signalId||x?.id||'')).filter(Boolean);
     window.__nexusRadarToastSeenIds=new Set(recentIds);
   }
-  cloudSetOnline(true,Boolean(s.connected));
+  cloudSetOnline(true,signalSource()==='QUOTEX'?false:Boolean(s.connected));
   cacheCloudTimeframes(s);
   paintEngineStatuses(s.engineStatus);
 
@@ -2260,14 +2263,18 @@ function applyCloudSnapshot(s){
   }
   syncHistoryDateUi();
   const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow).filter(x=>!hiddenIds.has(String(x?.id||''))).filter(x=>!isRemovedHistoryRow(x));
-  const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
-  saveRealHistory(merged);
+  if(signalSource()==='QUOTEX'){
+    quotexHistoryRows=rows;
+  }else{
+    const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
+    saveRealHistory(merged);
+  }
   if(s.statsByStrategy){
     cloudStatsMatrix=s.statsByStrategy;
     cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey};
     if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
   }
-  if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
+  if(signalSource()!=='QUOTEX'&&!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
 
   applyCloudLiveView(s);
   renderHistory();
