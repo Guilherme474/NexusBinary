@@ -48,7 +48,15 @@ class QuotexFeed extends EventEmitter {
     }
   }
 
-  start() { this.stopped = false; this._connect(); return this; }
+  start() {
+    this.stopped = false;
+    if (!this.ssid) {
+      this.lastError = "QUOTEX_SSID ausente; configure a sessão no Railway";
+      this.emit("status", this.status());
+      return this;
+    }
+    this._connect(); return this;
+  }
   _connect() {
     if (this.stopped) return;
     if (!this.WebSocket) this.WebSocket = require("ws");
@@ -246,7 +254,7 @@ class QuotexFeed extends EventEmitter {
       radar: p?.radar || null, radars: { M1: timeframe === "M1" ? p?.radar || null : null, M5: timeframe === "M5" ? p?.radar || null : null },
       chart, charts: { M1: timeframe === "M1" ? chart : null, M5: timeframe === "M5" ? chart : null },
       history: p?.history || [], historyDays: [...new Set((p?.history || []).map(x => new Date(Number(x.resultAt || x.generatedAt)).toISOString().slice(0, 10)))],
-      marketDiagnostics: { instruments: this.instruments.size, connected: this.connected, authenticated: this.authenticated } };
+      marketDiagnostics: { instruments: this.instruments.size, connected: this.connected, authenticated: this.authenticated, authRequired: !this.ssid, error: this.lastError } };
   }
   status() { return { connected: this.connected, authenticated: this.authenticated, instruments: this.instruments.size, lastMessageAt: this.lastMessageAt, error: this.lastError }; }
   _reconnect(error) {
