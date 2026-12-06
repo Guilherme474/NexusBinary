@@ -2223,7 +2223,7 @@ function applyCloudSnapshot(s){
     const recentIds=radarResults.map(x=>String(x?.signal_id||x?.signalId||x?.id||'')).filter(Boolean);
     window.__nexusRadarToastSeenIds=new Set(recentIds);
   }
-  cloudSetOnline(true,signalSource()==='QUOTEX'?false:Boolean(s.connected));
+  cloudSetOnline(signalSource()==='QUOTEX'?Boolean(s.connected):true,signalSource()==='QUOTEX'?false:Boolean(s.connected));
   cacheCloudTimeframes(s);
   paintEngineStatuses(s.engineStatus);
 
