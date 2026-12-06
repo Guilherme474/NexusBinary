@@ -19,21 +19,23 @@ const flat = trend.map((c, i) => ({ ...c, open: 1.1, close: 1.1, high: 1.10001, 
 assert.equal(evaluateCandles(flat), null, "flat candles must not create a signal");
 
 const feed = new QuotexFeed({ WebSocket: class FakeWebSocket {} });
-assert.deepEqual([...feed.profiles.keys()].sort(), ["M1:OTC", "M1:REGULAR", "M5:OTC", "M5:REGULAR"]);
-feed.candles.M1.set("EURUSD", trend);
+assert.deepEqual([...feed.profiles.keys()].sort(), ["M1:OTC", "M5:OTC"]);
+assert.equal(feed.snapshot("M1", "REGULAR").config.marketMode, "OTC", "Quotex snapshots must always be OTC");
+feed.candles.M1.set("EURUSD_otc", trend);
 const published = [];
 feed.on("signal", item => published.push(item));
-feed._evaluate("M1", "REGULAR", "EURUSD", trend, 2400, trend[39].close);
+feed._evaluate("M1", "OTC", "EURUSD_otc", trend, 2400, trend[39].close);
 assert.equal(published.length, 1, "only an accepted visible signal is published");
 assert.equal(published[0].source, "QUOTEX");
-assert.equal(published[0].market, "REGULAR");
+assert.equal(published[0].market, "OTC");
+assert.equal(published[0].isOtc, true);
 
 const nextTrend = trend.map(c => ({ ...c, time: c.time + 60 }));
-const profile = feed.profiles.get("M1:REGULAR");
+const profile = feed.profiles.get("M1:OTC");
 profile.operation = null;
 profile.validationRequired = true;
-feed.candles.M1.set("EURUSD", nextTrend);
-feed._evaluate("M1", "REGULAR", "EURUSD", nextTrend, 2460, nextTrend[39].close);
+feed.candles.M1.set("EURUSD_otc", nextTrend);
+feed._evaluate("M1", "OTC", "EURUSD_otc", nextTrend, 2460, nextTrend[39].close);
 assert.equal(published.length, 1, "post-loss validation must not be emitted as a visible signal");
 assert.ok(profile.internalOperation?.internalValidation, "post-loss candidate remains internal");
 assert.equal(profile.operation, null);
