@@ -87,7 +87,7 @@
       // engines M1/M5 vivos em background; um navegador não pode disparar scan
       // nem alterar a sequência operacional apenas por estar aberto.
       const p=releaseStaleLiveOperation(raw);failures=0;lastGoodSnapshot=p;try{localStorage.setItem('nexusLastCloudSnapshotV1',JSON.stringify({uid:requestedUser,savedAt:Date.now(),snapshot:p}))}catch(e){};
-      window.NexusCloud?.onStatus?.({online:true,iq:!!p.connected,snapshotReady:true,http:200,message:'NEXUS Cloud sincronizado'});
+      window.NexusCloud?.onStatus?.({online:true,iq:source==='IQ_OPTION'&&!!p.connected,snapshotReady:true,http:200,message:source==='QUOTEX'?'Feed Quotex sincronizado':'NEXUS Cloud sincronizado'});
       window.NexusCloud?.onSnapshot?.(p);
     }catch(e){
       if(e?.payload?.error==='access_required'){
@@ -99,7 +99,7 @@
       failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'});
     }finally{polling=false}
   }
-  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,1000)}
+  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&String(cached?.snapshot?.source||'IQ_OPTION').toUpperCase()===String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,1000)}
   // Timers are throttled/suspended by Android while the PWA is in background.
   // Force an immediate fresh snapshot when the user returns instead of waiting
   // for the old 500 ms interval to wake up on the browser's schedule.
