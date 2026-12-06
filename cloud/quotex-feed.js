@@ -40,7 +40,7 @@ class QuotexFeed extends EventEmitter {
     this.ssid = options.ssid || process.env.QUOTEX_SSID || "";
     this.isDemo = options.isDemo ?? String(process.env.QUOTEX_IS_DEMO || "1") !== "0";
     this.WebSocket = options.WebSocket || WebSocket;
-    this.socket = null; this.connected = false; this.authenticated = false;
+    this.socket = null; this.connected = false; this.authenticated = false; this.tickTimer = null;
     this.stopped = true; this.reconnectTimer = null; this.reconnectAttempt = 0;
     this.pendingBinaryEvent = ""; this.instruments = new Map(); this.lastMessageAt = 0; this.lastError = "";
     this.candles = { M1: new Map(), M5: new Map() }; this.profiles = new Map();
@@ -83,6 +83,9 @@ class QuotexFeed extends EventEmitter {
     if (packet.startsWith("2")) { this._send("3" + packet.slice(1)); return; }
     if (packet.startsWith("40")) {
       this.connected = true; this.reconnectAttempt = 0;
+      if (this.tickTimer) clearInterval(this.tickTimer);
+      this.tickTimer = setInterval(() => this._send('42["tick"]'), 20000);
+      if (this.tickTimer.unref) this.tickTimer.unref();
       this._send('42["instruments/get"]');
       if (this.ssid) this._send("42" + JSON.stringify(["authorization", { session: this.ssid, isDemo: this.isDemo ? 1 : 0, tournamentId: 0 }]));
       this._send('42["tick"]'); this.emit("status", this.status()); return;
@@ -254,7 +257,8 @@ class QuotexFeed extends EventEmitter {
   }
   stop() {
     this.stopped = true; if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = null; const socket = this.socket; this.socket = null;
+    if (this.tickTimer) clearInterval(this.tickTimer);
+    this.tickTimer = null; this.reconnectTimer = null; const socket = this.socket; this.socket = null;
     this.connected = false; this.authenticated = false; if (socket) try { socket.close(); } catch (_) {}
   }
 }
