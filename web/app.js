@@ -408,6 +408,7 @@ function selectSignalSource(value){
   cloudHistoryStats=null;cloudStatsMatrix=null;cloudStatsScope=null;
   resetLiveVisualForTimeframe(selectedTimeframe);
   paintSignalSource();
+  paintMarketMode();
   if(next==='QUOTEX'){
     demoMode=false;clearInterval(demoScanTimer);
     $('assetName').textContent='QUOTEX • AGUARDANDO FEED';
@@ -435,6 +436,7 @@ function selectSignalSource(value){
 }
 qsa('[data-signal-source]').forEach(b=>b.onclick=()=>selectSignalSource(b.dataset.signalSource));
 function marketMode(){
+  if(signalSource()==='QUOTEX')return 'OTC';
   const raw=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();
   if(['REGULAR','OTC','PRICE_ACTION'].includes(raw))return raw;
   if(raw==='BOTH'){
