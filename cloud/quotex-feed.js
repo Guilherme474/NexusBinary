@@ -98,19 +98,35 @@ class QuotexFeed extends EventEmitter {
     const lang = String(process.env.QUOTEX_LANG || "pt").replace(/[^a-z-]/gi, "");
     const signIn = base + "/" + lang + "/sign-in";
     const headers = { "User-Agent": this.userAgent, "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8", "Referer": signIn + "/" };
-    const tokenPage = await this.fetch(signIn + "/modal/", { method: "GET", headers, redirect: "follow" });
-    this.cookies = mergeCookies(this.cookies, responseCookies(tokenPage));
+    const request = async (url, options = {}) => {
+      let target = url, method = options.method || "GET", body = options.body;
+      for (let hop = 0; hop < 6; hop++) {
+        const response = await this.fetch(target, {
+          ...options, method, body, redirect: "manual",
+          headers: { ...headers, ...(options.headers || {}), ...(this.cookies ? { Cookie: this.cookies } : {}) }
+        });
+        this.cookies = mergeCookies(this.cookies, responseCookies(response));
+        const location = response.headers?.get?.("location");
+        if (response.status >= 300 && response.status < 400 && location) {
+          target = new URL(location, target).toString();
+          if ([301, 302, 303].includes(response.status) && method !== "GET") { method = "GET"; body = undefined; }
+          continue;
+        }
+        return response;
+      }
+      throw new Error("Quotex login excedeu o limite de redirecionamentos HTTP.");
+    };
+    const tokenPage = await request(signIn + "/modal/", { method: "GET" });
     const tokenHtml = await tokenPage.text();
     const csrf = extractFormToken(tokenHtml);
     if (!tokenPage.ok || !csrf) throw new Error("Quotex não forneceu o token CSRF do formulário de login (HTTP " + tokenPage.status + ").");
     const body = new URLSearchParams({ _token: csrf, email: this.email, password: this.password, remember: "1" });
     if (this.otp) { body.set("keep_code", "1"); body.set("code", this.otp); }
-    const login = await this.fetch(signIn + "/", {
-      method: "POST", redirect: "follow",
-      headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded", "Cookie": this.cookies, "Origin": base },
+    const login = await request(signIn + "/", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "Origin": base },
       body
     });
-    this.cookies = mergeCookies(this.cookies, responseCookies(login));
     let html = await login.text();
     if (/name=["']keep_code["']|input[^>]+name=["']code["']/i.test(html) && !this.otp) {
       throw new Error("QUOTEX_PIN_REQUIRED: a Quotex enviou um código ao e-mail. Configure QUOTEX_OTP com o código atual no Railway.");
@@ -119,8 +135,7 @@ class QuotexFeed extends EventEmitter {
       throw new Error("Quotex recusou o login por e-mail/senha (HTTP " + login.status + ").");
     }
     const profileUrl = login.url && /\/trade(?:\/|$)/.test(login.url) ? login.url : base + "/" + lang + "/trade";
-    const profile = await this.fetch(profileUrl, { method: "GET", headers: { ...headers, "Cookie": this.cookies }, redirect: "follow" });
-    this.cookies = mergeCookies(this.cookies, responseCookies(profile));
+    const profile = await request(profileUrl, { method: "GET" });
     html = await profile.text();
     const session = extractSessionToken(html);
     if (!profile.ok || !session) throw new Error("Login Quotex não retornou o token de sessão. Pode ser necessário confirmar PIN ou validar a sessão no navegador.");
