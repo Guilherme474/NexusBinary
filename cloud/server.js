@@ -11,54 +11,7 @@ const { updateQualityGate, seedQualityWindow } = require("./engine-quality-gate"
 const { updateLearningState, seedLearningState, evaluateSignalRisk } = require("./engine-intelligence");
 const { QuotexFeed } = require("./quotex-feed");
 const quotexFeed = new QuotexFeed();
-const QUOTEX_BOT_SIGNAL_URL = String(process.env.NEXUS_BOT_SIGNAL_URL || "https://nexus-bot-production-eec9129e.up.railway.app/api/signal").trim();
-const QUOTEX_BOT_SIGNAL_TOKEN = String(process.env.NEXUS_BOT_SIGNAL_TOKEN || process.env.NEXUS_SIGNAL_TOKEN || "").trim();
 let quotexFeedStarted = false;
-
-async function relayQuotexSignal(signal) {
-  if (!signal || signal.source !== "QUOTEX" || !signal.id || !signal.entryAt) return;
-  if (!QUOTEX_BOT_SIGNAL_TOKEN) {
-    console.warn("NEXUS QUOTEX BOT RELAY disabled: configure NEXUS_BOT_SIGNAL_TOKEN");
-    return;
-  }
-  const time = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-  }).format(new Date(Number(signal.entryAt)));
-  const payload = {
-    source: "QUOTEX",
-    pair: String(signal.asset || ""),
-    direction: signal.direction,
-    time,
-    expiry: signal.timeframe,
-    market: String(signal.market || "").toUpperCase() === "OTC" ? "OTC" : "MERCADO",
-    operationType: "Binária",
-    signal_id: String(signal.id),
-    engine: "STANDARD"
-  };
-  let response, body = "";
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      response = await fetch(QUOTEX_BOT_SIGNAL_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + QUOTEX_BOT_SIGNAL_TOKEN },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(8000)
-      });
-      body = await response.text();
-      if (!response.ok) throw new Error("Nexus Bot signal HTTP " + response.status + ": " + body.slice(0, 240));
-      break;
-    } catch (error) {
-      if (attempt === 2) throw error;
-      await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
-    }
-  }
-  console.log("NEXUS QUOTEX BOT RELAY OK", JSON.stringify({
-    signalId: payload.signal_id, pair: payload.pair, timeframe: payload.expiry,
-    market: payload.market, direction: payload.direction, queuedUsers: (() => {
-      try { return JSON.parse(body).queued_users ?? 0; } catch { return 0; }
-    })()
-  }));
-}
 
 function startQuotexFeed() {
   if (quotexFeedStarted || String(process.env.QUOTEX_FEED_ENABLED || "1") === "0") return;
@@ -69,7 +22,7 @@ function startQuotexFeed() {
       id: signal.id, asset: signal.asset, timeframe: signal.timeframe,
       market: signal.market, direction: signal.direction, entryAt: signal.entryAt
     }));
-    relayQuotexSignal(signal).catch(err => console.error("NEXUS QUOTEX BOT RELAY FAILED:", err.message));
+    // Radar-only source: Quotex signals are not forwarded to Nexus Bot.
   });
   quotexFeed.on("result", result => console.log("NEXUS QUOTEX RESULT", JSON.stringify({
     id: result.id, result: result.result, asset: result.asset,
@@ -7805,7 +7758,7 @@ async function serveUserSnapshot(req,res) {
 app.get("/api/user-snapshot",serveUserSnapshot);
 app.get("/api/quotex-snapshot",requireCommercialAccess,(req,res)=>{
   const tf=String(req.query.timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
-  const mode=String(req.query.marketMode||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR";
+  const mode="OTC";
   res.set("Cache-Control","no-store").json(quotexFeed.snapshot(tf,mode));
 });
 
