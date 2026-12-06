@@ -7,12 +7,12 @@ The Quotex source is isolated from the IQ Option engine and uses its own Socket.
 - `QUOTEX_FEED_ENABLED=1` — enables the connector (default: enabled).
 - `QUOTEX_WS_URL=wss://ws2.qxbroker.com/socket.io/?EIO=3&transport=websocket` — default WebSocket endpoint.
 - `QUOTEX_WS_ORIGIN=https://qxbroker.com` — default WebSocket Origin.
-- `QUOTEX_SSID` — authenticated Quotex session cookie, if the account feed requires authorization. Store it only in Railway Variables; never commit or paste it into source code.
+- `QUOTEX_SSID` — required authenticated Quotex session cookie. Without it, the connector remains disconnected and reports the missing variable. Store it only in Railway Variables; never commit or paste it into source code.
 - `QUOTEX_IS_DEMO=1` — session type used in the authorization event (1 demo, 0 real).
 
 ## Isolation
 
-Each of the four profiles has its own candles, active operation, result state, and history:
+Each of the two OTC profiles has its own candles, active operation, result state, and history:
 
 - M1 OTC
 - M5 OTC
