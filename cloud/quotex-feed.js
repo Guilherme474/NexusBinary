@@ -104,7 +104,8 @@ class QuotexFeed extends EventEmitter {
     this.userAgent = options.userAgent || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     this.isDemo = options.isDemo ?? String(process.env.QUOTEX_IS_DEMO || "1") !== "0";
     this.WebSocket = options.WebSocket || null;
-    this.socket = null; this.connected = false; this.authenticated = false; this.tickTimer = null;\n    this.authBlocked = false; this.authDiagnostics = null;
+    this.socket = null; this.connected = false; this.authenticated = false; this.tickTimer = null;
+    this.authBlocked = false; this.authDiagnostics = null;
     this.stopped = true; this.reconnectTimer = null; this.reconnectAttempt = 0;
     this.pendingBinaryEvent = ""; this.instruments = new Map(); this.lastMessageAt = 0; this.lastError = "";
     this.candles = { M1: new Map(), M5: new Map() }; this.profiles = new Map();
@@ -115,7 +116,8 @@ class QuotexFeed extends EventEmitter {
 
   start() {
     this.stopped = false;
-    if (!this.authBlocked) this._connect();\n    return this;
+    if (!this.authBlocked) this._connect();
+    return this;
   }
   async _loginWithCredentials() {
     if (!this.email || !this.password) throw new Error("Configure QUOTEX_EMAIL e QUOTEX_PASSWORD no Railway.");
@@ -144,6 +146,11 @@ class QuotexFeed extends EventEmitter {
     };
     const tokenPage = await request(signIn + "/modal/", { method: "GET" });
     const tokenHtml = await tokenPage.text();
+    if (tokenPage.status === 403) {
+      this.authDiagnostics = safeAccessDiagnostics(tokenPage, tokenHtml);
+      this.authBlocked = true;
+      throw accessBlockedError(this.authDiagnostics);
+    }
     const csrf = extractFormToken(tokenHtml);
     if (!tokenPage.ok || !csrf) throw new Error("Quotex não forneceu o token CSRF do formulário de login (HTTP " + tokenPage.status + ").");
     const body = new URLSearchParams({ _token: csrf, email: this.email, password: this.password, remember: "1" });
@@ -175,8 +182,9 @@ class QuotexFeed extends EventEmitter {
       if (!this.ssid) await this._loginWithCredentials();
     } catch (error) {
       this.lastError = String(error?.message || error).slice(0, 240);
+      if (error?.code === "QUOTEX_ACCESS_BLOCKED") { this.authBlocked = true; this.authDiagnostics = error.diagnostics || this.authDiagnostics; }
       this.emit("status", this.status());
-      this._reconnect(error);
+      if (!this.authBlocked) this._reconnect(error);
       return;
     }
     if (!this.WebSocket) this.WebSocket = require("ws");
