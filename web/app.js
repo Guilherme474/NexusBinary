@@ -2224,6 +2224,10 @@ function applyCloudSnapshot(s){
     window.__nexusRadarToastSeenIds=new Set(recentIds);
   }
   cloudSetOnline(signalSource()==='QUOTEX'?Boolean(s.connected):true,signalSource()==='QUOTEX'?false:Boolean(s.connected));
+  if(signalSource()==='QUOTEX'&&$('signalSourceStatus')){
+    const count=Number(s.marketDiagnostics?.instruments||0);
+    $('signalSourceStatus').textContent=!s.connected?'Quotex offline • reconectando':!s.authenticated?'Socket conectado • aguardando autorização da sessão Quotex':`Quotex conectada • ${count} ativos recebidos`;
+  }
   cacheCloudTimeframes(s);
   paintEngineStatuses(s.engineStatus);
 
