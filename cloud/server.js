@@ -11,6 +11,62 @@ const { updateQualityGate, seedQualityWindow } = require("./engine-quality-gate"
 const { updateLearningState, seedLearningState, evaluateSignalRisk } = require("./engine-intelligence");
 const { QuotexFeed } = require("./quotex-feed");
 const quotexFeed = new QuotexFeed();
+const QUOTEX_BOT_SIGNAL_URL = String(process.env.NEXUS_BOT_SIGNAL_URL || "https://nexus-bot-production-eec9129e.up.railway.app/api/signal").trim();
+const QUOTEX_BOT_SIGNAL_TOKEN = String(process.env.NEXUS_BOT_SIGNAL_TOKEN || process.env.NEXUS_SIGNAL_TOKEN || "").trim();
+let quotexFeedStarted = false;
+
+async function relayQuotexSignal(signal) {
+  if (!signal || signal.source !== "QUOTEX" || !signal.id || !signal.entryAt) return;
+  if (!QUOTEX_BOT_SIGNAL_TOKEN) {
+    console.warn("NEXUS QUOTEX BOT RELAY disabled: configure NEXUS_BOT_SIGNAL_TOKEN");
+    return;
+  }
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).format(new Date(Number(signal.entryAt)));
+  const payload = {
+    source: "QUOTEX",
+    pair: String(signal.asset || ""),
+    direction: signal.direction,
+    time,
+    expiry: signal.timeframe,
+    market: String(signal.market || "").toUpperCase() === "OTC" ? "OTC" : "MERCADO",
+    operationType: "Binária",
+    signal_id: String(signal.id),
+    engine: "STANDARD"
+  };
+  const response = await fetch(QUOTEX_BOT_SIGNAL_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + QUOTEX_BOT_SIGNAL_TOKEN },
+    body: JSON.stringify(payload)
+  });
+  const body = await response.text();
+  if (!response.ok) throw new Error("Nexus Bot signal HTTP " + response.status + ": " + body.slice(0, 240));
+  console.log("NEXUS QUOTEX BOT RELAY OK", JSON.stringify({
+    signalId: payload.signal_id, pair: payload.pair, timeframe: payload.expiry,
+    market: payload.market, direction: payload.direction, queuedUsers: (() => {
+      try { return JSON.parse(body).queued_users ?? 0; } catch { return 0; }
+    })()
+  }));
+}
+
+function startQuotexFeed() {
+  if (quotexFeedStarted || String(process.env.QUOTEX_FEED_ENABLED || "1") === "0") return;
+  quotexFeedStarted = true;
+  quotexFeed.on("status", state => console.log("NEXUS Quotex feed", JSON.stringify(state)));
+  quotexFeed.on("signal", signal => {
+    console.log("NEXUS QUOTEX SIGNAL", JSON.stringify({
+      id: signal.id, asset: signal.asset, timeframe: signal.timeframe,
+      market: signal.market, direction: signal.direction, entryAt: signal.entryAt
+    }));
+    relayQuotexSignal(signal).catch(err => console.error("NEXUS QUOTEX BOT RELAY FAILED:", err.message));
+  });
+  quotexFeed.on("result", result => console.log("NEXUS QUOTEX RESULT", JSON.stringify({
+    id: result.id, result: result.result, asset: result.asset,
+    timeframe: result.timeframe, market: result.market
+  })));
+  quotexFeed.start();
+}
 
 // NEXUS Push (FCM HTTP v1) — sem dependências extras.
 // Configure no Railway FIREBASE_SERVICE_ACCOUNT_JSON ou FIREBASE_SERVICE_ACCOUNT_B64.
@@ -6820,13 +6876,6 @@ function scheduleReconnect() {
 
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    if (String(process.env.QUOTEX_FEED_ENABLED || "1") !== "0") {
-    quotexFeed.on("status", state => console.log("NEXUS Quotex feed", JSON.stringify(state)));
-    quotexFeed.on("signal", signal => console.log("NEXUS QUOTEX SIGNAL", JSON.stringify({id:signal.id,asset:signal.asset,timeframe:signal.timeframe,market:signal.market,direction:signal.direction,entryAt:signal.entryAt})));
-    quotexFeed.on("result", result => console.log("NEXUS QUOTEX RESULT", JSON.stringify({id:result.id,result:result.result,asset:result.asset,timeframe:result.timeframe,market:result.market})));
-    quotexFeed.start();
-  }
-
   startIq().catch(err => {
       console.error("Reconexão:", err.message);
       scheduleReconnect();
@@ -8764,6 +8813,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
+  startQuotexFeed();
   setInterval(()=>{try{tickPriceActionFeed();}catch(e){console.error("PRICE ACTION:",e.message);}},500);
   // Repetir pedidos pa4d que não receberam resposta da corretora; um pacote perdido
   // não pode deixar o perfil H1 Reteste sem histórico de quatro dias indefinidamente.
