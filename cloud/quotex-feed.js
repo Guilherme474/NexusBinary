@@ -44,7 +44,7 @@ class QuotexFeed extends EventEmitter {
     this.pendingBinaryEvent = ""; this.instruments = new Map(); this.lastMessageAt = 0; this.lastError = "";
     this.candles = { M1: new Map(), M5: new Map() }; this.profiles = new Map();
     for (const tf of Object.keys(PERIODS)) for (const market of ["REGULAR", "OTC"]) {
-      this.profiles.set(tf + ":" + market, { timeframe: tf, market, operation: null, radar: null, history: [], lastSignalAt: 0 });
+      this.profiles.set(tf + ":" + market, { timeframe: tf, market, operation: null, internalOperation: null, validationRequired: false, radar: null, history: [], lastSignalAt: 0 });
     }
   }
 
@@ -166,7 +166,7 @@ class QuotexFeed extends EventEmitter {
   _evaluate(tf, market, symbol, rows, nextBucket, nextPrice) {
     const profile = this.profiles.get(tf + ":" + market);
     if (!profile) return;
-    const op = profile.operation;
+    const op = profile.operation || profile.internalOperation;
     if (op) {
       if (op.asset !== symbol) return;
       const resultCandle = rows.find(c => c.time === op.entryCandleAt);
@@ -174,8 +174,21 @@ class QuotexFeed extends EventEmitter {
       const win = op.direction === "CALL" ? resultCandle.close > op.entryPrice : resultCandle.close < op.entryPrice;
       op.result = resultCandle.close === op.entryPrice ? "DRAW" : win ? "WIN" : "LOSS";
       op.resultAt = (resultCandle.time + PERIODS[tf]) * 1000;
-      profile.history.unshift({ ...op }); if (profile.history.length > MAX_HISTORY) profile.history.length = MAX_HISTORY;
-      profile.operation = null; this.emit("result", { ...profile.history[0] }); return;
+      if (op.internalValidation === true) {
+        profile.internalOperation = null;
+        if (op.result === "WIN") {
+          profile.validationRequired = false;
+          profile.radar = { event: "scan", source: "QUOTEX", timeframe: tf, marketMode: market,
+            signalAccepted: false, signalRejectedReason: "post_loss_validation_passed", generatedAt: Date.now() };
+        }
+      } else {
+        profile.history.unshift({ ...op });
+        if (profile.history.length > MAX_HISTORY) profile.history.length = MAX_HISTORY;
+        profile.operation = null;
+        profile.validationRequired = op.result === "LOSS";
+        this.emit("result", { ...profile.history[0] });
+      }
+      return;
     }
     const last = rows[rows.length - 1];
     if (!last?.closed || last.time <= profile.lastSignalAt) return;
@@ -191,6 +204,13 @@ class QuotexFeed extends EventEmitter {
       asset: symbol, direction: analysis.direction, timeframe: tf, market, isOtc: market === "OTC",
       stage: "DIRECT", entryAt, expiryAt: entryAt + PERIODS[tf] * 1000, entryPrice: Number(nextPrice),
       confidence: analysis.score, edge: analysis.edge, result: "PENDING", generatedAt: Date.now() };
+    if (profile.validationRequired) {
+      profile.internalOperation = { id: "QX-INTERNAL-" + tf + "-" + market + "-" + symbol + "-" + entryAt,
+        asset: symbol, direction: analysis.direction, timeframe: tf, market, entryCandleAt,
+        entryAt, expiryAt: entryAt + PERIODS[tf] * 1000, entryPrice: Number(nextPrice), internalValidation: true };
+      profile.lastSignalAt = last.time;
+      return;
+    }
     const operation = { id: "QX-" + tf + "-" + market + "-" + symbol + "-" + entryAt, source: "QUOTEX",
       asset: symbol, direction: analysis.direction, timeframe: tf, market, marketMode: market, isOtc: market === "OTC",
       status: "DIRECT", score: analysis.score, confidence: analysis.score, edge: analysis.edge,
