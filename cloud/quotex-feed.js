@@ -38,8 +38,8 @@ function safeAccessDiagnostics(response, html) {
     const value = headers?.get?.(name);
     return value ? String(value).slice(0, 120) : null;
   };
-  const title = String(html || "").match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]
-    ?.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 100) || null;
+  const title = String(html || "").match(/<title[^>]*>(.*?)<\/title>/i)?.[1]
+    ?.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 100) || null;
   const sample = String(html || "").slice(0, 12000).toLowerCase();
   return {
     httpStatus: Number(response?.status) || 0,
@@ -115,7 +115,7 @@ class QuotexFeed extends EventEmitter {
 
   start() {
     this.stopped = false;
-    this._connect(); return this;
+    if (!this.authBlocked) this._connect();\n    return this;
   }
   async _loginWithCredentials() {
     if (!this.email || !this.password) throw new Error("Configure QUOTEX_EMAIL e QUOTEX_PASSWORD no Railway.");
