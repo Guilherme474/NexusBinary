@@ -108,9 +108,13 @@ class QuotexFeed extends EventEmitter {
     if ((event === "history/list/v2" || event === "chart_notification/get") && payload && typeof payload === "object") {
       const symbol = symbolOf(payload.asset);
       const list = Array.isArray(payload.candles) ? payload.candles : Array.isArray(payload.history) ? payload.history : [];
+      const seconds = Number(payload.period) === 300 ? 300 : 60;
+      const tf = seconds === 300 ? "M5" : "M1";
       for (const row of list) if (Array.isArray(row) && row.length >= 5) {
-        const c = { time: Number(row[0]), open: Number(row[1]), close: Number(row[2]), high: Number(row[3]), low: Number(row[4]), closed: true };
-        if (Object.values(c).slice(0, 5).every(Number.isFinite)) this._upsert(symbol, "M1", c);
+        const time = Number(row[0]);
+        const candle = { time, open: Number(row[1]), close: Number(row[2]), high: Number(row[3]), low: Number(row[4]),
+          closed: time < bucketOf(Date.now() / 1000, seconds) };
+        if (Object.values(candle).slice(0, 5).every(Number.isFinite)) this._upsert(symbol, tf, candle);
       }
       return;
     }
@@ -119,10 +123,18 @@ class QuotexFeed extends EventEmitter {
     }
   }
   _subscribe() {
-    const items = [...this.instruments.values()].slice(0, MAX_ASSETS);
+    const all = [...this.instruments.values()];
+    const items = [
+      ...all.filter(item => item.market === "REGULAR").slice(0, Math.floor(MAX_ASSETS / 2)),
+      ...all.filter(item => item.market === "OTC").slice(0, Math.floor(MAX_ASSETS / 2))
+    ];
     for (const item of items) {
       this._send("42" + JSON.stringify(["instruments/follow", item.symbol]));
       this._send("42" + JSON.stringify(["instruments/update", { asset: item.symbol, period: 60 }]));
+      for (const period of [60, 300]) {
+        this._send("42" + JSON.stringify(["history/load", { asset: item.symbol, index: 0, offset: 0, period, time: Math.floor(Date.now() / 1000) }]));
+      }
+      this._send("42" + JSON.stringify(["chart_notification/get", { asset: item.symbol, version: "1.0.0" }]));
     }
     this._send('42["tick"]');
     this.emit("status", this.status());
