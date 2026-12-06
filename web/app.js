@@ -11,6 +11,7 @@ const defaultAssets = [
 let assets=[...defaultAssets];
 let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
+let selectedSignalSource=(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()==='QUOTEX'?'QUOTEX':'IQ_OPTION';
 let selectedRecovery=(localStorage.getItem('nexusRecoveryMode')||'G1').toUpperCase();
 if(!['NONE','G1'].includes(selectedRecovery)){selectedRecovery='G1';localStorage.setItem('nexusRecoveryMode','G1');localStorage.setItem('nexusMG1','1');}
 let points=[];
@@ -381,6 +382,57 @@ function opportunityEligible(o,scoreMin=82,edgeMin=14){return Boolean(o&&['CALL'
 function priceActionMarket(){
   return String(localStorage.getItem('nexusPriceActionMarket')||'REGULAR').toUpperCase()==='OTC'?'OTC':'REGULAR';
 }
+function signalSource(){return selectedSignalSource==='QUOTEX'?'QUOTEX':'IQ_OPTION';}
+function paintSignalSource(){
+  qsa('[data-signal-source]').forEach(b=>{
+    const selected=String(b.dataset.signalSource||'').toUpperCase()===signalSource();
+    b.classList.toggle('selected',selected);
+    b.style.background=selected?'rgba(0,230,118,.10)':'transparent';
+    b.style.borderColor=selected?'rgba(0,230,118,.42)':'var(--line,rgba(255,255,255,.12))';
+  });
+  const status=$('signalSourceStatus');
+  if(status)status.textContent=signalSource()==='QUOTEX'
+    ?'Quotex selecionada • feed independente'
+    :'Fonte ativa: IQ Option';
+}
+function selectSignalSource(value){
+  const next=String(value||'').toUpperCase();
+  if(!['IQ_OPTION','QUOTEX'].includes(next)||next===signalSource())return;
+  saveHistoryViewCache();
+  selectedSignalSource=next;
+  localStorage.setItem('nexusSignalSource',next);
+  activeSignal=null;nexusOperation=null;latestScan=null;lastCloudRawSnapshot=null;lastCloudSignalPaintKey='';
+  cloudLiveByTf.M1={operation:null,radar:null,chart:null};
+  cloudLiveByTf.M5={operation:null,radar:null,chart:null};
+  cloudHistoryStats=null;cloudStatsMatrix=null;cloudStatsScope=null;
+  resetLiveVisualForTimeframe(selectedTimeframe);
+  paintSignalSource();
+  if(next==='QUOTEX'){
+    demoMode=false;clearInterval(demoScanTimer);
+    $('assetName').textContent='QUOTEX • AGUARDANDO FEED';
+    $('assetName').classList.add('idle-name');
+    $('scannerTitle').textContent='QUOTEX SELECIONADA';
+    $('scannerSubtitle').textContent='Aguardando conexão independente da Quotex';
+    $('feedLabel').textContent='QUOTEX OFFLINE';$('feedLabel').className='feed-off';
+    $('feedHealth').textContent='SEM FEED';$('feedHealth').className='feed-off';
+    $('connectionMsg').textContent='A fonte Quotex está isolada. Nenhum sinal da IQ Option será reutilizado.';
+    $('lastEvent').textContent='Aguardando feed próprio da Quotex';
+    $('scannerGrid').innerHTML='<div class="connection-msg">Feed da Quotex ainda não conectado. O Radar não exibirá sinais da IQ Option como se fossem da Quotex.</div>';
+    $('scannerCount').textContent='0 PARES';
+    $('signalTime').textContent='Sem dados da Quotex';
+    $('priceText').textContent='--';$('expiryText').textContent=expiryLabelForTf(selectedTimeframe);
+    points=[];chartCandles=[];drawChart();
+    renderHistory();
+    return;
+  }
+  $('feedLabel').textContent='NEXUS CLOUD';$('feedLabel').className='feed-off';
+  $('connectionMsg').textContent='Reconectando à fonte IQ Option…';
+  $('scannerTitle').textContent='SCANNER ATIVO';
+  $('scannerSubtitle').textContent=originalSignalSummary();
+  renderHistory();
+  if(lastCloudRawSnapshot)applyCloudLiveView(lastCloudRawSnapshot);
+}
+qsa('[data-signal-source]').forEach(b=>b.onclick=()=>selectSignalSource(b.dataset.signalSource));
 function marketMode(){
   const raw=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();
   if(['REGULAR','OTC','PRICE_ACTION'].includes(raw))return raw;
@@ -1440,6 +1492,7 @@ if(marketMode()==='PRICE_ACTION'){
   localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusMG1','0');
 }
 paintMarketMode();
+paintSignalSource();
 qsa('[data-pa-market]').forEach(b=>b.onclick=()=>setPriceActionMarket(b.dataset.paMarket,true));
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
@@ -2018,6 +2071,7 @@ function renderSelectedCloudTimeframe(){
 }
 
 function applyCloudLiveView(s,strictTf=false){
+  if(signalSource()==='QUOTEX')return;
   if(marketMode()==='PRICE_ACTION' && Number(s?.historyResetAt)>0)priceActionHistoryResetAt=Number(s.historyResetAt);
   if(!s||s.nexus!=='online')return;
   if(!strictTf)cacheCloudTimeframes(s);
