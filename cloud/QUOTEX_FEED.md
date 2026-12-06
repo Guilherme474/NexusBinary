@@ -31,3 +31,14 @@ The connector subscribes to a balanced initial set of up to 40 Mercado and 40 OT
 ## Verification
 
 The connector reports connection, authorization, instrument count, and last-message time in its snapshot. A successful WebSocket handshake alone does not prove that market candles are arriving. Confirm instrument events and fresh candle/tick updates before enabling downstream execution.
+
+## Nexus Bot relay
+
+The published Quotex signal event can be forwarded to the Nexus Bot execution API. Configure these variables in the Nexus Binary Cloud service:
+
+- `NEXUS_BOT_SIGNAL_URL=https://nexus-bot-production-eec9129e.up.railway.app/api/signal`
+- `NEXUS_BOT_SIGNAL_TOKEN` — same secret value configured as `NEXUS_SIGNAL_TOKEN` in the Nexus Bot service.
+
+Only the visible `signal` event is relayed. Internal post-loss validation candidates are never emitted and therefore cannot be executed. The Bot must also have **Quotex** selected and connected; its signal-ingest route rejects Quotex signals for every other selected broker.
+
+The relay uses the entry timestamp converted to São Paulo time and includes source, market, timeframe, direction, and the unique signal ID. Confirm both services' logs and start with a DEMO account. The relay is not active until the two Railway variables are configured.
