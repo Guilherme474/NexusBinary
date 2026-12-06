@@ -38,7 +38,7 @@ class QuotexFeed extends EventEmitter {
     this.origin = options.origin || process.env.QUOTEX_WS_ORIGIN || "https://qxbroker.com";
     this.ssid = options.ssid || process.env.QUOTEX_SSID || "";
     this.isDemo = options.isDemo ?? String(process.env.QUOTEX_IS_DEMO || "1") !== "0";
-    this.WebSocket = options.WebSocket || require("ws");
+    this.WebSocket = options.WebSocket || null;
     this.socket = null; this.connected = false; this.authenticated = false; this.tickTimer = null;
     this.stopped = true; this.reconnectTimer = null; this.reconnectAttempt = 0;
     this.pendingBinaryEvent = ""; this.instruments = new Map(); this.lastMessageAt = 0; this.lastError = "";
@@ -51,6 +51,7 @@ class QuotexFeed extends EventEmitter {
   start() { this.stopped = false; this._connect(); return this; }
   _connect() {
     if (this.stopped) return;
+    if (!this.WebSocket) this.WebSocket = require("ws");
     let socket;
     try { socket = new this.WebSocket(this.url, { headers: { Origin: this.origin, "User-Agent": "Mozilla/5.0 NexusBinary/1.0" }, handshakeTimeout: 15000 }); }
     catch (error) { this._reconnect(error); return; }
