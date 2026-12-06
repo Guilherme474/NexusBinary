@@ -43,7 +43,7 @@ class QuotexFeed extends EventEmitter {
     this.stopped = true; this.reconnectTimer = null; this.reconnectAttempt = 0;
     this.pendingBinaryEvent = ""; this.instruments = new Map(); this.lastMessageAt = 0; this.lastError = "";
     this.candles = { M1: new Map(), M5: new Map() }; this.profiles = new Map();
-    for (const tf of Object.keys(PERIODS)) for (const market of ["REGULAR", "OTC"]) {
+    for (const tf of Object.keys(PERIODS)) for (const market of ["OTC"]) {
       this.profiles.set(tf + ":" + market, { timeframe: tf, market, operation: null, internalOperation: null, validationRequired: false, radar: null, history: [], lastSignalAt: 0 });
     }
   }
@@ -128,10 +128,7 @@ class QuotexFeed extends EventEmitter {
   }
   _subscribe() {
     const all = [...this.instruments.values()];
-    const items = [
-      ...all.filter(item => item.market === "REGULAR").slice(0, Math.floor(MAX_ASSETS / 2)),
-      ...all.filter(item => item.market === "OTC").slice(0, Math.floor(MAX_ASSETS / 2))
-    ];
+    const items = all.filter(item => item.market === "OTC").slice(0, MAX_ASSETS);
     for (const item of items) {
       this._send("42" + JSON.stringify(["instruments/follow", item.symbol]));
       this._send("42" + JSON.stringify(["instruments/update", { asset: item.symbol, period: 60 }]));
@@ -240,7 +237,7 @@ class QuotexFeed extends EventEmitter {
   }
   snapshot(tf = "M1", market = "REGULAR") {
     const timeframe = String(tf).toUpperCase() === "M5" ? "M5" : "M1";
-    const mode = String(market).toUpperCase() === "OTC" ? "OTC" : "REGULAR";
+    const mode = "OTC";
     const p = this.profiles.get(timeframe + ":" + mode), op = p?.operation || null;
     const chart = { asset: op?.asset || null, candles: op ? (this.candles[timeframe].get(op.asset) || []).slice(-60) : [] };
     return { nexus: "online", source: "QUOTEX", connected: this.connected, authenticated: this.authenticated, time: Date.now(),
