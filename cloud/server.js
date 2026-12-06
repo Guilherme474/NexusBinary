@@ -35,13 +35,23 @@ async function relayQuotexSignal(signal) {
     signal_id: String(signal.id),
     engine: "STANDARD"
   };
-  const response = await fetch(QUOTEX_BOT_SIGNAL_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + QUOTEX_BOT_SIGNAL_TOKEN },
-    body: JSON.stringify(payload)
-  });
-  const body = await response.text();
-  if (!response.ok) throw new Error("Nexus Bot signal HTTP " + response.status + ": " + body.slice(0, 240));
+  let response, body = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      response = await fetch(QUOTEX_BOT_SIGNAL_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + QUOTEX_BOT_SIGNAL_TOKEN },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(8000)
+      });
+      body = await response.text();
+      if (!response.ok) throw new Error("Nexus Bot signal HTTP " + response.status + ": " + body.slice(0, 240));
+      break;
+    } catch (error) {
+      if (attempt === 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
+    }
+  }
   console.log("NEXUS QUOTEX BOT RELAY OK", JSON.stringify({
     signalId: payload.signal_id, pair: payload.pair, timeframe: payload.expiry,
     market: payload.market, direction: payload.direction, queuedUsers: (() => {
