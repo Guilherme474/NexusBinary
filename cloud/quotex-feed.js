@@ -197,6 +197,9 @@ class QuotexFeed extends EventEmitter {
         if (profile.history.length > MAX_HISTORY) profile.history.length = MAX_HISTORY;
         profile.operation = null;
         profile.validationRequired = op.result === "LOSS";
+        profile.radar = { event: "scan", source: "QUOTEX", timeframe: tf, marketMode: market,
+          signalAccepted: false, signalRejectedReason: profile.validationRequired ? "post_loss_validation" : "operation_settled",
+          generatedAt: Date.now(), opportunities: [], best: null };
         this.emit("result", { ...profile.history[0] });
       }
       return;
