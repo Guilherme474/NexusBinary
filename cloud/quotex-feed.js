@@ -4,7 +4,7 @@ const EventEmitter = require("events");
 
 const URL_DEFAULT = "wss://ws2.qxbroker.com/socket.io/?EIO=3&transport=websocket";
 const PERIODS = { M1: 60, M5: 300 };
-const MAX_ROWS = 240, MAX_HISTORY = 500, MAX_ASSETS = 180;
+const MAX_ROWS = 240, MAX_HISTORY = 500, MAX_ASSETS = 80;
 const symbolOf = value => String(value || "").trim().replace("/", "").replace(/-OTC$/i, "_otc");
 const marketOf = symbol => /(?:_otc|-otc)$/i.test(String(symbol || "")) ? "OTC" : "REGULAR";
 const bucketOf = (ts, seconds) => Math.floor(Number(ts) / seconds) * seconds;
