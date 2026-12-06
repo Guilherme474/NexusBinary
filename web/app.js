@@ -1954,10 +1954,16 @@ function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
     el.querySelector('span').textContent=cloudTransportOnline?'CONECTADO':'RECONECTANDO';
   });
 
-  $('feedLabel').textContent='NEXUS CLOUD';
+  $('feedLabel').textContent=signalSource()==='QUOTEX'?'QUOTEX • NEXUS CLOUD':'NEXUS CLOUD';
   $('feedLabel').className=cloudTransportOnline?'feed-live':'feed-off';
 
-  if(!cloudTransportOnline){
+  if(signalSource()==='QUOTEX'){
+    $('feedHealth').textContent=cloudTransportOnline?'ONLINE':'AGUARDANDO FEED';
+    $('feedHealth').className=cloudTransportOnline?'feed-live':'feed-off';
+    $('iqStatus').textContent=cloudTransportOnline?'QUOTEX CONECTADA • FONTE INDEPENDENTE':'AGUARDANDO CONEXÃO QUOTEX';
+    $('connectionMsg').textContent=cloudTransportOnline?'Quotex • candles e motores próprios M1/M5':'Aguardando dados próprios da Quotex';
+    $('clockSkew').textContent=cloudTransportOnline?'ONLINE':'AGUARDANDO';
+  }else if(!cloudTransportOnline){
     $('feedHealth').textContent='RECONECTANDO';
     $('feedHealth').className='feed-off';
     $('iqStatus').textContent='RECONECTANDO AO NEXUS CLOUD…';
