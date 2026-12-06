@@ -41,3 +41,49 @@ assert.ok(profile.internalOperation?.internalValidation, "post-loss candidate re
 assert.equal(profile.operation, null);
 
 console.log("Quotex feed unit tests: OK");
+
+async function testEmailPasswordLogin() {
+  const calls = [];
+  const fakeFetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (options.method === "POST") {
+      return {
+        ok: true, status: 200, url: "https://qxbroker.com/pt/trade",
+        headers: { getSetCookie: () => ["auth_session=logged-in; Path=/; HttpOnly"] },
+        text: async () => "<html>redirected to trade</html>"
+      };
+    }
+    if (url.endsWith("/modal/")) {
+      return {
+        ok: true, status: 200, url,
+        headers: { getSetCookie: () => ["csrf_cookie=csrf; Path=/"] },
+        text: async () => '<form><input name="_token" value="csrf-token"></form>'
+      };
+    }
+    return {
+      ok: true, status: 200, url,
+      headers: { getSetCookie: () => ["trade_cookie=ok; Path=/"] },
+      text: async () => '<script>window.settings = {"token":"session-token-123456789"};</script>'
+    };
+  };
+  const authFeed = new QuotexFeed({ email: "demo@example.com", password: "not-a-real-password", fetch: fakeFetch });
+  const session = await authFeed._loginWithCredentials();
+  assert.equal(session, "session-token-123456789");
+  assert.equal(authFeed.ssid, session);
+  assert.match(authFeed.cookies, /csrf_cookie=csrf/);
+  assert.match(authFeed.cookies, /auth_session=logged-in/);
+  assert.match(authFeed.cookies, /trade_cookie=ok/);
+  assert.equal(calls.length, 3);
+  assert.match(String(calls[1].options.body), /email=demo%40example.com/);
+  assert.match(String(calls[1].options.body), /password=not-a-real-password/);
+
+  const pinFeed = new QuotexFeed({
+    email: "demo@example.com", password: "not-a-real-password",
+    fetch: async (url, options = {}) => options.method === "POST"
+      ? { ok: true, status: 200, url, headers: { getSetCookie: () => [] }, text: async () => '<input type="hidden" name="keep_code" value="1"><input name="code">' }
+      : { ok: true, status: 200, url, headers: { getSetCookie: () => [] }, text: async () => '<input name="_token" value="csrf-token">' }
+  });
+  await assert.rejects(() => pinFeed._loginWithCredentials(), /QUOTEX_PIN_REQUIRED/);
+}
+testEmailPasswordLogin().then(() => console.log("Quotex email/password auth tests: OK")).catch(error => { console.error(error); process.exitCode = 1; });
+
