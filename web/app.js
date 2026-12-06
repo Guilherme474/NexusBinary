@@ -1139,7 +1139,7 @@ function filterStaleM5RegularHistory(rows,at=serverNow()){
 }
 
 function renderHistory(){
-  updateHistoryScoreCards();
+  if(signalSource()!=='QUOTEX')updateHistoryScoreCards();
   const all=(signalSource()==='QUOTEX'?quotexHistoryRows:(demoMode?getDemoHistory():mergedRealHistory()))
     .filter(historyMatchesStrategy)
     .filter(historyMatchesEngineProfile)
