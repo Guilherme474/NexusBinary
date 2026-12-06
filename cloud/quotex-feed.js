@@ -1,5 +1,4 @@
 "use strict";
-const WebSocket = require("ws");
 const EventEmitter = require("events");
 
 const URL_DEFAULT = "wss://ws2.qxbroker.com/socket.io/?EIO=3&transport=websocket";
@@ -39,7 +38,7 @@ class QuotexFeed extends EventEmitter {
     this.origin = options.origin || process.env.QUOTEX_WS_ORIGIN || "https://qxbroker.com";
     this.ssid = options.ssid || process.env.QUOTEX_SSID || "";
     this.isDemo = options.isDemo ?? String(process.env.QUOTEX_IS_DEMO || "1") !== "0";
-    this.WebSocket = options.WebSocket || WebSocket;
+    this.WebSocket = options.WebSocket || require("ws");
     this.socket = null; this.connected = false; this.authenticated = false; this.tickTimer = null;
     this.stopped = true; this.reconnectTimer = null; this.reconnectAttempt = 0;
     this.pendingBinaryEvent = ""; this.instruments = new Map(); this.lastMessageAt = 0; this.lastError = "";
