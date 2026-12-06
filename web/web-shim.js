@@ -76,7 +76,10 @@
     try{
       const requestStartedAt=Date.now();
       const requestedMode=marketMode,requestedTf=timeframe,requestedUser=window.firebase?.auth?.().currentUser?.uid;
-      const raw=await request('/web-api/snapshot?t='+requestStartedAt);
+      const source=String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase();
+      const endpoint=source==='QUOTEX'?'/web-api/quotex-snapshot':'/web-api/snapshot';
+      const query=source==='QUOTEX'?('?timeframe='+encodeURIComponent(requestedTf)+'&marketMode='+encodeURIComponent(requestedMode)):'?t='+requestStartedAt;
+      const raw=await request(endpoint+query);
       if(!running||requestedUser!==window.firebase?.auth?.().currentUser?.uid||requestedMode!==marketMode||requestedTf!==timeframe)return;
       if(raw?.config?.marketMode!==marketMode)return;
       if(raw&&typeof raw==='object')raw.__requestStartedAt=requestStartedAt;
