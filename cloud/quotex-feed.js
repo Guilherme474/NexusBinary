@@ -157,7 +157,7 @@ class QuotexFeed extends EventEmitter {
     const op = profile.operation;
     if (op) {
       if (op.asset !== symbol) return;
-      const resultCandle = rows.find(c => c.time === op.expiryAt);
+      const resultCandle = rows.find(c => c.time === op.entryAt);
       if (!resultCandle || !resultCandle.closed) return;
       const win = op.direction === "CALL" ? resultCandle.close > op.entryPrice : resultCandle.close < op.entryPrice;
       op.result = resultCandle.close === op.entryPrice ? "DRAW" : win ? "WIN" : "LOSS";
