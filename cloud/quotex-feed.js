@@ -1,0 +1,216 @@
+"use strict";
+const WebSocket = require("ws");
+const EventEmitter = require("events");
+
+const URL_DEFAULT = "wss://ws2.qxbroker.com/socket.io/?EIO=3&transport=websocket";
+const PERIODS = { M1: 60, M5: 300 };
+const MAX_ROWS = 240, MAX_HISTORY = 500, MAX_ASSETS = 180;
+const symbolOf = value => String(value || "").trim().replace("/", "").replace(/-OTC$/i, "_otc");
+const marketOf = symbol => /(?:_otc|-otc)$/i.test(String(symbol || "")) ? "OTC" : "REGULAR";
+const bucketOf = (ts, seconds) => Math.floor(Number(ts) / seconds) * seconds;
+
+function ema(values, period) {
+  if (!values.length) return 0;
+  const alpha = 2 / (period + 1);
+  let out = Number(values[0]);
+  for (let i = 1; i < values.length; i++) out = Number(values[i]) * alpha + out * (1 - alpha);
+  return out;
+}
+function evaluateCandles(rows) {
+  const data = rows.filter(c => c.closed === true);
+  if (data.length < 30) return null;
+  const closes = data.map(c => Number(c.close));
+  const fast = ema(closes.slice(-20), 5), slow = ema(closes.slice(-30), 13);
+  const impulse = closes[closes.length - 1] - closes[closes.length - 4];
+  const range = data.slice(-20).reduce((s, c) => s + Math.max(0, c.high - c.low), 0) / 20;
+  if (!(range > 0)) return null;
+  const direction = fast > slow && impulse > 0 ? "CALL" : fast < slow && impulse < 0 ? "PUT" : "";
+  if (!direction) return null;
+  const strength = Math.abs(fast - slow) / range + Math.abs(impulse) / range;
+  const score = Math.min(99, Math.round(65 + strength * 9));
+  return score >= 78 ? { direction, score, edge: Math.min(45, Math.round(strength * 8)) } : null;
+}
+
+class QuotexFeed extends EventEmitter {
+  constructor(options = {}) {
+    super();
+    this.url = options.url || process.env.QUOTEX_WS_URL || URL_DEFAULT;
+    this.origin = options.origin || process.env.QUOTEX_WS_ORIGIN || "https://qxbroker.com";
+    this.ssid = options.ssid || process.env.QUOTEX_SSID || "";
+    this.isDemo = options.isDemo ?? String(process.env.QUOTEX_IS_DEMO || "1") !== "0";
+    this.WebSocket = options.WebSocket || WebSocket;
+    this.socket = null; this.connected = false; this.authenticated = false;
+    this.stopped = true; this.reconnectTimer = null; this.reconnectAttempt = 0;
+    this.pendingBinaryEvent = ""; this.instruments = new Map(); this.lastMessageAt = 0; this.lastError = "";
+    this.candles = { M1: new Map(), M5: new Map() }; this.profiles = new Map();
+    for (const tf of Object.keys(PERIODS)) for (const market of ["REGULAR", "OTC"]) {
+      this.profiles.set(tf + ":" + market, { timeframe: tf, market, operation: null, radar: null, history: [], lastSignalAt: 0 });
+    }
+  }
+
+  start() { this.stopped = false; this._connect(); return this; }
+  _connect() {
+    if (this.stopped) return;
+    let socket;
+    try { socket = new this.WebSocket(this.url, { headers: { Origin: this.origin, "User-Agent": "Mozilla/5.0 NexusBinary/1.0" }, handshakeTimeout: 15000 }); }
+    catch (error) { this._reconnect(error); return; }
+    this.socket = socket;
+    socket.on("message", (raw, binary) => this._message(raw, binary));
+    socket.on("error", error => { this.lastError = String(error?.message || error).slice(0, 240); this.emit("status", this.status()); });
+    socket.on("close", () => {
+      if (this.socket !== socket) return;
+      this.connected = false; this.authenticated = false; this.emit("status", this.status());
+      this._reconnect(new Error("WebSocket Quotex fechado"));
+    });
+  }
+  _send(packet) {
+    if (!this.socket || this.socket.readyState !== this.WebSocket.OPEN) return false;
+    this.socket.send(packet); return true;
+  }
+  _message(raw, binary) {
+    this.lastMessageAt = Date.now();
+    if (binary || Buffer.isBuffer(raw)) {
+      const bytes = Buffer.from(raw), body = bytes[0] === 4 ? bytes.subarray(1) : bytes;
+      let payload; try { payload = JSON.parse(body.toString("utf8")); } catch (_) { return; }
+      const event = this.pendingBinaryEvent; this.pendingBinaryEvent = "";
+      this._payload(event, payload); return;
+    }
+    const packet = String(raw);
+    if (packet.startsWith("0")) {
+      this._send("40"); return;
+    }
+    if (packet.startsWith("2")) { this._send("3" + packet.slice(1)); return; }
+    if (packet.startsWith("40")) {
+      this.connected = true; this.reconnectAttempt = 0;
+      this._send('42["instruments/get"]');
+      if (this.ssid) this._send("42" + JSON.stringify(["authorization", { session: this.ssid, isDemo: this.isDemo ? 1 : 0, tournamentId: 0 }]));
+      this._send('42["tick"]'); this.emit("status", this.status()); return;
+    }
+    if (packet.startsWith("451-")) {
+      try { const h = JSON.parse(packet.slice(4)); this.pendingBinaryEvent = Array.isArray(h) ? String(h[0] || "") : ""; } catch (_) { this.pendingBinaryEvent = ""; }
+      return;
+    }
+    if (packet.startsWith("42")) {
+      let data; try { data = JSON.parse(packet.slice(2)); } catch (_) { return; }
+      if (Array.isArray(data) && data.length) this._payload(String(data[0]), data.length > 1 ? data[1] : null);
+    }
+  }
+  _payload(event, payload) {
+    if (event === "authorization/reject") { this.authenticated = false; this.lastError = "SSID Quotex recusado"; this.emit("status", this.status()); return; }
+    if (event === "s_authorization") { this.authenticated = true; this.emit("status", this.status()); return; }
+    if (event === "instruments/list" && Array.isArray(payload)) {
+      for (const row of payload) if (Array.isArray(row) && typeof row[1] === "string") {
+        const symbol = symbolOf(row[1]);
+        this.instruments.set(symbol, { id: Number(row[0]) || null, symbol, name: String(row[2] || symbol), market: marketOf(symbol) });
+      }
+      this._subscribe(); this.emit("instruments", { count: this.instruments.size }); return;
+    }
+    if ((event === "history/list/v2" || event === "chart_notification/get") && payload && typeof payload === "object") {
+      const symbol = symbolOf(payload.asset);
+      const list = Array.isArray(payload.candles) ? payload.candles : Array.isArray(payload.history) ? payload.history : [];
+      for (const row of list) if (Array.isArray(row) && row.length >= 5) {
+        const c = { time: Number(row[0]), open: Number(row[1]), close: Number(row[2]), high: Number(row[3]), low: Number(row[4]), closed: true };
+        if (Object.values(c).slice(0, 5).every(Number.isFinite)) this._upsert(symbol, "M1", c);
+      }
+      return;
+    }
+    if (Array.isArray(payload) && Array.isArray(payload[0])) for (const row of payload) {
+      if (Array.isArray(row) && row.length >= 3 && typeof row[0] === "string") this._tick(symbolOf(row[0]), Number(row[1]), Number(row[2]));
+    }
+  }
+  _subscribe() {
+    const items = [...this.instruments.values()].slice(0, MAX_ASSETS);
+    for (const item of items) {
+      this._send("42" + JSON.stringify(["instruments/follow", item.symbol]));
+      this._send("42" + JSON.stringify(["instruments/update", { asset: item.symbol, period: 60 }]));
+    }
+    this._send('42["tick"]');
+    this.emit("status", this.status());
+  }
+  _upsert(symbol, tf, candle) {
+    const rows = this.candles[tf].get(symbol) || [];
+    const i = rows.findIndex(x => x.time === candle.time);
+    if (i >= 0) rows[i] = candle; else rows.push(candle);
+    rows.sort((a, b) => a.time - b.time);
+    while (rows.length > MAX_ROWS) rows.shift();
+    this.candles[tf].set(symbol, rows);
+  }
+  _tick(symbol, timestamp, price) {
+    if (!symbol || !Number.isFinite(timestamp) || !Number.isFinite(price) || price <= 0) return;
+    for (const [tf, seconds] of Object.entries(PERIODS)) {
+      const time = bucketOf(timestamp, seconds), rows = this.candles[tf].get(symbol) || [];
+      let current = rows[rows.length - 1];
+      if (!current || current.time !== time) {
+        if (current) { current.closed = true; this._evaluate(tf, marketOf(symbol), symbol, rows); }
+        current = { time, open: price, close: price, high: price, low: price, closed: false };
+        rows.push(current);
+      } else {
+        current.close = price; current.high = Math.max(current.high, price); current.low = Math.min(current.low, price);
+      }
+      while (rows.length > MAX_ROWS) rows.shift();
+      this.candles[tf].set(symbol, rows);
+    }
+  }
+  _evaluate(tf, market, symbol, rows) {
+    const profile = this.profiles.get(tf + ":" + market);
+    if (!profile) return;
+    const op = profile.operation;
+    if (op) {
+      if (op.asset !== symbol) return;
+      const resultCandle = rows.find(c => c.time === op.expiryAt);
+      if (!resultCandle || !resultCandle.closed) return;
+      const win = op.direction === "CALL" ? resultCandle.close > op.entryPrice : resultCandle.close < op.entryPrice;
+      op.result = resultCandle.close === op.entryPrice ? "DRAW" : win ? "WIN" : "LOSS";
+      op.resultAt = resultCandle.time + PERIODS[tf];
+      profile.history.unshift({ ...op }); if (profile.history.length > MAX_HISTORY) profile.history.length = MAX_HISTORY;
+      profile.operation = null; this.emit("result", { ...profile.history[0] }); return;
+    }
+    const last = rows[rows.length - 1];
+    if (!last?.closed || last.time <= profile.lastSignalAt) return;
+    const analysis = evaluateCandles(rows);
+    if (!analysis) { profile.radar = { event: "scan", source: "QUOTEX", timeframe: tf, marketMode: market, signalAccepted: false, signalRejectedReason: "insufficient_edge", generatedAt: Date.now() }; return; }
+    const candidates = [...this.candles[tf].entries()].filter(([asset]) => marketOf(asset) === market)
+      .map(([asset, candles]) => ({ asset, analysis: evaluateCandles(candles) }))
+      .filter(x => x.analysis).sort((a, b) => b.analysis.score - a.analysis.score);
+    if (!candidates.length || candidates[0].asset !== symbol) return;
+    const ms = PERIODS[tf] * 1000, entryAt = (Math.floor(Date.now() / ms) + 1) * ms;
+    const current = rows[rows.length - 1];
+    const operation = { id: "QX-" + tf + "-" + market + "-" + symbol + "-" + entryAt, source: "QUOTEX",
+      asset: symbol, direction: analysis.direction, timeframe: tf, market, marketMode: market, status: "ACTIVE",
+      score: analysis.score, edge: analysis.edge, entryAt: Math.floor(entryAt / 1000),
+      expiryAt: Math.floor(entryAt / 1000) + PERIODS[tf], entryPrice: current.close, result: "PENDING", generatedAt: Date.now() };
+    profile.operation = operation; profile.lastSignalAt = last.time;
+    profile.radar = { event: "scan", source: "QUOTEX", timeframe: tf, marketMode: market, generatedAt: Date.now(),
+      monitored: this.instruments.size, candidateCount: candidates.length,
+      opportunities: candidates.slice(0, 12).map(x => ({ asset: x.asset, direction: x.analysis.direction, confidence: x.analysis.score, edge: x.analysis.edge })),
+      best: { asset: symbol, direction: analysis.direction, confidence: analysis.score, edge: analysis.edge },
+      signalAccepted: true, signalRejectedReason: null, entryAt: operation.entryAt };
+    this.emit("signal", { ...operation });
+  }
+  snapshot(tf = "M1", market = "REGULAR") {
+    const timeframe = String(tf).toUpperCase() === "M5" ? "M5" : "M1";
+    const mode = String(market).toUpperCase() === "OTC" ? "OTC" : "REGULAR";
+    const p = this.profiles.get(timeframe + ":" + mode), op = p?.operation || null;
+    const chart = { asset: op?.asset || null, candles: op ? (this.candles[timeframe].get(op.asset) || []).slice(-60) : [] };
+    return { nexus: "online", source: "QUOTEX", connected: this.connected, authenticated: this.authenticated, time: Date.now(),
+      config: { source: "QUOTEX", timeframe, marketMode: mode, recovery: "NONE" },
+      operation: op, operations: { M1: timeframe === "M1" ? op : null, M5: timeframe === "M5" ? op : null },
+      radar: p?.radar || null, radars: { M1: timeframe === "M1" ? p?.radar || null : null, M5: timeframe === "M5" ? p?.radar || null : null },
+      chart, charts: { M1: timeframe === "M1" ? chart : null, M5: timeframe === "M5" ? chart : null },
+      history: p?.history || [], historyDays: [...new Set((p?.history || []).map(x => new Date(Number(x.resultAt || x.generatedAt)).toISOString().slice(0, 10)))],
+      marketDiagnostics: { instruments: this.instruments.size, connected: this.connected, authenticated: this.authenticated } };
+  }
+  status() { return { connected: this.connected, authenticated: this.authenticated, instruments: this.instruments.size, lastMessageAt: this.lastMessageAt, error: this.lastError }; }
+  _reconnect(error) {
+    if (this.stopped || this.reconnectTimer) return;
+    this.connected = false; this.authenticated = false; this.lastError = String(error?.message || error || "connection_lost").slice(0, 240);
+    const delays = [2000, 4000, 8000, 15000, 30000], delay = delays[Math.min(this.reconnectAttempt++, delays.length - 1)];
+    this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; this._connect(); }, delay);
+  }
+  stop() {
+    this.stopped = true; if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null; const socket = this.socket; this.socket = null;
+    this.connected = false; this.authenticated = false; if (socket) try { socket.close(); } catch (_) {}
+  }
+}
+module.exports = { QuotexFeed, evaluateCandles, marketOf, PERIODS };
