@@ -11,6 +11,8 @@ const defaultAssets = [
 let assets=[...defaultAssets];
 let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
+let selectedSignalSource=(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()==='QUOTEX'?'QUOTEX':'IQ_OPTION';
+let quotexHistoryRows=[];
 let selectedRecovery=(localStorage.getItem('nexusRecoveryMode')||'G1').toUpperCase();
 if(!['NONE','G1'].includes(selectedRecovery)){selectedRecovery='G1';localStorage.setItem('nexusRecoveryMode','G1');localStorage.setItem('nexusMG1','1');}
 let points=[];
@@ -75,7 +77,7 @@ let cloudHistoryStats=null;
 let cloudHistoryDays=[];
 const cloudHistoryViewCache=new Map();
 function historyViewKey(tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey(),engineMode=marketMode()){
-  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase(),String(localStorage.getItem('nexusPriceActionMarket')||'REGULAR').toUpperCase()].join('|');
+  return [signalSource(),String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase(),String(localStorage.getItem('nexusPriceActionMarket')||'REGULAR').toUpperCase()].join('|');
 }
 function saveHistoryViewCache(){
   const stats=currentCloudStats(),key=historyViewKey();
@@ -381,7 +383,60 @@ function opportunityEligible(o,scoreMin=82,edgeMin=14){return Boolean(o&&['CALL'
 function priceActionMarket(){
   return String(localStorage.getItem('nexusPriceActionMarket')||'REGULAR').toUpperCase()==='OTC'?'OTC':'REGULAR';
 }
+function signalSource(){return selectedSignalSource==='QUOTEX'?'QUOTEX':'IQ_OPTION';}
+function paintSignalSource(){
+  qsa('[data-signal-source]').forEach(b=>{
+    const selected=String(b.dataset.signalSource||'').toUpperCase()===signalSource();
+    b.classList.toggle('selected',selected);
+    b.style.background=selected?'rgba(0,230,118,.10)':'transparent';
+    b.style.borderColor=selected?'rgba(0,230,118,.42)':'var(--line,rgba(255,255,255,.12))';
+  });
+  const status=$('signalSourceStatus');
+  if(status)status.textContent=signalSource()==='QUOTEX'
+    ?'Quotex selecionada • feed independente'
+    :'Fonte ativa: IQ Option';
+}
+function selectSignalSource(value){
+  const next=String(value||'').toUpperCase();
+  if(!['IQ_OPTION','QUOTEX'].includes(next)||next===signalSource())return;
+  saveHistoryViewCache();
+  selectedSignalSource=next;
+  localStorage.setItem('nexusSignalSource',next);
+  activeSignal=null;nexusOperation=null;latestScan=null;lastCloudRawSnapshot=null;lastCloudSignalPaintKey='';
+  cloudLiveByTf.M1={operation:null,radar:null,chart:null};
+  cloudLiveByTf.M5={operation:null,radar:null,chart:null};
+  cloudHistoryStats=null;cloudStatsMatrix=null;cloudStatsScope=null;
+  resetLiveVisualForTimeframe(selectedTimeframe);
+  paintSignalSource();
+  paintMarketMode();
+  if(next==='QUOTEX'){
+    demoMode=false;clearInterval(demoScanTimer);
+    $('assetName').textContent='QUOTEX • AGUARDANDO FEED';
+    $('assetName').classList.add('idle-name');
+    $('scannerTitle').textContent='QUOTEX SELECIONADA';
+    $('scannerSubtitle').textContent='Aguardando conexão independente da Quotex';
+    $('feedLabel').textContent='QUOTEX OFFLINE';$('feedLabel').className='feed-off';
+    $('feedHealth').textContent='SEM FEED';$('feedHealth').className='feed-off';
+    $('connectionMsg').textContent='A fonte Quotex está isolada. Nenhum sinal da IQ Option será reutilizado.';
+    $('lastEvent').textContent='Aguardando feed próprio da Quotex';
+    $('scannerGrid').innerHTML='<div class="connection-msg">Feed da Quotex ainda não conectado. O Radar não exibirá sinais da IQ Option como se fossem da Quotex.</div>';
+    $('scannerCount').textContent='0 PARES';
+    $('signalTime').textContent='Sem dados da Quotex';
+    $('priceText').textContent='--';$('expiryText').textContent=expiryLabelForTf(selectedTimeframe);
+    points=[];chartCandles=[];drawChart();
+    renderHistory();
+    return;
+  }
+  $('feedLabel').textContent='NEXUS CLOUD';$('feedLabel').className='feed-off';
+  $('connectionMsg').textContent='Reconectando à fonte IQ Option…';
+  $('scannerTitle').textContent='SCANNER ATIVO';
+  $('scannerSubtitle').textContent=originalSignalSummary();
+  renderHistory();
+  if(lastCloudRawSnapshot)applyCloudLiveView(lastCloudRawSnapshot);
+}
+qsa('[data-signal-source]').forEach(b=>b.onclick=()=>selectSignalSource(b.dataset.signalSource));
 function marketMode(){
+  if(signalSource()==='QUOTEX')return 'OTC';
   const raw=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();
   if(['REGULAR','OTC','PRICE_ACTION'].includes(raw))return raw;
   if(raw==='BOTH'){
@@ -929,7 +984,7 @@ function resetHistoryPaging(){
   const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
 }
 function requestMoreHistory(refresh=false){
-  if(demoMode||cloudHistoryPageLoading)return;
+  if(signalSource()==='QUOTEX'||demoMode||cloudHistoryPageLoading)return;
   if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
   try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
@@ -1086,8 +1141,8 @@ function filterStaleM5RegularHistory(rows,at=serverNow()){
 }
 
 function renderHistory(){
-  updateHistoryScoreCards();
-  const all=(demoMode?getDemoHistory():mergedRealHistory())
+  if(signalSource()!=='QUOTEX')updateHistoryScoreCards();
+  const all=(signalSource()==='QUOTEX'?quotexHistoryRows:(demoMode?getDemoHistory():mergedRealHistory()))
     .filter(historyMatchesStrategy)
     .filter(historyMatchesEngineProfile)
     .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
@@ -1113,7 +1168,7 @@ function renderHistory(){
   const histLossVisible=$('histLossVisible');if(histLossVisible)histLossVisible.textContent=losses;
   const histScore=$('histScore');if(histScore)histScore.textContent=`${wins} x ${losses}`;$('todaySignals').textContent=resolved;$('todayWins').textContent=`${wins} WIN • ${losses} LOSS`;$('accuracy').textContent=resolved?`${(wins/resolved*100).toFixed(1)}%`:'--';
   const scored=settled.filter(x=>Number.isFinite(Number(x.confidence)));$('avgScore').textContent=scored.length?Math.round(scored.reduce((a,x)=>a+Number(x.confidence),0)/scored.length):'--';
-  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
+  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">${signalSource()==='QUOTEX'?'Histórico próprio da Quotex aguardando conexão do feed.':`Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.`}</div>`;
   if($('historyList').innerHTML!==historyHtml)$('historyList').innerHTML=historyHtml;
   updateHistoryLoadUi(visible.length);
   refreshStrategyLabels();
@@ -1440,6 +1495,7 @@ if(marketMode()==='PRICE_ACTION'){
   localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusMG1','0');
 }
 paintMarketMode();
+paintSignalSource();
 qsa('[data-pa-market]').forEach(b=>b.onclick=()=>setPriceActionMarket(b.dataset.paMarket,true));
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
@@ -1900,10 +1956,16 @@ function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
     el.querySelector('span').textContent=cloudTransportOnline?'CONECTADO':'RECONECTANDO';
   });
 
-  $('feedLabel').textContent='NEXUS CLOUD';
+  $('feedLabel').textContent=signalSource()==='QUOTEX'?'QUOTEX • NEXUS CLOUD':'NEXUS CLOUD';
   $('feedLabel').className=cloudTransportOnline?'feed-live':'feed-off';
 
-  if(!cloudTransportOnline){
+  if(signalSource()==='QUOTEX'){
+    $('feedHealth').textContent=cloudTransportOnline?'ONLINE':'AGUARDANDO FEED';
+    $('feedHealth').className=cloudTransportOnline?'feed-live':'feed-off';
+    $('iqStatus').textContent=cloudTransportOnline?'QUOTEX CONECTADA • FONTE INDEPENDENTE':'AGUARDANDO CONEXÃO QUOTEX';
+    $('connectionMsg').textContent=cloudTransportOnline?'Quotex • candles e motores próprios M1/M5':'Aguardando dados próprios da Quotex';
+    $('clockSkew').textContent=cloudTransportOnline?'ONLINE':'AGUARDANDO';
+  }else if(!cloudTransportOnline){
     $('feedHealth').textContent='RECONECTANDO';
     $('feedHealth').className='feed-off';
     $('iqStatus').textContent='RECONECTANDO AO NEXUS CLOUD…';
@@ -2018,6 +2080,9 @@ function renderSelectedCloudTimeframe(){
 }
 
 function applyCloudLiveView(s,strictTf=false){
+  if(!s||s.nexus!=='online')return;
+  if(signalSource()==='QUOTEX'&&s.source!=='QUOTEX')return;
+  if(signalSource()!=='QUOTEX'&&s.source==='QUOTEX')return;
   if(marketMode()==='PRICE_ACTION' && Number(s?.historyResetAt)>0)priceActionHistoryResetAt=Number(s.historyResetAt);
   if(!s||s.nexus!=='online')return;
   if(!strictTf)cacheCloudTimeframes(s);
@@ -2123,8 +2188,8 @@ function applyCloudSnapshot(s){
   const reconnected=!cloudLastSnapshotAt||Date.now()-cloudLastSnapshotAt>=7000;
   if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();}
   // Tombstones do Cloud precisam ser aplicados antes de mesclar o snapshot com o localStorage.
-  rememberH1M1OtcHiddenIds(s.hiddenIds);
-  const hiddenIds=new Set((Array.isArray(s.hiddenIds)?s.hiddenIds:[]).map(id=>String(id||'')).filter(Boolean));
+  if(signalSource()!=='QUOTEX')rememberH1M1OtcHiddenIds(s.hiddenIds);
+  const hiddenIds=new Set((signalSource()==='QUOTEX'?[]:(Array.isArray(s.hiddenIds)?s.hiddenIds:[])).map(id=>String(id||'')).filter(Boolean));
   if(hiddenIds.size){
     // Tombstones do Cloud valem para qualquer engine/timeframe/mercado.
     saveRealHistory(getRealHistory().filter(row=>!hiddenIds.has(String(row?.id||''))));
@@ -2160,7 +2225,11 @@ function applyCloudSnapshot(s){
     const recentIds=radarResults.map(x=>String(x?.signal_id||x?.signalId||x?.id||'')).filter(Boolean);
     window.__nexusRadarToastSeenIds=new Set(recentIds);
   }
-  cloudSetOnline(true,Boolean(s.connected));
+  cloudSetOnline(signalSource()==='QUOTEX'?Boolean(s.connected):true,signalSource()==='QUOTEX'?false:Boolean(s.connected));
+  if(signalSource()==='QUOTEX'&&$('signalSourceStatus')){
+    const count=Number(s.marketDiagnostics?.instruments||0);
+    $('signalSourceStatus').textContent=!s.connected?'Quotex offline • reconectando':!s.authenticated?'Socket conectado • aguardando autorização da sessão Quotex':`Quotex conectada • ${count} ativos recebidos`;
+  }
   cacheCloudTimeframes(s);
   paintEngineStatuses(s.engineStatus);
 
@@ -2206,14 +2275,18 @@ function applyCloudSnapshot(s){
   }
   syncHistoryDateUi();
   const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow).filter(x=>!hiddenIds.has(String(x?.id||''))).filter(x=>!isRemovedHistoryRow(x));
-  const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
-  saveRealHistory(merged);
+  if(signalSource()==='QUOTEX'){
+    quotexHistoryRows=rows;
+  }else{
+    const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
+    saveRealHistory(merged);
+  }
   if(s.statsByStrategy){
     cloudStatsMatrix=s.statsByStrategy;
     cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey};
     if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
   }
-  if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
+  if(signalSource()!=='QUOTEX'&&!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
 
   applyCloudLiveView(s);
   renderHistory();

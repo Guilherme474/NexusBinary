@@ -9,6 +9,27 @@ const { createHistoryRowRemoval } = require("./history-row-removal");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
 const { updateQualityGate, seedQualityWindow } = require("./engine-quality-gate");
 const { updateLearningState, seedLearningState, evaluateSignalRisk } = require("./engine-intelligence");
+const { QuotexFeed } = require("./quotex-feed");
+const quotexFeed = new QuotexFeed();
+let quotexFeedStarted = false;
+
+function startQuotexFeed() {
+  if (quotexFeedStarted || String(process.env.QUOTEX_FEED_ENABLED || "1") === "0") return;
+  quotexFeedStarted = true;
+  quotexFeed.on("status", state => console.log("NEXUS Quotex feed", JSON.stringify(state)));
+  quotexFeed.on("signal", signal => {
+    console.log("NEXUS QUOTEX SIGNAL", JSON.stringify({
+      id: signal.id, asset: signal.asset, timeframe: signal.timeframe,
+      market: signal.market, direction: signal.direction, entryAt: signal.entryAt
+    }));
+    // Radar-only source: Quotex signals are not forwarded to Nexus Bot.
+  });
+  quotexFeed.on("result", result => console.log("NEXUS QUOTEX RESULT", JSON.stringify({
+    id: result.id, result: result.result, asset: result.asset,
+    timeframe: result.timeframe, market: result.market
+  })));
+  quotexFeed.start();
+}
 
 // NEXUS Push (FCM HTTP v1) — sem dependências extras.
 // Configure no Railway FIREBASE_SERVICE_ACCOUNT_JSON ou FIREBASE_SERVICE_ACCOUNT_B64.
@@ -6818,7 +6839,7 @@ function scheduleReconnect() {
 
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    startIq().catch(err => {
+  startIq().catch(err => {
       console.error("Reconexão:", err.message);
       scheduleReconnect();
     });
@@ -7735,6 +7756,11 @@ async function serveUserSnapshot(req,res) {
   res.set("Cache-Control","no-store").json(userSnapshot(getUserPrefs(user.uid),user.uid));
 }
 app.get("/api/user-snapshot",serveUserSnapshot);
+app.get("/api/quotex-snapshot",requireCommercialAccess,(req,res)=>{
+  const tf=String(req.query.timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
+  const mode="OTC";
+  res.set("Cache-Control","no-store").json(quotexFeed.snapshot(tf,mode));
+});
 
 app.get("/api/snapshot", (req, res) => {
   if (req.headers.authorization) return serveUserSnapshot(req,res);
@@ -8124,6 +8150,11 @@ app.post("/web-api/notifications/:id/read",async(req,res)=>{
 });
 
 app.get("/web-api/snapshot",requireCommercialAccess,serveUserSnapshot);
+app.get("/web-api/quotex-snapshot",requireCommercialAccess,(req,res)=>{
+  const tf=String(req.query.timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
+  const mode=String(req.query.marketMode||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR";
+  res.set("Cache-Control","no-store").json(quotexFeed.snapshot(tf,mode));
+});
 app.post("/web-api/rescan",requireCommercialAccess,rescanForUser);
 app.post("/web-api/config",saveUserConfig);
 app.get("/web-api/config",async(req,res)=>{
@@ -8745,6 +8776,7 @@ process.on("uncaughtException",err=>{
 });
 
 app.listen(PORT, () => {
+  startQuotexFeed();
   setInterval(()=>{try{tickPriceActionFeed();}catch(e){console.error("PRICE ACTION:",e.message);}},500);
   // Repetir pedidos pa4d que não receberam resposta da corretora; um pacote perdido
   // não pode deixar o perfil H1 Reteste sem histórico de quatro dias indefinidamente.
