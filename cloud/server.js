@@ -3718,6 +3718,21 @@ function buildDirectOperation(scan, o) {
 }
 
 function startDirect(scan, o) {
+  // Linha de Tendência M1: a vela de gatilho precisa ter fechado exatamente
+  // na abertura de entrada; nunca publicar fora da tolerância de 5 segundos.
+  const isLineTrendM1=strategyTimeframe()==="M1"&&o?.executionMode==="AUTONOMOUS_40_CANDLE_TREND_ROTATION";
+  if(isLineTrendM1){
+    const detectedAt=Number(scan.detected_at??o.detected_at??0),entryTime=Number(scan.entry_time??o.entry_time??scan.entryAt??0);
+    const sentAt=now(),delayMs=sentAt-entryTime;
+    if(!entryTime||detectedAt!==entryTime||delayMs<0||delayMs>5000){
+      console.warn("NEXUS LINHA DE TENDÊNCIA M1 descartado: atrasado "+Math.max(0,delayMs/1000).toFixed(3)+" segundos",JSON.stringify({
+        asset:o?.asset,detected_at:detectedAt,entry_time:entryTime,checked_at:sentAt,
+        delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:5000,reason:"late_or_invalid_entry"
+      }));
+      return false;
+    }
+    scan.sent_at=sentAt;scan.delay_seconds=Number((delayMs/1000).toFixed(3));
+  }
   // Uma sequência precisa terminar por completo antes de nascer outro DIRECT.
   // Se o estado ativo tiver se perdido, restaura o PENDING recente do mesmo
   // perfil em vez de sobrescrevê-lo com um novo sinal.
@@ -3734,6 +3749,15 @@ function startDirect(scan, o) {
   }
   lastG1PreviewAt = 0;
   operation = buildDirectOperation(scan, o);
+  if(isLineTrendM1){
+    Object.assign(operation,{detected_at:Number(scan.detected_at),entry_time:Number(scan.entry_time),sent_at:Number(scan.sent_at),delay_seconds:Number(scan.delay_seconds)});
+    Object.assign(operation.direct,{detected_at:Number(scan.detected_at),entry_time:Number(scan.entry_time),sent_at:Number(scan.sent_at),delay_seconds:Number(scan.delay_seconds)});
+    console.log("NEXUS LINHA DE TENDÊNCIA M1 TIMING",JSON.stringify({
+      id:operation.id,asset:operation.asset,detected_at:operation.detected_at,
+      entry_time:operation.entry_time,sent_at:operation.sent_at,delay_seconds:operation.delay_seconds,
+      broker_clock_skew_ms:Number(scan.sent_at)-Number(scan.detected_at),clock_source:"server_utc_epoch_ms"
+    }));
+  }
   recordOperation();
   if (operation.internalRecovery !== true) {
     void sendNexusPush("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe);
@@ -4795,18 +4819,19 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
     rotation.sequence = (Number(rotation.sequence) || 0) + 1;
   }
 
-  const boundary = Number(entryAt) - (tf === "M5" ? M5 : M1);
+  const boundary = Number(entryAt);
   const lookback = 40;
   for (let offset=0; offset<assets.length; offset++) {
     const index = (rotation.cursor + offset) % assets.length;
     const asset = assets[index];
     if (rotation.usedAssets.includes(asset)) continue;
     const rows = (tf === "M5" ? (candlesM5[asset] || []) : (candles[asset] || []))
-      .filter(c=>c && Number(c.to)<=boundary && c.confirmed!==false)
+      .filter(c=>c && Number(c.to)<=boundary && c.confirmed===true)
       .slice(-lookback);
     if (rows.length < lookback) continue;
 
     const first = rows[0], last = rows.at(-1);
+    if(Number(last.to)!==Number(entryAt)||Number(last.from)!==Number(entryAt)-M1)continue;
     const movement = Number(last.close) - Number(first.open);
     const bullish = rows.filter(c=>Number(c.close)>Number(c.open)).length;
     const bearish = rows.filter(c=>Number(c.close)<Number(c.open)).length;
@@ -4820,7 +4845,8 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
 
     const meta = market[asset] || {};
     return {
-      asset, direction, timeframe:tf, isOtc:Boolean(meta.isOtc),
+      asset, direction, timeframe:tf, isOtc:Boolean(meta.isOtc),entryAt:Number(entryAt),
+      detected_at:Number(last.to),entry_time:Number(entryAt),
       payout:knownPayout(meta) ?? meta.payout ?? null,
       price:finite(last.close) ?? 0,
       confidence:60, edge:20, rsi:null,
@@ -4927,20 +4953,32 @@ function autonomousM1Tick(boundary) {
       best:internal?null:(operation.g1||operation.direct||null)};
     return;
   }
-  const scheduledEntryAt=nextTimedEntryAt(boundary);
-  if (scheduledEntryAt!==Number(boundary)+M1 || Number(lastTimedEntryAt)===scheduledEntryAt) return;
+  const scheduledEntryAt=nextTimedEntryAt(Number(boundary)-M1);
+  if (scheduledEntryAt!==Number(boundary) || Number(lastTimedEntryAt)===scheduledEntryAt) return;
+  const detectedAt=Number(boundary),checkedAt=now(),delayMs=checkedAt-detectedAt;
+  if(delayMs<0||delayMs>5000){
+    lastTimedEntryAt=scheduledEntryAt;
+    console.warn("NEXUS LINHA DE TENDÊNCIA M1 descartado: atrasado "+Math.max(0,delayMs/1000).toFixed(3)+" segundos",JSON.stringify({
+      detected_at:detectedAt,entry_time:scheduledEntryAt,checked_at:checkedAt,
+      delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:5000,reason:"late_slot"
+    }));
+    return;
+  }
   const candidate=autonomousCandidateForEntry(scheduledEntryAt);
   if (!candidate) {
+    lastTimedEntryAt=scheduledEntryAt;
     latestScan={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",timeframe:"M1",
-      generatedAt:boundary,entryAt:scheduledEntryAt,signalAccepted:false,
-      signalRejectedReason:"no_tradeable_pair",opportunities:[]};
+      generatedAt:boundary,detected_at:detectedAt,entry_time:scheduledEntryAt,entryAt:scheduledEntryAt,signalAccepted:false,
+      signalRejectedReason:"no_closed_trigger_candle_or_tradeable_pair",opportunities:[]};
     return;
   }
   const scanState={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",
-    timeframe:"M1",generatedAt:boundary,entryAt:scheduledEntryAt,receivedAt:now(),
+    timeframe:"M1",generatedAt:boundary,detected_at:detectedAt,entry_time:scheduledEntryAt,
+    entryAt:scheduledEntryAt,receivedAt:checkedAt,
     opportunities:[candidate],best:candidate,signalAccepted:false,
     selectionMode:"AUTONOMOUS_ROTATION"};
   if (!startDirect(scanState,candidate)) {
+    lastTimedEntryAt=scheduledEntryAt;
     latestScan={...scanState,signalAccepted:false,signalRejectedReason:"direct_start_blocked"};
     return;
   }
@@ -5344,9 +5382,9 @@ function scanEngineTick() {
   const scheduledEntryAt = nextTimedEntryAt(boundary);
   const scanLead = strategyTimeframe() === "M5" ? M5 : M1;
   const isPreparationMinute = scheduledEntryAt === Number(boundary) + scanLead;
-  const slotStillPending =
-    isPreparationMinute &&
-    Number(lastTimedEntryAt) !== Number(scheduledEntryAt);
+  const slotStillPending = strategyTimeframe()==="M1"
+    ? nextTimedEntryAt(Number(boundary)-M1)===Number(boundary) && Number(lastTimedEntryAt)!==Number(boundary)
+    : isPreparationMinute && Number(lastTimedEntryAt)!==Number(scheduledEntryAt);
 
   // Cada motor precisa processar exatamente a fronteira atual.
   // Usar apenas boundary > lastScanBoundary podia congelar um timeframe
