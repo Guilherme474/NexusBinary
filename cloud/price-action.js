@@ -260,9 +260,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(profile.history.length>3000)profile.history.length=3000;
     const radar=op._radar||null;delete op._radar;
     if(radar)profile.latestScan={...radar,signalAccepted:true,signalRejectedReason:null,
-      analysis45:analysis45||radar.analysis45||null,best:{...(radar.best||{}),...op}};
-    else if(analysis45)profile.latestScan={...profile.latestScan,signalAccepted:true,
-      signalRejectedReason:null,analysis45,best:{...(profile.latestScan?.best||{}),...op}};
+      best:{...(radar.best||{}),...op}};
     return true;
   }
   function settle(profile){
@@ -364,10 +362,11 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     console.info("NEXUS H1 RETEST M1 SCAN",JSON.stringify({profile:profile.key,entryAt,monitored:eligible.length,candidates:valid.length,rejectionCounts,sampleRejections:profile.latestScan.sampleRejections}));
     if(!best)return;
     const riskRows=(stores[tf]?.[best.asset]||[]).filter(c=>Number(c.to)<=Number(entryAt)-LEAD&&c.confirmed!==false).slice(-30);
-    const aiRisk=evaluateSignalRisk({candles:riskRows,direction:signalDirection(best.direction),learning:profile.aiLearning,timeframe:tf});
+    const aiRisk=evaluateSignalRisk({candles:riskRows,direction:best.direction,learning:profile.aiLearning,timeframe:tf});
     if(aiRisk.blocked){
       profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,
         signalRejectedReason:"ai_risk_pause",aiRisk:{score:aiRisk.score,reasons:aiRisk.reasons}};
+      console.info("NEXUS H1 RETEST M1 SIGNAL BLOCKED",JSON.stringify({profile:profile.key,asset:best.asset,reason:"ai_risk_pause",score:aiRisk.score,reasons:aiRisk.reasons}));
       return;
     }
     const duration=durationOf(tf),id="H1R-"+profile.key+"-"+entryAt+"-"+best.asset.replace(/[^A-Z0-9]/gi,"");
