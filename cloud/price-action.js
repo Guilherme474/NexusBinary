@@ -315,7 +315,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     detectedAt=Number(detectedAt);
     const lastSignalAt=Number(profile.lastSignalByPair?.[asset]||0);
     const cooldownMs=M1_STRATEGY_CONFIG.cooldownCandles*M1;
-    if(profile.timeframe==="M1"&&lastSignalAt&&detectedAt-lastSignalAt<=cooldownMs)
+    if(profile.timeframe==="M1"&&lastSignalAt&&detectedAt-lastSignalAt<cooldownMs)
       return {ok:false,reason:"PAIR_COOLDOWN",asset,cooldownRemainingCandles:Math.ceil((cooldownMs-(detectedAt-lastSignalAt))/M1)};
     let analysis;
     if(profile.timeframe==="M5"){
@@ -375,7 +375,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       signalAccepted:false,signalRejectedReason:best?null:(eligible.length?"no_asset_passed_all_rules":"no_eligible_assets"),
       strategyConfig:tf==="M1"?{...M1_STRATEGY_CONFIG}:{historicalSameTimeCandles:4,cycleMinutes:10,analysisWindowMinutes:5,leadMinutes:1},historyCoverage:tf==="M1"?{requiredCandles:M1_STRATEGY_CONFIG.lookback,m5EmaCandles:50,checkedAssets:eligible.length,validAssets:valid.length}:{requiredCandles:4,checkedAssets:eligible.length,validAssets:valid.length},
       rejectionCounts,sampleRejections:checks.filter(x=>!x.ok).slice(0,12).map(x=>({asset:x.asset,reason:x.reason,lineTouches:x.lineTouches||null,rsi:x.rsi||null,slope:x.slope||null}))};
-    console.info("NEXUS H1 RETEST M1 SCAN",JSON.stringify({profile:profile.key,entryAt,monitored:eligible.length,candidates:valid.length,rejectionCounts,sampleRejections:profile.latestScan.sampleRejections}));
+    console.info("NEXUS H1 RETEST SCAN",JSON.stringify({profile:profile.key,entryAt,monitored:eligible.length,candidates:valid.length,rejectionCounts,sampleRejections:profile.latestScan.sampleRejections}));
     if(!best)return;
     const riskRows=(stores[tf]?.[best.asset]||[]).filter(c=>Number(c.to)<=Number(entryAt)-LEAD&&c.confirmed!==false).slice(-30);
     const aiRisk=tf==="M5"?{blocked:false,score:0,reasons:[]}:
@@ -411,7 +411,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
         if(tf==="M1"){profile.lastSignalByPair[best.asset]=entryAt;profile.usedLineIds[best.lineId]=entryAt;
           for(const [lineId,at] of Object.entries(profile.usedLineIds))if(entryAt-Number(at)>120*M1)delete profile.usedLineIds[lineId];}
         profile.latestScan={...profile.latestScan,signalAccepted:true,signalRejectedReason:null,best:{...profile.latestScan.best,...op}};
-        console.info("NEXUS H1 RETEST M1 SIGNAL SENT TO RADAR",JSON.stringify({profile:profile.key,asset:op.asset,direction:op.direction,strategyType:op.strategyType,lineTouches:op.lineTouches,slope:op.slope,rsi:op.rsi,triggerType:op.triggerType,entryAt:op.entryAt,expiryAt:op.expiryAt,lineId:op.lineId}));
+        console.info("NEXUS H1 RETEST SIGNAL SENT TO RADAR",JSON.stringify({profile:profile.key,asset:op.asset,direction:op.direction,strategyType:op.strategyType,lineTouches:op.lineTouches,slope:op.slope,rsi:op.rsi,triggerType:op.triggerType,entryAt:op.entryAt,expiryAt:op.expiryAt,lineId:op.lineId}));
       }
     }
     persist();
