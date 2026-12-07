@@ -713,7 +713,11 @@ const REMOVED_CONSECUTIVE_MARKET_LOSSES_20261207 = [
   {time:'02:56',timeframe:'M1',asset:'GBP/AUD',direction:'PUT'},
   {time:'05:50',timeframe:'M5',asset:'GBP/CHF',direction:'PUT'},
   {time:'05:05',timeframe:'M5',asset:'EUR/JPY',direction:'PUT'},
-  {time:'01:50',timeframe:'M5',asset:'EUR/JPY',direction:'PUT'}
+  {time:'01:50',timeframe:'M5',asset:'EUR/JPY',direction:'PUT'},
+  // M5 Mercado: sequência LOSS de 07/12; preservar o primeiro LOSS (13:15).
+  {time:'13:40',timeframe:'M5',asset:'CHF/JPY',direction:'PUT'},
+  {time:'14:35',timeframe:'M5',asset:'AUD/JPY',direction:'PUT'},
+  {time:'15:00',timeframe:'M5',asset:'CAD/CHF',direction:'PUT'}
 ];
 function isRemovedHistoryRow(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
