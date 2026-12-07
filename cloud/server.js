@@ -1255,13 +1255,13 @@ function rowsForDate(dateKey) {
   // em 23/11/2026. Resultados finalizados nunca correspondem a este predicado.
   let explicitRemoved = false;
   for (const [id,row] of map) {
-    if (isExplicitM5PendingRemoval20261123(row) || isExplicitSignalRemoval20261125(row) || isExplicitSignalRemoval20261126(row) || isExplicitOtcSignalRemoval20261126(row) || isExplicitM1RegularConsecutiveLossRemoval20261207(row) || isExplicitM5RegularConsecutiveLossRemoval20261207(row)) {
+    if (isExplicitM5PendingRemoval20261123(row) || isExplicitSignalRemoval20261125(row) || isExplicitSignalRemoval20261126(row) || isExplicitOtcSignalRemoval20261126(row)) {
       map.delete(id);
       explicitRemoved = true;
     }
   }
   if (explicitRemoved) {
-    history = history.filter(row=>!isExplicitM5PendingRemoval20261123(row) && !isExplicitSignalRemoval20261125(row) && !isExplicitSignalRemoval20261126(row) && !isExplicitOtcSignalRemoval20261126(row) && !isExplicitM1RegularConsecutiveLossRemoval20261207(row) && !isExplicitM5RegularConsecutiveLossRemoval20261207(row));
+    history = history.filter(row=>!isExplicitM5PendingRemoval20261123(row) && !isExplicitSignalRemoval20261125(row) && !isExplicitSignalRemoval20261126(row) && !isExplicitOtcSignalRemoval20261126(row));
     const remaining=[...map.values()].filter(row=>historyRowDateKey(row)===key);
     const file=dailyHistoryFile(key);
     if(remaining.length)writeDailyHistory(key,remaining);
