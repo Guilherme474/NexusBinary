@@ -1512,7 +1512,16 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   saveHistoryViewCache();
   if(mode==='PRICE_ACTION'&&!localStorage.getItem('nexusPriceActionMarket'))localStorage.setItem('nexusPriceActionMarket',previousMode==='OTC'?'OTC':'REGULAR');
   localStorage.setItem('nexusMarketMode',mode);
-  if(mode==='PRICE_ACTION'){selectedRecovery='NONE';localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusMG1','0');}
+  if(mode==='PRICE_ACTION'){
+    selectedRecovery='NONE';
+    localStorage.setItem('nexusRecoveryMode','NONE');
+    localStorage.setItem('nexusMG1','0');
+  }else if(previousMode==='PRICE_ACTION'){
+    // Ao sair do H1 Reteste e voltar aos motores normais, reativar G1 como padrão.
+    selectedRecovery='G1';
+    localStorage.setItem('nexusRecoveryMode','G1');
+    localStorage.setItem('nexusMG1','1');
+  }
   latestScan=null;lastCloudRawSnapshot=null;cloudLiveByTf.M1={operation:null,radar:null,chart:null};cloudLiveByTf.M5={operation:null,radar:null,chart:null};scansByTf={};nexusOperation=null;activeSignal=null;
   resetLiveVisualForTimeframe(selectedTimeframe);paintIdleCard();refreshStrategyLabels();
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===selectedTimeframe));
