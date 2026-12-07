@@ -392,6 +392,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       createdAt:Number(clock()),generatedAt:Number(clock()),entryAt,detected_at:Number(best.detected_at||detectedAt),
       entry_time:Number(best.entry_time||entryAt),expiryAt:entryAt+duration,durationMs:duration,expiryCandles:tf==="M1"?M1_STRATEGY_CONFIG.expiryCandles:1,
       strategyType:best.strategyType,lineId:best.lineId,lineTouches:best.lineTouches,slope:best.slope,slopeAtr:best.slopeAtr,
+      historicalCandles:best.historicalCandles,historicalColors:best.historicalColors,historicalTimes:best.historicalTimes,
+      analysisWindowStartAt:best.analysisWindowStartAt,analysisWindowEndAt:best.analysisWindowEndAt,
       rsi:best.rsi,atr:best.atr,triggerType:best.triggerType,linePrice:best.linePrice,pivot1At:best.pivot1At,pivot2At:best.pivot2At,
       recoveryMode:"NONE",status:"DIRECT",result:"PENDING",finalResult:"PENDING",aiRisk};
     op.direct={...op,stage:"DIRECT"};
