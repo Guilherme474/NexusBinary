@@ -16,10 +16,11 @@ try {
   });
   // H1 Reteste now runs only M1, independently for Mercado and OTC.
   for(const tf of ['M1']){
-    const interval=tf==='M1'?3*M:10*M,entryAt=t+interval;
+    const entryAt=t;
     for(const market of ['REGULAR','OTC']){
-      const asset=assets[market][tf==='M1'?0:1];
-      for(let d=1;d<=10;d++)engine.ingest(asset,{from:entryAt-d*DAY,to:entryAt-d*DAY+(tf==='M1'?M:M5),open:100,close:101,confirmed:true},tf);
+      const asset=assets[market][0];
+      engine.ingest(asset,{from:entryAt-M,to:entryAt,open:100,close:101,confirmed:true},'M1');
+      for(let d=1;d<=10;d++)engine.ingest(asset,{from:entryAt-d*DAY,to:entryAt-d*DAY+M,open:100,close:101,confirmed:true},'M1');
       for(let i=45;i>=1;i--)engine.ingest(asset,{from:entryAt-i*M5,to:entryAt-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
     }
   }
@@ -70,20 +71,19 @@ try {
   assert.deepEqual(afterRestart.hiddenIds,[],'restart must not restore obsolete LOSS tombstones');
   assert(persistedPublicId&&afterRestart.history.some(x=>x.id===persistedPublicId),
     'a previously published H1 Reteste operation must remain in history after restart');
-  // A slot must be re-scanned when candles arrive after its first attempt.
-  // This verifies delivery recovery without changing the four-day/20-candle rules.
+  // A missed close window is consumed permanently: late candle arrival cannot revive it.
   let retryNow=t+40*M;
-  const retryEntry=Math.floor(retryNow/(3*M))*(3*M)+3*M;
+  const retryEntry=Math.floor(retryNow/(3*M))*(3*M);
   const retryAsset='EUR/USD-OTC',retryMinute=Object.create(null),retryM5=Object.create(null);
   const retry=createPriceAction({clock:()=>retryNow,minute:retryMinute,m5:retryM5,
     available:market=>market==='OTC'?[retryAsset]:[],metadata:()=>({available:true,payout:90})});
-  retry.tick(); // First scan has no candles yet.
+  retry.tick(); // First tick is already outside the 5-second publication window.
   assert.equal(retry.snapshot('M1','OTC').operation,null);
   for(let d=1;d<=4;d++)retry.ingest(retryAsset,{from:retryEntry-d*DAY,to:retryEntry-d*DAY+M,open:100,close:101,confirmed:true},'M1');
+  retry.ingest(retryAsset,{from:retryEntry-M,to:retryEntry,open:100,close:101,confirmed:true},'M1');
   for(let i=45;i>=1;i--)retry.ingest(retryAsset,{from:retryEntry-i*M5,to:retryEntry-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
   retryNow+=6000;retry.tick();
-  assert.ok(retry.snapshot('M1','OTC').operation,'M1 OTC must retry the same slot after candles arrive');
-  assert.equal(retry.snapshot('M1','OTC').operation.entryAt,retryEntry);
+  assert.equal(retry.snapshot('M1','OTC').operation,null,'an expired slot must never be retried or published late');
 
   // An internal validation LOSS never reaches the public operation, history or callback.
   let callbackCount=0,now=t+20*M;
@@ -124,8 +124,9 @@ try {
   for(const [tf,market,asset] of [
     ['M1','OTC','EUR/USD-OTC']
   ]){
-    const interval=tf==='M1'?3*M:10*M,entry=isolatedNow+interval,duration=tf==='M1'?M:M5;
-    for(let d=1;d<=10;d++)isolated.ingest(asset,{from:entry-d*DAY,to:entry-d*DAY+duration,open:100,close:101,confirmed:true},tf);
+    const entry=isolatedNow,duration=M;
+    isolated.ingest(asset,{from:entry-M,to:entry,open:100,close:101,confirmed:true},'M1');
+    for(let d=1;d<=10;d++)isolated.ingest(asset,{from:entry-d*DAY,to:entry-d*DAY+duration,open:100,close:101,confirmed:true},'M1');
     for(let i=45;i>=1;i--)isolated.ingest(asset,{from:entry-i*M5,to:entry-(i-1)*M5,open:100,close:100.5,confirmed:true},'M5');
   }
   isolated.tick();
