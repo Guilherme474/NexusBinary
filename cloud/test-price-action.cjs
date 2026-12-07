@@ -62,6 +62,8 @@ try{
     const op=engine.snapshot("M1",market).operation;
     assert.ok(op,market+" must produce the third-touch signal");
     assert.equal(op.timeframe,"M1");
+    assert.equal(op.entryAt,entryAt+M);
+    assert.equal(op.detected_at,entryAt);
     assert.equal(op.market,market);
     assert.equal(op.recoveryMode,"NONE");
     assert.equal(op.strategyType,"TENDENCIA");
@@ -74,8 +76,8 @@ try{
   assert.equal(engine.profiles["M1:REGULAR"].operation.signal_sent,true);
 
   // A entrada é a abertura do candle seguinte; o fechamento determina WIN/LOSS.
-  engine.ingest("EUR/USD",{from:entryAt,to:entryAt+M,open:108.15,close:108.3,high:108.35,low:108.05,confirmed:true},"M1");
-  now=entryAt+M+1000;
+  engine.ingest("EUR/USD",{from:entryAt+M,to:entryAt+2*M,open:108.15,close:108.3,high:108.35,low:108.05,confirmed:true},"M1");
+  now=entryAt+2*M+1000;
   engine.tick();
   const settled=engine.snapshot("M1","REGULAR").history.find(x=>x.id===publicOp.id);
   assert.equal(settled.result,"WIN");
@@ -97,7 +99,7 @@ try{
 }
 
 
-// H1 Reteste M5: quatro candles históricos do mesmo horário e publicação 1 min antes.
+// H1 Reteste M5: quatro candles históricos do mesmo horário e publicação 2 min antes.
 {
   const testDir=fs.mkdtempSync(path.join(os.tmpdir(),"nexus-h1-m5-"));
   try{
@@ -109,7 +111,7 @@ try{
       const from=analysisAt-day*86400000;
       rows.push({asset:m5Asset,from,to:from+M5,open:1.1,close:1.101,high:1.102,low:1.099,confirmed:true});
     }
-    let m5Now=m5EntryAt-M+1000;
+    let m5Now=m5EntryAt-2*M+1000;
     const m5Engine=createPriceAction({file:path.join(testDir,"state.json"),clock:()=>m5Now,
       available:market=>market==="OTC"?[m5Asset]:[],metadata:()=>({available:true,payout:90})});
     m5Engine.ingestHistory(m5Asset,rows,"M5");
@@ -119,13 +121,13 @@ try{
     assert.equal(m5Op.strategyType,"CONSENSO_4_DIAS");
     assert.deepEqual(m5Op.historicalColors,["CALL","CALL","CALL","CALL"]);
     assert.equal(m5Op.entryAt,m5EntryAt);
-    assert.equal(m5Op.detected_at,m5EntryAt-M);
+    assert.equal(m5Op.detected_at,m5EntryAt-2*M);
     assert.equal(m5Op.expiryAt,m5EntryAt+M5);
     assert.equal(m5Op.recoveryMode,"NONE");
 
     // A candle-color mismatch among the four days must block the candidate.
     const mismatchRows=rows.map((row,i)=>i===2?{...row,open:1.102,close:1.101}:row);
-    let mismatchNow=m5EntryAt-M+1000;
+    let mismatchNow=m5EntryAt-2*M+1000;
     const mismatch=createPriceAction({clock:()=>mismatchNow,available:market=>market==="OTC"?[m5Asset]:[],metadata:()=>({available:true})});
     mismatch.ingestHistory(m5Asset,mismatchRows,"M5");
     mismatch.tick();
