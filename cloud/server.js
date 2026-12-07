@@ -6119,32 +6119,58 @@ async function sendPriceActionWebPush(op){
   captureRadarSignalRecipients(op.id,op.timeframe,"PRICE_ACTION",op.market);
   const title="NEXUS • H1 RETESTE";
   const body=op.asset+" • "+op.timeframe+" • "+op.direction+" • "+nexusEntryTime(op.entryAt);
+  const deliveries=[];
   for(const [uid,record] of Object.entries(webPushTokens)){
     const prefs=getUserPrefs(uid);
     if(prefs.notifications===false||prefs.marketMode!=="PRICE_ACTION"||
       String(prefs.timeframe).toUpperCase()!==String(op.timeframe).toUpperCase()||
       String(prefs.priceActionMarket).toUpperCase()!==String(op.market).toUpperCase())continue;
     for(const token of Array.isArray(record?.tokens)?record.tokens:[]){
-      try{await sendFcmTokenMessage(token,{title,body},{kind:"ENTRY",engine:"PRICE_ACTION",asset:op.asset,
+      deliveries.push(sendFcmTokenMessage(token,{title,body},{kind:"ENTRY",engine:"PRICE_ACTION",asset:op.asset,
         direction:op.direction,timeframe:op.timeframe,marketMode:"PRICE_ACTION",priceActionMarket:op.market,
-        profileKey:op.profileKey,entryAt:op.entryAt,title,body});}
-      catch(err){console.error("NEXUS H1 RETEST PUSH:",String(err?.message||err).slice(0,240));}
+        profileKey:op.profileKey,entryAt:op.entryAt,detected_at:op.detected_at,entry_time:op.entry_time,
+        sent_at:op.sent_at,delay_seconds:op.delay_seconds,title,body})
+        .catch(err=>{console.error("NEXUS H1 RETEST PUSH:",String(err?.message||err).slice(0,240));return false;}));
     }
   }
+  const results=await Promise.all(deliveries);
+  console.log("NEXUS H1 RETEST PUSH DISPATCH",JSON.stringify({id:op.id,detected_at:op.detected_at,
+    entry_time:op.entry_time,sent_at:op.sent_at,delay_seconds:op.delay_seconds,parallel:true,
+    deliveries:deliveries.length,sent:results.filter(Boolean).length}));
 }
 function publishPriceActionEntries(){
   for(const profile of Object.values(priceAction.profiles||{})){
     const op=profile.operation;
-    // Defesa adicional: enquanto a validação pós-LOSS estiver ativa, nada desse
-    // perfil pode chegar ao relay do Bot ou ao push, mesmo com estado legado.
+    // Defesa adicional: valida o relógio imediatamente antes de Bot/PWA.
     if(profile.validationRequired===true || profile.queuedOperation?.internalValidation===true ||
        !op || op.internalValidation===true || op.internalRecovery===true || priceActionPushSent.has(op.id))continue;
+    const sentAt=now(),entryTime=Number(op.entry_time??op.entryAt),detectedAt=Number(op.detected_at??entryTime);
+    const delayMs=sentAt-entryTime;
+    if(!entryTime||detectedAt!==entryTime||delayMs<0||delayMs>5000){
       priceActionPushSent.add(op.id);
-      const profileKey="PRICE_ACTION:"+op.timeframe+":"+op.market;
-      void botRelay.entry({stage:"ENTRY",asset:op.asset,direction:op.direction,entryAt:op.entryAt,
-        timeframe:op.timeframe,marketMode:op.market,profileKey,internalRecovery:false});
-      void sendPriceActionWebPush(op);
-      console.log("NEXUS H1 RETEST SIGNAL",JSON.stringify({profile:profileKey,asset:op.asset,direction:op.direction,entryAt:op.entryAt}));
+      profile.operation=null;
+      profile.history=profile.history.filter(row=>String(row?.id||"")!==String(op.id));
+      profile.latestScan={...(profile.latestScan||{}),opportunities:[],best:null,signalAccepted:false,
+        signalRejectedReason:"late_signal_before_dispatch"};
+      console.warn("NEXUS H1 RETEST descartado: atrasado "+Math.max(0,delayMs/1000).toFixed(3)+" segundos",JSON.stringify({
+        id:op.id,asset:op.asset,detected_at:detectedAt,entry_time:entryTime,checked_at:sentAt,
+        delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:5000,reason:"late_before_dispatch"
+      }));
+      continue;
+    }
+    op.sent_at=sentAt;op.delay_seconds=Number((delayMs/1000).toFixed(3));
+    if(op.direct){op.direct.sent_at=sentAt;op.direct.delay_seconds=op.delay_seconds;}
+    priceActionPushSent.add(op.id);
+    const profileKey="PRICE_ACTION:"+op.timeframe+":"+op.market;
+    console.log("NEXUS H1 RETEST TIMING",JSON.stringify({id:op.id,profile:profileKey,asset:op.asset,
+      detected_at:detectedAt,entry_time:entryTime,sent_at:sentAt,delay_seconds:op.delay_seconds,
+      broker_clock_skew_ms:delayMs,clock_source:"server_utc_epoch_ms"}));
+    void botRelay.entry({stage:"ENTRY",asset:op.asset,direction:op.direction,entryAt:op.entryAt,
+      timeframe:op.timeframe,marketMode:op.market,profileKey,internalRecovery:false,
+      detected_at:op.detected_at,entry_time:op.entry_time,sent_at:op.sent_at,delay_seconds:op.delay_seconds});
+    void sendPriceActionWebPush(op);
+    console.log("NEXUS H1 RETEST SIGNAL",JSON.stringify({profile:profileKey,asset:op.asset,direction:op.direction,
+      detected_at:op.detected_at,entry_time:op.entry_time,sent_at:op.sent_at,delay_seconds:op.delay_seconds}));
   }
 }
 const paHistoryPages=new Map();
