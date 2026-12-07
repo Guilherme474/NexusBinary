@@ -466,15 +466,11 @@ function paintMarketMode(){
   const h1Button=document.querySelector('[data-market-mode="PRICE_ACTION"]');
   if(h1Button){h1Button.textContent=pa?'H1 RETESTE • ATIVO':'H1 RETESTE';h1Button.setAttribute('aria-pressed',String(pa));h1Button.disabled=false;}
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
-  qsa('[data-strategy-tf]').forEach(b=>{b.disabled=pa&&b.dataset.strategyTf==='M5';});
-  qsa('.tf-grid button').forEach(b=>{b.disabled=pa&&b.dataset.tf==='M5';});
-  if(pa&&selectedTimeframe!=='M1'){
-    selectedTimeframe='M1';
-    localStorage.setItem('nexusStrategyTf','M1');
-    localStorage.setItem('nexusTf','M1');
-    if($('timeframe'))$('timeframe').textContent='M1';
-    qsa('.tf-grid button').forEach(b=>b.classList.toggle('selected',b.dataset.tf==='M1'));
-  }
+  qsa('[data-strategy-tf]').forEach(b=>{b.disabled=false;});
+  qsa('.tf-grid button').forEach(b=>{b.disabled=false;});
+  if(!['M1','M5'].includes(selectedTimeframe))selectedTimeframe='M1';
+  if($('priceActionTitle'))$('priceActionTitle').textContent=pa?(selectedTimeframe==='M5'?'H1 RETESTE · M5 • CONSENSO 4 DIAS':'H1 RETESTE · M1 • LINHA DE TENDÊNCIA'):'H1 RETESTE';
+  if($('timeframeNote'))$('timeframeNote').textContent=pa?'H1 Reteste: estratégias independentes M1 e M5, Mercado e OTC.':'Motores padrão M1/M5; H1 Reteste possui estratégias independentes M1 e M5.';
   qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='NONE');
   qsa('[data-pa-market]').forEach(b=>{
     const selected=b.dataset.paMarket===priceActionMarket();
@@ -619,7 +615,7 @@ function renderScanner(scan){
   else if(String(scan.signalRejectedReason||'')==='signal_cooldown'){$('timingGuard').textContent='AGUARDANDO';$('timingGuard').className='timing-pill';}
   else{$('timingGuard').textContent='NO TEMPO';$('timingGuard').className='timing-pill';}
 }
-function setTimeframe(tf,fromSignal=false){if(!['M1','M5'].includes(tf))return;if(marketMode()==='PRICE_ACTION')tf='M1';selectedTimeframe=tf;localStorage.setItem('nexusTf',tf);$('timeframe').textContent=tf;qsa('.tf-grid button').forEach(b=>b.classList.toggle('selected',b.dataset.tf===tf));const saved=scansByTf[tf];if(saved&&!activeSignal)renderScanner(saved);if(!fromSignal&&!demoMode)toast('M1 para entrada • M5 para confirmação.');}
+function setTimeframe(tf,fromSignal=false){if(!['M1','M5'].includes(tf))return;selectedTimeframe=tf;localStorage.setItem('nexusTf',tf);localStorage.setItem('nexusStrategyTf',tf);$('timeframe').textContent=tf;qsa('.tf-grid button').forEach(b=>b.classList.toggle('selected',b.dataset.tf===tf));qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===tf));paintMarketMode();const saved=scansByTf[tf];if(saved&&!activeSignal)renderScanner(saved);if(!fromSignal&&!demoMode)toast(marketMode()==='PRICE_ACTION'?`H1 Reteste ${tf} selecionado`:'Timeframe '+tf+' selecionado');}
 qsa('.tf-grid button').forEach(b=>b.onclick=()=>{setTimeframe(b.dataset.tf);if(demoMode)runDemoScan(true);});
 
 function resetSignalVisual(){
@@ -1432,7 +1428,6 @@ function mg1Enabled(){return recoveryEnabled();}
 function setStrategyTf(tf,showToast=false){
   let next=String(tf||'M1').toUpperCase();
   if(!['M1','M5'].includes(next))return;
-  if(marketMode()==='PRICE_ACTION'&&next==='M5')next='M1';
   if(next===selectedTimeframe)return;
   saveHistoryViewCache();
   selectedTimeframe=next;
