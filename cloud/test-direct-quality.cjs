@@ -42,6 +42,16 @@ policy.strategyTimeframe=()=> 'M5';
 candidate=policy.autonomousRotationCandidate(['EURUSD'],41*300000,'M5');
 assert.equal(candidate.direction,'CALL');
 assert.equal(candidate.analyzedCandles,40);
+assert.equal(candidate.trendConfirmation.candles,20);
+const conflictingM5=Array.from({length:40},(_,i)=>{
+  const open=i<20?100:102-(i-20)*0.01;
+  const close=i<20?102:open-0.01;
+  return {from:i*300000,to:(i+1)*300000,open,close,high:Math.max(open,close)+0.02,low:Math.min(open,close)-0.02,confirmed:true};
+});
+policy.engines['M1:REGULAR'].rotation={cursor:0,usedAssets:[]};
+policy.candlesM5.EURUSD=conflictingM5;
+assert.equal(policy.autonomousRotationCandidate(['EURUSD'],41*300000,'M5'),null,
+  'M5 candidate must be rejected when the last twenty candles confirm the opposite trend');
 
 // Post-loss publication state: public LOSS -> one internal validation -> WIN unlocks.
 const state={
@@ -79,4 +89,4 @@ assert.equal(state.operation.internalRecovery,true);
 state.finalize('LOSS');
 assert.equal(state.engines['M1:REGULAR'].recoveryPublicationBlocked,true,'internal LOSS keeps validation active');
 
-console.log('PASS: M1 every 4 minutes, M5 every 5 minutes after final result, 40-candle trend-only rotation, and one hidden post-loss validation per engine profile.');
+console.log('PASS: M1 every 4 minutes, M5 every 5 minutes after final result, 40-candle rotation with real M5 20-candle trend confirmation, and one hidden post-loss validation per engine profile.');
