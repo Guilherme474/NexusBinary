@@ -11,7 +11,8 @@ const defaultAssets = [
 let assets=[...defaultAssets];
 let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
-let selectedSignalSource=(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()==='QUOTEX'?'QUOTEX':'IQ_OPTION';
+let selectedSignalSource='IQ_OPTION';
+localStorage.setItem('nexusSignalSource','IQ_OPTION');
 let quotexHistoryRows=[];
 let selectedRecovery=(localStorage.getItem('nexusRecoveryMode')||'G1').toUpperCase();
 if(!['NONE','G1'].includes(selectedRecovery)){selectedRecovery='G1';localStorage.setItem('nexusRecoveryMode','G1');localStorage.setItem('nexusMG1','1');}
@@ -395,7 +396,7 @@ function paintPriceActionStats(snapshot){
   const pairText=pairs.length?pairs.map(([name,item])=>format(name,item)).join('  •  '):'Pares: sem resultados finalizados hoje';
   node.textContent=typeText+'\n'+pairText;
 }
-function signalSource(){return selectedSignalSource==='QUOTEX'?'QUOTEX':'IQ_OPTION';}
+function signalSource(){return 'IQ_OPTION';}
 function paintSignalSource(){
   qsa('[data-signal-source]').forEach(b=>{
     const selected=String(b.dataset.signalSource||'').toUpperCase()===signalSource();
@@ -410,7 +411,7 @@ function paintSignalSource(){
 }
 function selectSignalSource(value){
   const next=String(value||'').toUpperCase();
-  if(!['IQ_OPTION','QUOTEX'].includes(next)||next===signalSource())return;
+  if(next!=='IQ_OPTION'||next===signalSource())return;
   saveHistoryViewCache();
   selectedSignalSource=next;
   localStorage.setItem('nexusSignalSource',next);
