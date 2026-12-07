@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const DAY = 86400000, M1 = 60000, M5 = 300000, LEAD = 60000;
+const DAY = 86400000, M1 = 60000, M5 = 300000, LEAD_M1 = 40000, LEAD_M5 = 120000;
 const SIGNAL_SEND_TOLERANCE_MS = {
   M1:Math.max(0,Number(process.env.NEXUS_SIGNAL_TOLERANCE_M1_MS)||5000),
   M5:Math.max(0,Number(process.env.NEXUS_SIGNAL_TOLERANCE_M5_MS)||15000)
@@ -243,7 +243,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   function exposeOperation(profile,op){
     if(!op)return false;
     const sentAt=Number(clock()),entryTime=Number(op.entry_time??op.entryAt),detectedAt=Number(op.detected_at??entryTime);
-    const expectedDetection=profile.timeframe==="M5"?entryTime-LEAD:entryTime;
+    const expectedDetection=entryTime-(profile.timeframe==="M5"?LEAD_M5:LEAD_M1);
     const delayMs=Math.abs(sentAt-expectedDetection),tolerance=SIGNAL_SEND_TOLERANCE_MS[profile.timeframe]||5000;
     if(!entryTime||detectedAt!==expectedDetection||delayMs>tolerance){
       console.warn("NEXUS H1 RETEST descartado: atrasado "+Math.max(0,delayMs/1000).toFixed(3)+" segundos",JSON.stringify({
@@ -332,11 +332,13 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       analysis={ok:true,direction:colors[0],strategyType:"CONSENSO_4_DIAS",historicalCandles:4,
         historicalColors:colors,historicalTimes:historical.map(c=>c.from),
         analysisWindowStartAt,analysisWindowEndAt:analysisWindowStartAt+5*M1,
-        detected_at:detectedAt,entry_time:detectedAt+LEAD};
+        detected_at:detectedAt,entry_time:entryAt};
     }else{
       const rows=stores.M1[asset]||[],m5Rows=stores.M5[asset]||[];
       analysis=evaluateM1Trendline({m1:rows,m5:m5Rows,entryAt:detectedAt});
       if(!analysis.ok)return {...analysis,asset};
+      // Usa o candle M1 já fechado para analisar e agenda a entrada 40s depois.
+      analysis={...analysis,detected_at:detectedAt,entry_time:entryAt};
       const lineKey=asset+"|"+analysis.lineId;
       if(profile.usedLineIds?.[lineKey])
         return {ok:false,reason:"TRENDLINE_ALREADY_USED",asset,lineId:analysis.lineId,lineKey};
@@ -432,10 +434,12 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       try {
         settle(profile);
         const interval=intervalOf(profile.timeframe),tolerance=SIGNAL_SEND_TOLERANCE_MS[profile.timeframe]||5000;
-        const entryAt=profile.timeframe==="M5"?Math.round((t+LEAD)/interval)*interval:Math.floor(t/interval)*interval;
-        const detectedAt=profile.timeframe==="M5"?entryAt-LEAD:entryAt;
+        const entryAt=profile.timeframe==="M5"
+          ?Math.ceil((t+LEAD_M5)/interval)*interval
+          :Math.floor(t/interval)*interval+LEAD_M1;
+        const detectedAt=entryAt-(profile.timeframe==="M5"?LEAD_M5:LEAD_M1);
         const delayMs=t-detectedAt;
-        // M5 é preparado um minuto antes da entrada; M1 dispara na abertura.
+        // M1 é publicado 40s antes; M5, 2min antes da entrada.
         if(delayMs<0)continue;
         const rejectionCounts=profile.latestScan?.rejectionCounts||{};
         const retryableMissingData=profile.latestScan?.signalRejectedReason==="asset_catalog_error"||
