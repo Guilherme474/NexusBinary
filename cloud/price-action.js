@@ -313,7 +313,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     const detectedAt=Number(entryAt);
     const lastSignalAt=Number(profile.lastSignalByPair?.[asset]||0);
     const cooldownMs=M1_STRATEGY_CONFIG.cooldownCandles*M1;
-    if(lastSignalAt&&detectedAt-lastSignalAt<cooldownMs)
+    if(lastSignalAt&&detectedAt-lastSignalAt<=cooldownMs)
       return {ok:false,reason:"PAIR_COOLDOWN",asset,cooldownRemainingCandles:Math.ceil((cooldownMs-(detectedAt-lastSignalAt))/M1)};
     const rows=stores.M1[asset]||[],m5Rows=stores.M5[asset]||[];
     const analysis=evaluateM1Trendline({m1:rows,m5:m5Rows,entryAt:detectedAt});
