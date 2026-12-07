@@ -349,7 +349,7 @@ async function publishRadarResult({signalKey,signalId,asset,direction,timeframe,
   return sent;
 }
 
-async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "REGULAR", signalProfileKey = "", targetUid = "") {
+async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, result = "", signalMarketMode = "REGULAR", signalProfileKey = "", targetUid = "", signalTiming = null, parallel = false) {
   const tf = String(timeframe || "M1").toUpperCase();
   const gale = kind === "G1" ? "G1" : kind === "G2" ? "G2" : "";
   const marketLabel = String(signalMarketMode).toUpperCase() === "OTC" ? "OTC" : "MERCADO";
@@ -357,9 +357,11 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
   const body = kind === "RESULT" ? result + " - " + marketLabel + " " + tf + " - " + asset + " - " + direction : asset + " • " + tf + " • " + (gale ? gale + " • " : "") + direction + " • " + nexusEntryTime(entryAt);
   let sent = 0;
   const targets = webPushTargetsForSignal(asset, tf, signalMarketMode, kind === "RESULT").filter(target => !targetUid || String(target.uid) === String(targetUid));
-  for (const target of targets) {
+  const deliver=async target=>{
     try {
-      if (await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,marketMode:signalMarketMode,profileKey:signalProfileKey,entryAt,result,title,body})) sent++;
+      return await sendFcmTokenMessage(target.token,{title,body},{kind,asset,direction,timeframe:tf,
+        marketMode:signalMarketMode,profileKey:signalProfileKey,entryAt,result,
+        ...(signalTiming||{}),title,body});
     } catch (err) {
       const code = String(err?.message || "");
       if (/UNREGISTERED|registration-token-not-registered|404/.test(code)) {
@@ -367,8 +369,11 @@ async function sendNexusWebPush(kind, asset, direction, entryAt, timeframe, resu
         if (rec?.tokens) rec.tokens = rec.tokens.filter(x=>x!==target.token);
       }
       console.error("NEXUS WEB PUSH falhou:", code);
+      return false;
     }
-  }
+  };
+  if(parallel) sent=(await Promise.all(targets.map(deliver))).filter(Boolean).length;
+  else for(const target of targets)if(await deliver(target))sent++;
   persistWebPushTokens();
   return sent;
 }
@@ -387,6 +392,11 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
     // timeframe selecionado no app para não misturar M1 e M5 na notificação.
     // Em ambiente multiusuário o Cloud envia os dois timeframes.
     // Cada aparelho filtra localmente conforme a preferência da própria conta.
+    const isLineTrendM1=String(timeframe||"M1").toUpperCase()==="M1"&&operation?.executionMode==="AUTONOMOUS_40_CANDLE_TREND_ROTATION";
+    const signalTiming=isLineTrendM1?{
+      detected_at:operation.detected_at,entry_time:operation.entry_time,
+      sent_at:operation.sent_at,delay_seconds:operation.delay_seconds
+    }:null;
     const pushKey = `${signalProfileKey}|${String(stage)}|${String(asset)}|${String(direction)}|${String(timeframe)}|${Number(entryAt)}`;
     const seenAt = sentPushEvents.get(pushKey);
     if (seenAt && Date.now() - seenAt < PUSH_DEDUP_TTL_MS) return false;
@@ -394,9 +404,11 @@ async function sendNexusPush(stage, asset, direction, entryAt, timeframe = "M1")
     for (const [key, at] of sentPushEvents) if (Date.now() - at >= PUSH_DEDUP_TTL_MS) sentPushEvents.delete(key);
     const kind=String(stage||"ENTRY").toUpperCase();
     if(kind==="ENTRY")captureRadarSignalRecipients(radarSignalKey(signalProfileKey,asset,direction,entryAt),timeframe,signalMarketMode);
-    void botRelay.entry({stage:kind,asset,direction,entryAt,timeframe,marketMode:signalMarketMode,profileKey:signalProfileKey,internalRecovery:internalRecoverySignal});
+    void botRelay.entry({stage:kind,asset,direction,entryAt,timeframe,marketMode:signalMarketMode,profileKey:signalProfileKey,
+      internalRecovery:internalRecoverySignal,...(signalTiming||{})});
     // Web/PWA recebe o evento independentemente do tópico legado do APK.
-    void sendNexusWebPush(kind, asset, direction, entryAt, timeframe, "", signalMarketMode, signalProfileKey);
+    void sendNexusWebPush(kind, asset, direction, entryAt, timeframe, "", signalMarketMode, signalProfileKey,
+      "",signalTiming,isLineTrendM1);
     const sa = readFirebaseServiceAccount();
     if (!sa?.project_id) return false;
     if (!FCM_TOPIC || signalMarketMode !== "BOTH") return true;
@@ -3675,6 +3687,11 @@ function buildDirectOperation(scan, o) {
   return {
     id,
     profileKey:activeEngineKey,
+    executionMode:o.executionMode||null,
+    detected_at:Number(scan.detected_at||0)||null,
+    entry_time:Number(scan.entry_time||scan.entryAt||0)||null,
+    sent_at:Number(scan.sent_at||0)||null,
+    delay_seconds:Number(scan.delay_seconds||0),
     status: "DIRECT",
     asset: o.asset,
     direction: o.direction,
