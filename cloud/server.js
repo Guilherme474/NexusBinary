@@ -5359,7 +5359,24 @@ function m5FreshScan(boundary) {
   const liveAssets = [...new Set(ACTIVES.values())]
     .filter(asset=>executionMarketAllowed({asset,isOtc:market[asset]?.isOtc}))
     .filter(asset=>entryMarketAvailable({asset,isOtc:Boolean(market[asset]?.isOtc)}));
-  const best = autonomousRotationCandidate(liveAssets, scheduledEntryAt, "M5");
+  const analyzedBest = autonomousRotationCandidate(liveAssets, scheduledEntryAt, "M5");
+  // Inversão pós-análise exclusiva do M5 Mercado normal:
+  // a estratégia confirma CALL/PUT pelas velas; o Radar publica a direção oposta.
+  // M5 OTC, M1 normal e H1 Reteste preservam suas próprias direções.
+  const invertM5RegularDirection =
+    activeEngineKey === "M5:REGULAR" &&
+    analyzedBest &&
+    analyzedBest.timeframe === "M5" &&
+    analyzedBest.isOtc !== true;
+  const best = invertM5RegularDirection
+    ? {
+        ...analyzedBest,
+        analyzedDirection: analyzedBest.analyzedDirection || analyzedBest.direction,
+        direction: analyzedBest.direction === "CALL" ? "PUT" : "CALL",
+        directionInverted: true,
+        publishedDirection: analyzedBest.direction === "CALL" ? "PUT" : "CALL"
+      }
+    : analyzedBest;
   const trendOpportunities = best ? [best] : [];
   const qualityWaitSince = best ? 0 : Number(latestScan?.qualityWaitSince || boundary);
   const fallbackUsed = false;
@@ -5390,7 +5407,8 @@ function m5FreshScan(boundary) {
     saveState();
     return;
   }
-  commitAutonomousRotation(best);
+  // A rotação registra a direção analisada; a operação/histórico usam a direção invertida publicada.
+  commitAutonomousRotation(analyzedBest);
   lastTimedEntryAt = scheduledEntryAt;
   const internal = operation?.internalRecovery === true;
   latestScan = internal
