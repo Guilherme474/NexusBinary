@@ -51,7 +51,7 @@ const state={
   lastTimedEntryAt:0,repeatGuard:null,recoveryPublicationBlocked:false,
   currentEnginePrefs:()=>({marketMode:'REGULAR'}),strategyTimeframe:()=> 'M1',
   strategyDuration:()=>60000,recoveryMode:()=> 'G1',operationId:()=> 'op-test',
-  now:()=>1800000000000,recordOperation(){if(!this.operation.internalRecovery)this.history.push(this.operation.id);},
+  now:()=>1800000000000,recordOperation(){if(!operation.internalRecovery)history.push(operation.id);},
   saveState(){},quarantinePair(){},botRelay:{result(){}},radarSignalKey:()=> 'key',
   publishRadarResult(){},console:{log(){},warn(){},error(){}},M1:60000,M5:300000
 };
