@@ -6202,7 +6202,8 @@ function requestPaSettlementCandles(){
     if(!op||!op.asset||!Number.isFinite(Number(op.entryAt)))continue;
     const tf=String(op.timeframe||profile.timeframe).toUpperCase()==="M5"?"M5":"M1";
     const rows=priceAction.stores?.[tf]?.[op.asset]||[];
-    const settled=rows.some(c=>Number(c.from)===Number(op.entryAt)&&c.confirmed!==false);
+    const settlementCandleAt=Number(op.expiryAt||op.entryAt+M1)-M1;
+    const settled=rows.some(c=>Number(c.from)===settlementCandleAt&&c.confirmed!==false);
     if(settled){paSettlementRequests.delete(tf+":"+op.asset+":"+op.entryAt);continue;}
     if(timestamp<Number(op.expiryAt||0))continue;
     const key=tf+":"+op.asset+":"+op.entryAt;activeKeys.add(key);
@@ -6287,11 +6288,18 @@ function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{timeframe:"M1",pri
   const p=priceAction.snapshot(tf,paMarket),today=saoPauloDateKey();
   const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,tf,"PRICE_ACTION");
   const op=p.operation,chart={asset:op?.asset,candles:op?(priceAction.stores[tf][op.asset]||[]).slice(-60):[]};
-  return {nexus:"online",connected,time:now(),latestBotExecutionResult:latestBotExecutionResult(uid),radarResults:radarResultsForUser(uid),historyResetAt:p.historyResetAt||0,version:"PRICE_ACTION_H1_V2",
-    config:{timeframe:"M1",recovery:"NONE",marketMode:"PRICE_ACTION",priceActionMarket:paMarket,engineLabel:"H1 Reteste",mg1:false,analysisTimeframe:"M5",expirationTimeframe:"M1"},
+  const breakdown=(key)=>Object.fromEntries([...new Set(rows.map(r=>String(r?.[key]||"NA")))].map(value=>{
+    const group=rows.filter(r=>String(r?.[key]||"NA")===value);
+    const settled=group.filter(r=>["WIN","LOSS"].includes(String(r?.result||r?.finalResult||"").toUpperCase()));
+    const wins=settled.filter(r=>String(r?.result||r?.finalResult).toUpperCase()==="WIN").length;
+    return [value,{total:settled.length,wins,losses:settled.length-wins,winRate:settled.length?Number((wins/settled.length*100).toFixed(2)):0}];
+  }));
+  const statsByType=breakdown("strategyType"),statsByPair=breakdown("asset");
+  return {nexus:"online",connected,time:now(),latestBotExecutionResult:latestBotExecutionResult(uid),radarResults:radarResultsForUser(uid),historyResetAt:p.historyResetAt||0,version:"PRICE_ACTION_H1_M1_TRENDLINE_V1",
+    config:{timeframe:"M1",recovery:"NONE",marketMode:"PRICE_ACTION",priceActionMarket:paMarket,engineLabel:"H1 Reteste",mg1:false,analysisTimeframe:"M5",expirationTimeframe:"M1",strategy:"TRENDLINE_3RD_TOUCH"},
     operation:op,operations:{M1:op,M5:null},radar:p.radar,radars:{M1:p.radar,M5:null},
     chart,charts:{M1:chart,M5:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),hiddenIds:paMarket==="OTC"?[...(p.hiddenIds||[])]:[],
-    historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),
+    historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),statsByType,statsByPair,
     market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0,priceActionProfiles:p.profiles};
 }
 
