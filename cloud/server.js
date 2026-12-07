@@ -5043,8 +5043,10 @@ function autonomousM1Tick(boundary) {
       best:internal?null:(operation.g1||operation.direct||null)};
     return;
   }
-  const scheduledEntryAt=nextTimedEntryAt(Number(boundary)-M1);
-  if (scheduledEntryAt!==Number(boundary) || Number(lastTimedEntryAt)===scheduledEntryAt) return;
+  // Publica o M1 na leitura da vela fechada, com 60s de antecedência
+  // para a entrada agendada (mínimo solicitado: 40s).
+  const scheduledEntryAt=nextTimedEntryAt(Number(boundary));
+  if (scheduledEntryAt-Number(boundary)!==M1 || Number(lastTimedEntryAt)===scheduledEntryAt) return;
   const detectedAt=Number(boundary),checkedAt=now(),delayMs=checkedAt-detectedAt;
   if(delayMs<0||delayMs>SIGNAL_SEND_TOLERANCE_M1_MS){
     lastTimedEntryAt=scheduledEntryAt;
