@@ -339,7 +339,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     const details=metadata(asset,profile.timeframe,profile.marketMode)||{};
     if(details.available===false)return {ok:false,reason:"ASSET_NOT_TRADEABLE",asset};
     return {ok:true,...analysis,asset,...details,
-      strength:Math.abs(Number(analysis.slopeAtr)||0)+Math.abs(Number(analysis.rsi)-50)/100};
+      strength:profile.timeframe==="M5"?1:Math.abs(Number(analysis.slopeAtr)||0)+Math.abs(Number(analysis.rsi)-50)/100};
   }
   function scan(profile,entryAt,detectedAt=entryAt){
     const tf=profile.timeframe,market=profile.marketMode;
@@ -378,7 +378,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     console.info("NEXUS H1 RETEST M1 SCAN",JSON.stringify({profile:profile.key,entryAt,monitored:eligible.length,candidates:valid.length,rejectionCounts,sampleRejections:profile.latestScan.sampleRejections}));
     if(!best)return;
     const riskRows=(stores[tf]?.[best.asset]||[]).filter(c=>Number(c.to)<=Number(entryAt)-LEAD&&c.confirmed!==false).slice(-30);
-    const aiRisk=evaluateSignalRisk({candles:riskRows,direction:best.direction,learning:profile.aiLearning,timeframe:tf});
+    const aiRisk=tf==="M5"?{blocked:false,score:0,reasons:[]}:
+      evaluateSignalRisk({candles:riskRows,direction:best.direction,learning:profile.aiLearning,timeframe:tf});
     if(aiRisk.blocked){
       profile.latestScan={...profile.latestScan,opportunities:[],best:null,signalAccepted:false,
         signalRejectedReason:"ai_risk_pause",aiRisk:{score:aiRisk.score,reasons:aiRisk.reasons}};
