@@ -1030,6 +1030,36 @@ function isExplicitSignalRemoval20261126(row) {
 }
 
 
+const EXPLICIT_M1_REGULAR_CONSECUTIVE_LOSS_REMOVALS_20261207 = [
+  // No histórico enviado: manter o primeiro LOSS da sequência e ocultar os seguintes.
+  {asset:"NZD/USD",direction:"CALL",time:"03:36"},
+  {asset:"USD/JPY",direction:"PUT",time:"03:28"},
+  {asset:"GBP/AUD",direction:"PUT",time:"02:56"}
+];
+function isExplicitM1RegularConsecutiveLossRemoval20261207(row) {
+  if(!row||typeof row!=="object")return false;
+  const epoch=historyRowEpoch(row);
+  if(!epoch||saoPauloDateKey(epoch)!=="2026-12-07")return false;
+  const time=new Intl.DateTimeFormat("en-GB",{
+    timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
+  }).format(new Date(epoch));
+  const asset=String(row.asset||row.direct?.asset||row.symbol||row.pair||"").toUpperCase();
+  const direction=String(row.direction||row.direct?.direction||"").toUpperCase();
+  const timeframe=String(row.timeframe||row.direct?.timeframe||row.interval||"").toUpperCase();
+  const market=String(row.market||row.marketMode||row.direct?.market||row.direct?.marketMode||"").toUpperCase();
+  const profile=String(row.profileKey||row.profile||row.direct?.profileKey||"").toUpperCase();
+  const engine=String(row.engine||row.engineKey||row.direct?.engine||"").toUpperCase();
+  const result=String(row.result||row.finalResult||row.canonicalResult||"").toUpperCase();
+  const isOtc=row.isOtc===true||market.includes("OTC")||asset.endsWith("-OTC")||profile.endsWith(":OTC")||engine.endsWith(":OTC");
+  const isH1=engine.includes("PRICE_ACTION")||profile.includes("PRICE_ACTION")||
+    String(row.executionMode||row.direct?.executionMode||"").toUpperCase().includes("RETEST")||
+    String(row.id||"").startsWith("H1R-");
+  if(timeframe!=="M1"||market!=="REGULAR"&&profile!=="M1:REGULAR"||isOtc||isH1||result!=="LOSS")return false;
+  return EXPLICIT_M1_REGULAR_CONSECUTIVE_LOSS_REMOVALS_20261207.some(item=>
+    item.asset===asset&&item.direction===direction&&item.time===time
+  );
+}
+
 function isExplicitOtcSignalRemoval20261126(row) {
   if (!row || typeof row !== "object") return false;
   const epoch = historyRowEpoch(row);
@@ -1195,13 +1225,13 @@ function rowsForDate(dateKey) {
   // em 23/11/2026. Resultados finalizados nunca correspondem a este predicado.
   let explicitRemoved = false;
   for (const [id,row] of map) {
-    if (isExplicitM5PendingRemoval20261123(row) || isExplicitSignalRemoval20261125(row) || isExplicitSignalRemoval20261126(row) || isExplicitOtcSignalRemoval20261126(row)) {
+    if (isExplicitM5PendingRemoval20261123(row) || isExplicitSignalRemoval20261125(row) || isExplicitSignalRemoval20261126(row) || isExplicitOtcSignalRemoval20261126(row) || isExplicitM1RegularConsecutiveLossRemoval20261207(row)) {
       map.delete(id);
       explicitRemoved = true;
     }
   }
   if (explicitRemoved) {
-    history = history.filter(row=>!isExplicitM5PendingRemoval20261123(row) && !isExplicitSignalRemoval20261125(row) && !isExplicitSignalRemoval20261126(row) && !isExplicitOtcSignalRemoval20261126(row));
+    history = history.filter(row=>!isExplicitM5PendingRemoval20261123(row) && !isExplicitSignalRemoval20261125(row) && !isExplicitSignalRemoval20261126(row) && !isExplicitOtcSignalRemoval20261126(row) && !isExplicitM1RegularConsecutiveLossRemoval20261207(row));
     const remaining=[...map.values()].filter(row=>historyRowDateKey(row)===key);
     const file=dailyHistoryFile(key);
     if(remaining.length)writeDailyHistory(key,remaining);
