@@ -144,7 +144,7 @@ function evaluateM1Trendline({m1=[],m5=[],entryAt,settings={}}={}){
   const cfg={...CONFIG,...settings};
   const rows=m1.filter(c=>c&&c.confirmed!==false&&Number(c.to)<=Number(entryAt)).slice(-cfg.lookback);
   if(!rows.length||Number(rows.at(-1)?.to)!==Number(entryAt))return {ok:false,reason:"M1_TRIGGER_CANDLE_NOT_CLOSED"};
-  if(rows.length<Math.max(35,cfg.pivotN*2+20))return {ok:false,reason:"M1_HISTORY_INSUFFICIENT",candles:rows.length};
+  if(rows.length<Math.max(60,cfg.pivotN*2+20))return {ok:false,reason:"M1_HISTORY_INSUFFICIENT",candles:rows.length};
   const current=rows.at(-1),previous=rows.at(-2),atrValue=atr(rows,14),rsiValue=rsi(rows,14);
   if(!atrValue||!Number.isFinite(rsiValue))return {ok:false,reason:"M1_ATR_RSI_UNAVAILABLE"};
   if(current.high-current.low>2*atrValue)return {ok:false,reason:"SIGNAL_CANDLE_OVER_2_ATR",range:current.high-current.low,atr:atrValue};
