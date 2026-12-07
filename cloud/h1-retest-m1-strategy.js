@@ -143,13 +143,7 @@ function findBaseTrendline(rows,atrValue,n,minDistance,minSlopeAtr,maxSlopeAtr){
 function evaluateM1Trendline({m1=[],m5=[],entryAt,settings={}}={}){
   const cfg={...CONFIG,...settings};
   const rows=m1.filter(c=>c&&c.confirmed!==false&&Number(c.to)<=Number(entryAt)).slice(-cfg.lookback);
-  if(!rows.length)return {ok:false,reason:"M1_TRIGGER_CANDLE_NOT_CLOSED",candles:0};
-  // O feed pode entregar o candle confirmado com atraso de uma atualização.
-  // Não exigir igualdade exata entre candle.to e entryAt: isso bloqueava todos
-  // os pares quando o último candle fechado chegava uma fronteira antes.
-  const triggerCloseAt=Number(rows.at(-1).to||Number(rows.at(-1).from)+60000);
-  const triggerLag=Number(entryAt)-triggerCloseAt;
-  if(triggerLag<0||triggerLag>60000)return {ok:false,reason:"M1_TRIGGER_CANDLE_STALE",candles:rows.length,lastCandleTo:triggerCloseAt,entryAt,lagMs:triggerLag};
+  if(!rows.length||Number(rows.at(-1)?.to)!==Number(entryAt))return {ok:false,reason:"M1_TRIGGER_CANDLE_NOT_CLOSED",candles:rows.length};
   if(rows.length<Math.max(60,cfg.pivotN*2+20))return {ok:false,reason:"M1_HISTORY_INSUFFICIENT",candles:rows.length};
   const current=rows.at(-1),previous=rows.at(-2),atrValue=atr(rows,14),rsiValue=rsi(rows,14);
   if(!atrValue||!Number.isFinite(rsiValue))return {ok:false,reason:"M1_ATR_RSI_UNAVAILABLE"};
