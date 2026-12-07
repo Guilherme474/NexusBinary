@@ -6069,8 +6069,7 @@ function emitCommission(msg, requestId = "") {
   refreshMarketAggregate(asset);
 }
 
-// H1 Reteste avalia Mercado/OTC somente no M1; candles M5 seguem como
-// referência técnica para o filtro de tendência de 20 candles. Para FX REGULAR,
+// H1 Reteste possui estratégias independentes M1 e M5 em Mercado/OTC. Para FX REGULAR,
 // o feed nativo continua sendo autoridade quando o catálogo
 // não representa o par; catálogo parcial não pode bloquear candles M1/M5 vivos.
 function priceActionTradeability(asset,timeframe="M1") {
@@ -7931,10 +7930,10 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1"],prefs.recovery);
   const requestedTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
   const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
-  const viewTf=engineMode==="PRICE_ACTION"?"M1":requestedTf;
+  const viewTf=requestedTf;
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode==="PRICE_ACTION"?prefs.priceActionMarket:engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
-  // H1 Reteste é exibido e consultado somente no perfil M1.
+  // H1 Reteste consulta o perfil M1 ou M5 selecionado, sem cruzar históricos.
   const priceActionView=engineMode==="PRICE_ACTION";
   const priceActionSnapshot=priceActionView?priceAction.snapshot(viewTf,viewMarket==="OTC"?"OTC":viewMarket==="REGULAR"?"REGULAR":prefs.priceActionMarket):null;
   const profileRows=priceActionView
