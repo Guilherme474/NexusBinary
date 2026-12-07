@@ -436,7 +436,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
         settle(profile);
         const interval=intervalOf(profile.timeframe),tolerance=SIGNAL_SEND_TOLERANCE_MS[profile.timeframe]||5000;
         const entryAt=profile.timeframe==="M5"
-          ?Math.ceil((t+LEAD_M5)/interval)*interval
+          ?Math.round((t+LEAD_M5)/interval)*interval
           :Math.floor(t/interval)*interval+M1;
         const detectedAt=entryAt-(profile.timeframe==="M5"?LEAD_M5:LEAD_M1);
         const delayMs=t-detectedAt;
