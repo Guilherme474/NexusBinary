@@ -8427,7 +8427,19 @@ const CONSECUTIVE_MARKET_LOSSES_20261207_TARGETS = [
   {time:"01:50",asset:"EUR/JPY",direction:"PUT",timeframe:"M5",market:"REGULAR",result:"LOSS"}
 ];
 try {
-  if (!fs.existsSync(CONSECUTIVE_MARKET_LOSSES_20261207_MARKER)) {
+  const cleanupMarkerExists = fs.existsSync(CONSECUTIVE_MARKET_LOSSES_20261207_MARKER);
+  const cleanupArchiveExists = fs.existsSync(path.join(HISTORY_DIR,"2026-12-07.json"));
+  if (cleanupMarkerExists) {
+    let markerContent = null;
+    try { markerContent = JSON.parse(fs.readFileSync(CONSECUTIVE_MARKET_LOSSES_20261207_MARKER,"utf8")); } catch (_) {}
+    console.log("NEXUS_CONSECUTIVE_MARKET_LOSSES_20261207_MARKER_FOUND",JSON.stringify(markerContent));
+  } else {
+    console.log("NEXUS_CONSECUTIVE_MARKET_LOSSES_20261207_START",JSON.stringify({
+      date:saoPauloDateKey(now()),archiveExists:cleanupArchiveExists,memoryRows:history.length,
+      dataDir:DATA_DIR,historyDir:HISTORY_DIR
+    }));
+  }
+  if (!cleanupMarkerExists) {
     const out = runHistoryRowRemoval({
       date:"2026-12-07",targets:CONSECUTIVE_MARKET_LOSSES_20261207_TARGETS,
       apply:true,strict:false,actor:"startup-job:20261207-consecutive-market-losses-v1"
