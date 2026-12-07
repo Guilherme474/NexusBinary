@@ -1,7 +1,10 @@
 const fs = require("fs");
 const path = require("path");
 const DAY = 86400000, M1 = 60000, M5 = 300000, LEAD = 60000;
-const SIGNAL_SEND_TOLERANCE_MS = { M1:5000, M5:15000 };
+const SIGNAL_SEND_TOLERANCE_MS = {
+  M1:Math.max(0,Number(process.env.NEXUS_SIGNAL_TOLERANCE_M1_MS)||5000),
+  M5:Math.max(0,Number(process.env.NEXUS_SIGNAL_TOLERANCE_M5_MS)||15000)
+};
 const { updateQualityGate, seedQualityWindow } = require("./engine-quality-gate");
 const { updateLearningState, seedLearningState, evaluateSignalRisk } = require("./engine-intelligence");
 const MARKETS = ["REGULAR","OTC"], TIMEFRAMES = ["M1"];
