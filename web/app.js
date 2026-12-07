@@ -1751,7 +1751,7 @@ function scheduleIqScan(boundary){
 function setIqStatus(state,msg,savedSession=false){
   if($('iqStatus'))$('iqStatus').textContent=msg||state;
   if(state==='LIVE'){
-    iqLive=true;intentionalDemo=true;stopRelayPolling();clearInterval(demoScanTimer);setMode(true,'IQ Option conectada • reconexão automática ativa.');
+    iqLive=true;intentionalDemo=true;stopRelayPolling();clearInterval(demoScanTimer);setMode(true,'Fonte de dados conectada • reconexão automática ativa.');
     $('clockSkew').textContent='M1 AO VIVO';if(!operationBusy()){$('scannerTitle').textContent='SCANNER ATIVO';$('scannerSubtitle').textContent=originalSignalSummary();}
     if($('connectionMsg'))$('connectionMsg').textContent='Sessão protegida • reconexão automática ativa.';
   }else if(['CONNECTING','SOCKET','RESTORING','RECONNECTING'].includes(state)){
