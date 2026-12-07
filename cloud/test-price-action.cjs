@@ -95,3 +95,43 @@ try{
 }finally{
   fs.rmSync(dir,{recursive:true,force:true});
 }
+
+
+// H1 Reteste M5: quatro candles históricos do mesmo horário e publicação 1 min antes.
+{
+  const testDir=fs.mkdtempSync(path.join(os.tmpdir(),"nexus-h1-m5-"));
+  try{
+    const m5Asset="EUR/USD-OTC";
+    const m5EntryAt=Date.UTC(2026,11,6,12,0,0);
+    const analysisAt=m5EntryAt-10*M;
+    const rows=[];
+    for(let day=1;day<=4;day++){
+      const from=analysisAt-day*86400000;
+      rows.push({asset:m5Asset,from,to:from+M5,open:1.1,close:1.101,high:1.102,low:1.099,confirmed:true});
+    }
+    let m5Now=m5EntryAt-M+1000;
+    const m5Engine=createPriceAction({file:path.join(testDir,"state.json"),clock:()=>m5Now,
+      available:market=>market==="OTC"?[m5Asset]:[],metadata:()=>({available:true,payout:90})});
+    m5Engine.ingestHistory(m5Asset,rows,"M5");
+    m5Engine.tick();
+    const m5Op=m5Engine.snapshot("M5","OTC").operation;
+    assert.ok(m5Op,"M5 OTC should publish from four same-color historical candles");
+    assert.equal(m5Op.strategyType,"CONSENSO_4_DIAS");
+    assert.deepEqual(m5Op.historicalColors,["CALL","CALL","CALL","CALL"]);
+    assert.equal(m5Op.entryAt,m5EntryAt);
+    assert.equal(m5Op.detected_at,m5EntryAt-M);
+    assert.equal(m5Op.expiryAt,m5EntryAt+M5);
+    assert.equal(m5Op.recoveryMode,"NONE");
+
+    // A candle-color mismatch among the four days must block the candidate.
+    const mismatchRows=rows.map((row,i)=>i===2?{...row,open:1.102,close:1.101}:row);
+    let mismatchNow=m5EntryAt-M+1000;
+    const mismatch=createPriceAction({clock:()=>mismatchNow,available:market=>market==="OTC"?[m5Asset]:[],metadata:()=>({available:true})});
+    mismatch.ingestHistory(m5Asset,mismatchRows,"M5");
+    mismatch.tick();
+    assert.equal(mismatch.snapshot("M5","OTC").operation,null);
+    assert.equal(mismatch.snapshot("M5","OTC").radar.signalRejectedReason,"no_asset_passed_all_rules");
+  }finally{
+    fs.rmSync(testDir,{recursive:true,force:true});
+  }
+}
