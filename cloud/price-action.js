@@ -470,6 +470,13 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       op.signal_sent=true;op.sent_at=Number(sentAt)||Number(clock());
       op.delay_seconds=Number(delaySeconds)||0;
       if(op.direct){op.direct.signal_sent=true;op.direct.sent_at=op.sent_at;op.direct.delay_seconds=op.delay_seconds;}
+      const row=profile.history.find(item=>String(item?.id||"")===String(signalId));
+      if(row){
+        Object.assign(row,{signal_sent:true,detected_at:op.detected_at,entry_time:op.entry_time,
+          sent_at:op.sent_at,delay_seconds:op.delay_seconds});
+        if(row.direct)Object.assign(row.direct,{signal_sent:true,detected_at:op.detected_at,
+          entry_time:op.entry_time,sent_at:op.sent_at,delay_seconds:op.delay_seconds});
+      }
       persist();return true;
     }
     return false;
