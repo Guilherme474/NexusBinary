@@ -6202,7 +6202,8 @@ function requestPaSettlementCandles(){
     if(!op||!op.asset||!Number.isFinite(Number(op.entryAt)))continue;
     const tf=String(op.timeframe||profile.timeframe).toUpperCase()==="M5"?"M5":"M1";
     const rows=priceAction.stores?.[tf]?.[op.asset]||[];
-    const settlementCandleAt=Number(op.expiryAt||op.entryAt+M1)-M1;
+    const duration=tf==="M5"?M5:M1;
+    const settlementCandleAt=Number(op.expiryAt||op.entryAt+duration)-duration;
     const settled=rows.some(c=>Number(c.from)===settlementCandleAt&&c.confirmed!==false);
     if(settled){paSettlementRequests.delete(tf+":"+op.asset+":"+op.entryAt);continue;}
     if(timestamp<Number(op.expiryAt||0))continue;
@@ -6243,7 +6244,9 @@ function handlePaHistory(root){
     const tf=size===300?"M5":"M1";
     const normalized=rows.map(row=>normalizeCandle(asset,row,size*1000)).filter(Boolean).map(c=>({...c,confirmed:c.to<=now()}));
     priceAction.ingestHistory(asset,normalized,tf);
-    const key=tf+":"+asset+":"+entryAt,found=(priceAction.stores?.[tf]?.[asset]||[]).some(c=>Number(c.from)===entryAt&&c.confirmed!==false);
+    const activeOp=Object.values(priceAction.profiles||{}).map(p=>p.operation).find(op=>op&&op.timeframe===tf&&op.asset===asset&&Number(op.entryAt)===entryAt);
+    const duration=tf==="M5"?M5:M1,expectedSettlementAt=activeOp?Number(activeOp.expiryAt)-duration:entryAt;
+    const key=tf+":"+asset+":"+entryAt,found=(priceAction.stores?.[tf]?.[asset]||[]).some(c=>Number(c.from)===expectedSettlementAt&&c.confirmed!==false);
     if(found)paSettlementRequests.delete(key);
     else{
       const state=paSettlementRequests.get(key);
