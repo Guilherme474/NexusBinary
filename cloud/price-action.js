@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const DAY = 86400000, M1 = 60000, M5 = 300000, LEAD_M1 = 40000, LEAD_M5 = 120000;
+const DAY = 86400000, M1 = 60000, M5 = 300000, LEAD_M1 = 60000, LEAD_M5 = 120000;
 const SIGNAL_SEND_TOLERANCE_MS = {
   M1:Math.max(0,Number(process.env.NEXUS_SIGNAL_TOLERANCE_M1_MS)||5000),
   M5:Math.max(0,Number(process.env.NEXUS_SIGNAL_TOLERANCE_M5_MS)||15000)
@@ -437,10 +437,10 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
         const interval=intervalOf(profile.timeframe),tolerance=SIGNAL_SEND_TOLERANCE_MS[profile.timeframe]||5000;
         const entryAt=profile.timeframe==="M5"
           ?Math.ceil((t+LEAD_M5)/interval)*interval
-          :Math.floor(t/interval)*interval+LEAD_M1;
+          :Math.floor(t/interval)*interval+M1;
         const detectedAt=entryAt-(profile.timeframe==="M5"?LEAD_M5:LEAD_M1);
         const delayMs=t-detectedAt;
-        // M1 é publicado 40s antes; M5, 2min antes da entrada.
+        // M1 é publicado 60s antes (acima do mínimo de 40s); M5, 2min antes.
         if(delayMs<0)continue;
         const rejectionCounts=profile.latestScan?.rejectionCounts||{};
         const retryableMissingData=profile.latestScan?.signalRejectedReason==="asset_catalog_error"||
