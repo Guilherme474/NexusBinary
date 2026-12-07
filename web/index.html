@@ -361,7 +361,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
  <button type="button" data-signal-source="QUOTEX" style="min-height:32px;padding:0 13px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:9px;background:transparent;color:var(--text,#fff);font-weight:800">Quotex</button>
  <span id="signalSourceStatus" style="font-size:10px;color:var(--muted,#8b98a8)">Fonte ativa: IQ Option</span>
 </div>
-<div id="priceActionNotice" class="glass" hidden style="padding:8px 12px;margin:0 0 10px;border:1px solid rgba(0,230,118,.22);border-radius:12px;background:rgba(0,230,118,.035);box-shadow:none;color:var(--text,#fff)"><b style="display:block;font-size:13px;line-height:1.25;color:var(--text,#fff)">H1 RETESTE · M1 • LINHA DE TENDÊNCIA</b><div style="display:flex;gap:7px;margin-top:8px"><button type="button" data-pa-market="REGULAR" class="selected" style="flex:1;min-height:32px;border:1px solid rgba(0,230,118,.35);border-radius:9px;background:rgba(0,230,118,.10);color:var(--text,#fff)">Mercado</button><button type="button" data-pa-market="OTC" style="flex:1;min-height:32px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:9px;background:transparent;color:var(--text,#fff)">OTC</button></div><div id="priceActionStats" style="margin-top:8px;padding-top:7px;border-top:1px solid var(--line,rgba(255,255,255,.12));font-size:10px;line-height:1.5;color:var(--muted,#aab4c0)">Aguardando resultados da estratégia</div></div>
+<div id="priceActionNotice" class="glass" hidden style="padding:8px 12px;margin:0 0 10px;border:1px solid rgba(0,230,118,.22);border-radius:12px;background:rgba(0,230,118,.035);box-shadow:none;color:var(--text,#fff)"><b id="priceActionTitle" style="display:block;font-size:13px;line-height:1.25;color:var(--text,#fff)">H1 RETESTE · M1 • LINHA DE TENDÊNCIA</b><div style="display:flex;gap:7px;margin-top:8px"><button type="button" data-pa-market="REGULAR" class="selected" style="flex:1;min-height:32px;border:1px solid rgba(0,230,118,.35);border-radius:9px;background:rgba(0,230,118,.10);color:var(--text,#fff)">Mercado</button><button type="button" data-pa-market="OTC" style="flex:1;min-height:32px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:9px;background:transparent;color:var(--text,#fff)">OTC</button></div><div id="priceActionStats" style="margin-top:8px;padding-top:7px;border-top:1px solid var(--line,rgba(255,255,255,.12));font-size:10px;line-height:1.5;color:var(--muted,#aab4c0)">Aguardando resultados da estratégia</div></div>
 <section class="signal-card glass wait signal-card-v36" id="signalCard">
 <div class="signal-top signal-top-v36">
 <div>
@@ -458,7 +458,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="glass timeframe-card">
 <h3>Estratégia ativa</h3>
 <div class="strategy-readout"><div><span>TIMEFRAME</span><b id="activeStrategyTf">M1</b></div><div><span>RECUPERAÇÃO</span><b id="activeStrategyRecovery">SEM GALE</b></div></div>
-<p id="timeframeNote">Motores padrão M1/M5; H1 Reteste opera somente em M1.</p>
+<p id="timeframeNote">Motores padrão M1/M5; H1 Reteste possui estratégias independentes M1 e M5.</p>
 </div>
 </section>
 <section class="view nexus-bot-view" id="nexusBot">
