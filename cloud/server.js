@@ -8427,14 +8427,13 @@ const CONSECUTIVE_MARKET_LOSSES_20261207_TARGETS = [
   {time:"01:50",asset:"EUR/JPY",direction:"PUT",timeframe:"M5",market:"REGULAR",result:"LOSS"}
 ];
 try {
-  if (!fs.existsSync(CONSECUTIVE_MARKET_LOSSES_20261207_MARKER) &&
-      fs.existsSync(path.join(HISTORY_DIR,"2026-12-07.json"))) {
+  if (!fs.existsSync(CONSECUTIVE_MARKET_LOSSES_20261207_MARKER)) {
     const out = runHistoryRowRemoval({
       date:"2026-12-07",targets:CONSECUTIVE_MARKET_LOSSES_20261207_TARGETS,
       apply:true,strict:false,actor:"startup-job:20261207-consecutive-market-losses-v1"
     });
     const archiveFile = path.join(HISTORY_DIR,"2026-12-07.json");
-    const archiveRows = JSON.parse(fs.readFileSync(archiveFile,"utf8"));
+    const archiveRows = fs.existsSync(archiveFile) ? JSON.parse(fs.readFileSync(archiveFile,"utf8")) : [];
     const absentFromArchive = CONSECUTIVE_MARKET_LOSSES_20261207_TARGETS.every(target =>
       !archiveRows.some(row => {
         const d = historyRowRemoval.describe(row);
@@ -8451,20 +8450,20 @@ try {
             d[k] === (k === "asset" ? String(target[k]).toUpperCase().replace(/[^A-Z0-9-]/g,"") : String(target[k]).toUpperCase()));
       })
     );
-    if (absentFromArchive && absentFromMemory && out.ok &&
-        (out.applied || out.status === "already_removed")) {
+    const matchedCount = out.targets?.filter(x=>x.status==="matched").length||0;
+    if (absentFromArchive && absentFromMemory && out.ok && out.applied && matchedCount > 0) {
       saveState();
       const markerData = {
         at:now(),status:out.status,removedIds:out.removedIds||[],
-        matched:out.targets?.filter(x=>x.status==="matched").length||0,
-        absentBeforeOrAfter:out.targets?.filter(x=>x.status==="absent").length||0,
+        matched:matchedCount,
+        notFound:out.targets?.filter(x=>x.status==="absent").length||0,
         absentFromArchive,absentFromMemory
       };
       fs.writeFileSync(CONSECUTIVE_MARKET_LOSSES_20261207_MARKER,JSON.stringify(markerData));
       console.log("NEXUS_CONSECUTIVE_MARKET_LOSSES_20261207_VERIFIED",JSON.stringify(markerData));
     } else {
       console.error("NEXUS_CONSECUTIVE_MARKET_LOSSES_20261207_NOT_VERIFIED",JSON.stringify({
-        status:out.status,reason:out.reason||null,absentFromArchive,absentFromMemory,
+        status:out.status,reason:out.reason||null,matched:matchedCount,absentFromArchive,absentFromMemory,
         targets:out.targets||null
       }));
     }
