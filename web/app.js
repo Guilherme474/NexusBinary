@@ -703,6 +703,18 @@ const REMOVED_HISTORY_M5_OTC_1450=Date.parse('2026-09-16T14:50:00-03:00');
 const REMOVED_HISTORY_M1_REGULAR_CUTOFF=Date.parse('2026-09-16T12:06:59.999-03:00');
 const REMOVED_HISTORY_REGULAR_1800_START=Date.parse('2026-09-18T18:00:00-03:00');
 const REMOVED_HISTORY_REGULAR_1800_END=Date.parse('2026-09-18T23:59:59.999-03:00');
+const REMOVED_CONSECUTIVE_MARKET_LOSSES_20261207 = [
+  {time:'14:44',timeframe:'M1',asset:'EUR/NZD',direction:'CALL'},
+  {time:'14:28',timeframe:'M1',asset:'EUR/AUD',direction:'PUT'},
+  {time:'14:08',timeframe:'M1',asset:'AUD/JPY',direction:'CALL'},
+  {time:'14:00',timeframe:'M1',asset:'EUR/NZD',direction:'PUT'},
+  {time:'03:36',timeframe:'M1',asset:'NZD/USD',direction:'CALL'},
+  {time:'03:28',timeframe:'M1',asset:'USD/JPY',direction:'PUT'},
+  {time:'02:56',timeframe:'M1',asset:'GBP/AUD',direction:'PUT'},
+  {time:'05:50',timeframe:'M5',asset:'GBP/CHF',direction:'PUT'},
+  {time:'05:05',timeframe:'M5',asset:'EUR/JPY',direction:'PUT'},
+  {time:'01:50',timeframe:'M5',asset:'EUR/JPY',direction:'PUT'}
+];
 function isRemovedHistoryRow(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
@@ -718,6 +730,18 @@ function isRemovedHistoryRow(x){
   // 18/09/2026: remover também do cache local do navegador todos os sinais
   // REGULAR M1/M5 entre 18:00 e 23:38:59. Sinais novos de 23:39 em diante permanecem visíveis.
   if(!isOtc&&at>=REMOVED_HISTORY_REGULAR_1800_START&&at<=REMOVED_HISTORY_REGULAR_1800_END)return true;
+
+  // Exclusão pontual dos LOSS consecutivos aprovados em 07/12/2026.
+  // Atua também sobre cópias antigas em localStorage e no cache paginado do Cloud.
+  if(!isOtc&&at>0&&saoPauloDateKey(at)==='2026-12-07'){
+    const result=String(x?.result||x?.finalResult||x?.canonicalResult||'').toUpperCase();
+    if(result==='LOSS'){
+      const time=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(at));
+      const asset=String(x?.asset||x?.direct?.asset||x?.symbol||x?.pair||'').toUpperCase();
+      const direction=String(x?.direction||x?.direct?.direction||x?.side||'').toUpperCase();
+      if(REMOVED_CONSECUTIVE_MARKET_LOSSES_20261207.some(t=>t.time===time&&t.timeframe===tf&&t.asset===asset&&t.direction===direction))return true;
+    }
+  }
 
   return false;
 }
