@@ -353,12 +353,12 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="home-status">
 <div class="status-live-dot"><span></span></div>
 <div class="status-copy"><b id="scannerTitle">SCANNER ATIVO</b><span id="scannerSubtitle"></span></div>
-<b class="feed-off" id="feedLabel">IQ OPTION</b>
+<b class="feed-off" id="feedLabel">TEMPO REAL</b>
 </div>
 <div class="nexus-source-switch" id="nexusSourceSwitch" style="display:flex;gap:7px;margin:0 0 9px;align-items:center;flex-wrap:wrap">
  <span style="font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--muted,#8b98a8)">FONTE DOS SINAIS</span>
- <button type="button" data-signal-source="IQ_OPTION" class="selected" style="min-height:32px;padding:0 13px;border:1px solid rgba(0,230,118,.42);border-radius:9px;background:rgba(0,230,118,.10);color:var(--text,#fff);font-weight:800">IQ Option</button>
- <span id="signalSourceStatus" style="font-size:10px;color:var(--muted,#8b98a8)">Fonte ativa: IQ Option</span>
+ <button type="button" data-signal-source="IQ_OPTION" class="selected" style="min-height:32px;padding:0 13px;border:1px solid rgba(0,230,118,.42);border-radius:9px;background:rgba(0,230,118,.10);color:var(--text,#fff);font-weight:800">Tempo real</button>
+ <span id="signalSourceStatus" style="font-size:10px;color:var(--muted,#8b98a8)">Fonte ativa: Tempo real</span>
 </div>
 <div id="priceActionNotice" class="glass" hidden style="padding:8px 12px;margin:0 0 10px;border:1px solid rgba(0,230,118,.22);border-radius:12px;background:rgba(0,230,118,.035);box-shadow:none;color:var(--text,#fff)"><b id="priceActionTitle" style="display:block;font-size:13px;line-height:1.25;color:var(--text,#fff)">H1 RETESTE · M1 • LINHA DE TENDÊNCIA</b><div style="display:flex;gap:7px;margin-top:8px"><button type="button" data-pa-market="REGULAR" class="selected" style="flex:1;min-height:32px;border:1px solid rgba(0,230,118,.35);border-radius:9px;background:rgba(0,230,118,.10);color:var(--text,#fff)">Mercado</button><button type="button" data-pa-market="OTC" style="flex:1;min-height:32px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:9px;background:transparent;color:var(--text,#fff)">OTC</button></div><div id="priceActionStats" style="margin-top:8px;padding-top:7px;border-top:1px solid var(--line,rgba(255,255,255,.12));font-size:10px;line-height:1.5;color:var(--muted,#aab4c0)">Aguardando resultados da estratégia</div></div>
 <section class="signal-card glass wait signal-card-v36" id="signalCard">
@@ -390,7 +390,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 </div>
 </div>
 <div class="chart-panel chart-panel-v36">
-<div class="chart-head"><span id="chartLabel">PREÇO • IQ OPTION</span><span id="priceChange">--</span></div>
+<div class="chart-head"><span id="chartLabel">PREÇO • TEMPO REAL</span><span id="priceChange">--</span></div>
 <canvas height="140" id="priceChart"></canvas>
 </div>
 <div class="filters filters-v36">
@@ -451,7 +451,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <div class="stats-grid analytics-stats">
 <div class="stat glass"><span id="accuracyLabel">Precisão demo</span><b id="accuracy">--</b><small id="accuracySource">Simulação local</small></div>
 <div class="stat glass"><span>Sinais concluídos</span><b id="todaySignals">0</b><small id="todayWins">0 WIN • 0 LOSS</small></div>
-<div class="stat glass"><span>Feed</span><b id="feedHealth">RECONECTANDO</b><small id="lastEvent">Aguardando IQ Option</small></div>
+<div class="stat glass"><span>Feed</span><b id="feedHealth">RECONECTANDO</b><small id="lastEvent">Aguardando dados</small></div>
 </div>
 <div class="glass insight-card"><span class="kicker">FORÇA MÉDIA</span><b><span id="avgScore">--</span><span>/100</span></b><p id="scoreDescription">Média dos sinais concluídos.</p></div>
 <div class="glass timeframe-card">
@@ -499,7 +499,7 @@ html[data-theme="light"] .primary-btn{background:#e0eefb;color:#086da9;border-co
 <summary>Fonte de mercado</summary>
 <div class="advanced-body">
 <div class="connection-msg" id="iqStatus">CONECTANDO AO NEXUS CLOUD…</div>
-<div class="connection-msg" id="connectionMsg">IQ Option • processamento 24h na nuvem</div>
+<div class="connection-msg" id="connectionMsg">Tempo real • processamento 24h na nuvem</div>
 <div class="server-health"><span>Cloud</span><b id="clockSkew">--</b></div>
 <input hidden="" id="iqEmail"/><input hidden="" id="iqPassword"/>
 <button hidden="" id="connectIqBtn"></button><button hidden="" id="disconnectIqBtn"></button>
