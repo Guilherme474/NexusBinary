@@ -33,6 +33,10 @@ try {
     assert.equal(snap.operation.internalValidation,false);
     if(tf==='M5'&&market==='OTC')assert.equal(snap.operation.direction,snap.operation.analysis45.direction,'M5 OTC must follow its 45-candle analysis');
   }
+  // A marca de envio é persistida para impedir reenvio depois de restart.
+  const publishedId=engine.profiles['M1:REGULAR'].operation.id;
+  assert.equal(engine.markPublished(publishedId,t,0),true);
+  assert.equal(engine.profiles['M1:REGULAR'].operation.signal_sent,true);
   // Resultados que já foram públicos permanecem no histórico, inclusive LOSS consecutivos.
   const persistedPublicId=engine.profiles['M1:OTC'].history[0]?.id;
   const p=engine.profiles['M1:OTC'];
@@ -71,6 +75,8 @@ try {
   assert.deepEqual(afterRestart.hiddenIds,[],'restart must not restore obsolete LOSS tombstones');
   assert(persistedPublicId&&afterRestart.history.some(x=>x.id===persistedPublicId),
     'a previously published H1 Reteste operation must remain in history after restart');
+  assert.equal(restored.profiles['M1:REGULAR'].operation.signal_sent,true,
+    'H1 Reteste publication marker must survive restart and prevent resend');
   // A missed close window is consumed permanently: late candle arrival cannot revive it.
   let retryNow=t+40*M;
   const retryEntry=Math.floor(retryNow/(3*M))*(3*M);
