@@ -4860,6 +4860,19 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
     }
     if (!direction) continue;
 
+    let trendConfirmation=null;
+    if(tf==="M5"){
+      const trendRows=rows.slice(-20);
+      if(trendRows.length<20)continue;
+      const trendBullish=trendRows.filter(c=>Number(c.close)>Number(c.open)).length;
+      const trendBearish=trendRows.filter(c=>Number(c.close)<Number(c.open)).length;
+      const trendMove=Number(trendRows.at(-1).close)-Number(trendRows[0].open);
+      const trendDirection=trendBullish>trendBearish&&trendBullish>=11&&trendMove>0?"CALL":
+        trendBearish>trendBullish&&trendBearish>=11&&trendMove<0?"PUT":null;
+      if(!trendDirection||trendDirection!==direction)continue;
+      trendConfirmation={direction:trendDirection,bullish:trendBullish,bearish:trendBearish,netMove:trendMove,candles:20};
+    }
+
     const meta = market[asset] || {};
     return {
       asset, direction, timeframe:tf, isOtc:Boolean(meta.isOtc),entryAt:Number(entryAt),
@@ -4874,7 +4887,7 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
       reversalBlocked:false, reversalGuard:{blocked:false,level:"CLEAR",riskScore:0},
       executionMode:"AUTONOMOUS_40_CANDLE_TREND_ROTATION",
       analyzedDirection:direction, directionInverted:false,
-      analyzedCandles:lookback, monitoredPairs:assets.length,
+      analyzedCandles:lookback, monitoredPairs:assets.length, trendConfirmation,
       rotationIndex:index, rotationDirection:direction
     };
   }
