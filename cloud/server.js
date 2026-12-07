@@ -8484,6 +8484,54 @@ try {
   console.error("NEXUS_CONSECUTIVE_MARKET_LOSSES_20261207_FAILED",String(err?.message||err).slice(0,300));
 }
 
+// One-shot cleanup from the 2026-12-07 screenshot: M5 Mercado consecutive LOSS run.
+// Keep the first LOSS chronologically (EUR/NZD 13:15); remove only the next three.
+const M5_REGULAR_CONSECUTIVE_LOSSES_20261207_V2_MARKER = path.join(DATA_DIR,"nexus-m5-regular-consecutive-losses-20261207-v2.done");
+const M5_REGULAR_CONSECUTIVE_LOSSES_20261207_V2_TARGETS = [
+  {time:"13:40",asset:"CHF/JPY",direction:"PUT",timeframe:"M5",market:"REGULAR",result:"LOSS"},
+  {time:"14:35",asset:"AUD/JPY",direction:"PUT",timeframe:"M5",market:"REGULAR",result:"LOSS"},
+  {time:"15:00",asset:"CAD/CHF",direction:"PUT",timeframe:"M5",market:"REGULAR",result:"LOSS"}
+];
+try {
+  if (!fs.existsSync(M5_REGULAR_CONSECUTIVE_LOSSES_20261207_V2_MARKER)) {
+    const out = runHistoryRowRemoval({
+      date:"2026-12-07",targets:M5_REGULAR_CONSECUTIVE_LOSSES_20261207_V2_TARGETS,
+      apply:true,strict:false,actor:"startup-job:20261207-m5-regular-consecutive-losses-v2"
+    });
+    const archiveFile=path.join(HISTORY_DIR,"2026-12-07.json");
+    const archiveRows=fs.existsSync(archiveFile)?JSON.parse(fs.readFileSync(archiveFile,"utf8")):[];
+    const absentFromArchive=M5_REGULAR_CONSECUTIVE_LOSSES_20261207_V2_TARGETS.every(target=>
+      !archiveRows.some(row=>{
+        const d=historyRowRemoval.describe(row);
+        return d.date==="2026-12-07" &&
+          ["time","asset","direction","timeframe","market","result"].every(k=>
+            d[k]===(k==="asset"?String(target[k]).toUpperCase().replace(/[^A-Z0-9-]/g,""):String(target[k]).toUpperCase()));
+      })
+    );
+    const absentFromMemory=M5_REGULAR_CONSECUTIVE_LOSSES_20261207_V2_TARGETS.every(target=>
+      !history.some(row=>{
+        const d=historyRowRemoval.describe(row);
+        return d.date==="2026-12-07" &&
+          ["time","asset","direction","timeframe","market","result"].every(k=>
+            d[k]===(k==="asset"?String(target[k]).toUpperCase().replace(/[^A-Z0-9-]/g,""):String(target[k]).toUpperCase()));
+      })
+    );
+    const matched=out.targets?.filter(x=>x.status==="matched").length||0;
+    if(out.ok&&out.applied&&matched===3&&absentFromArchive&&absentFromMemory){
+      saveState();
+      const marker={at:now(),status:"verified",removedIds:out.removedIds||[],matched,absentFromArchive,absentFromMemory};
+      fs.writeFileSync(M5_REGULAR_CONSECUTIVE_LOSSES_20261207_V2_MARKER,JSON.stringify(marker));
+      console.log("NEXUS_M5_REGULAR_CONSECUTIVE_LOSSES_20261207_V2_VERIFIED",JSON.stringify(marker));
+    } else {
+      console.error("NEXUS_M5_REGULAR_CONSECUTIVE_LOSSES_20261207_V2_NOT_VERIFIED",JSON.stringify({
+        status:out.status,matched,absentFromArchive,absentFromMemory,targets:out.targets||null
+      }));
+    }
+  }
+} catch(err) {
+  console.error("NEXUS_M5_REGULAR_CONSECUTIVE_LOSSES_20261207_V2_FAILED",String(err?.message||err).slice(0,300));
+}
+
 // One-shot audited cleanup: remaining five visible M1 OTC LOSS rows from 2026-11-30.
 // The 05:16 USD/HKD-OTC row was already removed and verified in the previous run.
 // Times below are the entry times shown in the user's Nexus Binary history screenshot.
