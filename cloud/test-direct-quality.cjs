@@ -51,11 +51,12 @@ const state={
   lastTimedEntryAt:0,repeatGuard:null,recoveryPublicationBlocked:false,
   currentEnginePrefs:()=>({marketMode:'REGULAR'}),strategyTimeframe:()=> 'M1',
   strategyDuration:()=>60000,recoveryMode:()=> 'G1',operationId:()=> 'op-test',
-  now:()=>1800000000000,recordOperation(){if(!operation.internalRecovery)history.push(operation.id);},
+  now:()=>1800000000000,recordOperation(){},
   saveState(){},quarantinePair(){},botRelay:{result(){}},radarSignalKey:()=> 'key',
   publishRadarResult(){},console:{log(){},warn(){},error(){}},M1:60000,M5:300000
 };
 vm.createContext(state);
+vm.runInContext('recordOperation = function(){ if(!operation.internalRecovery) history.push(operation.id); };',state);
 vm.runInContext(extract('buildDirectOperation')+extract('finalize'),state);
 const signal={asset:'EURUSD',direction:'CALL',isOtc:false,payout:90,confidence:60,edge:20,price:1.1};
 state.operation=state.buildDirectOperation({generatedAt:1,entryAt:2},signal);
