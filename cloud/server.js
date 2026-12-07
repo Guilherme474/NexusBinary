@@ -717,6 +717,7 @@ const WS_URL = "wss://iqoption.com/echo/websocket";
 const M1 = 60000;
 const M5 = 300000;
 const SIGNAL_SEND_TOLERANCE_M1_MS = Math.max(0,Number(process.env.NEXUS_SIGNAL_TOLERANCE_M1_MS)||5000);
+const SIGNAL_SEND_TOLERANCE_M5_MS = Math.max(0,Number(process.env.NEXUS_SIGNAL_TOLERANCE_M5_MS)||15000);
 const M15 = 900000;
 const MIN_PAYOUT = 80;
 
@@ -6163,7 +6164,7 @@ function publishPriceActionEntries(){
        !op || op.internalValidation===true || op.internalRecovery===true || op.signal_sent===true || priceActionPushSent.has(op.id))continue;
     const sentAt=now(),entryTime=Number(op.entry_time??op.entryAt),detectedAt=Number(op.detected_at??entryTime);
     const expectedDetection=String(op.timeframe).toUpperCase()==="M5"?entryTime-M1:entryTime;
-    const delayMs=Math.abs(sentAt-expectedDetection),tolerance=SIGNAL_SEND_TOLERANCE_MS[String(op.timeframe).toUpperCase()==="M5"?"M5":"M1"];
+    const delayMs=Math.abs(sentAt-expectedDetection),tolerance=String(op.timeframe).toUpperCase()==="M5"?SIGNAL_SEND_TOLERANCE_M5_MS:SIGNAL_SEND_TOLERANCE_M1_MS;
     if(!entryTime||detectedAt!==expectedDetection||delayMs>tolerance){
       priceActionPushSent.add(op.id);
       profile.operation=null;
