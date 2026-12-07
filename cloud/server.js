@@ -4819,19 +4819,19 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
     rotation.sequence = (Number(rotation.sequence) || 0) + 1;
   }
 
-  const boundary = Number(entryAt);
+  const boundary = Number(entryAt) - (tf === "M5" ? M5 : 0);
   const lookback = 40;
   for (let offset=0; offset<assets.length; offset++) {
     const index = (rotation.cursor + offset) % assets.length;
     const asset = assets[index];
     if (rotation.usedAssets.includes(asset)) continue;
     const rows = (tf === "M5" ? (candlesM5[asset] || []) : (candles[asset] || []))
-      .filter(c=>c && Number(c.to)<=boundary && c.confirmed===true)
+      .filter(c=>c && Number(c.to)<=boundary && c.confirmed!==false)
       .slice(-lookback);
     if (rows.length < lookback) continue;
 
     const first = rows[0], last = rows.at(-1);
-    if(Number(last.to)!==Number(entryAt)||Number(last.from)!==Number(entryAt)-M1)continue;
+    if(tf==="M1"&&(Number(last.to)!==Number(entryAt)||Number(last.from)!==Number(entryAt)-M1||last.confirmed!==true))continue;
     const movement = Number(last.close) - Number(first.open);
     const bullish = rows.filter(c=>Number(c.close)>Number(c.open)).length;
     const bearish = rows.filter(c=>Number(c.close)<Number(c.open)).length;
