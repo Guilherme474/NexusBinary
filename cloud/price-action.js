@@ -385,7 +385,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       rejectionCounts,sampleRejections:checks.filter(x=>!x.ok).slice(0,12).map(x=>({asset:x.asset,reason:x.reason,lineTouches:x.lineTouches||null,rsi:x.rsi||null,slope:x.slope||null}))};
     console.info("NEXUS H1 RETEST SCAN",JSON.stringify({profile:profile.key,entryAt,monitored:eligible.length,candidates:valid.length,rejectionCounts,sampleRejections:profile.latestScan.sampleRejections}));
     if(!best)return;
-    const riskRows=(stores[tf]?.[best.asset]||[]).filter(c=>Number(c.to)<=Number(entryAt)-LEAD&&c.confirmed!==false).slice(-30);
+    const leadTime=tf==="M5"?LEAD_M5:LEAD_M1;
+    const riskRows=(stores[tf]?.[best.asset]||[]).filter(c=>Number(c.to)<=Number(entryAt)-leadTime&&c.confirmed!==false).slice(-30);
     const aiRisk=tf==="M5"?{blocked:false,score:0,reasons:[]}:
       evaluateSignalRisk({candles:riskRows,direction:best.direction,learning:profile.aiLearning,timeframe:tf});
     if(aiRisk.blocked){
