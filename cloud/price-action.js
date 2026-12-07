@@ -319,14 +319,15 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       return {ok:false,reason:"PAIR_COOLDOWN",asset,cooldownRemainingCandles:Math.ceil((cooldownMs-(detectedAt-lastSignalAt))/M1)};
     let analysis;
     if(profile.timeframe==="M5"){
-      const historical=previousFour("M5",asset,detectedAt);
+      const analysisWindowStartAt=Number(entryAt)-10*M1;
+      const historical=previousFour("M5",asset,analysisWindowStartAt);
       if(!historical)return {ok:false,reason:"FOUR_DAY_M5_HISTORY_MISSING",asset,required:4};
       const colors=historical.map(candleDirection);
       if(colors.some(direction=>direction==="DRAW")||new Set(colors).size!==1)
         return {ok:false,reason:"FOUR_DAY_M5_COLOR_MISMATCH",asset,colors};
       analysis={ok:true,direction:colors[0],strategyType:"CONSENSO_4_DIAS",historicalCandles:4,
         historicalColors:colors,historicalTimes:historical.map(c=>c.from),
-        analysisWindowStartAt:detectedAt-10*M1,analysisWindowEndAt:detectedAt-5*M1,
+        analysisWindowStartAt,analysisWindowEndAt:analysisWindowStartAt+5*M1,
         detected_at:detectedAt,entry_time:detectedAt+LEAD};
     }else{
       const rows=stores.M1[asset]||[],m5Rows=stores.M5[asset]||[];
