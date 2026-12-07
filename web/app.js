@@ -1432,6 +1432,7 @@ function setStrategyTf(tf,showToast=false){
   saveHistoryViewCache();
   selectedTimeframe=next;
   localStorage.setItem('nexusStrategyTf',next);
+  paintMarketMode();
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===next));
   refreshStrategyLabels();
   syncCloudStrategy();
