@@ -6160,7 +6160,7 @@ function publishPriceActionEntries(){
     const op=profile.operation;
     // Defesa adicional: valida o relógio imediatamente antes de Bot/PWA.
     if(profile.validationRequired===true || profile.queuedOperation?.internalValidation===true ||
-       !op || op.internalValidation===true || op.internalRecovery===true || priceActionPushSent.has(op.id))continue;
+       !op || op.internalValidation===true || op.internalRecovery===true || op.signal_sent===true || priceActionPushSent.has(op.id))continue;
     const sentAt=now(),entryTime=Number(op.entry_time??op.entryAt),detectedAt=Number(op.detected_at??entryTime);
     const delayMs=sentAt-entryTime;
     if(!entryTime||detectedAt!==entryTime||delayMs<0||delayMs>5000){
@@ -6177,6 +6177,7 @@ function publishPriceActionEntries(){
     }
     op.sent_at=sentAt;op.delay_seconds=Number((delayMs/1000).toFixed(3));
     if(op.direct){op.direct.sent_at=sentAt;op.direct.delay_seconds=op.delay_seconds;}
+    priceAction.markPublished(op.id,sentAt,op.delay_seconds);
     priceActionPushSent.add(op.id);
     const profileKey="PRICE_ACTION:"+op.timeframe+":"+op.market;
     console.log("NEXUS H1 RETEST TIMING",JSON.stringify({id:op.id,profile:profileKey,asset:op.asset,
