@@ -31,7 +31,7 @@ vm.createContext(policy);
 vm.runInContext(extract('autonomousRotationCandidate'),policy);
 const rows=Array.from({length:40},(_,i)=>({from:i*60000,to:(i+1)*60000,open:100,close:i===39?100.01:100.001,high:100.02,low:99.99,confirmed:true}));
 policy.candles.EURUSD=rows;
-let candidate=policy.autonomousRotationCandidate(['EURUSD'],41*60000,'M1');
+let candidate=policy.autonomousRotationCandidate(['EURUSD'],40*60000,'M1');
 assert.equal(candidate.asset,'EURUSD');
 assert.equal(candidate.direction,'CALL');
 assert.equal(candidate.analyzedCandles,40);
