@@ -460,6 +460,17 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(!validationIsActive(profile))return scan;
     return {...scan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation"};
   }
+  function markPublished(signalId,sentAt,delaySeconds){
+    for(const profile of Object.values(profiles)){
+      const op=profile.operation;
+      if(!op||String(op.id)!==String(signalId))continue;
+      op.signal_sent=true;op.sent_at=Number(sentAt)||Number(clock());
+      op.delay_seconds=Number(delaySeconds)||0;
+      if(op.direct){op.direct.signal_sent=true;op.direct.sent_at=op.sent_at;op.direct.delay_seconds=op.delay_seconds;}
+      persist();return true;
+    }
+    return false;
+  }
   function snapshot(tf="M1",market="REGULAR"){
     // H1 Reteste M5 foi removido; chamadas legadas são redirecionadas ao M1.
     const p=profileOf("M1",String(market||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR");
@@ -509,6 +520,6 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     if(removed.operation||removed.queuedOperation||removed.history)persist();
     return removed;
   }
-  return {tick,snapshot,ingest,ingestHistory,removeExactOperation,get operation(){return Object.values(profiles).find(p=>p.operation)?.operation||null;},get profiles(){return profiles;},get stores(){return stores;}};
+  return {tick,snapshot,ingest,ingestHistory,removeExactOperation,markPublished,get operation(){return Object.values(profiles).find(p=>p.operation)?.operation||null;},get profiles(){return profiles;},get stores(){return stores;}};
 }
 module.exports={createPriceAction};
