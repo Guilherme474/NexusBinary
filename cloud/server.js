@@ -1718,7 +1718,6 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
   if(out.marketMode==="PRICE_ACTION"){
     if(["REGULAR","OTC"].includes(rec))out.priceActionMarket=rec;
-    out.timeframe="M1";
     out.recovery="NONE";
   }
   return out;
