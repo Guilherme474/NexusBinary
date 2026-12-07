@@ -385,6 +385,7 @@ function priceActionMarket(){
 }
 function paintPriceActionStats(snapshot){
   const node=$('priceActionStats');if(!node)return;
+  node.style.whiteSpace='pre-line';
   if(marketMode()!=='PRICE_ACTION'){node.textContent='';return;}
   const format=(name,item)=>`${name}: ${Number(item?.winRate||0).toFixed(1)}% (${Number(item?.wins||0)}V/${Number(item?.losses||0)}D)`;
   const types=Object.entries(snapshot?.statsByType||{}).filter(([name,item])=>name!=='NA'&&Number(item?.total)>0);
