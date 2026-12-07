@@ -19,7 +19,7 @@ const m1=userSnapshot({marketMode:'PRICE_ACTION',timeframe:'M1',recovery:'G1'});
 assert.equal(m1.config.marketMode,'PRICE_ACTION');
 assert.equal(m1.config.timeframe,'M1');
 assert.equal(m1.config.expirationTimeframe,'M1');
-assert.equal(m1.config.analysisTimeframe,'M5');
+assert.equal(m1.config.analysisTimeframe,'M1+M5');
 assert.equal(m1.config.recovery,'NONE');
 assert.equal(m1.radar.timeframe,'M1');
 assert.equal(m1.radar.marketMode,'REGULAR');
