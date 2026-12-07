@@ -13,76 +13,69 @@ const context={assert,process:{env:{DATA_DIR:'/test'},on(){},exit(){}},__dirname
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'server.js'),'utf8'),context);
 
-vm.runInContext(`
-let clock=1800000000000;
-now=()=>clock;
-connected=true;
-sendNexusPush=async()=>false;
-sendNexusWebPush=async()=>false;
-
-// The public DIRECT floor is 85 for all four independent profiles.
-assert.equal(MIN_SCORE_REAL,85);
-assert.equal(MIN_SCORE_OTC,85);
-assert.equal(G1_SCORE_REAL,85);
-assert.equal(G1_SCORE_OTC,85);
-assert.equal(TIMED_DIRECT_SCORE_REGULAR,85);
-assert.equal(TIMED_DIRECT_SCORE_OTC,85);
-assert.equal(M5_MIN_SCORE_REGULAR,85);
-assert.equal(M5_MIN_SCORE_OTC,85);
-
-// Keep the requested M1/M5 cadence unchanged.
-assert.equal(SIGNAL_INTERVAL_MS,3*M1);
-assert.equal(M5_SIGNAL_INTERVAL_MS,5*M1);
-
-// Four permanent engines remain available and distinct.
-setUserPrefs('confidence-test',{timeframe:'M1',marketMode:'OTC',recovery:'G1'});
-assert.deepEqual([...requestedEngineKeys()].sort(),['M1:OTC','M1:REGULAR','M5:OTC','M5:REGULAR'].sort());
-
-// M1 strict and bounded fallback paths must both reject scores below 85.
-for(const otc of [false,true]){
-  const strict=timedDirectThresholds(otc);
-  const fallback=timedDirectThresholds(otc,true);
-  assert.equal(strict.score,85);
-  assert.equal(fallback.score,85);
-  const asset=otc?'TEST-OTC':'TEST';
-  const candidate=(confidence,edge)=>({asset,isOtc:otc,direction:'CALL',trendAligned:true,
-    dataFresh:true,regimeOk:true,volatilityOk:true,confidence,edge});
-  assert.equal(selectTimedDirectCandidates([candidate(84,100)],clock,0,otc).candidates.length,0);
-  assert.equal(selectTimedDirectCandidates([candidate(85,strict.edge)],clock,0,otc).candidates.length,1);
-  const fallbackMin=selectTimedDirectCandidates([candidate(85,fallback.edge)],clock+M15,clock,otc);
-  assert.equal(fallbackMin.fallbackUsed,true,'85-point candidate may use bounded fallback after its wait');
-  assert.equal(fallbackMin.candidates[0].confidence,85);
-  assert.equal(selectTimedDirectCandidates([candidate(84,fallback.edge)],clock+M15,clock,otc).candidates.length,0);
+function extract(name){
+  const src=fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
+  const start=src.indexOf('function '+name+'(');
+  assert(start>=0,'missing '+name);
+  const end=src.indexOf('\nfunction ',start+1);
+  return src.slice(start,end<0?src.length:end);
 }
+const policy={
+  M1:60000,M5:300000,SIGNAL_INTERVAL_MS:240000,M5_SIGNAL_INTERVAL_MS:300000,
+  activeEngineKey:'M1:REGULAR',engines:{'M1:REGULAR':{rotation:{cursor:0,usedAssets:[]}}},
+  candles:{},candlesM5:{},market:{EURUSD:{isOtc:false,payout:90},'EURUSD-OTC':{isOtc:true,payout:90}},
+  strategyTimeframe:()=> 'M1',knownPayout:m=>m.payout,finite:Number.isFinite,
+  finite(v){const n=Number(v);return Number.isFinite(n)?n:null;}
+};
+vm.createContext(policy);
+vm.runInContext(extract('autonomousRotationCandidate'),policy);
+const rows=Array.from({length:40},(_,i)=>({from:i*60000,to:(i+1)*60000,open:100,close:i===39?100.01:100.001,high:100.02,low:99.99,confirmed:true}));
+policy.candles.EURUSD=rows;
+let candidate=policy.autonomousRotationCandidate(['EURUSD'],41*60000,'M1');
+assert.equal(candidate.asset,'EURUSD');
+assert.equal(candidate.direction,'CALL');
+assert.equal(candidate.analyzedCandles,40);
+assert.equal(candidate.executionMode,'AUTONOMOUS_40_CANDLE_TREND_ROTATION');
+policy.engines['M1:REGULAR'].rotation={cursor:0,usedAssets:[]};
+policy.candlesM5.EURUSD=rows.map(c=>({...c,from:c.from*5,to:c.to*5}));
+policy.strategyTimeframe=()=> 'M5';
+candidate=policy.autonomousRotationCandidate(['EURUSD'],41*300000,'M5');
+assert.equal(candidate.direction,'CALL');
+assert.equal(candidate.analyzedCandles,40);
 
-// Exercise the real M5 candidate scorer in both markets, including its relaxed
-// anti-silence path: an 86-point setup passes; a 78-point setup never passes.
-const realM5Candidate=m5FreshCandidate;
-emaLast=(closes,period)=>period===9?101:period===21?100:99;
-rsiLast=()=>60;
-macdHistLast=()=>0.5;
-atrSeries=()=>Array(40).fill(10);
-aggregateCandles=rows=>rows;
-otcModeEnabled=()=>true;
-regularModeEnabled=()=>true;
-market.TEST={asset:'TEST',isOtc:false,payout:90};
-market['TEST-OTC']={asset:'TEST-OTC',isOtc:true,payout:90};
-for(const mode of ['REGULAR','OTC']){
-  const asset=mode==='OTC'?'TEST-OTC':'TEST';
-  ensureProfileEngine({timeframe:'M5',marketMode:mode});
-  enterEngine('M5:'+mode);
-  operation=null;queuedDirect=null;lastTimedEntryAt=0;lastSequenceEndAt=0;
-  const boundary=Math.ceil(clock/M5)*M5;
-  const rows=Array.from({length:90},(_,i)=>({from:boundary-(90-i)*M5,to:boundary-(89-i)*M5,
-    open:100,close:100,high:103,low:98,confirmed:true}));
-  rows.at(-1).close=102;
-  rows.at(-1).high=104;
-  candlesM5[asset]=rows;
-  assert.equal(realM5Candidate(asset,boundary)?.confidence,86,mode+' valid M5 setup');
-  rows.at(-1).open=102; // Removes the 8-point candle-direction contribution (86 -> 78).
-  assert.equal(realM5Candidate(asset,boundary),null,mode+' strict M5 rejects 78');
-  assert.equal(realM5Candidate(asset,boundary,{relaxed:true}),null,mode+' fallback M5 rejects 78');
-}
-`,context);
+// Post-loss publication state: public LOSS -> one internal validation -> WIN unlocks.
+const state={
+  operation:null,activeEngineKey:'M1:REGULAR',
+  engines:{'M1:REGULAR':{recoveryPublicationBlocked:false,qualityPaused:false}},
+  history:[],lastFinalizedAt:0,lastSequenceEndAt:0,lastG1PreviewAt:0,
+  lastTimedEntryAt:0,repeatGuard:null,recoveryPublicationBlocked:false,
+  currentEnginePrefs:()=>({marketMode:'REGULAR'}),strategyTimeframe:()=> 'M1',
+  strategyDuration:()=>60000,recoveryMode:()=> 'G1',operationId:()=> 'op-test',
+  now:()=>1800000000000,recordOperation(){if(!this.operation.internalRecovery)this.history.push(this.operation.id);},
+  saveState(){},quarantinePair(){},botRelay:{result(){}},radarSignalKey:()=> 'key',
+  publishRadarResult(){},console:{log(){},warn(){},error(){}},M1:60000,M5:300000
+};
+vm.createContext(state);
+vm.runInContext(extract('buildDirectOperation')+extract('finalize'),state);
+const signal={asset:'EURUSD',direction:'CALL',isOtc:false,payout:90,confidence:60,edge:20,price:1.1};
+state.operation=state.buildDirectOperation({generatedAt:1,entryAt:2},signal);
+assert.equal(state.operation.internalRecovery,false);
+state.finalize('LOSS');
+assert.equal(state.engines['M1:REGULAR'].recoveryPublicationBlocked,true);
+assert.equal(state.history.length,1,'public LOSS remains in history');
 
-console.log('PASS: 85-point floor on M1/M5 Mercado/OTC strict and fallback paths; 3-minute M1 and native 5-minute M5 cadence; four isolated engine profiles; real M5 scorer rejects sub-85 fallback candidates.');
+state.operation=state.buildDirectOperation({generatedAt:3,entryAt:4},signal);
+assert.equal(state.operation.internalRecovery,true,'the next sequence is internal');
+state.finalize('WIN_DIRECT');
+assert.equal(state.engines['M1:REGULAR'].recoveryPublicationBlocked,false,'internal WIN releases next public signal');
+assert.equal(state.history.length,1,'internal validation is not added to history');
+
+state.operation=state.buildDirectOperation({generatedAt:5,entryAt:6},signal);
+assert.equal(state.operation.internalRecovery,false,'publication resumes after internal WIN');
+state.finalize('LOSS');
+state.operation=state.buildDirectOperation({generatedAt:7,entryAt:8},signal);
+assert.equal(state.operation.internalRecovery,true);
+state.finalize('LOSS');
+assert.equal(state.engines['M1:REGULAR'].recoveryPublicationBlocked,true,'internal LOSS keeps validation active');
+
+console.log('PASS: M1 every 4 minutes, M5 every 5 minutes after final result, 40-candle trend-only rotation, and one hidden post-loss validation per engine profile.');
