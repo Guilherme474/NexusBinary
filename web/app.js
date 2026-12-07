@@ -407,7 +407,7 @@ function paintSignalSource(){
   const status=$('signalSourceStatus');
   if(status)status.textContent=signalSource()==='QUOTEX'
     ?'Quotex selecionada • feed independente'
-    :'Fonte ativa: IQ Option';
+    :'Fonte ativa: Tempo real';
 }
 function selectSignalSource(value){
   const next=String(value||'').toUpperCase();
@@ -430,9 +430,9 @@ function selectSignalSource(value){
     $('scannerSubtitle').textContent='Aguardando conexão independente da Quotex';
     $('feedLabel').textContent='QUOTEX OFFLINE';$('feedLabel').className='feed-off';
     $('feedHealth').textContent='SEM FEED';$('feedHealth').className='feed-off';
-    $('connectionMsg').textContent='A fonte Quotex está isolada. Nenhum sinal da IQ Option será reutilizado.';
+    $('connectionMsg').textContent='Fonte de dados indisponível.';
     $('lastEvent').textContent='Aguardando feed próprio da Quotex';
-    $('scannerGrid').innerHTML='<div class="connection-msg">Feed da Quotex ainda não conectado. O Radar não exibirá sinais da IQ Option como se fossem da Quotex.</div>';
+    $('scannerGrid').innerHTML='<div class="connection-msg">Aguardando dados da fonte selecionada.</div>';
     $('scannerCount').textContent='0 PARES';
     $('signalTime').textContent='Sem dados da Quotex';
     $('priceText').textContent='--';$('expiryText').textContent=expiryLabelForTf(selectedTimeframe);
@@ -441,7 +441,7 @@ function selectSignalSource(value){
     return;
   }
   $('feedLabel').textContent='NEXUS CLOUD';$('feedLabel').className='feed-off';
-  $('connectionMsg').textContent='Reconectando à fonte IQ Option…';
+  $('connectionMsg').textContent='Reconectando fonte de dados…';
   $('scannerTitle').textContent='SCANNER ATIVO';
   $('scannerSubtitle').textContent=originalSignalSummary();
   renderHistory();
@@ -1328,17 +1328,17 @@ function processRealScan(scan){
     const o=findOpp(scan,nexusOperation.asset,nexusOperation.direction),score=nexusOperation.isOtc?95:90,edge=nexusOperation.isOtc?28:22;
     if(timely&&o&&marketOpportunityEligible(o,score,edge))accepted=startG1Operation(scan,o);
     else if(timely){const at=Number(nexusOperation.direct?.expiryAt)||serverNow();finalizeOperation('LOSS',at,'g1_confirmation_failed');updateBreaker();reason='g1_confirmation_failed';}
-    scan.signalAccepted=Boolean(accepted);scan.signalRejectedReason=reason;scan.best=o||null;scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'IQ Option conectada • feed M1 em tempo real.');return;
+    scan.signalAccepted=Boolean(accepted);scan.signalRejectedReason=reason;scan.best=o||null;scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'Fonte de dados conectada • feed M1 em tempo real.');return;
   }
 
   if(operationBusy()){
-    scan.signalAccepted=false;scan.signalRejectedReason='active_operation';scan.best=currentStageSignal();scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'IQ Option conectada • feed M1 em tempo real.');return;
+    scan.signalAccepted=false;scan.signalRejectedReason='active_operation';scan.best=currentStageSignal();scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'Fonte de dados conectada • feed M1 em tempo real.');return;
   }
 
   const cooldown=directCooldownActive();
   if(timely&&gate.ok&&!cooldown){const best=[...scan.opportunities].sort(opportunitySort).find(o=>marketOpportunityEligible(o,MIN_SCORE_REAL,MIN_EDGE_REAL));if(best)accepted=startDirectOperation(scan,best);}
   if(!timely)reason=scan.signalRejectedReason||'insufficient_lead_time';else if(!gate.ok)reason=gate.reason;else if(!accepted&&cooldown)reason='signal_cooldown';else if(!accepted)reason='no_market_opportunity';
-  scan.signalAccepted=Boolean(accepted);scan.signalRejectedReason=reason;scan.best=[...scan.opportunities].sort(opportunitySort).find(o=>marketOpportunityEligible(o,MIN_SCORE_REAL,MIN_EDGE_REAL))||null;scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'IQ Option conectada • feed M1 em tempo real.');
+  scan.signalAccepted=Boolean(accepted);scan.signalRejectedReason=reason;scan.best=[...scan.opportunities].sort(opportunitySort).find(o=>marketOpportunityEligible(o,MIN_SCORE_REAL,MIN_EDGE_REAL))||null;scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'Fonte de dados conectada • feed M1 em tempo real.');
 }
 function parseRelayEnvelope(message){
   let envelope;try{envelope=typeof message==='string'?JSON.parse(message):message;}catch(e){return;}
@@ -1401,11 +1401,11 @@ function setMode(real,msg){
   demoMode=!real;
   const p=$('modePill'),ap=$('analyticsMode');
   [p,ap].forEach(el=>{el.classList.toggle('live',real);el.classList.toggle('demo',!real);el.querySelector('span').textContent=real?'AO VIVO':'DEMO';});
-  $('connectionMsg').textContent=msg||(real?'IQ Option conectada em modo somente leitura.':'Modo demonstração ativo.');
-  $('feedLabel').textContent=real?'IQ OPTION':'DEMO LOCAL';$('feedLabel').className=real?'feed-live':'feed-off';
+  $('connectionMsg').textContent=msg||(real?'Fonte de dados conectada em modo somente leitura.':'Modo demonstração ativo.');
+  $('feedLabel').textContent=real?'TEMPO REAL':'DEMO LOCAL';$('feedLabel').className=real?'feed-live':'feed-off';
   $('feedHealth').textContent=real?'ONLINE':'DEMO';$('feedHealth').className=real?'feed-live':'feed-off';
-  $('accuracyLabel').textContent=real?'Precisão registrada':'Precisão demo';$('accuracySource').textContent=real?'Resultados IQ Option':'Simulação local';
-  $('chartLabel').textContent=real?'PREÇO • IQ OPTION':'PREÇO • DEMO';$('clearHistory').textContent=real?'Limpar dia':'Limpar demo';$('clearHistory').disabled=false;
+  $('accuracyLabel').textContent=real?'Precisão registrada':'Precisão demo';$('accuracySource').textContent=real?'Resultados registrados':'Simulação local';
+  $('chartLabel').textContent=real?'PREÇO • TEMPO REAL':'PREÇO • DEMO';$('clearHistory').textContent=real?'Limpar dia':'Limpar demo';$('clearHistory').disabled=false;
   $('scoreDescription').textContent=real?'Média dos sinais reais concluídos.':'Média dos sinais simulados concluídos.';
   if(real){
     clearInterval(demoScanTimer);
@@ -1729,7 +1729,7 @@ function scanIqBoundary(boundary){
   // O candle usado para a próxima entrada precisa pertencer à janela M5 atual.
   // Dados antigos ou horários futuros não podem aparecer como "próxima entrada".
   if(boundary<currentBoundary-300000 || boundary>currentBoundary+300000){
-    $('lastEvent').textContent='IQ Option • aguardando candle atual';
+    $('lastEvent').textContent='Aguardando candle atual';
     return;
   }
 
@@ -1741,7 +1741,7 @@ function scanIqBoundary(boundary){
   const scan={event:'scan',scannerId:'IQOPTION-v6.4.12',timeframe:'M5',generatedAt:boundary,entryAt,deadlineAt:entryAt-MIN_LEAD_REAL,expiryBars:1,monitored:opportunities.length,opportunities,minScore:MIN_SCORE_REAL,minEdge:MIN_EDGE_REAL,receivedAt:Date.now(),signalRejectedReason:opportunities.length?null:'no_market_opportunity'};
   processRealScan(scan);
   if(!opportunities.length&&!activeSignal){$('scannerTitle').textContent='SCANNER ATIVO';$('scannerSubtitle').textContent=originalSignalSummary();}
-  $('lastEvent').textContent='IQ Option • M1 recebido';
+  $('lastEvent').textContent='Candle M1 recebido';
 }
 function scheduleIqScan(boundary){
   if(CLOUD_SOURCE_OF_TRUTH)return;
@@ -1759,13 +1759,13 @@ function setIqStatus(state,msg,savedSession=false){
     const p=$('modePill'),ap=$('analyticsMode');
     [p,ap].forEach(el=>{el.classList.remove('live','demo');el.querySelector('span').textContent='RECONECTANDO';});
     $('feedHealth').textContent='RECONECTANDO';$('feedHealth').className='feed-off';
-    $('feedLabel').textContent='IQ OPTION';$('feedLabel').className='feed-off';
+    $('feedLabel').textContent='TEMPO REAL';$('feedLabel').className='feed-off';
     if(!activeSignal){$('scannerTitle').textContent='SCANNER ATIVO';$('scannerSubtitle').textContent=originalSignalSummary();}
     if($('connectionMsg'))$('connectionMsg').textContent=savedSession?'Sessão protegida • reconexão automática.':'Autenticação somente neste acesso.';
   }else if(state==='PAUSED'){
-    iqLive=false;if($('connectionMsg'))$('connectionMsg').textContent=savedSession?'Sessão segura salva no aparelho.':'IQ Option desconectada.';
+    iqLive=false;if($('connectionMsg'))$('connectionMsg').textContent=savedSession?'Sessão segura salva no aparelho.':'Fonte de dados desconectada.';
   }else if(['ERROR','OFFLINE','AUTH_REQUIRED','NO_SESSION'].includes(state)){
-    iqLive=false;if(!demoMode)setDisconnected(msg||'IQ Option desconectada.');
+    iqLive=false;if(!demoMode)setDisconnected(msg||'Fonte de dados desconectada.');
     if($('connectionMsg'))$('connectionMsg').textContent=savedSession?'Sessão protegida no aparelho.':'Somente leitura • conecte uma vez para salvar a sessão.';
   }
 }
@@ -1831,8 +1831,8 @@ window.NexusIQ={
 
 function connectIqOption(){
   const email=String($('iqEmail')?.value||'').trim(),password=String($('iqPassword')?.value||'');
-  if(!email||!password){toast('Informe e-mail e senha da IQ Option.');return;}
-  if(!window.NexusAndroid||typeof NexusAndroid.connectIqOption!=='function'){toast('Conexão IQ Option disponível somente no APK.');return;}
+  if(!email||!password){toast('Informe os dados de acesso.');return;}
+  if(!window.NexusAndroid||typeof NexusAndroid.connectIqOption!=='function'){toast('Conexão disponível somente no aplicativo.');return;}
   localStorage.setItem('nexusIqEmail',email); // password intentionally NOT stored
   $('iqPassword').value='';
   $('iqStatus').textContent='CONECTANDO…';
@@ -1842,7 +1842,7 @@ function forgetIqOptionSession(){
   try{if(window.NexusAndroid&&typeof NexusAndroid.forgetIqOptionSession==='function')NexusAndroid.forgetIqOptionSession();}catch(e){}
   iqLive=false;iqHistReady.clear();localStorage.removeItem('nexusIqEmail');if($('iqEmail'))$('iqEmail').value='';if($('iqPassword'))$('iqPassword').value='';
   setDisconnected('Sessão removida.');if($('iqStatus'))$('iqStatus').textContent='NÃO CONECTADA';
-  toast('Sessão da IQ Option removida');
+  toast('Sessão removida');
 }
 if($('iqEmail'))$('iqEmail').value=localStorage.getItem('nexusIqEmail')||'';
 if($('connectIqBtn'))$('connectIqBtn').onclick=connectIqOption;
@@ -1992,14 +1992,14 @@ function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
   }else if(cloudIqConnected){
     $('feedHealth').textContent='ONLINE';
     $('feedHealth').className='feed-live';
-    $('iqStatus').textContent='IQ OPTION CONECTADA';
+    $('iqStatus').textContent='TEMPO REAL CONECTADA';
     $('connectionMsg').textContent='NEXUS Cloud online • mercado em tempo real';
     $('clockSkew').textContent='ONLINE';
   }else{
     $('feedHealth').textContent='IQ RECONECTANDO';
     $('feedHealth').className='feed-off';
-    $('iqStatus').textContent='NEXUS CLOUD ONLINE • IQ OPTION RECONECTANDO';
-    $('connectionMsg').textContent='Servidor acessível • aguardando feed da IQ Option';
+    $('iqStatus').textContent='NEXUS CLOUD ONLINE • TEMPO REAL RECONECTANDO';
+    $('connectionMsg').textContent='Servidor acessível • aguardando dados';
     $('clockSkew').textContent='ONLINE';
   }
 
