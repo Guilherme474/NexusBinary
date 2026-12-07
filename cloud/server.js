@@ -1197,8 +1197,7 @@ function rowsForDate(dateKey) {
   }
   const clear = globalHistoryClears?.[key];  let cutoff = Number(clear?.clearedAt || 0);
   let clearedTf = String(clear?.timeframe || "ALL").toUpperCase();
-  // The one-time reset marker is the durable source of truth even if the
-  // in-memory clear registry is missing or the daily file is reconstructed.
+  // The one-time reset marker is the durable source of truth even if the  // in-memory clear registry is missing or the daily file is reconstructed.
   if (key === "2026-11-21") {
     try {
       const marker = path.join(DATA_DIR, "nexus-history-reset-2026-11-21-visibility-v2.done");
@@ -2099,8 +2098,10 @@ function ensureProfileEngine(prefs) {
   // A execução autônoma está limitada a G1 em todos os perfis.
   engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G1"};
   const pendingInternalRecovery = engines[key].operation?.internalRecovery === true || engines[key].queuedDirect?.internalRecovery === true;
+  const postLossPending = engines[key].postLossValidationPending === true || pendingInternalRecovery;
   engines[key].qualityPaused = false;
-  engines[key].recoveryPublicationBlocked = pendingInternalRecovery;
+  engines[key].postLossValidationPending = postLossPending;
+  engines[key].recoveryPublicationBlocked = postLossPending;
   if (engines[key].operation) engines[key].operation.recoveryMode = "G1";
   if (engines[key].queuedDirect) engines[key].queuedDirect.recoveryMode = "G1";
   return engines[key];
@@ -2397,8 +2398,7 @@ function stripTombstonedOperationsFromState() {
   const isDeleted = op => {
     if (!op || typeof op !== "object") return false;
     return [op.id,op.direct?.id,op.g1?.id,op.g2?.id].some(id => id != null && historyDeletionTombstones.has(String(id)));
-  };
-  for (const state of Object.values(engines)) {
+  };  for (const state of Object.values(engines)) {
     if (isDeleted(state?.operation)) { state.operation = null; changed = true; }
     if (isDeleted(state?.queuedDirect)) { state.queuedDirect = null; changed = true; }
   }
@@ -3597,8 +3597,7 @@ function recentPendingRowsForActiveProfile() {
         Number(row.createdAt || row.direct?.generatedAt || row.direct?.entryAt || 0) <= M5_REGULAR_ENGINE_RESET_AT) &&
       String(row.result || "PENDING").toUpperCase() === "PENDING" &&
       !["FINALIZED","CANCELLED"].includes(String(row.status || "").toUpperCase()) &&
-      Number(row.createdAt || row.direct?.generatedAt || row.direct?.entryAt || 0) >= cutoff &&
-      row.direct
+      Number(row.createdAt || row.direct?.generatedAt || row.direct?.entryAt || 0) >= cutoff &&      row.direct
     )
     .sort((a,b)=>Number(a.direct?.entryAt||a.createdAt||0)-Number(b.direct?.entryAt||b.createdAt||0));
 }
@@ -3899,6 +3898,7 @@ function finalize(result, reason = null) {
     : normalizedFinalResult === "LOSS";
   if (finishedEngine) {
     finishedEngine.qualityPaused = false;
+    finishedEngine.postLossValidationPending = nextBlockedState;
     finishedEngine.recoveryPublicationBlocked = nextBlockedState;
   }
   if (activeEngineKey === recoveryStateKey) recoveryPublicationBlocked = nextBlockedState;
@@ -4797,7 +4797,6 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
 
   const boundary = Number(entryAt) - (tf === "M5" ? M5 : M1);
   const lookback = 40;
-
   for (let offset=0; offset<assets.length; offset++) {
     const index = (rotation.cursor + offset) % assets.length;
     const asset = assets[index];
@@ -5997,8 +5996,7 @@ function emitCommission(msg, requestId = "") {
       if(product?.listedNow===true){
         product.payout=payout;
         product.payoutUpdatedAt=now();
-      }
-    }
+      }    }
   }
   refreshMarketAggregate(asset);
 }
@@ -7197,8 +7195,7 @@ function operationForUser(op, prefs) {
 }
 
 function radarForUser(scanState, prefs) {
-  const engineState = engineData(prefs.timeframe, prefs);
-  if (engineState?.recoveryPublicationBlocked === true || engineState?.operation?.internalRecovery === true || engineState?.queuedDirect?.internalRecovery === true) {
+  const engineState = engineData(prefs.timeframe, prefs);  if (engineState?.recoveryPublicationBlocked === true || engineState?.operation?.internalRecovery === true || engineState?.queuedDirect?.internalRecovery === true) {
     return {...(scanState || {}), timeframe:prefs.timeframe, signalAccepted:false,
       signalRejectedReason:"recovery_signal_hidden", best:null, opportunities:[]};
   }
@@ -8355,6 +8352,5 @@ app.listen(PORT, () => {
     scheduleReconnect();
   });
 });
-
 
 
