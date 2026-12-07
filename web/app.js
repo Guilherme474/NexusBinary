@@ -383,6 +383,17 @@ function opportunityEligible(o,scoreMin=82,edgeMin=14){return Boolean(o&&['CALL'
 function priceActionMarket(){
   return String(localStorage.getItem('nexusPriceActionMarket')||'REGULAR').toUpperCase()==='OTC'?'OTC':'REGULAR';
 }
+function paintPriceActionStats(snapshot){
+  const node=$('priceActionStats');if(!node)return;
+  if(marketMode()!=='PRICE_ACTION'){node.textContent='';return;}
+  const format=(name,item)=>`${name}: ${Number(item?.winRate||0).toFixed(1)}% (${Number(item?.wins||0)}V/${Number(item?.losses||0)}D)`;
+  const types=Object.entries(snapshot?.statsByType||{}).filter(([name,item])=>name!=='NA'&&Number(item?.total)>0);
+  const pairs=Object.entries(snapshot?.statsByPair||{}).filter(([,item])=>Number(item?.total)>0)
+    .sort((a,b)=>Number(b[1].total)-Number(a[1].total)).slice(0,4);
+  const typeText=types.length?types.map(([name,item])=>format(name==='TENDENCIA'?'Tendência':name,item)).join('  •  '):'Tipos: sem resultados finalizados hoje';
+  const pairText=pairs.length?pairs.map(([name,item])=>format(name,item)).join('  •  '):'Pares: sem resultados finalizados hoje';
+  node.textContent=typeText+'\n'+pairText;
+}
 function signalSource(){return selectedSignalSource==='QUOTEX'?'QUOTEX':'IQ_OPTION';}
 function paintSignalSource(){
   qsa('[data-signal-source]').forEach(b=>{
@@ -2288,6 +2299,7 @@ function applyCloudSnapshot(s){
   }
   if(signalSource()!=='QUOTEX'&&!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
 
+  paintPriceActionStats(s);
   applyCloudLiveView(s);
   renderHistory();
 
