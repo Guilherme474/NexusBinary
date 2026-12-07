@@ -333,8 +333,10 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       const rows=stores.M1[asset]||[],m5Rows=stores.M5[asset]||[];
       analysis=evaluateM1Trendline({m1:rows,m5:m5Rows,entryAt:detectedAt});
       if(!analysis.ok)return {...analysis,asset};
-      if(profile.usedLineIds?.[analysis.lineId])
-        return {ok:false,reason:"TRENDLINE_ALREADY_USED",asset,lineId:analysis.lineId};
+      const lineKey=asset+"|"+analysis.lineId;
+      if(profile.usedLineIds?.[lineKey])
+        return {ok:false,reason:"TRENDLINE_ALREADY_USED",asset,lineId:analysis.lineId,lineKey};
+      analysis={...analysis,lineKey};
     }
     const details=metadata(asset,profile.timeframe,profile.marketMode)||{};
     if(details.available===false)return {ok:false,reason:"ASSET_NOT_TRADEABLE",asset};
@@ -394,7 +396,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       strategyType:best.strategyType,lineId:best.lineId,lineTouches:best.lineTouches,slope:best.slope,slopeAtr:best.slopeAtr,
       historicalCandles:best.historicalCandles,historicalColors:best.historicalColors,historicalTimes:best.historicalTimes,
       analysisWindowStartAt:best.analysisWindowStartAt,analysisWindowEndAt:best.analysisWindowEndAt,
-      rsi:best.rsi,atr:best.atr,triggerType:best.triggerType,linePrice:best.linePrice,pivot1At:best.pivot1At,pivot2At:best.pivot2At,
+      rsi:best.rsi,atr:best.atr,triggerType:best.triggerType,linePrice:best.linePrice,pivot1At:best.pivot1At,pivot2At:best.pivot2At,lineKey:best.lineKey,
       recoveryMode:"NONE",status:"DIRECT",result:"PENDING",finalResult:"PENDING",aiRisk};
     op.direct={...op,stage:"DIRECT"};
     if(profile.operation){
@@ -410,7 +412,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       const exposed=exposeOperation(profile,op);
       if(exposed){
         profile.lastSignalByPair=profile.lastSignalByPair||{};profile.usedLineIds=profile.usedLineIds||{};
-        if(tf==="M1"){profile.lastSignalByPair[best.asset]=entryAt;profile.usedLineIds[best.lineId]=entryAt;
+        if(tf==="M1"){profile.lastSignalByPair[best.asset]=entryAt;profile.usedLineIds[best.lineKey]=entryAt;
           for(const [lineId,at] of Object.entries(profile.usedLineIds))if(entryAt-Number(at)>120*M1)delete profile.usedLineIds[lineId];}
         profile.latestScan={...profile.latestScan,signalAccepted:true,signalRejectedReason:null,best:{...profile.latestScan.best,...op}};
         console.info("NEXUS H1 RETEST SIGNAL SENT TO RADAR",JSON.stringify({profile:profile.key,asset:op.asset,direction:op.direction,strategyType:op.strategyType,lineTouches:op.lineTouches,slope:op.slope,rsi:op.rsi,triggerType:op.triggerType,entryAt:op.entryAt,expiryAt:op.expiryAt,lineId:op.lineId}));
