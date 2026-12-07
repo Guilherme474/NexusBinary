@@ -45,7 +45,7 @@ assert.equal(candidate.analyzedCandles,40);
 
 // Post-loss publication state: public LOSS -> one internal validation -> WIN unlocks.
 const state={
-  operation:null,activeEngineKey:'M1:REGULAR',
+  operation:null,latestScan:{},activeEngineKey:'M1:REGULAR',
   engines:{'M1:REGULAR':{recoveryPublicationBlocked:false,qualityPaused:false}},
   history:[],lastFinalizedAt:0,lastSequenceEndAt:0,lastG1PreviewAt:0,
   lastTimedEntryAt:0,repeatGuard:null,recoveryPublicationBlocked:false,
