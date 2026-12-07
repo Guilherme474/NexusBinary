@@ -311,8 +311,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     }
     persist();return true;
   }
-  function candidateFor(profile,asset,entryAt){
-    const detectedAt=Number(entryAt);
+  function candidateFor(profile,asset,entryAt,detectedAt=entryAt){
+    detectedAt=Number(detectedAt);
     const lastSignalAt=Number(profile.lastSignalByPair?.[asset]||0);
     const cooldownMs=M1_STRATEGY_CONFIG.cooldownCandles*M1;
     if(profile.timeframe==="M1"&&lastSignalAt&&detectedAt-lastSignalAt<=cooldownMs)
