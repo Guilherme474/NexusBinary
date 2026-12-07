@@ -716,6 +716,7 @@ const WS_URL = "wss://iqoption.com/echo/websocket";
 
 const M1 = 60000;
 const M5 = 300000;
+const SIGNAL_SEND_TOLERANCE_M1_MS = Math.max(0,Number(process.env.NEXUS_SIGNAL_TOLERANCE_M1_MS)||5000);
 const M15 = 900000;
 const MIN_PAYOUT = 80;
 
@@ -3741,10 +3742,10 @@ function startDirect(scan, o) {
   if(isLineTrendM1){
     const detectedAt=Number(scan.detected_at??o.detected_at??0),entryTime=Number(scan.entry_time??o.entry_time??scan.entryAt??0);
     const sentAt=now(),delayMs=sentAt-entryTime;
-    if(!entryTime||detectedAt!==entryTime||delayMs<0||delayMs>5000){
+    if(!entryTime||detectedAt!==entryTime||delayMs<0||delayMs>SIGNAL_SEND_TOLERANCE_M1_MS){
       console.warn("NEXUS LINHA DE TENDÊNCIA M1 descartado: atrasado "+Math.max(0,delayMs/1000).toFixed(3)+" segundos",JSON.stringify({
         asset:o?.asset,detected_at:detectedAt,entry_time:entryTime,checked_at:sentAt,
-        delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:5000,reason:"late_or_invalid_entry"
+        delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:SIGNAL_SEND_TOLERANCE_M1_MS,reason:"late_or_invalid_entry"
       }));
       return false;
     }
@@ -4973,11 +4974,11 @@ function autonomousM1Tick(boundary) {
   const scheduledEntryAt=nextTimedEntryAt(Number(boundary)-M1);
   if (scheduledEntryAt!==Number(boundary) || Number(lastTimedEntryAt)===scheduledEntryAt) return;
   const detectedAt=Number(boundary),checkedAt=now(),delayMs=checkedAt-detectedAt;
-  if(delayMs<0||delayMs>5000){
+  if(delayMs<0||delayMs>SIGNAL_SEND_TOLERANCE_M1_MS){
     lastTimedEntryAt=scheduledEntryAt;
     console.warn("NEXUS LINHA DE TENDÊNCIA M1 descartado: atrasado "+Math.max(0,delayMs/1000).toFixed(3)+" segundos",JSON.stringify({
       detected_at:detectedAt,entry_time:scheduledEntryAt,checked_at:checkedAt,
-      delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:5000,reason:"late_slot"
+      delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:SIGNAL_SEND_TOLERANCE_M1_MS,reason:"late_slot"
     }));
     return;
   }
@@ -6163,7 +6164,7 @@ function publishPriceActionEntries(){
        !op || op.internalValidation===true || op.internalRecovery===true || op.signal_sent===true || priceActionPushSent.has(op.id))continue;
     const sentAt=now(),entryTime=Number(op.entry_time??op.entryAt),detectedAt=Number(op.detected_at??entryTime);
     const delayMs=sentAt-entryTime;
-    if(!entryTime||detectedAt!==entryTime||delayMs<0||delayMs>5000){
+    if(!entryTime||detectedAt!==entryTime||delayMs<0||delayMs>SIGNAL_SEND_TOLERANCE_M1_MS){
       priceActionPushSent.add(op.id);
       profile.operation=null;
       profile.history=profile.history.filter(row=>String(row?.id||"")!==String(op.id));
@@ -6171,7 +6172,7 @@ function publishPriceActionEntries(){
         signalRejectedReason:"late_signal_before_dispatch"};
       console.warn("NEXUS H1 RETEST descartado: atrasado "+Math.max(0,delayMs/1000).toFixed(3)+" segundos",JSON.stringify({
         id:op.id,asset:op.asset,detected_at:detectedAt,entry_time:entryTime,checked_at:sentAt,
-        delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:5000,reason:"late_before_dispatch"
+        delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:SIGNAL_SEND_TOLERANCE_M1_MS,reason:"late_before_dispatch"
       }));
       continue;
     }
