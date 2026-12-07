@@ -38,14 +38,12 @@ assert.equal(evaluated.lineTouches,3);
 assert.ok(evaluated.rsi>40);
 assert.equal(evaluated.triggerType,"PAVIO_REJEICAO");
 
-// Uma quarta aproximação invalida a linha para novas entradas.
-const fourTouches=regular.m1.map(c=>({...c}));
-const extraIndex=80;
-const lineAtExtra=100+(extraIndex-20)*0.1;
-fourTouches[extraIndex]={...fourTouches[extraIndex],low:lineAtExtra};
-const rejected=evaluateM1Trendline({m1:fourTouches,m5:regular.m5,entryAt});
+// Um fechamento além da LTA invalida a linha e impede o sinal.
+const brokenLine=regular.m1.map(c=>({...c}));
+brokenLine[99]={...brokenLine[99],open:108.1,close:107.85,high:108.25,low:107.75};
+const rejected=evaluateM1Trendline({m1:brokenLine,m5:regular.m5,entryAt});
 assert.equal(rejected.ok,false);
-assert.ok(["NO_VALID_THIRD_TRENDLINE_TOUCH","TRENDLINE_NO_TRIGGER"].includes(rejected.reason));
+assert.equal(rejected.reason,"NO_VALID_THIRD_TRENDLINE_TOUCH");
 
 // O motor roda Mercado e OTC separadamente, com um único resultado e sem Gale.
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nexus-h1-m1-"));
