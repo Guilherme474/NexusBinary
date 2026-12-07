@@ -6,7 +6,7 @@ const {createPriceAction}=require('./price-action');
 const M=60000, M5=5*M, DAY=24*60*M;
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-pa-test-'));
 try {
-  const t=Date.UTC(2026,10,2,12,0,0);
+  const t=Math.ceil(Date.UTC(2026,10,2,12,0,0)/(3*M))*(3*M);
   const assets={REGULAR:['EUR/USD','GBP/USD'],OTC:['EUR/USD-OTC','GBP/USD-OTC']};
   const minute=Object.create(null),m5=Object.create(null);
   const engine=createPriceAction({
