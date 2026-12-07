@@ -155,7 +155,11 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   }
   function ingest(asset,row,tf){
     const timeframe=String(tf||"M1").toUpperCase()==="M5"?"M5":"M1",c=cleanCandle(asset,row,durationOf(timeframe));if(!c)return false;
-    const store=stores[timeframe];if(!store[asset])store[asset]=[];const rows=store[asset],i=rows.findIndex(x=>x.from===c.from);
+    const store=stores[timeframe];if(!store[asset])store[asset]=[];const rows=store[asset];
+    // A chegada do candle seguinte confirma o candle anterior pelo fechamento temporal.
+    // O feed ao vivo marca o candle em formação como confirmed=false.
+    for(const previous of rows)if(Number(previous.to)<=Number(c.from))previous.confirmed=true;
+    const i=rows.findIndex(x=>x.from===c.from);
     if(i>=0){if(rows[i].confirmed&&!c.confirmed)return false;rows[i]=c;}else rows.push(c);
     rows.sort((a,b)=>a.from-b.from);const limit=timeframe==="M5"?1600:7000;if(rows.length>limit)rows.splice(0,rows.length-limit);return true;
   }
@@ -432,8 +436,15 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
         const detectedAt=profile.timeframe==="M5"?entryAt-LEAD:entryAt;
         const delayMs=t-detectedAt;
         // M5 é preparado um minuto antes da entrada; M1 dispara na abertura.
-        if(entryAt===profile.lastAttemptSlot)continue;
         if(delayMs<0)continue;
+        const rejectionCounts=profile.latestScan?.rejectionCounts||{};
+        const retryableMissingData=profile.latestScan?.signalRejectedReason==="asset_catalog_error"||
+          Number(rejectionCounts.M1_TRIGGER_CANDLE_NOT_CLOSED||0)>0||
+          Number(rejectionCounts.M1_HISTORY_INSUFFICIENT||0)>0||
+          Number(rejectionCounts.M5_EMA50_HISTORY_INSUFFICIENT||0)>0||
+          Number(rejectionCounts.FOUR_DAY_M5_HISTORY_MISSING||0)>0;
+        if(entryAt===profile.lastAttemptSlot&&
+          !(retryableMissingData&&delayMs<=tolerance))continue;
         profile.lastAttemptSlot=entryAt;profile.lastAttemptAt=t;
         if(delayMs>tolerance){
           console.warn("NEXUS H1 RETEST descartado: atrasado "+(delayMs/1000).toFixed(3)+" segundos",JSON.stringify({
