@@ -6162,8 +6162,9 @@ function publishPriceActionEntries(){
     if(profile.validationRequired===true || profile.queuedOperation?.internalValidation===true ||
        !op || op.internalValidation===true || op.internalRecovery===true || op.signal_sent===true || priceActionPushSent.has(op.id))continue;
     const sentAt=now(),entryTime=Number(op.entry_time??op.entryAt),detectedAt=Number(op.detected_at??entryTime);
-    const delayMs=sentAt-entryTime;
-    if(!entryTime||detectedAt!==entryTime||delayMs<0||delayMs>SIGNAL_SEND_TOLERANCE_M1_MS){
+    const expectedDetection=String(op.timeframe).toUpperCase()==="M5"?entryTime-M1:entryTime;
+    const delayMs=Math.abs(sentAt-expectedDetection),tolerance=SIGNAL_SEND_TOLERANCE_MS[String(op.timeframe).toUpperCase()==="M5"?"M5":"M1"];
+    if(!entryTime||detectedAt!==expectedDetection||delayMs>tolerance){
       priceActionPushSent.add(op.id);
       profile.operation=null;
       profile.history=profile.history.filter(row=>String(row?.id||"")!==String(op.id));
@@ -6171,7 +6172,7 @@ function publishPriceActionEntries(){
         signalRejectedReason:"late_signal_before_dispatch"};
       console.warn("NEXUS H1 RETEST descartado: atrasado "+Math.max(0,delayMs/1000).toFixed(3)+" segundos",JSON.stringify({
         id:op.id,asset:op.asset,detected_at:detectedAt,entry_time:entryTime,checked_at:sentAt,
-        delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:SIGNAL_SEND_TOLERANCE_M1_MS,reason:"late_before_dispatch"
+        delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:tolerance,reason:"late_before_dispatch"
       }));
       continue;
     }
