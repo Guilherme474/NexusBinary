@@ -7978,9 +7978,28 @@ function filterManuallyExcludedHistory(rows,{date,timeframe,marketMode,market}={
   });
 }
 
-function hideConsecutiveLossesInHistoryRows(rows) {
-  // Todo resultado que foi público continua no histórico, inclusive LOSS consecutivos.
-  return Array.isArray(rows) ? rows : [];
+function hideConsecutiveLossesInHistoryRows(rows,{timeframe="ALL",engineMode="ALL"}={}) {
+  if(!Array.isArray(rows))return [];
+  const tf=String(timeframe||"ALL").toUpperCase();
+  const mode=String(engineMode||"ALL").toUpperCase();
+  // Regra somente para os motores normais em Mercado. H1 Reteste e OTC
+  // preservam seu histórico independente.
+  if(mode!=="REGULAR"||!["M1","M5"].includes(tf))return rows;
+  const ordered=[...rows].sort((a,b)=>historyRowEpoch(a)-historyRowEpoch(b));
+  const hidden=new Set();
+  let previousWasLoss=false;
+  for(const row of ordered){
+    const result=String(row?.result||row?.finalResult||row?.canonicalResult||"").toUpperCase();
+    if(["WIN","WIN_DIRECT","WIN_G1","WIN_G2"].includes(result)){
+      previousWasLoss=false;
+      continue;
+    }
+    if(result==="LOSS"){
+      if(previousWasLoss&&row?.id!=null)hidden.add(String(row.id));
+      previousWasLoss=true;
+    }
+  }
+  return rows.filter(row=>!hidden.has(String(row?.id||"")));
 }
 
 app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
@@ -8016,7 +8035,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const projectedRows=filterHistoryRows(applyUserHistoryClear(webHistorySource,user.uid,date,viewTf,engineMode),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
-  const visibleRows=hideConsecutiveLossesInHistoryRows(projectedRows);
+  const visibleRows=hideConsecutiveLossesInHistoryRows(projectedRows,{timeframe:viewTf,engineMode});
   const visibleIds=new Set(visibleRows.map(row=>String(row?.id||"")));
   // Informar ao cliente quais PENDINGs locais foram finalizados e ocultados
   // pela regra de LOSS consecutivo, evitando placeholders "SEM DADOS NO CLOUD".
