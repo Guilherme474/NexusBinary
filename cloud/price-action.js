@@ -423,7 +423,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       try {
         settle(profile);
         const interval=intervalOf(profile.timeframe),tolerance=SIGNAL_SEND_TOLERANCE_MS[profile.timeframe]||5000;
-        const entryAt=profile.timeframe==="M5"?Math.ceil((t+LEAD)/interval)*interval:Math.floor(t/interval)*interval;
+        const entryAt=profile.timeframe==="M5"?Math.round((t+LEAD)/interval)*interval:Math.floor(t/interval)*interval;
         const detectedAt=profile.timeframe==="M5"?entryAt-LEAD:entryAt;
         const delayMs=t-detectedAt;
         // M5 é preparado um minuto antes da entrada; M1 dispara na abertura.
