@@ -4905,10 +4905,12 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
   }
 
   const boundary = Number(entryAt) - (tf === "M5" ? M5 : 0);
-  // M5 OTC usa 20 velas para ampliar o universo elegível sem trocar a
-  // lógica acordada: direção pelo movimento predominante + confirmação
-  // obrigatória da tendência nas mesmas 20 velas. M5 Mercado/M1 preservados.
+  // A direção é definida pela rotação do motor ANTES de consultar candles.
+  // Se o par não confirmar essa direção, tenta o próximo par mantendo a mesma
+  // direção da rodada. Só a publicação confirmada alterna CALL <-> PUT.
+  const direction = rotation.nextDirection === "PUT" ? "PUT" : "CALL";
   const lookback = tf === "M5" && activeEngineKey === "M5:OTC" ? 20 : 40;
+  const trendLookback = tf === "M5" ? 20 : 40;
   for (let offset=0; offset<assets.length; offset++) {
     const index = (rotation.cursor + offset) % assets.length;
     const asset = assets[index];
@@ -4918,31 +4920,18 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
       .slice(-lookback);
     if (rows.length < lookback) continue;
 
-    const first = rows[0], last = rows.at(-1);
+    const last = rows.at(-1);
     if(tf==="M1"&&(Number(last.to)!==Number(boundary)||Number(last.from)!==Number(boundary)-M1||last.confirmed!==true))continue;
-    const movement = Number(last.close) - Number(first.open);
-    const bullish = rows.filter(c=>Number(c.close)>Number(c.open)).length;
-    const bearish = rows.filter(c=>Number(c.close)<Number(c.open)).length;
-    let direction = movement > 0 ? "CALL" : movement < 0 ? "PUT" : null;
-    if (!direction) direction = bullish > bearish ? "CALL" : bearish > bullish ? "PUT" : null;
-    if (!direction) {
-      const lastMove = Number(last.close) - Number(last.open);
-      direction = lastMove > 0 ? "CALL" : lastMove < 0 ? "PUT" : null;
-    }
-    if (!direction) continue;
-
-    let trendConfirmation=null;
-    if(tf==="M5"){
-      const trendRows=rows.slice(-20);
-      if(trendRows.length<20)continue;
-      const trendBullish=trendRows.filter(c=>Number(c.close)>Number(c.open)).length;
-      const trendBearish=trendRows.filter(c=>Number(c.close)<Number(c.open)).length;
-      const trendMove=Number(trendRows.at(-1).close)-Number(trendRows[0].open);
-      const trendDirection=trendBullish>trendBearish&&trendBullish>=11&&trendMove>0?"CALL":
-        trendBearish>trendBullish&&trendBearish>=11&&trendMove<0?"PUT":null;
-      if(!trendDirection||trendDirection!==direction)continue;
-      trendConfirmation={direction:trendDirection,bullish:trendBullish,bearish:trendBearish,netMove:trendMove,candles:20};
-    }
+    const trendRows=rows.slice(-trendLookback);
+    if(trendRows.length<trendLookback)continue;
+    const trendBullish=trendRows.filter(c=>Number(c.close)>Number(c.open)).length;
+    const trendBearish=trendRows.filter(c=>Number(c.close)<Number(c.open)).length;
+    const trendMove=Number(trendRows.at(-1).close)-Number(trendRows[0].open);
+    const threshold=Math.ceil(trendLookback*0.55);
+    const trendDirection=trendBullish>trendBearish&&trendBullish>=threshold&&trendMove>0?"CALL":
+      trendBearish>trendBullish&&trendBearish>=threshold&&trendMove<0?"PUT":null;
+    // Tendência apenas valida a direção já sorteada/rotacionada; nunca a escolhe.
+    if(trendDirection!==direction)continue;
 
     const meta = market[asset] || {};
     return {
@@ -4952,13 +4941,14 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
       price:finite(last.close) ?? 0,
       confidence:60, edge:20, rsi:null,
       trend:direction==="CALL"?"Alta":"Baixa",
-      momentum:"Tendência das últimas 40 velas",
+      momentum:"Tendência alinhada",
       confirm:"TENDÊNCIA ALINHADA",
       trendAligned:true, dataFresh:true, regimeOk:true, volatilityOk:true,
       reversalBlocked:false, reversalGuard:{blocked:false,level:"CLEAR",riskScore:0},
-      executionMode:"AUTONOMOUS_40_CANDLE_TREND_ROTATION",
+      executionMode:"ROTATION_DIRECTION_THEN_TREND_FILTER",
       analyzedDirection:direction, directionInverted:false,
-      analyzedCandles:lookback, monitoredPairs:assets.length, trendConfirmation,
+      analyzedCandles:lookback, monitoredPairs:assets.length,
+      trendConfirmation:{direction:trendDirection,bullish:trendBullish,bearish:trendBearish,netMove:trendMove,candles:trendLookback},
       rotationIndex:index, rotationDirection:direction
     };
   }
@@ -5372,23 +5362,9 @@ function m5FreshScan(boundary) {
     .filter(asset=>executionMarketAllowed({asset,isOtc:market[asset]?.isOtc}))
     .filter(asset=>entryMarketAvailable({asset,isOtc:Boolean(market[asset]?.isOtc)}));
   const analyzedBest = autonomousRotationCandidate(liveAssets, scheduledEntryAt, "M5");
-  // Inversão pós-análise exclusiva do M5 Mercado normal:
-  // a estratégia confirma CALL/PUT pelas velas; o Radar publica a direção oposta.
-  // M5 OTC, M1 normal e H1 Reteste preservam suas próprias direções.
-  const invertM5RegularDirection =
-    activeEngineKey === "M5:REGULAR" &&
-    analyzedBest &&
-    analyzedBest.timeframe === "M5" &&
-    analyzedBest.isOtc !== true;
-  const best = invertM5RegularDirection
-    ? {
-        ...analyzedBest,
-        analyzedDirection: analyzedBest.analyzedDirection || analyzedBest.direction,
-        direction: analyzedBest.direction === "CALL" ? "PUT" : "CALL",
-        directionInverted: true,
-        publishedDirection: analyzedBest.direction === "CALL" ? "PUT" : "CALL"
-      }
-    : analyzedBest;
+  // Não inverter depois do filtro: a direção publicada é exatamente a
+  // direção rotacionada que foi confirmada pela tendência.
+  const best = analyzedBest;
   const trendOpportunities = best ? [best] : [];
   console.info("NEXUS M5 FRESH SCAN",JSON.stringify({
     profile:activeEngineKey,boundary,scheduledEntryAt,monitored:liveAssets.length,

@@ -68,6 +68,22 @@ vm.runInContext(`
   assert.ok(selected,'M5 OTC should select a trend-confirmed pair with 20 candles');
   assert.equal(selected.analyzedCandles,20);
   assert.equal(selected.direction,'CALL');
+  assert.equal(selected.executionMode,'ROTATION_DIRECTION_THEN_TREND_FILTER');
+
+  // Direction is chosen first: PUT rejects the bullish first pair, then
+  // selects the next bearish pair without changing the direction mid-scan.
+  const down='GBP/USD-OTC';
+  market[down]={asset:down,isOtc:true,payout:90};
+  candlesM5[down]=[];
+  for(let i=0;i<20;i++){
+    const from=entryAt-(21-i)*M5,open=1.5-i*0.001,close=open-0.0005;
+    candlesM5[down].push({asset:down,from,to:from+M5,open,close,high:open+0.0002,low:close-0.0002,confirmed:true});
+  }
+  engines['M5:OTC'].rotation={cursor:0,usedAssets:[],nextDirection:'PUT',sequence:0};
+  const putSelected=autonomousRotationCandidate([asset,down],entryAt,'M5');
+  assert.ok(putSelected,'rotation should find a bearish pair for the preselected PUT');
+  assert.equal(putSelected.asset,down,'bullish pair must be rejected before trying next pair');
+  assert.equal(putSelected.direction,'PUT','pair rejection must not flip the selected direction');
   leaveEngine();
 }
 `,context);
