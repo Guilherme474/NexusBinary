@@ -1,0 +1,57 @@
+name: Sync exact NEXUS APK UI to Web
+
+on:
+  push:
+    branches: [ nexus-web ]
+    paths:
+      - '.github/workflows/sync-web-ui.yml'
+      - 'NexusBinary_v6_7_46_Project.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-ui:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: nexus-web
+      - name: Extract original APK frontend
+        shell: bash
+        run: |
+          rm -rf /tmp/nexus-src
+          mkdir -p /tmp/nexus-src
+          unzip -q NexusBinary_v6_7_46_Project.zip -d /tmp/nexus-src
+          ASSETS=$(find /tmp/nexus-src -type d -path '*/app/src/main/assets' | head -1)
+          test -n "$ASSETS" || { echo 'APK assets not found'; exit 1; }
+          cp "$ASSETS/index.html" web/index.html
+          cp "$ASSETS/styles.css" web/styles.css
+          cp "$ASSETS/app.js" web/app.js
+          cp "$ASSETS/firebase-config.js" web/firebase-config.js
+          if [ -f "$ASSETS/history-backfill.js" ]; then cp "$ASSETS/history-backfill.js" web/history-backfill.js; fi
+      - name: Add browser compatibility without redesigning UI
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('web/index.html')
+          s=p.read_text()
+          if 'manifest.webmanifest' not in s:
+              s=s.replace('<title>NEXUS Binary</title>', '<title>NEXUS Binary</title>\n<link rel="manifest" href="manifest.webmanifest">')
+          if 'web-shim.js' not in s:
+              s=s.replace('<script src="history-backfill.js?v=6746"></script>', '<script src="web-shim.js?v=6747"></script>\n<script src="history-backfill.js?v=6746"></script>')
+          p.write_text(s)
+          PY
+          test -f web/web-shim.js || { echo 'Protected web bridge missing'; exit 1; }
+      - name: Commit exact UI
+        shell: bash
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add web/
+          git diff --cached --quiet && exit 0
+          git commit -m 'Use exact NEXUS APK interface on web'
+          git push origin nexus-web
