@@ -84,6 +84,19 @@ try{
   assert.equal(settled.finalResult,"WIN");
   assert.equal(settled.g1,null);
   assert.equal(settled.g2,null);
+  assert.equal(settled.aiRisk,undefined,"H1 Reteste must not attach historical AI risk scores");
+  assert.equal(engine.profiles["M1:REGULAR"].postLossValidationPending,false);
+
+  // Legacy adaptive-AI pauses from saved state must not survive migration.
+  const legacyFile=path.join(dir,"legacy-ai-state.json");
+  fs.writeFileSync(legacyFile,JSON.stringify({version:2,profiles:{
+    "M1:REGULAR":{qualityPaused:true,validationRequired:true,qualityWindow:["LOSS","LOSS","LOSS","LOSS"],
+      aiLearning:{outcomes:["LOSS","LOSS","LOSS","LOSS","LOSS","LOSS"],lossStreak:6},history:[]}
+  }}));
+  const migrated=createPriceAction({file:legacyFile,clock:()=>now,available:()=>[],metadata:()=>({})});
+  assert.equal(migrated.profiles["M1:REGULAR"].postLossValidationPending,false,
+    "old AI/history pauses must be cleared instead of blocking signals after restart");
+  assert.equal(migrated.profiles["M1:REGULAR"].validationRequired,false);
 
   // Um tick fora da janela de 5 segundos consome o minuto e não publica atrasado.
   let lateNow=entryAt+6000;
