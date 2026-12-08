@@ -4788,7 +4788,7 @@ function runSignalSchedulerTick() {
   const asset = SignalScheduler.selectRotatingPair(state, pairs);
   if (!asset) return;
   const direction = SignalScheduler.randomDirection();
-  const candidate = {asset,direction,isOtc:mode === "OTC",payout:null,confidence:0,edge:0,price:null,
+  const candidate = {asset,direction,isOtc:mode === "OTC",payout:null,
     timeframe:tf,schedulerGenerated:true,trend:"—",momentum:"OK",confirm:"OK"};
   const scan = {event:"scan",scannerId:"NEXUS-SCHEDULER-V1",timeframe:tf,generatedAt:t,entryAt:target,opportunities:[],best:null};
   const started = startDirect(scan,candidate,{schedulerGenerated:true});
@@ -4796,7 +4796,8 @@ function runSignalSchedulerTick() {
     state.schedulerLastEntryAt = target;
     state.schedulerEntryAt = target;
     latestScan = {event:"scan",scannerId:"NEXUS-SCHEDULER-V1",timeframe:tf,generatedAt:t,entryAt:target,
-      monitored:pairs.length,candidateCount:state.recoveryPublicationBlocked ? 0 : 1,
+      monitored:pairs.length,regularMonitored:mode === "REGULAR" ? pairs.length : 0,otcMonitored:mode === "OTC" ? pairs.length : 0,
+      candidateCount:state.recoveryPublicationBlocked ? 0 : 1,
       opportunities:state.recoveryPublicationBlocked ? [] : [candidate],best:state.recoveryPublicationBlocked ? null : candidate,
       signalAccepted:!state.recoveryPublicationBlocked,
       signalRejectedReason:state.recoveryPublicationBlocked ? "protection_pause" : null,
