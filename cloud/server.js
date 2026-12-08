@@ -2877,6 +2877,14 @@ function waitForResultData(stage) {
     recordOperation();
   }
 
+  // Scheduler signals stay pending until a confirmed result is collected.
+  // Never release an unknown scheduler result and let the next signal overlap it.
+  if (operation.schedulerGenerated === true) {
+    operation.reason = "scheduler_waiting_confirmed_result";
+    recordOperation();
+    return false;
+  }
+
   // Candle ausente/atrasado nunca vira DRAW. Nos demais motores, preservamos
   // o comportamento de liberação já existente.
   if (expiryAt > 0 && now() >= expiryAt + staleAfter) {
@@ -4543,7 +4551,7 @@ function scanEngineTick() {
 
   restorePendingOperationForActiveProfile();
   updateG1Preview();
-  resolveRecoveryTests();
+
   resolveOperation();
   recoverStuckOperation();
   activateQueuedDirectIfFree();
@@ -5566,7 +5574,7 @@ function handleHistory(root) {
   // Resolve cada engine com sua fonte própria. O M1 nunca lê candlesM5.
   forEachEngineContext(() => {
     updateG1Preview();
-    resolveRecoveryTests();
+
     if (strategyTimeframe() === "M5") m5FreshResolveOperation();
     else resolveOperation();
     if (strategyTimeframe() === "M1") recoverStuckOperation();
@@ -5617,27 +5625,13 @@ function handleLiveCandle(msg) {
     if (operation?.status === "DIRECT" && operation.asset === asset) {
       updateG1Preview();
     }
-    resolveRecoveryTests();
+
     if (strategyTimeframe() === "M5") m5FreshResolveOperation();
     else resolveOperation();
     if (strategyTimeframe() === "M1") recoverStuckOperation();
   });
 
-  // v3.20.40 — gatilho M5 dirigido pela própria vela da IQ, como no motor
-  // antigo que funcionava. A chegada de uma nova vela nativa de 300 s marca
-  // a fronteira M5: analisamos a vela que acabou de fechar e reservamos o
-  // DIRECT para a próxima fronteira. O watchdog continua apenas como fallback.
-  if (isM5Candle) {
-    forEachEngineContext(tf => {
-      if (tf !== "M5") return;
-      const boundary = Number(c.from);
-      if (boundary > 0 && boundary % M5 === 0) {
-        if (boundary !== lastScanBoundary) lastScanBoundary = boundary;
-        const target = m5FreshNextEntryAt(boundary);
-        if (!operation && Number(target) === boundary + M5 && Number(lastTimedEntryAt) !== Number(target)) m5FreshScan(boundary);
-      }
-    });
-  }
+  // Signal creation is owned only by runSignalSchedulerTick(). Candle events settle existing operations only.
 }
 
 function handleSocketMessage(raw) {
@@ -6684,7 +6678,7 @@ async function saveUserConfig(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
   const body = req.body || {};
-  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR","PRICE_ACTION"],priceActionMarket:["OTC","REGULAR"],recovery:String(body.marketMode||"").toUpperCase()==="PRICE_ACTION"?["NONE","REGULAR","OTC"]:["NONE","G1"]})) {
+  for (const [field,allowed] of Object.entries({timeframe:["M1","M5"],marketMode:["OTC","REGULAR"],recovery:["NONE","G1"]})) {
     if (body[field] !== undefined && !allowed.includes(String(body[field]).toUpperCase())) return res.status(400).json({ok:false,error:"invalid_config"});
   }
   res.set("Cache-Control","no-store").json({ok:true,config:setUserPrefs(user.uid,body)});
@@ -6695,17 +6689,10 @@ async function rescanForUser(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
   const prefs = getUserPrefs(user.uid);
-  if(prefs.marketMode==="PRICE_ACTION"){priceAction.tick();return res.json({ok:true,...priceActionSnapshot(user.uid)});}
   ensureProfileEngine(prefs);
   try {
     enterEngine(profileKey(prefs));
-    if (prefs.timeframe === "M5") {
-      m5FreshTick();
-      if (!operation) m5FreshScan(m5FreshBoundary());
-    } else {
-      scanEngineTick();
-      if (!operation) scan(currentStrategyBoundary());
-    }
+    runSignalSchedulerTick();
   } finally { leaveEngine(); }
   res.set("Cache-Control","no-store").json({ok:true,operation:engineData(prefs.timeframe,prefs).operation});
 }
