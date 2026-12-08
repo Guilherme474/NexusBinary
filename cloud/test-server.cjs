@@ -86,11 +86,15 @@ run(`
   enterEngine('M1:REGULAR');
   operation=null;queuedDirect=null;lastScanBoundary=0;
   scanEngineTick();
+  assert.equal(latestScan.signalRejectedReason,'waiting_history');
+  scan(testTime);
   assert.equal(latestScan.signalRejectedReason,'strategies_reset_waiting_new_rules');
   leaveEngine();
   enterEngine('M5:OTC');
   operation=null;queuedDirect=null;lastScanBoundary=0;
   m5FreshTick();
+  assert.equal(latestScan.signalRejectedReason,'warming_m5_native_history');
+  m5FreshScan(testTime);
   assert.equal(latestScan.signalRejectedReason,'strategies_reset_waiting_new_rules');
   leaveEngine();
 
