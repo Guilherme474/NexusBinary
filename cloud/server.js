@@ -2804,22 +2804,6 @@ function scoreAsset(asset, boundary, options = {}) {
   return engineStrategy.analyzeCandidate({ asset, boundary, options });
 }
 
-function eligible(candidate) {
-  return engineStrategy.isEligible(candidate);
-}
-
-function precisionDirectEligible(candidate) {
-  return engineStrategy.isEligible(candidate);
-}
-
-function otc100Candidate(candidate) {
-  return engineStrategy.isEligible(candidate);
-}
-
-function sortOpportunities() {
-  return 0;
-}
-
 function updateG1Preview() {
   // A pré-análise antiga foi removida. O G1 usa somente a direção do DIRECT.
   if (operation) operation.g1Preview = null;
@@ -3623,37 +3607,6 @@ function releasePair(asset) {
   delete pairRecovery[asset];
 }
 
-function candidateDirectionFallback() {
-  return null;
-}
-
-function timedCandidate() {
-  return null;
-}
-
-function sortTimedCandidates() {
-  return 0;
-}
-
-function directQualityWaitSince(boundary, previous) {
-  const current = Number(boundary);
-  const saved = Number(previous);
-  return Number.isFinite(saved) && saved > 0 && saved <= current ? saved : current;
-}
-
-function timedDirectThresholds() {
-  return { score: Infinity, edge: Infinity };
-}
-
-function selectTimedDirectCandidates(candidates, boundary, previousWaitSince) {
-  return {
-    candidates: [],
-    limits: { score: Infinity, edge: Infinity },
-    waitSince: directQualityWaitSince(boundary, previousWaitSince),
-    fallbackUsed: false
-  };
-}
-
 function nextTimedEntryAt(boundary) {
   const earliest = Number(boundary) + M1;
 
@@ -4218,11 +4171,6 @@ function actualCandidateForRepeatGuard(candidate) {
 // O scanner legado deve apenas sair, sem sobrescrever o estado visível do Radar.
 
 // Adaptadores temporários: os motores aguardam estratégias novas e não analisam candles.
-function autonomousRotationCandidate() { return null; }
-function commitAutonomousRotation() { return false; }
-function m1AutonomousCandidate() { return null; }
-function autonomousCandidateForEntry() { return null; }
-
 function autonomousM1Tick(boundary) {
   if (!connected) return;
   latestScan = {
