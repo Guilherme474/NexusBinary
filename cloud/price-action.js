@@ -350,7 +350,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       strategyConfig:tf==="M1"?{...M1_STRATEGY_CONFIG}:{historicalSameTimeCandles:4,cycleMinutes:10,analysisWindowMinutes:5,leadMinutes:1},historyCoverage:tf==="M1"?{requiredCandles:M1_STRATEGY_CONFIG.lookback,m5EmaCandles:50,checkedAssets:eligible.length,validAssets:valid.length}:{requiredCandles:4,checkedAssets:eligible.length,validAssets:valid.length},
       rejectionCounts,sampleRejections:checks.filter(x=>!x.ok).slice(0,12).map(x=>({asset:x.asset,reason:x.reason,lineTouches:x.lineTouches||null,rsi:x.rsi||null,slope:x.slope||null})),
       qualityPaused:false,qualityPausedMs:0,historyProgress};
-    console.info("NEXUS H1 RETEST SCAN",JSON.stringify({profile:profile.key,entryAt,monitored:eligible.length,candidates:valid.length,rejectionCounts,sampleRejections:profile.latestScan.sampleRejections}));
+    console.info("NEXUS H1 RETEST SCAN",JSON.stringify({profile:profile.key,entryAt,monitored:eligible.length,candidates:valid.length,rejectionCounts,
+      qualityPaused:false,qualityPausedMs:0,historyProgress,sampleRejections:profile.latestScan.sampleRejections}));
     if(!best)return;
     const leadTime=tf==="M5"?LEAD_M5:LEAD_M1;
     const duration=durationOf(tf),id="H1R-"+profile.key+"-"+entryAt+"-"+best.asset.replace(/[^A-Z0-9]/gi,"");
@@ -424,6 +425,9 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
             opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"waiting_previous_result",
             qualityPaused:false,qualityPausedMs:0};
           profile.queuedOperation=null;
+          console.info("NEXUS H1 RETEST PROFILE CYCLE",JSON.stringify({profile:profile.key,timeframe:profile.timeframe,
+            market:profile.marketMode,monitored:profile.latestScan.monitored,candidateCount:0,rejectionCounts:{},
+            reason:"waiting_previous_result",qualityPaused:false,qualityPausedMs:0,historyProgress}));
           console.warn("NEXUS H1 RETEST descartado: operação anterior ativa",JSON.stringify({
             profile:profile.key,entry_time:entryAt,reason:"active_operation_no_queue"
           }));
@@ -453,8 +457,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     const scan=profile?.latestScan||{engine:"PRICE_ACTION",timeframe:profile?.timeframe,marketMode:profile?.marketMode,
       notice:"H1 Reteste carregando os quatro dias de candles",monitored:0,opportunities:[],best:null,
       signalAccepted:false,signalRejectedReason:"history_loading",entryAt:0,generatedAt:Number(clock())};
-    if(!validationIsActive(profile))return scan;
-    return {...scan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation",qualityPaused:false,qualityPausedMs:0};
+    if(!validationIsActive(profile))return {...scan,qualityPaused:false,qualityPausedMs:0,historyProgress};
+    return {...scan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"internal_validation",qualityPaused:false,qualityPausedMs:0,historyProgress};
   }
   function markPublished(signalId,sentAt,delaySeconds){
     for(const profile of Object.values(profiles)){
@@ -485,45 +489,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     return {operation:internal?null:p.operation,history:p.history.filter(row=>!hidden.has(String(row?.id||""))).slice(),hiddenIds:[...hiddenIds],historyResetAt:0,radar:publicRadar(p),historyProgress,
       profiles:Object.fromEntries(Object.entries(profiles).map(([k,v])=>[k,{operation:validationIsActive(v)?null:v.operation,radar:publicRadar(v),historyCount:v.history.length,monitored:Number(v.latestScan?.monitored||0),candidateCount:validationIsActive(v)?0:Number(v.latestScan?.candidateCount||0)}]))};
   }
-  function removeExactOperation({timeframe="M1",market="OTC",asset="USD/INR-OTC",entryAt}={}) {
-    const tf=String(timeframe).toUpperCase()==="M5"?"M5":"M1";
-    const mode=String(market).toUpperCase()==="REGULAR"?"REGULAR":"OTC";
-    const target=profileOf(tf,mode);
-    const canonical=value=>String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
-    const targetMinute="2026-12-02T02:21:00-03:00";
-    const targetMs=Date.parse(targetMinute);
-    const sameMinute=value=>{
-      if(value===undefined||value===null||value==="")return false;
-      let ms=Number(value);
-      if(!Number.isFinite(ms)||ms<=0)ms=Date.parse(String(value));
-      if(Number.isFinite(ms)&&ms>0){
-        if(ms<1e12)ms*=1000;
-        const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(ms));
-        const stamp=Object.fromEntries(parts.map(p=>[p.type,p.value]));
-        return stamp.year==="2026"&&stamp.month==="12"&&stamp.day==="02"&&stamp.hour==="02"&&stamp.minute==="21";
-      }
-      return String(value).trim().slice(0,5)==="02:21";
-    };
-    const matches=op=>{
-      if(!op||canonical(op.asset||op.direct?.asset||op.symbol||op.pair)!==canonical(asset))return false;
-      const values=[op.entryAt,op.direct?.entryAt,op.createdAt,op.time,op.entryTime,op.direct?.time,op.direct?.entryTime,
-        op.timestamp,op.direct?.timestamp,op.generatedAt,op.direct?.generatedAt];
-      const id=String(op.id||op.direct?.id||"");
-      return id.includes(String(entryAt))||values.some(sameMinute)||Number(op.entryAt||op.direct?.entryAt||0)===Number(entryAt);
-    };
-    const removed={operation:false,queuedOperation:false,history:0,ids:[]};
-    for(const field of ["operation","queuedOperation"]){
-      if(matches(target[field])){
-        removed[field]=true;removed.ids.push(String(target[field].id||""));target[field]=null;
-      }
-    }
-    const before=target.history.length;
-    target.history=target.history.filter(row=>!matches(row));
-    removed.history=before-target.history.length;
-    if(removed.operation||removed.queuedOperation||removed.history)persist();
-    return removed;
-  }
   function setHistoryProgress(value){historyProgress=value&&typeof value==="object"?value:{};}
-  return {tick,snapshot,ingest,ingestHistory,setHistoryProgress,persistCandles,removeExactOperation,markPublished,get operation(){return Object.values(profiles).find(p=>p.operation)?.operation||null;},get profiles(){return profiles;},get stores(){return stores;}};
+  return {tick,snapshot,ingest,ingestHistory,setHistoryProgress,persistCandles,markPublished,get operation(){return Object.values(profiles).find(p=>p.operation)?.operation||null;},get profiles(){return profiles;},get stores(){return stores;}};
 }
 module.exports={createPriceAction};

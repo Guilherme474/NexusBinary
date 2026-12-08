@@ -2672,56 +2672,6 @@ try {
   console.error("NEXUS_M5_REGULAR_WINDOW_PURGE_FAILED", e.message);
 }
 
-const NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER = path.join(DATA_DIR, "nexus-m1-otc-usdinr-20261202-0221-v1.done");
-try {
-  if (!fs.existsSync(NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER)) {
-    const targetDate = "2026-12-02";
-    const targetMinute = Math.floor(Date.parse("2026-12-02T02:21:00-03:00") / M1);
-    const canonicalAsset = value => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const matchesTarget = (item, engineKey = "") => {
-      if (!item || typeof item !== "object") return false;
-      const asset = canonicalAsset(item.asset || item.symbol || item.pair || item.direct?.asset || item.g1?.asset || item.g2?.asset);
-      const tf = String(item.timeframe || item.direct?.timeframe || item.g1?.timeframe || item.g2?.timeframe || (String(engineKey).startsWith("M1") ? "M1" : "")).toUpperCase();
-      const market = String(item.market || item.marketMode || item.direct?.market || item.direct?.marketMode || (String(engineKey).endsWith(":OTC") ? "OTC" : "")).toUpperCase();
-      const otc = item.isOtc === true || item.direct?.isOtc === true || market.includes("OTC") || asset.endsWith("OTC");
-      const rawAt = item.direct?.entryAt || item.entryAt || item.direct?.generatedAt || item.generatedAt || item.createdAt || item.timestamp;
-      let at = 0;
-      if (rawAt !== undefined && rawAt !== null && rawAt !== "") {
-        const numeric = Number(rawAt);
-        at = Number.isFinite(numeric) && numeric > 0 ? normalizeEpochMs(numeric) : Date.parse(String(rawAt));
-      }
-      if (!at && typeof item.time === "string" && /^\\d{1,2}:\\d{2}/.test(item.time)) {
-        at = Date.parse(`${targetDate}T${item.time.slice(0,5)}:00-03:00`);
-      }
-      return asset === "USDINROTC" && tf === "M1" && otc && at > 0 && Math.floor(at / M1) === targetMinute;
-    };
-    let removedOperations = 0, removedQueuedDirect = 0;
-    const clearedSlots = [];
-    for (const [engineKey, state] of Object.entries(engines)) {
-      if (!state || typeof state !== "object") continue;
-      for (const field of ["operation", "queuedDirect"]) {
-        if (!matchesTarget(state[field], engineKey)) continue;
-        clearedSlots.push({engineKey,field,id:String(state[field]?.id || "")});
-        state[field] = null;
-        if (field === "operation") removedOperations++; else removedQueuedDirect++;
-      }
-    }
-    if (matchesTarget(operation, activeEngineKey || "")) operation = null;
-    if (matchesTarget(queuedDirect, activeEngineKey || "")) queuedDirect = null;
-    const beforeMemory = history.length;
-    history = history.filter(row => !(historyRowDateKey(row) === targetDate && matchesTarget(row, row.profileKey || row.profile || row.engineKey || "")));
-    const removedMemoryRows = beforeMemory - history.length;
-    const dailyBefore = readDailyHistory(targetDate);
-    const dailyAfter = dailyBefore.filter(row => !matchesTarget(row, row.profileKey || row.profile || row.engineKey || ""));
-    const removedDailyRows = dailyBefore.length - dailyAfter.length;
-    if (removedDailyRows) writeDailyHistory(targetDate, dailyAfter);
-    const report = {date:targetDate,time:"02:21",timezone:"America/Sao_Paulo",asset:"USD/INR-OTC",timeframe:"M1",removedOperations,removedQueuedDirect,removedMemoryRows,removedDailyRows,clearedSlots,at:now()};
-    fs.writeFileSync(NEXUS_M1_OTC_USDINR_0121_PURGE_MARKER, JSON.stringify(report, null, 2));
-    saveState();
-    console.log("NEXUS_M1_OTC_USDINR_0121_PURGE", JSON.stringify(report));
-  }
-} catch (e) { console.error("NEXUS_M1_OTC_USDINR_0121_PURGE_FAILED", e.message); }
-
 // Diagnóstico de origem: registrar o que realmente está persistido nos
 // arquivos diários, na memória e nos perfis M5 após loadState/migrações.
 try {
@@ -6258,22 +6208,6 @@ const priceAction = require('./price-action').createPriceAction({
     console.log("NEXUS H1 RETEST RESULT",JSON.stringify({profile:profileKey,asset:op.asset,result,internal:false}));
   }
 });
-// One-shot cleanup: USD/INR-OTC 02:21 preso especificamente no H1 Reteste (PRICE_ACTION M1 OTC).
-const H1_RETEST_USDINR_0221_MARKER = path.join(DATA_DIR,"nexus-h1-retest-usdinr-20261202-0221-history-v4.done");
-try {
-  if (!fs.existsSync(H1_RETEST_USDINR_0221_MARKER)) {
-    const entryAt = Date.parse("2026-12-02T02:21:00-03:00");
-    const removed = priceAction.removeExactOperation({
-      timeframe:"M1",market:"OTC",asset:"USD/INR-OTC",entryAt
-    });
-    fs.writeFileSync(H1_RETEST_USDINR_0221_MARKER,JSON.stringify({
-      profile:"PRICE_ACTION:M1:OTC",asset:"USD/INR-OTC",time:"02:21",
-      timezone:"America/Sao_Paulo",removed,at:now()
-    },null,2));
-    console.log("NEXUS_H1_RETEST_USDINR_0221_CLEANUP",JSON.stringify(removed));
-  }
-} catch(e) { console.error("NEXUS_H1_RETEST_USDINR_0221_CLEANUP_FAILED",e.message); }
-
 function requestPaCandles(activeId,size,to,count) {
   send({name:'sendMessage',msg:{name:'get-candles',version:'2.0',body:{active_id:activeId,size,to:Math.floor(to/1000),count}},request_id:`pa-${size}-${activeId}-${to}`});
 }
