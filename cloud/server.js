@@ -6694,7 +6694,9 @@ async function rescanForUser(req,res) {
     enterEngine(profileKey(prefs));
     runSignalSchedulerTick();
   } finally { leaveEngine(); }
-  res.set("Cache-Control","no-store").json({ok:true,operation:engineData(prefs.timeframe,prefs).operation});
+  const engine=engineData(prefs.timeframe,prefs);
+  const current=engine.queuedDirect||engine.operation;
+  res.set("Cache-Control","no-store").json({ok:true,operation:current?.internalRecovery===true?null:current});
 }
 app.post("/api/rescan", rescanForUser);
 
