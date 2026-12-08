@@ -22,7 +22,7 @@ function extract(name){
 }
 const policy={
   M1:60000,M5:300000,SIGNAL_INTERVAL_MS:240000,M5_SIGNAL_INTERVAL_MS:300000,
-  activeEngineKey:'M1:REGULAR',engines:{'M1:REGULAR':{rotation:{cursor:0,usedAssets:[]}}},
+  activeEngineKey:'M1:REGULAR',engines:{'M1:REGULAR':{rotation:{cursor:0,usedAssets:[],nextDirection:'CALL'}}},
   candles:{},candlesM5:{},market:{EURUSD:{isOtc:false,payout:90},'EURUSD-OTC':{isOtc:true,payout:90}},
   strategyTimeframe:()=> 'M1',knownPayout:m=>m.payout,finite:Number.isFinite,
   finite(v){const n=Number(v);return Number.isFinite(n)?n:null;}
@@ -35,7 +35,7 @@ let candidate=policy.autonomousRotationCandidate(['EURUSD'],40*60000,'M1');
 assert.equal(candidate.asset,'EURUSD');
 assert.equal(candidate.direction,'CALL');
 assert.equal(candidate.analyzedCandles,40);
-assert.equal(candidate.executionMode,'AUTONOMOUS_40_CANDLE_TREND_ROTATION');
+assert.equal(candidate.executionMode,'ROTATION_DIRECTION_THEN_TREND_FILTER');
 policy.engines['M1:REGULAR'].rotation={cursor:0,usedAssets:[]};
 policy.candlesM5.EURUSD=rows.map(c=>({...c,from:c.from*5,to:c.to*5}));
 policy.strategyTimeframe=()=> 'M5';
