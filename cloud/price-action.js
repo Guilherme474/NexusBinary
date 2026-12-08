@@ -351,8 +351,9 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       rejectionCounts,filterCounts:{assetsChecked:eligible.length,strategyPassed:valid.length,strategyRejected:eligible.length-valid.length},
       sampleRejections:checks.filter(x=>!x.ok).slice(0,12).map(x=>({asset:x.asset,reason:x.reason,lineTouches:x.lineTouches||null,rsi:x.rsi||null,slope:x.slope||null})),
       qualityPaused:false,qualityPausedMs:0,historyProgress};
-    console.info("NEXUS H1 RETEST SCAN",JSON.stringify({profile:profile.key,entryAt,monitored:eligible.length,candidates:valid.length,rejectionCounts,
-      qualityPaused:false,qualityPausedMs:0,historyProgress,sampleRejections:profile.latestScan.sampleRejections}));
+    console.info("NEXUS H1 RETEST SCAN",JSON.stringify({profile:profile.key,entryAt,monitored:eligible.length,candidates:valid.length,
+      filterCounts:profile.latestScan.filterCounts,rejectionCounts,qualityPaused:false,qualityPausedMs:0,
+      historyProgress,sampleRejections:profile.latestScan.sampleRejections}));
     if(!best)return;
     const leadTime=tf==="M5"?LEAD_M5:LEAD_M1;
     const duration=durationOf(tf),id="H1R-"+profile.key+"-"+entryAt+"-"+best.asset.replace(/[^A-Z0-9]/gi,"");
@@ -439,6 +440,11 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       } catch(error) {
         const message=String(error?.message||error).slice(0,240);
         profile.lastError={at:t,stage:"profile_tick",message};
+        profile.latestScan={...(profile.latestScan||{}),event:"scan",engine:"PRICE_ACTION",
+          timeframe:profile.timeframe,marketMode:profile.marketMode,generatedAt:t,
+          monitored:Number((available(profile.marketMode,profile.timeframe)||[]).length),candidateCount:0,
+          opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"profile_tick_error",
+          reason:"profile_tick_error",error:message,qualityPaused:false,qualityPausedMs:0,historyProgress};
         console.error("NEXUS H1 RETEST PROFILE TICK ERROR",JSON.stringify({
           profile:profile.key,timeframe:profile.timeframe,market:profile.marketMode,message
         }));

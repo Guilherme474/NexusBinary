@@ -74,6 +74,18 @@ run(`
   market['TEST-OTC'].products={};
   leaveEngine();
 
+  // Empty native candle buffers must be visible as a waiting-history reason.
+  enterEngine('M1:REGULAR');
+  operation=null;queuedDirect=null;lastScanBoundary=0;
+  scanEngineTick();
+  assert.equal(latestScan.signalRejectedReason,'waiting_history');
+  leaveEngine();
+  enterEngine('M5:OTC');
+  operation=null;queuedDirect=null;lastScanBoundary=0;
+  m5FreshTick();
+  assert.equal(latestScan.signalRejectedReason,'warming_m5_native_history');
+  leaveEngine();
+
   const candidate=asset=>({
     asset,isOtc:asset.endsWith('-OTC'),direction:'CALL',payout:90,
     confidence:99,edge:40,qualityScore:150,price:1,rsi:60,trendAligned:true,

@@ -5461,19 +5461,39 @@ function m5FreshTick() {
   m5FreshResolveOperation();
   // Missing results remain pending and retry the exact candle interval.
   if (operation) recoverStuckOperation();
-  if (operation) return;
+  if (operation) {
+    const internal=operation.internalRecovery===true;
+    latestScan={...(latestScan||{}),event:"scan",scannerId:"NEXUS-CLOUD-M5-TREND-20261020",timeframe:"M5",
+      generatedAt:now(),monitored:Number(engines[activeEngineKey]?.lastCycleDiagnostics?.monitored||0),candidateCount:0,
+      rejectionCounts:engines[activeEngineKey]?.lastCycleDiagnostics?.rejectionCounts||{},
+      signalAccepted:false,signalRejectedReason:internal?"internal_validation":"waiting_previous_result",
+      qualityPaused:false,qualityPausedMs:0};
+    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M5",
+      monitored:latestScan.monitored,candidateCount:0,rejectionCounts:latestScan.rejectionCounts,
+      reason:latestScan.signalRejectedReason,qualityPaused:false,qualityPausedMs:0}));
+    return;
+  }
 
   const boundary = m5FreshBoundary();
   if (boundary <= 0) return;
 
-  // O M5 novo so trabalha quando existe historico nativo de 300s suficiente.
-  const liveAssets = [...new Set(ACTIVES.values())];
-  const ready = liveAssets.some(a => (candlesM5[a] || []).filter(c => Number(c.to) <= boundary).length >= 40);
-  if (!ready) {
+  // A disponibilidade de histórico acompanha o lookback do perfil: M5 OTC
+  // precisa de 20 candles; M5 REGULAR mantém 40. Não misturar os mercados.
+  const liveAssets = [...new Set(ACTIVES.values())].filter(asset=>
+    (/-OTC$/i.test(asset)?"OTC":"REGULAR")===currentEnginePrefs().marketMode);
+  const requiredCandles=activeEngineKey==="M5:OTC"?20:40;
+  const readyAssets=liveAssets.filter(a=>(candlesM5[a]||[]).filter(c=>Number(c.to)<=boundary).length>=requiredCandles);
+  if (!readyAssets.length) {
     latestScan = {
       event:'scan', scannerId:'NEXUS-CLOUD-M5-TREND-20261020', timeframe:'M5',
-      generatedAt:now(), boundary, signalAccepted:false, signalRejectedReason:'warming_m5_native_history', opportunities:[]
+      generatedAt:now(),boundary,monitored:liveAssets.length,assetsWithHistory:0,requiredCandles,
+      candidateCount:0,rejectionCounts:{insufficient_candles:liveAssets.length},
+      qualityPaused:false,qualityPausedMs:0,signalAccepted:false,
+      signalRejectedReason:'warming_m5_native_history',opportunities:[]
     };
+    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M5",
+      monitored:liveAssets.length,assetsWithHistory:0,requiredCandles,candidateCount:0,
+      rejectionCounts:latestScan.rejectionCounts,reason:"warming_m5_native_history",qualityPaused:false,qualityPausedMs:0}));
     return;
   }
 
@@ -5518,7 +5538,15 @@ function scanEngineTick() {
   const assetsWithHistory = strategyTimeframe() === "M5"
     ? liveAssets.filter(a => (candlesM5[a] || []).length >= 40).length
     : liveAssets.filter(a => (candles[a] || []).length >= 40).length;
-  if (assetsWithHistory <= 0) return;
+  if (assetsWithHistory <= 0) {
+    latestScan={event:"scan",timeframe:strategyTimeframe(),generatedAt:tickAt,monitored:liveAssets.length,
+      assetsWithHistory:0,candidateCount:0,rejectionCounts:{insufficient_candles:liveAssets.length},
+      signalAccepted:false,signalRejectedReason:"waiting_history",qualityPaused:false,qualityPausedMs:0};
+    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:strategyTimeframe(),
+      monitored:liveAssets.length,assetsWithHistory:0,candidateCount:0,rejectionCounts:latestScan.rejectionCounts,
+      reason:"waiting_history",qualityPaused:false,qualityPausedMs:0}));
+    return;
+  }
 
   const scheduledEntryAt = nextTimedEntryAt(boundary);
   const scanLead = strategyTimeframe() === "M5" ? M5 : M1;
