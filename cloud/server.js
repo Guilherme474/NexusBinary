@@ -2166,13 +2166,15 @@ function ensureProfileEngine(prefs) {
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
     lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null,recoveryPublicationBlocked:false,
-    qualityPaused:false,qualityWindow:[],qualityPatternWindow:[]
+    qualityPaused:false,qualityPausedSince:0,qualityPausedMs:0,qualityWindow:[],qualityPatternWindow:[]
   };
   // A execução autônoma está limitada a G1 em todos os perfis.
   engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G1"};
   const pendingInternalRecovery = engines[key].operation?.internalRecovery === true || engines[key].queuedDirect?.internalRecovery === true;
   const postLossPending = engines[key].postLossValidationPending === true || pendingInternalRecovery;
   engines[key].qualityPaused = false;
+  engines[key].qualityPausedSince = 0;
+  engines[key].qualityPausedMs = 0;
   engines[key].postLossValidationPending = postLossPending;
   engines[key].recoveryPublicationBlocked = postLossPending;
   if (engines[key].operation) engines[key].operation.recoveryMode = "G1";
@@ -3795,6 +3797,17 @@ function buildDirectOperation(scan, o) {
 }
 
 function startDirect(scan, o) {
+  const directTf=String(scan?.timeframe||o?.timeframe||strategyTimeframe()).toUpperCase()==="M5"?"M5":"M1";
+  const directEntryAt=Number(scan?.entryAt||scan?.entry_time||o?.entryAt||o?.entry_time||0);
+  const directLateBy=now()-directEntryAt;
+  const directTolerance=directTf==="M1"?SIGNAL_SEND_TOLERANCE_M1_MS:SIGNAL_SEND_TOLERANCE_M5_MS;
+  if(directEntryAt>0&&directLateBy>directTolerance){
+    console.warn("NEXUS operação descartada: atrasado "+(directLateBy/1000).toFixed(3)+" segundos",JSON.stringify({
+      profile:activeEngineKey,asset:o?.asset,timeframe:directTf,entryAt:directEntryAt,checkedAt:now(),
+      delay_seconds:Number((directLateBy/1000).toFixed(3)),tolerance_ms:directTolerance,reason:"late_entry_before_start"
+    }));
+    return false;
+  }
   // Linha de Tendência M1: a vela de gatilho precisa ter fechado exatamente
   // na abertura de entrada; nunca publicar fora da tolerância de 5 segundos.
   const isLineTrendM1=strategyTimeframe()==="M1"&&o?.executionMode==="AUTONOMOUS_40_CANDLE_TREND_ROTATION";
@@ -3868,6 +3881,19 @@ function queueNextDirect(scan, o) {
 
 function activateQueuedDirectIfFree() {
   if (strategyTimeframe() !== "M5" || operation || !queuedDirect) return false;
+  const queuedEntryAt=Number(queuedDirect.direct?.entryAt||queuedDirect.entryAt||queuedDirect.createdAt||0);
+  const queuedLateBy=now()-queuedEntryAt;
+  if(queuedEntryAt>0&&queuedLateBy>SIGNAL_SEND_TOLERANCE_M5_MS){
+    const stale=queuedDirect;queuedDirect=null;syncActiveEngine();
+    const marketMode=String(stale.marketMode||stale.market||activeEngineKey?.split(":")[1]||"REGULAR").toUpperCase();
+    const date=historyRowDateKey(stale);
+    removeHistorySlot(date,"M5",marketMode,queuedEntryAt);
+    console.warn("NEXUS M5 QUEUED DIRECT descartado: atrasado "+(queuedLateBy/1000).toFixed(3)+" segundos",JSON.stringify({
+      profile:activeEngineKey,id:stale.id,asset:stale.asset,entryAt:queuedEntryAt,checkedAt:now(),
+      delay_seconds:Number((queuedLateBy/1000).toFixed(3)),tolerance_ms:SIGNAL_SEND_TOLERANCE_M5_MS
+    }));
+    saveState();return false;
+  }
   operation = queuedDirect;
   queuedDirect = null;
   recordOperation();
@@ -4007,6 +4033,8 @@ function finalize(result, reason = null) {
     : normalizedFinalResult === "LOSS";
   if (finishedEngine) {
     finishedEngine.qualityPaused = false;
+    finishedEngine.qualityPausedSince = 0;
+    finishedEngine.qualityPausedMs = 0;
     finishedEngine.postLossValidationPending = nextBlockedState;
     finishedEngine.recoveryPublicationBlocked = nextBlockedState;
   }
@@ -4895,6 +4923,11 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
   const assets = [...new Set(pool || [])].filter(Boolean).sort((a,b)=>String(a).localeCompare(String(b)));
   if (!assets.length) return null;
 
+  const rejectionCounts = {};
+  const reject = reason => { rejectionCounts[reason]=(rejectionCounts[reason]||0)+1; };
+  const diagnostics = {profile:activeEngineKey,timeframe:tf,marketMode:String(activeEngineKey||"").split(":")[1]||null,
+    monitored:assets.length,candidateCount:0,passedTrend:0,rejectionCounts,selectedAsset:null,direction:null,
+    qualityPaused:false,qualityPausedMs:0};
   rotation.cursor = Math.max(0, Number(rotation.cursor) || 0) % assets.length;
   rotation.usedAssets = Array.isArray(rotation.usedAssets)
     ? rotation.usedAssets.filter(asset=>assets.includes(asset))
@@ -4914,14 +4947,14 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
   for (let offset=0; offset<assets.length; offset++) {
     const index = (rotation.cursor + offset) % assets.length;
     const asset = assets[index];
-    if (rotation.usedAssets.includes(asset)) continue;
+    if (rotation.usedAssets.includes(asset)) { reject("pair_already_rotated"); continue; }
     const rows = (tf === "M5" ? (candlesM5[asset] || []) : (candles[asset] || []))
       .filter(c=>c && Number(c.to)<=boundary && c.confirmed!==false)
       .slice(-lookback);
-    if (rows.length < lookback) continue;
+    if (rows.length < lookback) { reject("insufficient_candles"); continue; }
 
     const last = rows.at(-1);
-    if(tf==="M1"&&(Number(last.to)!==Number(boundary)||Number(last.from)!==Number(boundary)-M1||last.confirmed!==true))continue;
+    if(tf==="M1"&&(Number(last.to)!==Number(boundary)||Number(last.from)!==Number(boundary)-M1||last.confirmed!==true)) { reject("trigger_candle_not_closed"); continue; }
     const trendRows=rows.slice(-trendLookback);
     if(trendRows.length<trendLookback)continue;
     const trendBullish=trendRows.filter(c=>Number(c.close)>Number(c.open)).length;
@@ -4931,9 +4964,12 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
     const trendDirection=trendBullish>trendBearish&&trendBullish>=threshold&&trendMove>0?"CALL":
       trendBearish>trendBullish&&trendBearish>=threshold&&trendMove<0?"PUT":null;
     // Tendência apenas valida a direção já sorteada/rotacionada; nunca a escolhe.
-    if(trendDirection!==direction)continue;
+    if(trendDirection!==direction) { reject("trend_direction_mismatch"); continue; }
 
     const meta = market[asset] || {};
+    diagnostics.candidateCount=1;diagnostics.passedTrend=1;diagnostics.selectedAsset=asset;diagnostics.direction=direction;
+    diagnostics.reason=null;diagnostics.rejectionCounts={...rejectionCounts};
+    if(engine)engine.lastCycleDiagnostics=diagnostics;
     return {
       asset, direction, timeframe:tf, isOtc:Boolean(meta.isOtc),entryAt:Number(entryAt),
       detected_at:Number(last.to),entry_time:Number(entryAt),
@@ -4952,6 +4988,11 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
       rotationIndex:index, rotationDirection:direction
     };
   }
+  diagnostics.reason=assets.length
+    ?(Object.entries(rejectionCounts).sort((a,b)=>b[1]-a[1])[0]?.[0]||"no_candidate_passed")
+    :"no_eligible_assets";
+  diagnostics.rejectionCounts={...rejectionCounts};
+  if(engine)engine.lastCycleDiagnostics=diagnostics;
   return null;
 }
 
@@ -4990,7 +5031,12 @@ function autonomousCandidateForEntry(entryAt) {
       return entryMarketAvailable({asset,isOtc:Boolean(meta.isOtc)});
     })
     .sort((a,b)=>a.localeCompare(b));
-  if (!pool.length) return null;
+  if (!pool.length) {
+    const state=engines[activeEngineKey];
+    if(state)state.lastCycleDiagnostics={profile:activeEngineKey,timeframe:tf,marketMode:mode,monitored:0,candidateCount:0,
+      rejectionCounts:{no_eligible_assets:1},reason:"no_eligible_assets",qualityPaused:false,qualityPausedMs:0};
+    return null;
+  }
   // M1 Mercado e OTC usam seleção autônoma por candles, sem indicadores técnicos.
   // M5 mantém sua estratégia independente.
   if (tf === "M1") return m1AutonomousCandidate(pool, entryAt, isOtcMode);
@@ -5058,21 +5104,25 @@ function autonomousM1Tick(boundary) {
     return;
   }
   const candidate=autonomousCandidateForEntry(scheduledEntryAt);
+  const diagnostics=engines[activeEngineKey]?.lastCycleDiagnostics||{};
   if (!candidate) {
-    lastTimedEntryAt=scheduledEntryAt;
     latestScan={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",timeframe:"M1",
       generatedAt:boundary,detected_at:detectedAt,entry_time:scheduledEntryAt,entryAt:scheduledEntryAt,signalAccepted:false,
-      signalRejectedReason:"no_closed_trigger_candle_or_tradeable_pair",opportunities:[]};
+      monitored:Number(diagnostics.monitored||0),candidateCount:0,rejectionCounts:diagnostics.rejectionCounts||{},
+      qualityPaused:false,qualityPausedMs:0,
+      signalRejectedReason:diagnostics.reason||"no_eligible_assets",reason:diagnostics.reason||"no_eligible_assets",opportunities:[]};
+    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
     return;
   }
   const scanState={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",
     timeframe:"M1",generatedAt:boundary,detected_at:detectedAt,entry_time:scheduledEntryAt,
     entryAt:scheduledEntryAt,receivedAt:checkedAt,
     opportunities:[candidate],best:candidate,signalAccepted:false,
-    selectionMode:"AUTONOMOUS_ROTATION"};
+    monitored:Number(diagnostics.monitored||1),candidateCount:1,rejectionCounts:diagnostics.rejectionCounts||{},
+    qualityPaused:false,qualityPausedMs:0,selectionMode:"AUTONOMOUS_ROTATION"};
   if (!startDirect(scanState,candidate)) {
-    lastTimedEntryAt=scheduledEntryAt;
-    latestScan={...scanState,signalAccepted:false,signalRejectedReason:"direct_start_blocked"};
+    latestScan={...scanState,signalAccepted:false,signalRejectedReason:operation?"waiting_previous_result":"direct_start_blocked"};
+    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
     return;
   }
   commitAutonomousRotation(candidate);
@@ -5081,6 +5131,7 @@ function autonomousM1Tick(boundary) {
   latestScan=internal
     ? {...scanState,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"recovery_signal_hidden",selectionMode:"POST_LOSS_INTERNAL_VALIDATION"}
     : {...scanState,signalAccepted:true,signalRejectedReason:null};
+  console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:internal?"internal_validation":null,signalAccepted:!internal}));
   saveState();
 }
 
@@ -5361,7 +5412,9 @@ function m5FreshScan(boundary) {
   const liveAssets = [...new Set(ACTIVES.values())]
     .filter(asset=>executionMarketAllowed({asset,isOtc:market[asset]?.isOtc}))
     .filter(asset=>entryMarketAvailable({asset,isOtc:Boolean(market[asset]?.isOtc)}));
+  if(!liveAssets.length)engines[activeEngineKey].lastCycleDiagnostics={profile:activeEngineKey,timeframe:"M5",marketMode:activeEngineKey.split(":")[1],monitored:0,candidateCount:0,rejectionCounts:{no_eligible_assets:1},reason:"no_eligible_assets",qualityPaused:false,qualityPausedMs:0};
   const analyzedBest = autonomousRotationCandidate(liveAssets, scheduledEntryAt, "M5");
+  const diagnostics=engines[activeEngineKey]?.lastCycleDiagnostics||{};
   // Não inverter depois do filtro: a direção publicada é exatamente a
   // direção rotacionada que foi confirmada pela tendência.
   const best = analyzedBest;
@@ -5370,7 +5423,8 @@ function m5FreshScan(boundary) {
     profile:activeEngineKey,boundary,scheduledEntryAt,monitored:liveAssets.length,
     selected:best?.asset||null,direction:best?.direction||null,
     lookback:activeEngineKey==="M5:OTC"?20:40,
-    reason:best?null:"no_pair_passed_rotation_and_trend"
+    reason:best?null:(diagnostics.reason||"no_pair_passed_rotation_and_trend"),
+    rejectionCounts:diagnostics.rejectionCounts||{},qualityPaused:false,qualityPausedMs:0
   }));
   const qualityWaitSince = best ? 0 : Number(latestScan?.qualityWaitSince || boundary);
   const fallbackUsed = false;
@@ -5378,15 +5432,19 @@ function m5FreshScan(boundary) {
     event:'scan', scannerId:'NEXUS-CLOUD-M5-TREND-20261020', timeframe:'M5',
     generatedAt:boundary, receivedAt:now(), boundary, entryAt:scheduledEntryAt,
     deadlineAt:scheduledEntryAt - 4000, expiryBars:1,
-    monitored:liveAssets.length, opportunities:trendOpportunities, best,
-    signalAccepted:false,
+    monitored:liveAssets.length,candidateCount:best?1:0,rejectionCounts:diagnostics.rejectionCounts||{},
+    qualityPaused:false,qualityPausedMs:0,cycleDiagnostics:diagnostics,
+    opportunities:trendOpportunities,best,signalAccepted:false,
     qualityWaitSince,
     qualityFallbackUsed:fallbackUsed,
-    signalRejectedReason: best ? null : 'no_m5_fresh_candidate',
+    signalRejectedReason: best ? null : (diagnostics.reason||'no_m5_fresh_candidate'),
     selectionMode:'M5_AUTONOMOUS_NO_REPEAT_ROTATION'
   };
 
-  if (!best) return;
+  if (!best) {
+    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
+    return;
+  }
 
   latestScan = {...latestScan, opportunities:[best], best};
 
@@ -5395,9 +5453,10 @@ function m5FreshScan(boundary) {
     latestScan = {
       ...latestScan,
       signalAccepted:false,
-      signalRejectedReason:operation ? 'active_operation' : 'direct_start_blocked',
+      signalRejectedReason:operation ? 'waiting_previous_result' : 'direct_start_blocked',
       best:operation ? (operation.g1 || operation.direct) : best
     };
+    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
     saveState();
     return;
   }
@@ -5408,6 +5467,7 @@ function m5FreshScan(boundary) {
   latestScan = internal
     ? {...latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"recovery_signal_hidden",selectionMode:"POST_LOSS_INTERNAL_VALIDATION"}
     : {...latestScan,signalAccepted:true,signalRejectedReason:null,qualityWaitSince:0};
+  console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:internal?"internal_validation":null,signalAccepted:!internal}));
   saveState();
 }
 
@@ -6278,6 +6338,27 @@ function publishPriceActionEntries(){
 }
 const paHistoryPages=new Map();
 const paSettlementRequests=new Map();
+function updatePaHistoryProgress(){
+  const progress={M1:{REGULAR:{},OTC:{}},M5:{REGULAR:{},OTC:{}}};
+  const assets=[...new Set(ACTIVES.values())];
+  for(const tf of ["M1","M5"]){
+    const size=tf==="M1"?60:300,store=tf==="M1"?priceAction.stores.M1:priceAction.stores.M5;
+    for(const mode of ["REGULAR","OTC"]){
+      const selected=assets.filter(asset=>(/-OTC$/i.test(asset)?"OTC":"REGULAR")===mode);
+      const loaded=selected.filter(asset=>{
+        const rows=store[asset]||[];if(!rows.length)return false;
+        const days=tf==="M1"?1:(mode==="OTC"?4:6);
+        return Number(rows[0].from)<=now()-days*86400000+15*60*1000;
+      });
+      const pending=[...paHistoryPages.values()].filter(item=>item.size===size&&(/-OTC$/i.test(item.asset)?"OTC":"REGULAR")===mode);
+      const candleCount=selected.reduce((n,asset)=>n+(store[asset]||[]).length,0);
+      progress[tf][mode]={totalAssets:selected.length,loadedAssets:loaded.length,pendingAssets:pending.length,
+        retryingAssets:pending.filter(x=>Number(x.attempts||0)>0).length,candleCount,
+        progressPct:selected.length?Math.round(loaded.length/selected.length*100):100,updatedAt:now()};
+    }
+  }
+  priceAction.setHistoryProgress(progress);return progress;
+}
 function requestPaSettlementCandles(){
   if(!connected)return;
   const timestamp=now(),activeKeys=new Set();
@@ -6317,6 +6398,7 @@ function requestPaHistoryForAsset(activeId,asset){
     const key=size+":"+activeId;if(paHistoryPages.has(key))continue;
     paHistoryPages.set(key,{asset,size,page:0,to:nowSec,requestedAt:now(),attempts:0});requestPaHistoryPage(activeId,asset,size,nowSec,0);
   }
+  updatePaHistoryProgress();
 }
 function handlePaHistory(root){
   const requestId=String(root.request_id||""),settlement=requestId.match(/^pa-settle-(60|300)-(\d+)-(\d+)$/);
@@ -6346,7 +6428,8 @@ function handlePaHistory(root){
     const key=size+":"+activeId,state=paHistoryPages.get(key);
     if(state&&page===state.page){
       const earliest=normalized.length?Math.min(...normalized.map(c=>Number(c.from))):0;
-      const coverageCutoff=now()-(/-OTC$/i.test(String(asset||""))?4:6)*24*60*60*1000-15*60*1000;
+      const coverageDays=size===60?1:(/-OTC$/i.test(String(asset||""))?4:6);
+      const coverageCutoff=now()-coverageDays*24*60*60*1000-15*60*1000;
       const maxPages=size===60?16:8;
       if(normalized.length>0&&page+1<maxPages&&earliest>coverageCutoff){
         state.page=page+1;state.to=Math.floor(earliest/1000)-1;state.requestedAt=now();state.attempts=0;
@@ -6355,12 +6438,14 @@ function handlePaHistory(root){
         // Resposta vazia ou cobertura incompleta não pode encerrar o pedido:
         // o watchdog já existente reenviará esta página após 15 segundos.
         state.page=0;state.to=Math.floor(now()/1000);state.requestedAt=now();state.attempts=0;
-        console.warn("NEXUS H1 HISTORY RETRY",JSON.stringify({key,rows:normalized.length,earliest,coverageCutoff}));
+        console.warn("NEXUS H1 HISTORY RETRY",JSON.stringify({key,rows:normalized.length,earliest,coverageCutoff,page:state.page,
+          attempts:state.attempts,coverageDays,reason:normalized.length?"history_coverage_incomplete":"empty_history_response"}));
       }else{
         paHistoryPages.delete(key);
-        console.log("NEXUS H1 HISTORY READY",JSON.stringify({key,earliest,coverageCutoff,rows:normalized.length}));
+        console.log("NEXUS H1 HISTORY READY",JSON.stringify({key,earliest,coverageCutoff,rows:normalized.length,coverageDays}));
       }
     }
+    updatePaHistoryProgress();
     priceAction.tick();return true;
   }
   const legacy=requestId.match(/^pa-(60|3600)-(\d+)-/);if(!legacy)return false;
@@ -6372,6 +6457,7 @@ function handlePaHistory(root){
 function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{timeframe:"M1",priceActionMarket:"REGULAR"}){
   const tf=String(prefs.timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
   const paMarket=String(prefs.priceActionMarket||"REGULAR").toUpperCase()==="OTC"?"OTC":"REGULAR";
+  updatePaHistoryProgress();
   const p=priceAction.snapshot(tf,paMarket),today=saoPauloDateKey();
   const rows=applyUserHistoryClear(p.history.filter(r=>historyRowDateKey(r)===today),uid,today,tf,"PRICE_ACTION");
   const op=p.operation,chart={asset:op?.asset,candles:op?(priceAction.stores[tf][op.asset]||[]).slice(-60):[]};
@@ -6387,7 +6473,7 @@ function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{timeframe:"M1",pri
     operation:op,operations:{M1:tf==="M1"?op:null,M5:tf==="M5"?op:null},radar:p.radar,radars:{M1:tf==="M1"?p.radar:null,M5:tf==="M5"?p.radar:null},
     chart,charts:{M1:tf==="M1"?chart:null,M5:tf==="M5"?chart:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),hiddenIds:paMarket==="OTC"?[...(p.hiddenIds||[])]:[],
     historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),statsByType,statsByPair,
-    market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0,priceActionProfiles:p.profiles};
+    historyProgress:p.historyProgress||{},market,pairRecovery:{},pairRecoveries:{M1:{},M5:{}},cooldownUntil:0,priceActionProfiles:p.profiles};
 }
 
 function handleHistory(root) {
@@ -6928,7 +7014,10 @@ function engineStatusForUser(tf, prefs) {
     lastTickAt: tickAt,
     lastScanAt: scanAt,
     lastScanBoundary: Number(state?.lastScanBoundary || 0),
-    watchdogRecoveries: Number(state?.watchdogRecoveries || 0)
+    watchdogRecoveries: Number(state?.watchdogRecoveries || 0),
+    monitored:Number(state?.latestScan?.monitored||0),candidateCount:Number(state?.latestScan?.candidateCount||0),
+    rejectionCounts:state?.latestScan?.rejectionCounts||{},reason:state?.latestScan?.signalRejectedReason||null,
+    qualityPaused:false,qualityPausedMs:0,postLossValidationPending:state?.postLossValidationPending===true
   };
 }
 
@@ -7015,7 +7104,7 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
     m5DirectionPolicy:"TREND_FOLLOWING_20261020",
     newSignalMinIntervalMs:{M1:SIGNAL_INTERVAL_MS,M5:M5_SIGNAL_INTERVAL_MS,PRICE_ACTION:SIGNAL_INTERVAL_MS},
     priceActionPolicy:"H1_RETEST_M1_CONFIRM_M5_EXPIRY_NO_GALE_20261121",
-    priceActionDiagnostics:{h1Assets:Object.values(candlesH1).filter(rows=>rows.filter(c=>c.confirmed).length>=24).length,active:!!priceAction.operation,retainedSignals:priceAction.snapshot().history.length,profiles:Object.fromEntries(["M1:REGULAR","M1:OTC","M5:REGULAR","M5:OTC"].map(key=>{const [tf,mode]=key.split(":");const p=priceAction.snapshot(tf,mode);const radar=p.radar||{};return [key,{operation:Boolean(p.operation),queued:Boolean(priceAction.profiles[key]?.queuedOperation),historyCount:p.history.length,monitored:Number(radar.monitored||0),candidateCount:Number(radar.candidateCount||0),lastScanAt:Number(radar.generatedAt||0),reason:radar.signalRejectedReason||null,rejectionCounts:radar.rejectionCounts||{},historyCoverage:radar.historyCoverage||null,sampleRejections:radar.sampleRejections||[]}];}))},m1SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
+    priceActionDiagnostics:{h1Assets:Object.values(candlesH1).filter(rows=>rows.filter(c=>c.confirmed).length>=24).length,active:!!priceAction.operation,retainedSignals:priceAction.snapshot().history.length,profiles:Object.fromEntries(["M1:REGULAR","M1:OTC","M5:REGULAR","M5:OTC"].map(key=>{const [tf,mode]=key.split(":");const p=priceAction.snapshot(tf,mode);const radar=p.radar||{};return [key,{operation:Boolean(p.operation),queued:Boolean(priceAction.profiles[key]?.queuedOperation),historyCount:p.history.length,monitored:Number(radar.monitored||0),candidateCount:Number(radar.candidateCount||0),lastScanAt:Number(radar.generatedAt||0),reason:radar.signalRejectedReason||null,rejectionCounts:radar.rejectionCounts||{},historyCoverage:radar.historyCoverage||null,qualityPaused:false,qualityPausedMs:0,historyProgress:radar.historyProgress||null,sampleRejections:radar.sampleRejections||[]}];}))},m1SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     m5SettlementPolicy:"CONFIRMED_CLOSE_IMMEDIATE_20261019",
     iq:Boolean(connected),
     time:now(),
@@ -7025,7 +7114,8 @@ app.get("/health", rateLimit("health",120,60000), (req,res)=>{
       return [key,{...engineStatusForUser(tf,{timeframe:tf,marketMode}),
         monitored:Number(state?.latestScan?.monitored||0),
         candidates:Number(state?.latestScan?.candidateCount||0),
-        reason:state?.latestScan?.signalRejectedReason||null,
+        reason:state?.latestScan?.signalRejectedReason||null,rejectionCounts:state?.latestScan?.rejectionCounts||{},
+        qualityPaused:false,qualityPausedMs:0,
         qualityWaitSince:Number(state?.latestScan?.qualityWaitSince||0),
         qualityFallbackUsed:Boolean(state?.latestScan?.qualityFallbackUsed)}];
     })),
@@ -8666,7 +8756,7 @@ app.listen(PORT, () => {
   setInterval(()=>{try{tickPriceActionFeed();}catch(e){console.error("PRICE ACTION:",e.message);}},500);
   // Repetir pedidos pa4d que não receberam resposta da corretora; um pacote perdido
   // não pode deixar o perfil H1 Reteste sem histórico de quatro dias indefinidamente.
-  setInterval(()=>{try{for(const [key,state] of paHistoryPages){if(now()-Number(state.requestedAt||0)<15000)continue;if(Number(state.attempts||0)>=3){state.attempts=0;state.requestedAt=now();}else{state.attempts=Number(state.attempts||0)+1;state.requestedAt=now();}const activeId=Number(ASSET_TO_ID.get(state.asset)||market[state.asset]?.activeId);if(Number.isFinite(activeId))requestPaHistoryPage(activeId,state.asset,state.size,state.to,state.page);}}catch(e){console.error("PRICE ACTION HISTORY RETRY:",e.message);}},5000);
+  setInterval(()=>{try{for(const [key,state] of paHistoryPages){if(now()-Number(state.requestedAt||0)<15000)continue;if(Number(state.attempts||0)>=3){state.attempts=0;state.requestedAt=now();}else{state.attempts=Number(state.attempts||0)+1;state.requestedAt=now();}const activeId=Number(ASSET_TO_ID.get(state.asset)||market[state.asset]?.activeId);if(Number.isFinite(activeId))requestPaHistoryPage(activeId,state.asset,state.size,state.to,state.page);}updatePaHistoryProgress();}catch(e){console.error("PRICE ACTION HISTORY RETRY:",e.message);}},5000);
   console.log(`NEXUS Cloud v3.27.1 — regular live-feed authority fallback ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
