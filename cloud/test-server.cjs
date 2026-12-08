@@ -692,6 +692,31 @@ run(`
   const internalAudit=realFs.readFileSync(auditFile,'utf8').split(/\\r?\\n/).filter(Boolean).map(line=>JSON.parse(line)).filter(row=>row.event==='SIGNAL_RESULT'&&row.internal===true);
   assert.equal(internalAudit.length,16,'four independent profiles persist every internal result in audit');
   assert(internalAudit.every(row=>['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC'].includes(row.profileKey)),'internal audit keeps profile identity');
+  globalThis.protectionSimulationPassed=true;
+
+  // Missing confirmed result: the scheduler reaches its 30s timeout,
+  // keeps the unresolved operation and blocks that profile (no fake LOSS/WIN).
+  enterEngine('M1:OTC');
+  operation=null;queuedDirect=null;
+  const savedResolve=resolveOperation,savedRequestHistory=requestOperationHistory;
+  const timeoutExpiry=testTime+10*M1,timeoutNow=timeoutExpiry+OPERATION_DATA_TIMEOUT_MS+1000;
+  now=()=>timeoutNow;
+  resolveOperation=()=>false;
+  requestOperationHistory=()=>true;
+  lastOperationHistoryRequestAt=timeoutNow;
+  operation={id:'timeout-scheduler-test',profileKey:'M1:OTC',asset:'TEST-OTC',direction:'CALL',
+    schedulerGenerated:true,status:'DIRECT',createdAt:testTime,internalRecovery:false,
+    direct:{asset:'TEST-OTC',direction:'CALL',timeframe:'M1',entryAt:timeoutExpiry-M1,expiryAt:timeoutExpiry,
+      settlementDurationMs:M1,result:'PENDING'}};
+  engines['M1:OTC'].operation=operation;
+  assert.equal(recoverStuckOperation(),false,'missing scheduler result is not auto-finalized');
+  assert.equal(operation.id,'timeout-scheduler-test','timed-out operation remains persisted and blocks overlap');
+  assert.equal(operation.reason,'scheduler_waiting_confirmed_result','timeout records explicit scheduler wait reason');
+  assert.equal(operation.finalResult,null,'timeout never fabricates WIN/LOSS');
+  operation=null;engines['M1:OTC'].operation=null;
+  resolveOperation=savedResolve;requestOperationHistory=savedRequestHistory;
+  now=()=>testTime;
+  syncActiveEngine();leaveEngine();
 
   // A loss in one profile cannot block any of the other three profiles.
   for(const key of ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC']){
@@ -781,6 +806,7 @@ run(`
 `);
 
 fs.rmSync(TEST_DATA_DIR,{recursive:true,force:true});
+if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; publication released after 3 consecutive WINs; 30s result-timeout remains pending without fabricated result');
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G1 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
 
