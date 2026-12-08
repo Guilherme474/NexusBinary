@@ -602,6 +602,7 @@ function renderScanner(scan){
   const timingReasons=['entry_already_started','insufficient_lead_time','entry_deadline_passed','stale_scan','scan_from_future','invalid_entry_alignment','invalid_deadline_alignment'];
   if(timingReasons.includes(String(scan.signalRejectedReason||''))){$('timingGuard').textContent='ATRASADO';$('timingGuard').className='timing-pill late';}
   else if(String(scan.signalRejectedReason||'')==='circuit_breaker'){$('timingGuard').textContent='PAUSADO';$('timingGuard').className='timing-pill late';}
+  else if(String(scan.signalRejectedReason||'')==='protection_pause'){$('timingGuard').textContent='Pausa de proteção ativa';$('timingGuard').className='timing-pill late';}
   else if(String(scan.signalRejectedReason||'')==='signal_cooldown'){$('timingGuard').textContent='AGUARDANDO';$('timingGuard').className='timing-pill';}
   else{$('timingGuard').textContent='NO TEMPO';$('timingGuard').className='timing-pill';}
 }
