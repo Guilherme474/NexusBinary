@@ -57,4 +57,5 @@ jobs:
       - name: Web history regression tests
         run: |
           node --check web/app.js
+          node --check web/admin-dashboard.js
           node web/test-history-sync.cjs
