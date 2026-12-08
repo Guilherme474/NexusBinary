@@ -608,14 +608,16 @@ assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecor
 run(`
   const savedBotResult=botRelay.result;
   const savedPublishResult=publishRadarResult;
-  botRelay.result=async()=>({ok:true});
-  publishRadarResult=async()=>0;
+  let botResultCalls=0,radarResultCalls=0;
+  botRelay.result=async()=>{botResultCalls++;return {ok:true}};
+  publishRadarResult=async()=>{radarResultCalls++;return 0};
   for(const [tf,mode,asset] of [
     ['M1','REGULAR','TEST'],['M1','OTC','TEST-OTC'],
     ['M5','REGULAR','TEST'],['M5','OTC','TEST-OTC']
   ]){
     const key=tf+':'+mode;
     const interval=tf==='M5'?M5:4*M1;
+    const botBefore=botResultCalls,radarBefore=radarResultCalls;
     setUserPrefs('silent-gate-test',{timeframe:tf,marketMode:mode,recovery:'G1'});
     enterEngine(key);
     operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
@@ -625,7 +627,7 @@ run(`
     engines[key].qualityPaused=false;
     history=history.filter(row=>row.profileKey!==key);
     let entry=Math.ceil((testTime+M1)/(tf==='M5'?M5:M1))*(tf==='M5'?M5:M1);
-    const start=(at)=>startDirect({generatedAt:testTime,entryAt:at,timeframe:tf},candidate(asset));
+    const start=(at)=>startDirect({generatedAt:testTime,entryAt:at,timeframe:tf},candidate(asset),{schedulerGenerated:true});
 
     assert.equal(start(entry),true,key+' public signal starts');
     assert.equal(operation.internalRecovery,false,key+' first signal is public');
@@ -633,6 +635,9 @@ run(`
     assert.equal(engines[key].recoveryPublicationBlocked,true,key+' public LOSS closes publication gate');
     assert.equal(engines[key].postLossValidationPending,true,key+' post-loss state is persisted');
     assert(history.some(row=>row.profileKey===key&&row.result==='LOSS'),key+' original public LOSS remains in history');
+    assert.equal(botResultCalls,botBefore+1,key+' public LOSS is relayed to Nexus Bot');
+    assert.equal(radarResultCalls,radarBefore+1,key+' public LOSS is published to radar');
+    latestScan={event:'scan',best:candidate(asset),opportunities:[candidate(asset)],signalAccepted:true};
 
     entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
     assert.equal(start(entry),true,key+' first internal validation starts');
@@ -642,6 +647,11 @@ run(`
     finalize('LOSS','test_internal_loss');
     assert.equal(engines[key].recoveryPublicationBlocked,true,key+' internal LOSS keeps gate closed');
     assert.equal(history.some(row=>row.id===firstInternalId),false,key+' internal LOSS remains absent from history');
+    assert.equal(botResultCalls,botBefore+1,key+' internal LOSS never reaches Nexus Bot');
+    assert.equal(radarResultCalls,radarBefore+1,key+' internal LOSS never reaches radar');
+    assert.equal(latestScan.signalRejectedReason,'recovery_signal_hidden',key+' internal LOSS clears radar opportunity');
+    assert.equal(latestScan.best,null,key+' internal LOSS has no radar best');
+    assert.equal(latestScan.opportunities.length,0,key+' internal LOSS has no radar opportunities');
 
     entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
     assert.equal(start(entry),true,key+' next internal validation starts');
@@ -649,6 +659,8 @@ run(`
     assert.equal(operation.internalRecovery,true,key+' recovery WIN remains internal');
     finalize('WIN_DIRECT','test_internal_win_1');
     assert.equal(history.some(row=>row.id===winId),false,key+' internal WIN remains absent from history');
+    assert.equal(botResultCalls,botBefore+1,key+' internal WIN never reaches Nexus Bot');
+    assert.equal(radarResultCalls,radarBefore+1,key+' internal WIN never reaches radar');
     assert.equal(engines[key].recoveryPublicationBlocked,true,key+' first internal WIN keeps protection active');
     assert.equal(engines[key].postLossValidationPending,true,key+' post-loss state remains persisted after first WIN');
 
@@ -676,6 +688,10 @@ run(`
     engines[key].postLossValidationPending=false;
     syncActiveEngine();leaveEngine();
   }
+
+  const internalAudit=realFs.readFileSync(auditFile,'utf8').split(/\\r?\\n/).filter(Boolean).map(line=>JSON.parse(line)).filter(row=>row.event==='SIGNAL_RESULT'&&row.internal===true);
+  assert.equal(internalAudit.length,16,'four independent profiles persist every internal result in audit');
+  assert(internalAudit.every(row=>['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC'].includes(row.profileKey)),'internal audit keeps profile identity');
 
   // A loss in one profile cannot block any of the other three profiles.
   for(const key of ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC']){
