@@ -3799,11 +3799,12 @@ function buildDirectOperation(scan, o) {
 function startDirect(scan, o) {
   const directTf=String(scan?.timeframe||o?.timeframe||strategyTimeframe()).toUpperCase()==="M5"?"M5":"M1";
   const directEntryAt=Number(scan?.entryAt||scan?.entry_time||o?.entryAt||o?.entry_time||0);
-  const directLateBy=now()-directEntryAt;
+  const checkedAt=typeof now==="function"?now():Number(scan?.generatedAt||0);
+  const directLateBy=checkedAt-directEntryAt;
   const directTolerance=directTf==="M1"?SIGNAL_SEND_TOLERANCE_M1_MS:SIGNAL_SEND_TOLERANCE_M5_MS;
   if(directEntryAt>0&&directLateBy>directTolerance){
     console.warn("NEXUS operação descartada: atrasado "+(directLateBy/1000).toFixed(3)+" segundos",JSON.stringify({
-      profile:activeEngineKey,asset:o?.asset,timeframe:directTf,entryAt:directEntryAt,checkedAt:now(),
+      profile:activeEngineKey,asset:o?.asset,timeframe:directTf,entryAt:directEntryAt,checkedAt,
       delay_seconds:Number((directLateBy/1000).toFixed(3)),tolerance_ms:directTolerance,reason:"late_entry_before_start"
     }));
     return false;
