@@ -2844,453 +2844,28 @@ function normalizeCandle(asset, row, duration = M1) {
   };
 }
 
-function emaLast(values, len) {
-  if (!Array.isArray(values) || values.length < len) return null;
-  const k = 2 / (len + 1);
-  let e = values.slice(0, len).reduce((a, b) => a + b, 0) / len;
-  for (let i = len; i < values.length; i++) {
-    e = values[i] * k + e * (1 - k);
-  }
-  return e;
+// Fronteira isolada de estratégia. Nenhuma regra técnica antiga permanece no servidor.
+const engineStrategy = require("./engine-strategy");
+
+function scoreAsset(asset, boundary, options = {}) {
+  return engineStrategy.analyzeCandidate({ asset, boundary, options });
 }
 
-function emaSeries(values, len) {
-  const out = Array(values.length).fill(null);
-  if (values.length < len) return out;
-
-  const k = 2 / (len + 1);
-  let e = values.slice(0, len).reduce((a, b) => a + b, 0) / len;
-  out[len - 1] = e;
-
-  for (let i = len; i < values.length; i++) {
-    e = values[i] * k + e * (1 - k);
-    out[i] = e;
-  }
-  return out;
+function eligible(candidate) {
+  return engineStrategy.isEligible(candidate);
 }
 
-function rsiLast(values, len = 14) {
-  if (values.length < len + 1) return null;
-
-  let gain = 0;
-  let loss = 0;
-
-  for (let i = values.length - len; i < values.length; i++) {
-    const d = values[i] - values[i - 1];
-    if (d > 0) gain += d;
-    else loss -= d;
-  }
-
-  if (loss === 0) return 100;
-  const rs = gain / loss;
-  return 100 - 100 / (1 + rs);
+function precisionDirectEligible(candidate) {
+  return engineStrategy.isEligible(candidate);
 }
 
-function macdHistLast(values) {
-  if (values.length < 40) return null;
-
-  const e12 = emaSeries(values, 12);
-  const e26 = emaSeries(values, 26);
-  const macd = [];
-
-  for (let i = 0; i < values.length; i++) {
-    if (e12[i] !== null && e26[i] !== null) macd.push(e12[i] - e26[i]);
-  }
-
-  if (macd.length < 10) return null;
-
-  const sig = emaSeries(macd, 9);
-  const m = macd.at(-1);
-  const s = sig.at(-1);
-  return m !== null && s !== null ? m - s : null;
+function otc100Candidate(candidate) {
+  return engineStrategy.isEligible(candidate);
 }
 
-function atrSeries(rows, len = 14) {
-  if (rows.length < 2) return [];
-
-  const tr = [];
-  for (let i = 1; i < rows.length; i++) {
-    const c = rows[i];
-    const prev = rows[i - 1];
-    tr.push(Math.max(
-      c.high - c.low,
-      Math.abs(c.high - prev.close),
-      Math.abs(c.low - prev.close)
-    ));
-  }
-
-  const out = Array(rows.length).fill(null);
-  if (tr.length < len) return out;
-
-  let a = tr.slice(0, len).reduce((x, y) => x + y, 0) / len;
-  out[len] = a;
-
-  for (let i = len; i < tr.length; i++) {
-    a = ((a * (len - 1)) + tr[i]) / len;
-    out[i + 1] = a;
-  }
-  return out;
-}
-
-function aggregateCandles(rows, interval) {
-  const groups = new Map();
-  for (const c of rows || []) {
-    const key = Math.floor(Number(c.from) / interval) * interval;
-    if (!Number.isFinite(key)) continue;
-    let g = groups.get(key);
-    if (!g) {
-      g = { from: key, to: key + interval, open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) };
-      groups.set(key, g);
-    } else {
-      g.high = Math.max(g.high, Number(c.high));
-      g.low = Math.min(g.low, Number(c.low));
-      g.close = Number(c.close);
-    }
-  }
-  return [...groups.values()].sort((a,b)=>a.from-b.from);
-}
-
-function aggregateM5(rows) {
-  return aggregateCandles(rows, M5);
-}
-
-function candleBias(c) {
-  if (!c) return 0;
-  if (c.close > c.open) return 1;
-  if (c.close < c.open) return -1;
+function sortOpportunities() {
   return 0;
 }
-
-function candleBodyRatio(c) {
-  if (!c) return 0;
-  const range = Math.max(Number(c.high) - Number(c.low), 1e-10);
-  return Math.abs(Number(c.close) - Number(c.open)) / range;
-}
-
-function reversalGuard(rows, direction, metrics = {}) {
-  const safe = {
-    enabled: REVERSAL_GUARD_ENABLED,
-    blocked: false,
-    riskScore: 0,
-    level: "SAFE",
-    reasons: []
-  };
-
-  if (!REVERSAL_GUARD_ENABLED || !Array.isArray(rows) || rows.length < 6) return safe;
-  if (!["CALL", "PUT"].includes(direction)) return safe;
-
-  const last = rows.at(-1);
-  const prev = rows.at(-2);
-  const prev2 = rows.at(-3);
-  const rsi = finite(metrics.rsi);
-  const m5rsi = finite(metrics.m5rsi);
-  const atr = finite(metrics.atr);
-  const e9 = finite(metrics.e9);
-  const mh = finite(metrics.mh);
-  const prevMh = finite(metrics.prevMh);
-
-  const wanted = direction === "CALL" ? 1 : -1;
-  const opposite = -wanted;
-  const reasons = [];
-  let risk = 0;
-  let hardBlock = false;
-
-  const add = (points, code, hard = false) => {
-    risk += points;
-    reasons.push(code);
-    if (hard) hardBlock = true;
-  };
-
-  const lastBias = candleBias(last);
-  const prevBias = candleBias(prev);
-  const prev2Bias = candleBias(prev2);
-  const lastBody = candleBodyRatio(last);
-  const prevBody = candleBodyRatio(prev);
-
-  // 1) Duas velas M1 seguidas contra a direção, com corpo real relevante.
-  // Esse é o caso clássico em que o M5 ainda está alinhado, mas o M1 já virou.
-  if (
-    lastBias === opposite &&
-    prevBias === opposite &&
-    (lastBody + prevBody) / 2 >= 0.34
-  ) add(5, "M1_COUNTER_SEQUENCE", true);
-
-  // 2) Perda da EMA9 + MACD contra: tendência maior pode continuar válida,
-  // mas o timing imediato da entrada ficou ruim.
-  if (Number.isFinite(e9) && Number.isFinite(mh)) {
-    const lostFastEma = direction === "CALL" ? last.close < e9 : last.close > e9;
-    const macdAgainst = direction === "CALL" ? mh <= 0 : mh >= 0;
-    if (lostFastEma && macdAgainst) add(4, "FAST_TREND_BREAK");
-    else if (lostFastEma) add(2, "EMA9_LOST");
-  }
-
-  // 3) MACD ainda aponta para a direção, porém perdeu força rapidamente.
-  if (Number.isFinite(mh) && Number.isFinite(prevMh)) {
-    const alignedNow = direction === "CALL" ? mh > 0 : mh < 0;
-    const alignedPrev = direction === "CALL" ? prevMh > 0 : prevMh < 0;
-    const weakening = alignedNow && alignedPrev && Math.abs(mh) < Math.abs(prevMh) * 0.58;
-    if (weakening) add(1, "MOMENTUM_DECELERATION");
-  }
-
-  // 4) Rejeição por pavio no lado para onde o sinal quer continuar.
-  const range = Math.max(last.high - last.low, 1e-10);
-  const upperWick = (last.high - Math.max(last.open, last.close)) / range;
-  const lowerWick = (Math.min(last.open, last.close) - last.low) / range;
-  const rejection = direction === "CALL" ? upperWick : lowerWick;
-  if (rejection >= 0.46) add(2, "REJECTION_WICK");
-  else if (rejection >= 0.34) add(1, "WICK_WARNING");
-
-  // 5) RSI extremo aumenta o risco de entrar tarde. Sozinho não bloqueia.
-  const rsiExtreme = Number.isFinite(rsi) && (
-    direction === "CALL" ? rsi >= 69 : rsi <= 31
-  );
-  const rsiNearExtreme = Number.isFinite(rsi) && (
-    direction === "CALL" ? rsi >= 66 : rsi <= 34
-  );
-  if (rsiExtreme) add(2, "RSI_EXTREME");
-  else if (rsiNearExtreme) add(1, "RSI_STRETCHED");
-
-  if (Number.isFinite(m5rsi)) {
-    const m5Extreme = direction === "CALL" ? m5rsi >= 72 : m5rsi <= 28;
-    if (m5Extreme) add(1, "M5_RSI_EXTREME");
-  }
-
-  // 6) Preço muito distante da média rápida em unidades de ATR = entrada atrasada.
-  let stretchAtr = 0;
-  if (Number.isFinite(atr) && atr > 0 && Number.isFinite(e9)) {
-    stretchAtr = Math.abs(last.close - e9) / atr;
-    if (stretchAtr >= 1.55) add(3, "ATR_OVEREXTENSION");
-    else if (stretchAtr >= 1.15) add(2, "ATR_STRETCH");
-  }
-
-  // 7) Sequência longa na mesma direção + esticamento/RSI: exaustão provável.
-  const recent = rows.slice(-5).map(candleBias);
-  let streak = 0;
-  for (let i = recent.length - 1; i >= 0; i--) {
-    if (recent[i] === wanted) streak++;
-    else break;
-  }
-  if (streak >= 4 && (stretchAtr >= 1.15 || rsiNearExtreme)) {
-    add(3, "LATE_TREND_EXHAUSTION");
-  } else if (streak >= 3 && rsiExtreme) {
-    add(2, "TREND_EXHAUSTION");
-  }
-
-  // Combinações fortes de exaustão + rejeição são bloqueio duro.
-  if (rsiExtreme && rejection >= 0.46) {
-    add(2, "EXTREME_REJECTION", true);
-  }
-  if (streak >= 4 && stretchAtr >= 1.55) {
-    add(2, "STRETCHED_STREAK", true);
-  }
-
-  const blocked = hardBlock || risk >= REVERSAL_GUARD_BLOCK_SCORE;
-  return {
-    enabled: true,
-    blocked,
-    riskScore: risk,
-    blockScore: REVERSAL_GUARD_BLOCK_SCORE,
-    level: blocked ? "BLOCK" : risk >= 3 ? "WATCH" : "SAFE",
-    reasons,
-    stretchAtr: Number(stretchAtr.toFixed(3)),
-    streak,
-    lastBias: lastBias === 1 ? "BULL" : lastBias === -1 ? "BEAR" : "FLAT"
-  };
-}
-
-// NEXUS Engine Quality v1 — filtros leves e independentes por timeframe/mercado.
-function analyzeEntryStructure(rows, direction, atr, e9, e21, timeframe, isOtc) {
-  const recent = rows.slice(-16);
-  if (recent.length < 10 || !["CALL", "PUT"].includes(direction)) {
-    return { score: 0, blocked: true, reason: "INSUFFICIENT_STRUCTURE" };
-  }
-  const last = recent.at(-1);
-  const span = Math.max(...recent.map(c => c.high)) - Math.min(...recent.map(c => c.low));
-  const range = Math.max(last.high - last.low, 1e-10);
-  const body = Math.abs(last.close - last.open) / range;
-  const aligned = direction === "CALL" ? last.close > last.open : last.close < last.open;
-  const upperWick = (last.high - Math.max(last.open, last.close)) / range;
-  const lowerWick = (Math.min(last.open, last.close) - last.low) / range;
-  const adverseWick = direction === "CALL" ? upperWick : lowerWick;
-  const biases = recent.slice(-12).map(candleBias).filter(Boolean);
-  let flips = 0;
-  for (let i = 1; i < biases.length; i++) if (biases[i] !== biases[i-1]) flips++;
-  const atrSafe = Number.isFinite(atr) && atr > 0 ? atr : null;
-  const emaSpread = atrSafe && Number.isFinite(e9) && Number.isFinite(e21) ? Math.abs(e9-e21)/atrSafe : 0;
-  const extension = atrSafe && Number.isFinite(e9) ? Math.abs(last.close-e9)/atrSafe : 0;
-  const closePosition = span > 0 ? (last.close - Math.min(...recent.map(c => c.low))) / span : 0.5;
-  const favorablePosition = direction === "CALL" ? closePosition : 1-closePosition;
-  const tf = timeframe === "M5" ? "M5" : "M1";
-  const qualityFloor = tf === "M5" ? (isOtc ? 56 : 53) : (isOtc ? 59 : 56);
-  let score = 0;
-  score += aligned ? 18 : 0;
-  score += body >= 0.48 ? 16 : body >= 0.30 ? 9 : 0;
-  score += favorablePosition >= 0.68 ? 18 : favorablePosition >= 0.54 ? 11 : 0;
-  score += emaSpread >= 0.22 ? 18 : emaSpread >= 0.12 ? 11 : 0;
-  score += flips <= 3 ? 16 : flips <= 5 ? 8 : 0;
-  score += adverseWick <= 0.28 ? 9 : adverseWick <= 0.42 ? 4 : 0;
-  score += extension <= 1.35 ? 5 : 0;
-  const blockedReason =
-    (flips >= 7 && emaSpread < 0.20) ? "SIDEWAYS_CHOP" :
-    (!aligned && body >= (isOtc ? 0.52 : 0.58)) ? "COUNTER_CANDLE" :
-    (extension >= 2.15) ? "LATE_ENTRY_EXTENSION" :
-    (adverseWick >= 0.62 && body < 0.30) ? "STRONG_REJECTION_AGAINST" : null;
-  return {
-    score: Math.round(score), floor: qualityFloor, blocked: Boolean(blockedReason) || score < qualityFloor,
-    reason: blockedReason || (score < qualityFloor ? "LOW_ENTRY_QUALITY" : null),
-    chopFlips: flips, emaSpreadAtr: Number(emaSpread.toFixed(3)),
-    extensionAtr: Number(extension.toFixed(3)), favorablePosition: Number(favorablePosition.toFixed(3))
-  };
-}
-
-function scoreAsset(asset, boundary, { includeLive = false, timeframe = null, independentM1 = false, directionOverride = null } = {}) {
-  const tf = String(timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
-  const duration = tf === "M5" ? M5 : M1;
-  // M5 usa candles nativos de 300s, como no motor v6.3.4 que gerava entradas.
-  // M1 continua usando exclusivamente o feed de 60s.
-  const rawBase = (tf === "M5" ? (candlesM5[asset] || []) : (candles[asset] || [])).slice(-420);
-  const source = rawBase;
-  const rows = source.filter(c => includeLive ? Number(c.from) < boundary : Number(c.to) <= boundary).slice(tf === "M5" ? -90 : -260);
-  if (rows.length < (tf === "M5" ? 35 : 80)) return null;
-
-  const closes = rows.map(x => x.close), last = rows.at(-1), prev = rows.at(-2);
-  const e9 = emaLast(closes,9), e21=emaLast(closes,21), e50=emaLast(closes,50), e200=emaLast(closes,200);
-  const rsi=rsiLast(closes,14), mh=macdHistLast(closes), prevMh=macdHistLast(closes.slice(0,-1));
-  const atrs=atrSeries(rows,14), atr=atrs.at(-1), recentAtr=atrs.filter(Number.isFinite).slice(-30);
-  const atrAvg=recentAtr.length?recentAtr.reduce((a,b)=>a+b,0)/recentAtr.length:null;
-  const volOk=atr!==null&&atrAvg!==null?atr>=atrAvg*.62:true;
-  const range=Math.max(last.high-last.low,1e-10), body=Math.abs(last.close-last.open)/range;
-
-  const confirmInterval=independentM1?M1:(tf==="M5"?M15:M5);
-  const confirmRows=aggregateCandles(rawBase,confirmInterval).filter(c=>includeLive?Number(c.from)<boundary:Number(c.to)<=boundary).slice(-90);
-  const cc=confirmRows.map(x=>x.close), ce9=emaLast(cc,9), ce21=emaLast(cc,21), crsi=rsiLast(cc,14);
-  const confirmUp=ce9!==null&&ce21!==null&&ce9>ce21&&(crsi===null||crsi>=50);
-  const confirmDown=ce9!==null&&ce21!==null&&ce9<ce21&&(crsi===null||crsi<=50);
-
-  let call=0,put=0;
-  if(e9>e21)call+=18;if(e9<e21)put+=18;
-  if(e50!==null&&last.close>e50)call+=13;if(e50!==null&&last.close<e50)put+=13;
-  if(e200!==null&&last.close>e200)call+=9;if(e200!==null&&last.close<e200)put+=9;
-  if(rsi!==null&&rsi>=52&&rsi<=70)call+=13;if(rsi!==null&&rsi>=30&&rsi<=48)put+=13;
-  if(mh!==null&&mh>0)call+=12;if(mh!==null&&mh<0)put+=12;
-  if(last.close>last.open&&body>=.34)call+=8;if(last.close<last.open&&body>=.34)put+=8;
-  if(last.close>prev.high)call+=8;if(last.close<prev.low)put+=8;
-  if(confirmUp)call+=19;if(confirmDown)put+=19;
-
-  const calculatedDirection=call>put?"CALL":put>call?"PUT":"WAIT";
-  const direction=["CALL","PUT"].includes(String(directionOverride||"").toUpperCase())?String(directionOverride).toUpperCase():calculatedDirection;
-  const confidence=direction==="CALL"?call:direction==="PUT"?put:Math.max(call,put), edge=Math.abs(call-put);
-  const confirmOk=direction==="CALL"?confirmUp:direction==="PUT"?confirmDown:false;
-  const regimeOk=atr&&e9!==null&&e21!==null?Math.abs(e9-e21)>=atr*.18:false;
-  const meta=market[asset], freshnessAnchor=includeLive?Number(last.from):Number(last.to);
-  const fresh=freshnessAnchor>0&&boundary-freshnessAnchor<=duration;
-  const otcVolOk=meta.isOtc?(atr!==null&&atrAvg!==null?atr>=atrAvg*.72:volOk):volOk;
-  const emaStackAligned=direction==="CALL"?(e9>e21&&(e50===null||e21>e50)&&(e200===null||e50===null||e50>e200)):direction==="PUT"?(e9<e21&&(e50===null||e21<e50)&&(e200===null||e50===null||e50<e200)):false;
-  // A pilha de EMAs pode continuar atrasada após uma virada. Confere também
-  // o deslocamento líquido recente para não autorizar CALL numa queda clara.
-  const localTrendRows=rows.slice(-8);
-  const localTrendMove=localTrendRows.length>=6?last.close-localTrendRows[0].open:0;
-  const localTrendAtr=atr&&atr>0?localTrendMove/atr:0;
-  const localTrend=localTrendAtr>0.15?"Alta":localTrendAtr< -0.15?"Baixa":"Lateral";
-  const localTrendAligned=direction==="CALL"?localTrendAtr>=-0.15:direction==="PUT"?localTrendAtr<=0.15:false;
-  const regimeStrength=atr&&Number.isFinite(atr)&&atr>0?Math.abs(e9-e21)/atr:0;
-  const idealRsi=direction==="CALL"?60:direction==="PUT"?40:50;
-  const rsiQuality=rsi===null?0:Math.max(0,1-Math.abs(rsi-idealRsi)/22);
-  const macdQuality=mh===null||!atr||atr<=0?0:Math.min(2,Math.abs(mh)/atr);
-  const candleQuality=Math.min(1,body);
-  const breakoutAligned=direction==="CALL"?last.close>prev.high:direction==="PUT"?last.close<prev.low:false;
-  const precisionRank=(confirmOk&&localTrendAligned?35:0)+(emaStackAligned?25:0)+Math.min(15,regimeStrength*10)+(rsiQuality*10)+Math.min(8,macdQuality*4)+(candleQuality*4)+(breakoutAligned?3:0);
-  const reversal=reversalGuard(rows,direction,{rsi,m5rsi:crsi,atr,e9,e21,e50,mh,prevMh});
-  const entryQuality = analyzeEntryStructure(rows, direction, atr, e9, e21, tf, Boolean(meta.isOtc));
-
-  return {asset,timeframe:tf,direction,confidence,edge,price:last.close,rsi:rsi??0,volatilityOk:otcVolOk,regimeOk:regimeOk&&confirmOk,dataFresh:fresh,open:meta.isOtc?otcMarketUsable(asset):regularMarketUsable(asset),payout:knownPayout(meta),isOtc:Boolean(meta.isOtc),trend:localTrend,momentum:confidence>=90?"Muito forte":confidence>=84?"Forte":"Moderado",confirm:confirmOk?`${independentM1?"M1":tf==="M5"?"M15":"M5"} OK`:`${independentM1?"M1":tf==="M5"?"M15":"M5"} contra`,trendAligned:Boolean(confirmOk&&emaStackAligned&&localTrendAligned),localTrendMoveAtr:Number(localTrendAtr.toFixed(3)),regimeStrength,rsiQuality,precisionRank,reversalGuard:reversal,reversalRisk:reversal.riskScore,reversalBlocked:reversal.blocked,entryQuality,entryQualityScore:entryQuality.score,entryQualityBlocked:entryQuality.blocked};
-}
-
-function thresholds(o, g1 = false) {
-  if (g1) {
-    return o.isOtc
-      ? { score: G1_SCORE_OTC, edge: G1_EDGE_OTC }
-      : { score: G1_SCORE_REAL, edge: G1_EDGE_REAL };
-  }
-
-  return o.isOtc
-    ? { score: MIN_SCORE_OTC, edge: MIN_EDGE_OTC }
-    : { score: MIN_SCORE_REAL, edge: MIN_EDGE_REAL };
-}
-
-function eligible(o, g1 = false) {
-  if (!o) return false;
-
-  const payout = knownPayout(o);
-  if (o.isOtc) {
-    if (!otcModeEnabled() || o.open !== true || o.dataFresh === false) return false;
-    // Não inventa payout: análise pode existir com feed vivo, mas sinal real
-    // só é autorizado quando a IQ Option informou payout >= mínimo.
-    if (payout === null || payout < MIN_PAYOUT) return false;
-  } else {
-    if (!regularModeEnabled()) return false;
-    // No mercado regular, o payout é metadado informativo da corretora:
-    // ausência/atraso no catálogo não pode silenciar um sinal técnico com feed vivo.
-    // A validação de payout continua obrigatória no OTC.
-    if (o.open !== true) return false;
-  }
-  if (!["CALL", "PUT"].includes(o.direction)) return false;
-  if (o.volatilityOk === false || o.regimeOk === false || o.dataFresh === false) return false;
-  if (REVERSAL_GUARD_ENABLED && o.reversalGuard?.blocked === true) return false;
-  // Gate de qualidade aplicado igualmente aos motores M1/M5 Mercado e OTC.
-  if (o.entryQuality?.blocked === true) return false;
-
-  const r = Number(o.rsi);
-  if (Number.isFinite(r)) {
-    if (o.direction === "CALL" && !(r >= 50 && r <= 72)) return false;
-    if (o.direction === "PUT" && !(r >= 28 && r <= 50)) return false;
-  }
-
-  const t = thresholds(o, g1);
-  return Number(o.confidence) >= t.score && Number(o.edge) >= t.edge;
-}
-
-
-const PRECISION_REVERSAL_CLUES = new Set([
-  "WICK_WARNING",
-  "REJECTION_WICK",
-  "MOMENTUM_DECELERATION",
-  "EMA9_LOST",
-  "ATR_STRETCH",
-  "ATR_OVEREXTENSION",
-  "TREND_EXHAUSTION",
-  "LATE_TREND_EXHAUSTION"
-]);
-
-function precisionDirectEligible(o) {
-  if (!eligible(o, false)) return false;
-
-  const score = Number(o.confidence) || 0;
-  const edge = Number(o.edge) || 0;
-  const rank = Number(o.precisionRank) || 0;
-  const regime = Number(o.regimeStrength) || 0;
-  const risk = Number(o.reversalGuard?.riskScore) || 0;
-  const reasons = Array.isArray(o.reversalGuard?.reasons) ? o.reversalGuard.reasons : [];
-  const rsi = Number(o.rsi);
-
-  if (score < (o.isOtc ? 100 : MIN_SCORE_REAL)) return false;
-  if (edge < (o.isOtc ? 32 : MIN_EDGE_REAL)) return false;
-  if (o.trendAligned !== true) return false;
-  if (rank < (o.isOtc ? PRECISION_MIN_RANK_OTC : PRECISION_MIN_RANK_REAL)) return false;
-  if (regime < PRECISION_MIN_REGIME_STRENGTH) return false;
-  if (risk > PRECISION_MAX_REVERSAL_RISK) return false;
-
-  // Avoid exhausted trends; do not require reversal clues for continuation.
-  if (Number.isFinite(rsi)) {
-    if (o.direction === "CALL" && !(rsi >= 52 && rsi <= 68)) return false;
-    if (o.direction === "PUT" && !(rsi >= 32 && rsi <= 48)) return false;
-  } else {
-    return false;
-  }
-
-  return true;
-}
-
 
 function compactG1Candidate(o) {
   if (!o) return null;
@@ -3565,10 +3140,8 @@ function recordOperation() {
 
 // Preserve the analyzed direction and its risk evidence; never invert a setup.
 function trendCandidate(o) {
-  if (!o || !["CALL", "PUT"].includes(o.direction) || o.trendAligned !== true ||
-      o.dataFresh === false || o.regimeOk === false || o.volatilityOk === false ||
-      o.reversalBlocked === true || o.reversalGuard?.blocked === true) return null;
-  return {...o, trend:o.trend||"Lateral", executionMode:"TREND_FOLLOWING"};
+  if (!o || !["CALL", "PUT"].includes(String(o.direction || "").toUpperCase())) return null;
+  return { ...o, direction: String(o.direction).toUpperCase() };
 }
 
 function directSpacingAllows(entryAt) {
@@ -4218,48 +3791,16 @@ function releasePair(asset) {
   delete pairRecovery[asset];
 }
 
-function candidateDirectionFallback(asset, boundary) {
-  const rows = (candles[asset] || [])
-    .filter(c => Number(c.to) <= boundary)
-    .slice(-3);
-  if (rows.length < 2) return "CALL";
-  const last = rows.at(-1);
-  const prev = rows.at(-2);
-  if (Number(last.close) > Number(prev.close)) return "CALL";
-  if (Number(last.close) < Number(prev.close)) return "PUT";
-  return Number(last.close) >= Number(last.open) ? "CALL" : "PUT";
+function candidateDirectionFallback() {
+  return null;
 }
 
-function timedCandidate(asset, boundary) {
-  const raw = scoreAsset(asset, boundary);
-  if (!trendCandidate(raw)) return null;
-  const direction = raw.direction;
-  return {
-    ...raw,
-    direction,
-    trend: direction === "CALL" ? "Alta" : "Baixa",
-    executionMode: strategyTimeframe() === "M5" ? "M5_DYNAMIC_CYCLE" : "TIMED_3_MIN"
-  };
+function timedCandidate() {
+  return null;
 }
 
-function sortTimedCandidates(a, b) {
-  // O ranking prioriza a leitura mais limpa sem eliminar candidatos.
-  // O piso de qualidade da nova entrada direta é aplicado depois, no slot.
-  const aSafe = a.reversalBlocked === true ? 0 : 1;
-  const bSafe = b.reversalBlocked === true ? 0 : 1;
-  const aFresh = a.dataFresh === false ? 0 : 1;
-  const bFresh = b.dataFresh === false ? 0 : 1;
-  const aRegime = a.regimeOk === false ? 0 : 1;
-  const bRegime = b.regimeOk === false ? 0 : 1;
-  return bSafe - aSafe ||
-    bFresh - aFresh ||
-    bRegime - aRegime ||
-    (b.trendAligned === true ? 1 : 0) - (a.trendAligned === true ? 1 : 0) ||
-    (Number(b.precisionRank) || 0) - (Number(a.precisionRank) || 0) ||
-    (Number(b.confidence) || 0) - (Number(a.confidence) || 0) ||
-    (Number(b.edge) || 0) - (Number(a.edge) || 0) ||
-    (Number(a.reversalRisk) || 0) - (Number(b.reversalRisk) || 0) ||
-    (Number(b.payout) || 0) - (Number(a.payout) || 0);
+function sortTimedCandidates() {
+  return 0;
 }
 
 function directQualityWaitSince(boundary, previous) {
@@ -4268,29 +3809,17 @@ function directQualityWaitSince(boundary, previous) {
   return Number.isFinite(saved) && saved > 0 && saved <= current ? saved : current;
 }
 
-function timedDirectThresholds(isOtc, relaxed = false) {
-  return relaxed
-    ? { score: 85, edge: isOtc ? 20 : 16 }
-    : { score: isOtc ? TIMED_DIRECT_SCORE_OTC : TIMED_DIRECT_SCORE_REGULAR,
-        edge: isOtc ? TIMED_DIRECT_EDGE_OTC : TIMED_DIRECT_EDGE_REGULAR };
+function timedDirectThresholds() {
+  return { score: Infinity, edge: Infinity };
 }
 
-function selectTimedDirectCandidates(candidates, boundary, previousWaitSince, isOtc) {
-  const accepts = (o, limits) => trendCandidate(o) && ['CALL','PUT'].includes(o.direction) &&
-    o.dataFresh !== false && Number.isFinite(Number(o.confidence)) &&
-    Number.isFinite(Number(o.edge)) && Number(o.confidence) >= limits.score &&
-    Number(o.edge) >= limits.edge;
-  const strictLimits = timedDirectThresholds(isOtc);
-  const strict = candidates.filter(o => accepts(o, strictLimits));
-  if (strict.length) return { candidates: strict, limits: strictLimits, waitSince: 0, fallbackUsed: false };
-
-  const waitSince = directQualityWaitSince(boundary, previousWaitSince);
-  if (Number(boundary) - waitSince < DIRECT_QUALITY_WAIT_MS) {
-    return { candidates: [], limits: strictLimits, waitSince, fallbackUsed: false };
-  }
-  const limits = timedDirectThresholds(isOtc, true);
-  const fallback = candidates.filter(o => accepts(o, limits));
-  return { candidates: fallback, limits, waitSince, fallbackUsed: fallback.length > 0 };
+function selectTimedDirectCandidates(candidates, boundary, previousWaitSince) {
+  return {
+    candidates: [],
+    limits: { score: Infinity, edge: Infinity },
+    waitSince: directQualityWaitSince(boundary, previousWaitSince),
+    fallbackUsed: false
+  };
 }
 
 function nextTimedEntryAt(boundary) {
