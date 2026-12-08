@@ -4385,236 +4385,29 @@ function actualCandidateForRepeatGuard(candidate) {
 // H1 Reteste roda exclusivamente no motor PRICE_ACTION com quatro perfis próprios.
 // O scanner legado deve apenas sair, sem sobrescrever o estado visível do Radar.
 
-function autonomousRotationCandidate(pool, entryAt, timeframe) {
-  const tf = String(timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
-  const engine = engines[activeEngineKey] || {};
-  const rotation = engine.rotation && typeof engine.rotation === "object"
-    ? engine.rotation
-    : { cursor:0, usedAssets:[], nextDirection:"CALL", sequence:0 };
-  const assets = [...new Set(pool || [])].filter(Boolean).sort((a,b)=>String(a).localeCompare(String(b)));
-  if (!assets.length) return null;
-
-  const rejectionCounts = {};
-  const reject = reason => { rejectionCounts[reason]=(rejectionCounts[reason]||0)+1; };
-  const diagnostics = {profile:activeEngineKey,timeframe:tf,marketMode:String(activeEngineKey||"").split(":")[1]||null,
-    monitored:assets.length,candidateCount:0,passedHistory:0,passedTrigger:0,passedTrend:0,rejectionCounts,selectedAsset:null,direction:null,
-    qualityPaused:false,qualityPausedMs:0};
-  rotation.cursor = Math.max(0, Number(rotation.cursor) || 0) % assets.length;
-  rotation.usedAssets = Array.isArray(rotation.usedAssets)
-    ? rotation.usedAssets.filter(asset=>assets.includes(asset))
-    : [];
-  if (rotation.usedAssets.length >= assets.length) {
-    rotation.usedAssets = [];
-    rotation.sequence = (Number(rotation.sequence) || 0) + 1;
-  }
-
-  // O M1 analisa a vela que fechou no instante de detecção (entrada - 1m);
-  // o M5 analisa a vela que fechou no instante de detecção (entrada - 5m).
-  const boundary = Number(entryAt) - (tf === "M5" ? M5 : M1);
-  // A direção é definida pela rotação do motor ANTES de consultar candles.
-  // Se o par não confirmar essa direção, tenta o próximo par mantendo a mesma
-  // direção da rodada. Só a publicação confirmada alterna CALL <-> PUT.
-  const direction = rotation.nextDirection === "PUT" ? "PUT" : "CALL";
-  const lookback = tf === "M5" && activeEngineKey === "M5:OTC" ? 20 : 40;
-  const trendLookback = tf === "M5" ? 20 : 40;
-  for (let offset=0; offset<assets.length; offset++) {
-    const index = (rotation.cursor + offset) % assets.length;
-    const asset = assets[index];
-    if (rotation.usedAssets.includes(asset)) { reject("pair_already_rotated"); continue; }
-    const rows = (tf === "M5" ? (candlesM5[asset] || []) : (candles[asset] || []))
-      .filter(c=>c && Number(c.to)<=boundary && c.confirmed!==false)
-      .slice(-lookback);
-    if (rows.length < lookback) { reject("insufficient_candles"); continue; }
-    diagnostics.passedHistory++;
-
-    const last = rows.at(-1);
-    if(tf==="M1"&&(Number(last.to)!==Number(boundary)||Number(last.from)!==Number(boundary)-M1||last.confirmed!==true)) { reject("trigger_candle_not_closed"); continue; }
-    diagnostics.passedTrigger++;
-    const trendRows=rows.slice(-trendLookback);
-    if(trendRows.length<trendLookback) { reject("trend_history_insufficient"); continue; }
-    const trendBullish=trendRows.filter(c=>Number(c.close)>Number(c.open)).length;
-    const trendBearish=trendRows.filter(c=>Number(c.close)<Number(c.open)).length;
-    const trendMove=Number(trendRows.at(-1).close)-Number(trendRows[0].open);
-    const threshold=Math.ceil(trendLookback*0.55);
-    const trendDirection=trendBullish>trendBearish&&trendBullish>=threshold&&trendMove>0?"CALL":
-      trendBearish>trendBullish&&trendBearish>=threshold&&trendMove<0?"PUT":null;
-    // Tendência apenas valida a direção já sorteada/rotacionada; nunca a escolhe.
-    if(trendDirection!==direction) { reject("trend_direction_mismatch"); continue; }
-    diagnostics.passedTrend++;
-
-    const meta = market[asset] || {};
-    diagnostics.candidateCount=1;diagnostics.passedTrend=1;diagnostics.selectedAsset=asset;diagnostics.direction=direction;
-    diagnostics.reason=null;diagnostics.rejectionCounts={...rejectionCounts};
-    if(engine)engine.lastCycleDiagnostics=diagnostics;
-    return {
-      asset, direction, timeframe:tf, isOtc:Boolean(meta.isOtc),entryAt:Number(entryAt),
-      detected_at:Number(last.to),entry_time:Number(entryAt),
-      payout:knownPayout(meta) ?? meta.payout ?? null,
-      price:finite(last.close) ?? 0,
-      confidence:60, edge:20, rsi:null,
-      trend:direction==="CALL"?"Alta":"Baixa",
-      momentum:"Tendência alinhada",
-      confirm:"TENDÊNCIA ALINHADA",
-      trendAligned:true, dataFresh:true, regimeOk:true, volatilityOk:true,
-      reversalBlocked:false, reversalGuard:{blocked:false,level:"CLEAR",riskScore:0},
-      executionMode:"ROTATION_DIRECTION_THEN_TREND_FILTER",
-      analyzedDirection:direction, directionInverted:false,
-      analyzedCandles:lookback, monitoredPairs:assets.length,
-      trendConfirmation:{direction:trendDirection,bullish:trendBullish,bearish:trendBearish,netMove:trendMove,candles:trendLookback},
-      rotationIndex:index, rotationDirection:direction
-    };
-  }
-  diagnostics.reason=assets.length
-    ?(Object.entries(rejectionCounts).sort((a,b)=>b[1]-a[1])[0]?.[0]||"no_candidate_passed")
-    :"no_eligible_assets";
-  diagnostics.rejectionCounts={...rejectionCounts};
-  if(engine)engine.lastCycleDiagnostics=diagnostics;
-  return null;
-}
-
-function commitAutonomousRotation(candidate) {
-  if (!candidate?.asset || !engines[activeEngineKey]) return false;
-  const engine = engines[activeEngineKey];
-  const rotation = engine.rotation && typeof engine.rotation === "object"
-    ? engine.rotation
-    : { cursor:0, usedAssets:[], nextDirection:"CALL", sequence:0 };
-  const assets = [...new Set(ACTIVES.values())]
-    .filter(asset=>market[asset] && Boolean(market[asset].isOtc) === Boolean(candidate.isOtc))
-    .sort((a,b)=>String(a).localeCompare(String(b)));
-  rotation.usedAssets = Array.isArray(rotation.usedAssets) ? rotation.usedAssets : [];
-  if (!rotation.usedAssets.includes(candidate.asset)) rotation.usedAssets.push(candidate.asset);
-  rotation.cursor = assets.length ? (Math.max(0,assets.indexOf(candidate.asset))+1)%assets.length : 0;
-  rotation.nextDirection = candidate.direction === "CALL" ? "PUT" : "CALL";
-  rotation.lastAsset = candidate.asset;
-  rotation.lastDirection = candidate.direction;
-  rotation.lastEntryAt = Number(candidate.entryAt) || now();
-  engine.rotation = rotation;
-  saveState();
-  return true;
-}
-
-function m1AutonomousCandidate(pool, entryAt, isOtc) {
-  return autonomousRotationCandidate(pool, entryAt, "M1");
-}
-function autonomousCandidateForEntry(entryAt) {
-  const tf = strategyTimeframe();
-  const mode = String(currentEnginePrefs().marketMode || "REGULAR").toUpperCase();
-  const isOtcMode = mode === "OTC";
-  const pool = [...new Set(ACTIVES.values())]
-    .filter(asset => {
-      const meta = market[asset];
-      if (!meta || Boolean(meta.isOtc) !== isOtcMode) return false;
-      return entryMarketAvailable({asset,isOtc:Boolean(meta.isOtc)});
-    })
-    .sort((a,b)=>a.localeCompare(b));
-  if (!pool.length) {
-    const state=engines[activeEngineKey];
-    if(state)state.lastCycleDiagnostics={profile:activeEngineKey,timeframe:tf,marketMode:mode,monitored:0,candidateCount:0,
-      rejectionCounts:{no_eligible_assets:1},reason:"no_eligible_assets",qualityPaused:false,qualityPausedMs:0};
-    return null;
-  }
-  // M1 Mercado e OTC usam seleção autônoma por candles, sem indicadores técnicos.
-  // M5 mantém sua estratégia independente.
-  if (tf === "M1") return m1AutonomousCandidate(pool, entryAt, isOtcMode);
-  const interval = tf === "M5" ? 15 * M1 : 4 * M1;
-  const slot = Math.floor(Number(entryAt) / interval);
-  const asset = pool[((slot % pool.length) + pool.length) % pool.length];
-  const direction = slot % 2 === 0 ? "CALL" : "PUT";
-  const rows = tf === "M5" ? (candlesM5[asset] || []) : (candles[asset] || []);
-  const last = rows.at(-1);
-  const meta = market[asset] || {};
-  return {
-    asset, direction, timeframe:tf, isOtc:Boolean(meta.isOtc),
-    payout:meta.payout ?? null, price:finite(last?.close) ?? 0,
-    confidence:60, edge:20, rsi:50,
-    trend:direction === "CALL" ? "Alta" : "Baixa",
-    momentum:"Rotação autônoma", confirm:"SEM ANÁLISE GRÁFICA",
-    trendAligned:true, dataFresh:true, regimeOk:true, volatilityOk:true,
-    reversalBlocked:false, reversalGuard:{blocked:false,level:"CLEAR"},
-    executionMode:"AUTONOMOUS_ROTATION"
-  };
-}
+// Adaptadores temporários: os motores aguardam estratégias novas e não analisam candles.
+function autonomousRotationCandidate() { return null; }
+function commitAutonomousRotation() { return false; }
+function m1AutonomousCandidate() { return null; }
+function autonomousCandidateForEntry() { return null; }
 
 function autonomousM1Tick(boundary) {
   if (!connected) return;
-  if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
-  resolveOperation();
-  if (currentEnginePrefs().marketMode === "PRICE_ACTION") return;
-  if (operation?.status === "WAIT_G1") {
-    const entryAt = Number(operation.waitG1Since || operation.direct?.expiryAt || boundary);
-    const recovery = {
-      ...(operation.direct || {}), asset:operation.asset, direction:operation.direction,
-      isOtc:Boolean(operation.isOtc), timeframe:"M1", confidence:60, edge:20,
-      price:Number(operation.direct?.price)||0, rsi:50, trend:"Rotação autônoma",
-      momentum:"G1 fixo", confirm:"DIREÇÃO ORIGINAL • SEM ANÁLISE GRÁFICA"
-    };
-    startG1({generatedAt:now(),entryAt,timeframe:"M1"},recovery,
-      {source:"AUTONOMOUS_FIXED_DIRECTION",analyzedAt:now()});
-    const internal = operation?.internalRecovery === true;
-    latestScan={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",timeframe:"M1",
-      generatedAt:boundary,entryAt,receivedAt:now(),opportunities:internal?[]:[recovery],
-      best:internal?null:(operation?.g1||recovery),signalAccepted:!internal&&Boolean(operation?.g1),
-      selectionMode:internal?"POST_LOSS_INTERNAL_VALIDATION":"AUTONOMOUS_ROTATION",
-      signalRejectedReason:internal?"recovery_signal_hidden":null};
-    return;
-  }
-  if (operation) {
-    const internal = operation.internalRecovery === true;
-    latestScan={...(latestScan||{}),event:"scan",timeframe:"M1",generatedAt:boundary,
-      opportunities:internal?[]:(latestScan?.opportunities||[]),
-      signalAccepted:false,signalRejectedReason:internal?"recovery_signal_hidden":"waiting_previous_result",
-      best:internal?null:(operation.g1||operation.direct||null),
-      monitored:Number(engines[activeEngineKey]?.lastCycleDiagnostics?.monitored||0),candidateCount:0,
-      rejectionCounts:engines[activeEngineKey]?.lastCycleDiagnostics?.rejectionCounts||{},
-      qualityPaused:false,qualityPausedMs:0};
-    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M1",
-      monitored:latestScan.monitored,candidateCount:0,rejectionCounts:latestScan.rejectionCounts,
-      reason:latestScan.signalRejectedReason,qualityPaused:false,qualityPausedMs:0}));
-    return;
-  }
-  // Publica o M1 na leitura da vela fechada, com 60s de antecedência
-  // para a entrada agendada (mínimo solicitado: 40s).
-  const scheduledEntryAt=nextTimedEntryAt(Number(boundary));
-  if (scheduledEntryAt-Number(boundary)!==M1 || Number(lastTimedEntryAt)===scheduledEntryAt) return;
-  const detectedAt=Number(boundary),checkedAt=now(),delayMs=checkedAt-detectedAt;
-  if(delayMs<0||delayMs>SIGNAL_SEND_TOLERANCE_M1_MS){
-    lastTimedEntryAt=scheduledEntryAt;
-    console.warn("NEXUS LINHA DE TENDÊNCIA M1 descartado: atrasado "+Math.max(0,delayMs/1000).toFixed(3)+" segundos",JSON.stringify({
-      detected_at:detectedAt,entry_time:scheduledEntryAt,checked_at:checkedAt,
-      delay_seconds:Number((delayMs/1000).toFixed(3)),tolerance_ms:SIGNAL_SEND_TOLERANCE_M1_MS,reason:"late_slot"
-    }));
-    return;
-  }
-  const candidate=autonomousCandidateForEntry(scheduledEntryAt);
-  const diagnostics=engines[activeEngineKey]?.lastCycleDiagnostics||{};
-  if (!candidate) {
-    latestScan={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",timeframe:"M1",
-      generatedAt:boundary,detected_at:detectedAt,entry_time:scheduledEntryAt,entryAt:scheduledEntryAt,signalAccepted:false,
-      monitored:Number(diagnostics.monitored||0),candidateCount:0,rejectionCounts:diagnostics.rejectionCounts||{},
-      qualityPaused:false,qualityPausedMs:0,
-      signalRejectedReason:diagnostics.reason||"no_eligible_assets",reason:diagnostics.reason||"no_eligible_assets",opportunities:[]};
-    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
-    return;
-  }
-  const scanState={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",
-    timeframe:"M1",generatedAt:boundary,detected_at:detectedAt,entry_time:scheduledEntryAt,
-    entryAt:scheduledEntryAt,receivedAt:checkedAt,
-    opportunities:[candidate],best:candidate,signalAccepted:false,
-    monitored:Number(diagnostics.monitored||1),candidateCount:1,rejectionCounts:diagnostics.rejectionCounts||{},
-    qualityPaused:false,qualityPausedMs:0,selectionMode:"AUTONOMOUS_ROTATION"};
-  if (!startDirect(scanState,candidate)) {
-    latestScan={...scanState,signalAccepted:false,signalRejectedReason:operation?"waiting_previous_result":"direct_start_blocked"};
-    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
-    return;
-  }
-  commitAutonomousRotation(candidate);
-  lastTimedEntryAt=scheduledEntryAt;
-  const internal = operation?.internalRecovery === true;
-  latestScan=internal
-    ? {...scanState,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"recovery_signal_hidden",selectionMode:"POST_LOSS_INTERNAL_VALIDATION"}
-    : {...scanState,signalAccepted:true,signalRejectedReason:null};
-  console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:internal?"internal_validation":null,signalAccepted:!internal}));
-  saveState();
+  latestScan = {
+    event: "scan",
+    scannerId: "NEXUS-STRATEGIES-RESET",
+    timeframe: "M1",
+    generatedAt: now(),
+    boundary,
+    monitored: [...new Set(ACTIVES.values())].length,
+    candidateCount: 0,
+    opportunities: [],
+    best: null,
+    signalAccepted: false,
+    signalRejectedReason: "strategies_reset_waiting_new_rules",
+    qualityPaused: false,
+    qualityPausedMs: 0
+  };
 }
 
 function scan(boundary, { allowEntry = true } = {}) {
@@ -4862,113 +4655,21 @@ function m5FreshResolveOperation() {
 
 function m5FreshScan(boundary) {
   if (!connected) return;
-  if (!NEXUS_STRATEGIES_ENABLED) {
-    latestScan={event:"scan",scannerId:"NEXUS-STRATEGIES-RESET",timeframe:"M5",generatedAt:now(),boundary,
-      monitored:[...new Set(ACTIVES.values())].length,candidateCount:0,opportunities:[],best:null,
-      signalAccepted:false,signalRejectedReason:"strategies_reset_waiting_new_rules",qualityPaused:false,qualityPausedMs:0};
-    return;
-  }
-  if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
-  if (!operation && !engineAcceptsNewSignals()) return;
-  // v3.20.40: FINALIZED é histórico, não operação ativa.
-  // Auto-limpa qualquer estado residual antes de aplicar o active_operation gate.
-  if (String(operation?.status || "").toUpperCase() === "FINALIZED") {
-    operation = null;
-    saveState();
-  }
-  if (operation) {
-    const internal = operation.internalRecovery === true;
-    latestScan = {
-      ...(latestScan || {}), event:'scan', scannerId:'NEXUS-CLOUD-M5-TREND-20261020',
-      timeframe:'M5', generatedAt:now(), boundary, opportunities:internal?[]:(latestScan?.opportunities||[]),
-      signalAccepted:false, signalRejectedReason:internal?'recovery_signal_hidden':'waiting_previous_result',
-      best: internal ? null : (operation.g1 || operation.direct || null),
-      monitored:Number(engines[activeEngineKey]?.lastCycleDiagnostics?.monitored||0),candidateCount:0,
-      rejectionCounts:engines[activeEngineKey]?.lastCycleDiagnostics?.rejectionCounts||{},
-      qualityPaused:false,qualityPausedMs:0
-    };
-    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M5",
-      monitored:latestScan.monitored,candidateCount:0,rejectionCounts:latestScan.rejectionCounts,
-      reason:latestScan.signalRejectedReason,qualityPaused:false,qualityPausedMs:0}));
-    return;
-  }
-
-  const scheduledEntryAt = m5FreshNextEntryAt(boundary);
-  const isPrepBoundary = Number(scheduledEntryAt) === Number(boundary) + M5;
-  if (!isPrepBoundary) {
-    latestScan = {
-      event:'scan', scannerId:'NEXUS-CLOUD-M5-TREND-20261020', timeframe:'M5',
-      generatedAt:now(), boundary, entryAt:scheduledEntryAt, signalAccepted:false,
-      signalRejectedReason:'waiting_m5_fresh_cycle', opportunities:[]
-    };
-    return;
-  }
-
-  if (Number(lastTimedEntryAt) === Number(scheduledEntryAt)) return;
-
-  // Rotação autônoma M5: percorre os ativos sem repetir até completar
-  // o ciclo. A direção alterna por entrada e não é invertida após LOSS.
-  // O gráfico M5 serve exclusivamente para bloquear entrada contra a tendência.
-  const liveAssets = [...new Set(ACTIVES.values())]
-    .filter(asset=>executionMarketAllowed({asset,isOtc:market[asset]?.isOtc}))
-    .filter(asset=>entryMarketAvailable({asset,isOtc:Boolean(market[asset]?.isOtc)}));
-  if(!liveAssets.length)engines[activeEngineKey].lastCycleDiagnostics={profile:activeEngineKey,timeframe:"M5",marketMode:activeEngineKey.split(":")[1],monitored:0,candidateCount:0,rejectionCounts:{no_eligible_assets:1},reason:"no_eligible_assets",qualityPaused:false,qualityPausedMs:0};
-  const analyzedBest = autonomousRotationCandidate(liveAssets, scheduledEntryAt, "M5");
-  const diagnostics=engines[activeEngineKey]?.lastCycleDiagnostics||{};
-  // Não inverter depois do filtro: a direção publicada é exatamente a
-  // direção rotacionada que foi confirmada pela tendência.
-  const best = analyzedBest;
-  const trendOpportunities = best ? [best] : [];
-  console.info("NEXUS M5 FRESH SCAN",JSON.stringify({
-    profile:activeEngineKey,boundary,scheduledEntryAt,monitored:liveAssets.length,
-    selected:best?.asset||null,direction:best?.direction||null,
-    lookback:activeEngineKey==="M5:OTC"?20:40,
-    reason:best?null:(diagnostics.reason||"no_pair_passed_rotation_and_trend"),
-    rejectionCounts:diagnostics.rejectionCounts||{},qualityPaused:false,qualityPausedMs:0
-  }));
-  const qualityWaitSince = best ? 0 : Number(latestScan?.qualityWaitSince || boundary);
-  const fallbackUsed = false;
   latestScan = {
-    event:'scan', scannerId:'NEXUS-CLOUD-M5-TREND-20261020', timeframe:'M5',
-    generatedAt:boundary, receivedAt:now(), boundary, entryAt:scheduledEntryAt,
-    deadlineAt:scheduledEntryAt - 4000, expiryBars:1,
-    monitored:liveAssets.length,candidateCount:best?1:0,rejectionCounts:diagnostics.rejectionCounts||{},
-    qualityPaused:false,qualityPausedMs:0,cycleDiagnostics:diagnostics,
-    opportunities:trendOpportunities,best,signalAccepted:false,
-    qualityWaitSince,
-    qualityFallbackUsed:fallbackUsed,
-    signalRejectedReason: best ? null : (diagnostics.reason||'no_m5_fresh_candidate'),
-    selectionMode:'M5_AUTONOMOUS_NO_REPEAT_ROTATION'
+    event: "scan",
+    scannerId: "NEXUS-STRATEGIES-RESET",
+    timeframe: "M5",
+    generatedAt: now(),
+    boundary,
+    monitored: [...new Set(ACTIVES.values())].length,
+    candidateCount: 0,
+    opportunities: [],
+    best: null,
+    signalAccepted: false,
+    signalRejectedReason: "strategies_reset_waiting_new_rules",
+    qualityPaused: false,
+    qualityPausedMs: 0
   };
-
-  if (!best) {
-    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
-    return;
-  }
-
-  latestScan = {...latestScan, opportunities:[best], best};
-
-  const started = startDirect({...latestScan, entryAt:scheduledEntryAt}, best);
-  if (!started) {
-    latestScan = {
-      ...latestScan,
-      signalAccepted:false,
-      signalRejectedReason:operation ? 'waiting_previous_result' : 'direct_start_blocked',
-      best:operation ? (operation.g1 || operation.direct) : best
-    };
-    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
-    saveState();
-    return;
-  }
-  // A rotação registra a direção analisada; a operação/histórico usam a direção invertida publicada.
-  commitAutonomousRotation(analyzedBest);
-  lastTimedEntryAt = scheduledEntryAt;
-  const internal = operation?.internalRecovery === true;
-  latestScan = internal
-    ? {...latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"recovery_signal_hidden",selectionMode:"POST_LOSS_INTERNAL_VALIDATION"}
-    : {...latestScan,signalAccepted:true,signalRejectedReason:null,qualityWaitSince:0};
-  console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:internal?"internal_validation":null,signalAccepted:!internal}));
-  saveState();
 }
 
 function m5FreshTick() {
