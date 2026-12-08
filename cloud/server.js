@@ -4908,7 +4908,7 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
     if (rows.length < lookback) continue;
 
     const first = rows[0], last = rows.at(-1);
-    if(tf==="M1"&&(Number(last.to)!==Number(entryAt)||Number(last.from)!==Number(entryAt)-M1||last.confirmed!==true))continue;
+    if(tf==="M1"&&(Number(last.to)!==Number(boundary)||Number(last.from)!==Number(boundary)-M1||last.confirmed!==true))continue;
     const movement = Number(last.close) - Number(first.open);
     const bullish = rows.filter(c=>Number(c.close)>Number(c.open)).length;
     const bearish = rows.filter(c=>Number(c.close)<Number(c.open)).length;
