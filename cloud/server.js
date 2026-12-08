@@ -721,51 +721,10 @@ const SIGNAL_SEND_TOLERANCE_M5_MS = Math.max(0,Number(process.env.NEXUS_SIGNAL_T
 const M15 = 900000;
 const MIN_PAYOUT = 80;
 
-// v3.20.40 — M5 mais seletivo e quarentena temporal por par após LOSS.
-// A ideia é reduzir entradas fracas sem alterar a cadência dinâmica do M5.
-const M5_MIN_SCORE_REGULAR = 85;
-const M5_MIN_EDGE_REGULAR = 14;
-const M5_MIN_SCORE_OTC = 85;
-const M5_MIN_EDGE_OTC = 26;
-const M5_MIN_TREND_STRENGTH_REGULAR = 0.06;
-const M5_MIN_TREND_STRENGTH_OTC = 0.10;
 const M5_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
 // M5 OTC respeita a cadência de 5 min: a proteção após LOSS não pode
 // bloquear o mesmo ativo por 45 min e esvaziar o universo OTC.
 const M5_OTC_LOSS_COOLDOWN_MS = 5 * 60 * 1000;
-
-// Piso moderado para o caminho M1 temporizado, que antes aceitava qualquer score.
-// A flexibilização mantém um piso e nunca altera disponibilidade ou recuperação.
-const TIMED_DIRECT_SCORE_REGULAR = 85;
-const TIMED_DIRECT_SCORE_OTC = 85;
-const TIMED_DIRECT_EDGE_REGULAR = 20;
-const TIMED_DIRECT_EDGE_OTC = 24;
-const DIRECT_QUALITY_WAIT_MS = M15;
-
-// M1 é mais ruidoso: filtros um pouco mais rígidos que no antigo M5.
-const MIN_SCORE_REAL = 85;
-const MIN_EDGE_REAL = 28;
-const MIN_SCORE_OTC = 85;
-const MIN_EDGE_OTC = 28;
-const G1_SCORE_REAL = 85;
-const G1_EDGE_REAL = 24;
-const G1_SCORE_OTC = 85;
-const G1_EDGE_OTC = 24;
-
-// Precision mode: trend alignment with limited reversal risk.
-const PRECISION_MIN_RANK_REAL = 78;
-const PRECISION_MIN_RANK_OTC = 82;
-const PRECISION_MIN_REGIME_STRENGTH = 0.18;
-const PRECISION_MAX_REVERSAL_RISK = 3;
-
-// G1 Fast Validation:
-// - começa a pré-analisar o próprio ativo nos segundos finais da entrada direta;
-// - o G1 SEMPRE mantém a direção da entrada direta; não existe mais troca CALL/PUT;
-// - a leitura recente serve apenas para confirmar/atualizar métricas sem atrasar a entrada;
-// - não cancela o G1 por alguns segundos de atraso.
-const G1_PREANALYSIS_WINDOW_MS = 25000;
-const G1_PREANALYSIS_MIN_INTERVAL_MS = 700;
-const G1_PREVIEW_MAX_AGE_MS = 12000;
 
 const COOLDOWN_MS = 0; // v3.11: sem cooldown global; a cadência continua fixa por tempo.
 const RESULT_SETTLE_DELAY_MS = 4000;
@@ -800,12 +759,6 @@ const ENGINE_SCAN_STALL_M5_MS = 20 * M1;
 // - Feed congelado força reconexão e operação sem dados não fica presa para sempre.
 // - Um par que fechar em LOSS entra em quarentena e só volta após 3 WIN virtuais.
 // - O G1 mantém a mesma direção da entrada direta.
-const REVERSAL_GUARD_ENABLED = String(process.env.NEXUS_REVERSAL_GUARD || "1") !== "0";
-const REVERSAL_GUARD_BLOCK_SCORE = (() => {
-  const n = Number(process.env.NEXUS_REVERSAL_BLOCK_SCORE || 5);
-  return Number.isFinite(n) ? Math.max(3, n) : 5;
-})();
-
 const ACTIVES = new Map([
   // Mercado regular
   [1, "EUR/USD"],
@@ -2867,150 +2820,29 @@ function sortOpportunities() {
   return 0;
 }
 
-function compactG1Candidate(o) {
-  if (!o) return null;
+function updateG1Preview() {
+  // A pré-análise antiga foi removida. O G1 usa somente a direção do DIRECT.
+  if (operation) operation.g1Preview = null;
+  return null;
+}
+
+function selectImmediateG1Candidate() {
+  if (!operation?.asset) return null;
+  const direct = operation.direct || {};
+  const direction = String(direct.direction || operation.direction || "").toUpperCase();
+  if (!["CALL", "PUT"].includes(direction)) return null;
   return {
-    asset: o.asset,
-    timeframe: String(o.timeframe || strategyTimeframe()).toUpperCase(),
-    direction: o.direction,
-    confidence: o.confidence,
-    edge: o.edge,
-    payout: o.payout,
-    price: o.price,
-    rsi: o.rsi,
-    trend: o.trend,
-    momentum: o.momentum,
-    confirm: o.confirm,
-    reversalGuard: o.reversalGuard || null,
-    isOtc: Boolean(o.isOtc),
-    open: o.open === true,
-    dataFresh: o.dataFresh !== false,
-    volatilityOk: o.volatilityOk !== false,
-    regimeOk: o.regimeOk !== false
-  };
-}
-
-function g1CandidateReady(o) {
-  // No G1, a reanálise existe para escolher a melhor direção naquele instante,
-  // não para cancelar a recuperação. Basta haver uma leitura utilizável do ativo.
-  if (!o) return false;
-  const dir = String(o.direction || "").toUpperCase();
-  if (!["CALL", "PUT"].includes(dir)) return false;
-  if (o.open === false || o.dataFresh === false) return false;
-  return true;
-}
-
-function updateG1Preview(force = false) {
-  if (!operation || operation.status !== "DIRECT" || !recoveryAllows(1)) return null;
-
-  const expiryAt = Number(operation.direct?.expiryAt || 0);
-  if (!expiryAt) return null;
-
-  const t = now();
-  const remaining = expiryAt - t;
-  // Depois que a vela direta fechou não atualizamos mais o preview com a
-  // vela do G1 já aberta. A decisão final usa scoreAsset(..., expiryAt).
-  if (remaining > G1_PREANALYSIS_WINDOW_MS || remaining < 0) {
-    return operation.g1Preview || null;
-  }
-
-  if (!force && t - lastG1PreviewAt < G1_PREANALYSIS_MIN_INTERVAL_MS) {
-    return operation.g1Preview || null;
-  }
-
-  lastG1PreviewAt = t;
-  const live = scoreAsset(operation.asset, t, { includeLive: true });
-  if (!live) return operation.g1Preview || null;
-
-  const ready = g1CandidateReady(live);
-
-  operation.g1Preview = {
-    ...compactG1Candidate(live),
-    ready,
-    analyzedAt: t,
-    remainingMs: remaining,
-    source: "LIVE_PREANALYSIS"
-  };
-
-  return operation.g1Preview;
-}
-
-function selectImmediateG1Candidate(boundary) {
-  if (!operation || !operation.asset) return null;
-
-  const direct = operation.direct;
-  const directDirection = String(direct?.direction || operation.direction || "").toUpperCase();
-  if (!["CALL", "PUT"].includes(directDirection)) return null;
-
-  // O G1 NÃO troca mais de direção. Se a leitura nova continuar apontando
-  // para o mesmo lado, usamos as métricas atualizadas. Se apontar para o
-  // lado oposto, ignoramos a troca e mantemos a direção da entrada direta.
-  const closed = scoreAsset(operation.asset, boundary);
-  if (
-    closed &&
-    g1CandidateReady(closed) &&
-    String(closed.direction || "").toUpperCase() === directDirection
-  ) {
-    return {
-      candidate: compactG1Candidate(closed),
-      source: "FINAL_CLOSED_M1_SAME_DIRECTION",
-      analyzedAt: now()
-    };
-  }
-
-  const preview = operation.g1Preview;
-  const previewAt = Number(preview?.analyzedAt || 0);
-  if (
-    previewAt > 0 &&
-    now() - previewAt <= G1_PREVIEW_MAX_AGE_MS &&
-    g1CandidateReady(preview) &&
-    String(preview.direction || "").toUpperCase() === directDirection
-  ) {
-    return {
-      candidate: compactG1Candidate(preview),
-      source: "LIVE_PREANALYSIS_SAME_DIRECTION",
-      analyzedAt: previewAt
-    };
-  }
-
-  // Se a reanálise discordar ou ainda não estiver pronta, não cancela nem inverte:
-  // usa imediatamente a mesma direção da entrada direta.
-  return {
-    candidate: compactG1Candidate(direct),
+    candidate: {
+      ...direct,
+      asset: operation.asset,
+      direction,
+      isOtc: Boolean(operation.isOtc),
+      payout: operation.payout ?? direct.payout ?? null,
+      timeframe: direct.timeframe || strategyTimeframe()
+    },
     source: "FIXED_DIRECT_DIRECTION",
     analyzedAt: now()
   };
-}
-
-function otc100Candidate(o) {
-  if (!o || !o.isOtc) return false;
-  if (!otcModeEnabled()) return false;
-  if (o.open !== true || o.dataFresh === false) return false;
-  if (!Number.isFinite(Number(o.payout)) || Number(o.payout) < MIN_PAYOUT) return false;
-  if (o.dataFresh === false) return false;
-  if (!["CALL", "PUT"].includes(o.direction)) return false;
-  if (REVERSAL_GUARD_ENABLED && o.reversalGuard?.blocked === true) return false;
-
-  // 100/100 significa que todos os componentes do score apontaram
-  // para a mesma direção, inclusive a confirmação M5.
-  return Number(o.confidence) >= 100;
-}
-
-function sortOtc100Precision(a, b) {
-  return (Number(b.precisionRank) || 0) - (Number(a.precisionRank) || 0) ||
-    (b.trendAligned === true ? 1 : 0) - (a.trendAligned === true ? 1 : 0) ||
-    (Number(b.regimeStrength) || 0) - (Number(a.regimeStrength) || 0) ||
-    (Number(b.edge) || 0) - (Number(a.edge) || 0) ||
-    (Number(b.payout) || 0) - (Number(a.payout) || 0);
-}
-
-function sortOpportunities(a, b) {
-  const ae = eligible(a) ? 1 : 0;
-  const be = eligible(b) ? 1 : 0;
-
-  return be - ae ||
-    (Number(b.confidence) || 0) - (Number(a.confidence) || 0) ||
-    (Number(b.edge) || 0) - (Number(a.edge) || 0);
 }
 
 function tradeResult(direction, entry, exit) {
