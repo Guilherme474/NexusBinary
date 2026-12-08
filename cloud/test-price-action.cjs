@@ -137,3 +137,20 @@ try{
     fs.rmSync(testDir,{recursive:true,force:true});
   }
 }
+
+
+// H1 M1 accepts the latest actually closed candle when the feed clock differs slightly from the scheduled detection slot.
+{
+  const shiftedAt=Date.UTC(2026,11,6,12,0,0);
+  const shiftedAsset="EUR/USD-OTC";
+  let shiftedNow=shiftedAt+1000;
+  const shifted=createPriceAction({clock:()=>shiftedNow,available:market=>market==="OTC"?[shiftedAsset]:[],metadata:()=>({available:true,payout:90})});
+  const shiftedData=fixture(shiftedAsset,shiftedAt-1000);
+  shifted.ingestHistory(shiftedAsset,shiftedData.m1,"M1");
+  shifted.ingestHistory(shiftedAsset,shiftedData.m5,"M5");
+  shifted.tick();
+  const shiftedOp=shifted.snapshot("M1","OTC").operation;
+  assert.ok(shiftedOp,"H1 M1 must use the latest confirmed candle despite a 1s timestamp skew");
+  assert.equal(shiftedOp.detected_at,shiftedAt);
+  assert.equal(shiftedOp.entryAt,shiftedAt+M);
+}

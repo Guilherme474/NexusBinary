@@ -34,3 +34,24 @@ for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(co
 }
 `,context);
 console.log('PASS: immediate confirmed M5 settlement, G1 at expiry, both markets/directions, pending unconfirmed and throttled fetch');
+
+
+// M5 OTC rotation must admit a valid 20-candle trend without changing direction logic.
+vm.runInContext(`
+{
+  const asset='EUR/USD-OTC',entryAt=1800000000000+M5;
+  enterEngine('M5:OTC');
+  engines['M5:OTC'].rotation={cursor:0,usedAssets:[],sequence:0};
+  market[asset]={asset,isOtc:true,payout:90};
+  candlesM5[asset]=[];
+  for(let i=0;i<20;i++){
+    const from=entryAt-(21-i)*M5,close=1+i*0.001;
+    candlesM5[asset].push({asset,from,to:from+M5,open:close-0.0005,close,high:close+0.0002,low:close-0.0007,confirmed:true});
+  }
+  const selected=autonomousRotationCandidate([asset],entryAt,'M5');
+  assert.ok(selected,'M5 OTC should select a trend-confirmed pair with 20 candles');
+  assert.equal(selected.analyzedCandles,20);
+  assert.equal(selected.direction,'CALL');
+  leaveEngine();
+}
+`,context);

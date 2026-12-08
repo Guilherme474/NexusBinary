@@ -3960,6 +3960,11 @@ function finalize(result, reason = null) {
       engines[finishedProfileKey].lastSequenceEndAt = lastSequenceEndAt;
       engines[finishedProfileKey].lastFinalizedAt = lastFinalizedAt;
     }
+    const nextM5EntryAt = Math.ceil((lastSequenceEndAt + M5) / M5) * M5;
+    console.info("NEXUS M5 FINAL RESULT COOLDOWN",JSON.stringify({
+      profile:finishedProfileKey,result,finalResultAt:lastSequenceEndAt,
+      nextSignalAt:nextM5EntryAt,waitMs:Math.max(0,nextM5EntryAt-now())
+    }));
   }
   recordOperation();
 
@@ -4900,7 +4905,10 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
   }
 
   const boundary = Number(entryAt) - (tf === "M5" ? M5 : 0);
-  const lookback = 40;
+  // M5 OTC usa 20 velas para ampliar o universo elegível sem trocar a
+  // lógica acordada: direção pelo movimento predominante + confirmação
+  // obrigatória da tendência nas mesmas 20 velas. M5 Mercado/M1 preservados.
+  const lookback = tf === "M5" && activeEngineKey === "M5:OTC" ? 20 : 40;
   for (let offset=0; offset<assets.length; offset++) {
     const index = (rotation.cursor + offset) % assets.length;
     const asset = assets[index];
@@ -5190,13 +5198,12 @@ function m5FreshNextEntryAt(boundary) {
   // Primeiro ciclo: reserva a próxima vela nativa M5.
   if (!Number(lastSequenceEndAt)) return Number(boundary) + M5;
 
-  // O descanso começa no resultado FINAL da sequência: DIRECT se ganhou,
-  // G1 se recuperou, ou LOSS se encerrou sem recuperação. Mercado e OTC
-  // chegam aqui em seus próprios contextos de engine.
+  // A única referência do descanso é o fechamento efetivo do resultado
+  // FINAL: DIRECT (WIN) ou G1 (WIN/LOSS). Não somar um segundo intervalo
+  // baseado no horário de entrada; isso atrasava o slot quando o estado
+  // chegava alguns segundos depois da confirmação.
   const afterFinalResult = Number(lastSequenceEndAt) + M5;
-  const afterPreviousDirect = (Number(lastTimedEntryAt) || 0) + M5_SIGNAL_INTERVAL_MS;
-  const earliest = Math.max(afterFinalResult, afterPreviousDirect);
-  const target = Math.ceil(earliest / M5) * M5;
+  const target = Math.ceil(afterFinalResult / M5) * M5;
 
   // Nunca publica entrada retroativa após atraso/restart; usa a próxima
   // fronteira nativa M5 disponível.
@@ -5383,6 +5390,12 @@ function m5FreshScan(boundary) {
       }
     : analyzedBest;
   const trendOpportunities = best ? [best] : [];
+  console.info("NEXUS M5 FRESH SCAN",JSON.stringify({
+    profile:activeEngineKey,boundary,scheduledEntryAt,monitored:liveAssets.length,
+    selected:best?.asset||null,direction:best?.direction||null,
+    lookback:activeEngineKey==="M5:OTC"?20:40,
+    reason:best?null:"no_pair_passed_rotation_and_trend"
+  }));
   const qualityWaitSince = best ? 0 : Number(latestScan?.qualityWaitSince || boundary);
   const fallbackUsed = false;
   latestScan = {

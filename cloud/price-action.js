@@ -335,9 +335,17 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
         detected_at:detectedAt,entry_time:entryAt};
     }else{
       const rows=stores.M1[asset]||[],m5Rows=stores.M5[asset]||[];
-      analysis=evaluateM1Trendline({m1:rows,m5:m5Rows,entryAt:detectedAt});
+      // O horário de detecção é o slot de envio, mas o feed pode confirmar
+      // o candle com pequeno desvio de relógio. Avalia pelo fechamento real
+      // mais recente já confirmado, sem exigir igualdade artificial com o slot.
+      const closedRows=rows.filter(c=>c&&c.confirmed!==false&&Number(c.to)<=Number(detectedAt)+2000);
+      const triggerCloseAt=Number(closedRows.at(-1)?.to)||0;
+      if(!triggerCloseAt||Number(detectedAt)-triggerCloseAt>M1+5000)
+        return {ok:false,reason:"M1_CLOSED_CANDLE_STALE",asset,lastClosedAt:triggerCloseAt,detectedAt};
+      analysis=evaluateM1Trendline({m1:rows,m5:m5Rows,entryAt:triggerCloseAt});
       if(!analysis.ok)return {...analysis,asset};
-      // Usa o candle M1 já fechado para analisar e agenda a entrada 40s depois.
+      // Preserva o horário de detecção/entrada da estratégia; o candle usado
+      // pode fechar alguns segundos antes/depois por latência do feed.
       analysis={...analysis,detected_at:detectedAt,entry_time:entryAt};
       const lineKey=asset+"|"+analysis.lineId;
       if(profile.usedLineIds?.[lineKey])
@@ -445,6 +453,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
         const rejectionCounts=profile.latestScan?.rejectionCounts||{};
         const retryableMissingData=profile.latestScan?.signalRejectedReason==="asset_catalog_error"||
           Number(rejectionCounts.M1_TRIGGER_CANDLE_NOT_CLOSED||0)>0||
+          Number(rejectionCounts.M1_CLOSED_CANDLE_STALE||0)>0||
           Number(rejectionCounts.M1_HISTORY_INSUFFICIENT||0)>0||
           Number(rejectionCounts.M5_EMA50_HISTORY_INSUFFICIENT||0)>0||
           Number(rejectionCounts.FOUR_DAY_M5_HISTORY_MISSING||0)>0;
