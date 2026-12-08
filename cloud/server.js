@@ -5927,7 +5927,7 @@ function subscribeActive(activeId, asset) {
     },
     request_id: `hist5-${activeId}-${asset.replace("/", "")}`
   });
-  requestPaHistoryForAsset(activeId,asset);
+  // H1 Reteste foi removido: não solicitar histórico dedicado.
 }
 
 function resubscribeMarketFeed(timeframe, marketType) {
@@ -6196,35 +6196,20 @@ function priceActionTradeability(asset,timeframe="M1") {
   return {available:false,payout:null,reason:"no_tradeable_product"};
 }
 
+// H1 Reteste removido. Compatibilidade temporária para rotas antigas já
+// desativadas: nenhuma estratégia, operação, histórico ou sinal é produzido.
 const candlesH1 = {};
-const priceAction = require('./price-action').createPriceAction({
-  file:path.join(DATA_DIR,'price-action-state.json'),clock:now,minute:candles,m5:candlesM5,hour:candlesH1,
-  // Mostrar todos os pares conhecidos da corretora no contador do H1 Reteste.
-  // A elegibilidade de negociação é verificada separadamente em candidateFor;
-  // assim, um catálogo temporariamente sem payout/frescor não zera o Radar.
-  available:(marketMode)=>[...new Set(ACTIVES.values())].filter(a=>{
-    const isOtc=Boolean(market[a]?.isOtc)||/-OTC$/i.test(String(a));
-    return Boolean(market[a])&&(isOtc?"OTC":"REGULAR")===String(marketMode||"REGULAR").toUpperCase();
-  }),
-  metadata:(asset,timeframe)=>{
-    const eligibility=priceActionTradeability(asset,timeframe);
-    const store=String(timeframe).toUpperCase()==="M5"?candlesM5:candles;
-    return {available:eligibility.available,payout:eligibility.payout,
-      isOtc:Boolean(market[asset]?.isOtc)||/-OTC$/i.test(String(asset)),
-      open:eligibility.available,price:Number(store[asset]?.at(-1)?.close)||null};
+const priceAction = {
+  tick(){}, ingest(){}, ingestHistory(){}, markPublished(){}, setHistoryProgress(){}, persistCandles(){},
+  snapshot(timeframe="M1",market="REGULAR"){
+    return {operation:null,history:[],hiddenIds:[],historyProgress:{},profiles:{},
+      stores:{M1:{},M5:{}},radar:{engine:"DISABLED",timeframe,marketMode:market,
+      monitored:0,candidateCount:0,opportunities:[],best:null,signalAccepted:false,
+      signalRejectedReason:"H1_RETEST_REMOVED"}};
   },
-  onResult:({profile,operation:op,result})=>{
-    const marketMode=profile.marketMode;
-    const profileKey="PRICE_ACTION:"+profile.timeframe+":"+profile.marketMode;
-    const relayResult=result==="WIN"?"WIN_DIRECT":result==="LOSS"?"LOSS":"DRAW";
-    void botRelay.result({asset:op.asset,timeframe:op.timeframe,entryAt:op.entryAt,result:relayResult,marketMode,profileKey});
-    if(result==="WIN"||result==="LOSS"){
-      void publishRadarResult({signalKey:op.id,signalId:op.id,asset:op.asset,direction:op.direction,
-        timeframe:op.timeframe,result,marketMode:"PRICE_ACTION",priceActionMarket:marketMode,engine:"H1_RETEST",entryAt:op.entryAt});
-    }
-    console.log("NEXUS H1 RETEST RESULT",JSON.stringify({profile:profileKey,asset:op.asset,result,internal:false}));
-  }
-});
+  get profiles(){return {};},
+  get stores(){return {M1:{},M5:{}};}
+};
 function requestPaCandles(activeId,size,to,count) {
   send({name:'sendMessage',msg:{name:'get-candles',version:'2.0',body:{active_id:activeId,size,to:Math.floor(to/1000),count}},request_id:`pa-${size}-${activeId}-${to}`});
 }
@@ -8708,10 +8693,8 @@ process.on("uncaughtException",err=>{
 
 app.listen(PORT, () => {
   startQuotexFeed();
-  setInterval(()=>{try{tickPriceActionFeed();}catch(e){console.error("PRICE ACTION:",e.message);}},500);
-  // Repetir pedidos pa4d que não receberam resposta da corretora; um pacote perdido
-  // não pode deixar o perfil H1 Reteste sem histórico de quatro dias indefinidamente.
-  setInterval(()=>{try{for(const [key,state] of paHistoryPages){if(now()-Number(state.requestedAt||0)<15000)continue;if(Number(state.attempts||0)>=3){state.attempts=0;state.requestedAt=now();}else{state.attempts=Number(state.attempts||0)+1;state.requestedAt=now();}const activeId=Number(ASSET_TO_ID.get(state.asset)||market[state.asset]?.activeId);if(Number.isFinite(activeId))requestPaHistoryPage(activeId,state.asset,state.size,state.to,state.page);}updatePaHistoryProgress();}catch(e){console.error("PRICE ACTION HISTORY RETRY:",e.message);}},5000);
+  // H1 Reteste removido: nenhum scanner PRICE_ACTION é iniciado.
+
   console.log(`NEXUS Cloud v3.27.1 — regular live-feed authority fallback ouvindo na porta ${PORT}`);
 
   startIq().catch(err => {
