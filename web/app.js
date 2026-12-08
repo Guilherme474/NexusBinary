@@ -11,6 +11,9 @@ const defaultAssets = [
 let assets=[...defaultAssets];
 let assetIndex=0;
 let selectedTimeframe=(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase();
+let selectedSignalSource='IQ_OPTION';
+localStorage.setItem('nexusSignalSource','IQ_OPTION');
+let quotexHistoryRows=[];
 let selectedRecovery=(localStorage.getItem('nexusRecoveryMode')||'G1').toUpperCase();
 if(!['NONE','G1'].includes(selectedRecovery)){selectedRecovery='G1';localStorage.setItem('nexusRecoveryMode','G1');localStorage.setItem('nexusMG1','1');}
 let points=[];
@@ -75,7 +78,7 @@ let cloudHistoryStats=null;
 let cloudHistoryDays=[];
 const cloudHistoryViewCache=new Map();
 function historyViewKey(tf=selectedTimeframe,recovery=selectedRecovery,market=historyMarketFilter,date=historySelectedDate||cloudTodayKey||saoPauloDateKey(),engineMode=marketMode()){
-  return [String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase(),String(localStorage.getItem('nexusPriceActionMarket')||'REGULAR').toUpperCase()].join('|');
+  return [signalSource(),String(date||''),String(tf||'M1').toUpperCase(),String(recovery||'NONE').toUpperCase(),String(market||'ALL').toUpperCase(),String(engineMode).toUpperCase(),String(localStorage.getItem('nexusPriceActionMarket')||'REGULAR').toUpperCase()].join('|');
 }
 function saveHistoryViewCache(){
   const stats=currentCloudStats(),key=historyViewKey();
@@ -381,7 +384,72 @@ function opportunityEligible(o,scoreMin=82,edgeMin=14){return Boolean(o&&['CALL'
 function priceActionMarket(){
   return String(localStorage.getItem('nexusPriceActionMarket')||'REGULAR').toUpperCase()==='OTC'?'OTC':'REGULAR';
 }
+function paintPriceActionStats(snapshot){
+  const node=$('priceActionStats');if(!node)return;
+  node.style.whiteSpace='pre-line';
+  if(marketMode()!=='PRICE_ACTION'){node.textContent='';return;}
+  const format=(name,item)=>`${name}: ${Number(item?.winRate||0).toFixed(1)}% (${Number(item?.wins||0)}V/${Number(item?.losses||0)}D)`;
+  const types=Object.entries(snapshot?.statsByType||{}).filter(([name,item])=>name!=='NA'&&Number(item?.total)>0);
+  const pairs=Object.entries(snapshot?.statsByPair||{}).filter(([,item])=>Number(item?.total)>0)
+    .sort((a,b)=>Number(b[1].total)-Number(a[1].total)).slice(0,4);
+  const typeText=types.length?types.map(([name,item])=>format(name==='TENDENCIA'?'Tendência':name,item)).join('  •  '):'Tipos: sem resultados finalizados hoje';
+  const pairText=pairs.length?pairs.map(([name,item])=>format(name,item)).join('  •  '):'Pares: sem resultados finalizados hoje';
+  node.textContent=typeText+'\n'+pairText;
+}
+function signalSource(){return 'IQ_OPTION';}
+function paintSignalSource(){
+  qsa('[data-signal-source]').forEach(b=>{
+    const selected=String(b.dataset.signalSource||'').toUpperCase()===signalSource();
+    b.classList.toggle('selected',selected);
+    b.style.background=selected?'rgba(0,230,118,.10)':'transparent';
+    b.style.borderColor=selected?'rgba(0,230,118,.42)':'var(--line,rgba(255,255,255,.12))';
+  });
+  const status=$('signalSourceStatus');
+  if(status)status.textContent=signalSource()==='QUOTEX'
+    ?'Quotex selecionada • feed independente'
+    :'Fonte ativa: Tempo real';
+}
+function selectSignalSource(value){
+  const next=String(value||'').toUpperCase();
+  if(next!=='IQ_OPTION'||next===signalSource())return;
+  saveHistoryViewCache();
+  selectedSignalSource=next;
+  localStorage.setItem('nexusSignalSource',next);
+  activeSignal=null;nexusOperation=null;latestScan=null;lastCloudRawSnapshot=null;lastCloudSignalPaintKey='';
+  cloudLiveByTf.M1={operation:null,radar:null,chart:null};
+  cloudLiveByTf.M5={operation:null,radar:null,chart:null};
+  cloudHistoryStats=null;cloudStatsMatrix=null;cloudStatsScope=null;
+  resetLiveVisualForTimeframe(selectedTimeframe);
+  paintSignalSource();
+  paintMarketMode();
+  if(next==='QUOTEX'){
+    demoMode=false;clearInterval(demoScanTimer);
+    $('assetName').textContent='QUOTEX • AGUARDANDO FEED';
+    $('assetName').classList.add('idle-name');
+    $('scannerTitle').textContent='QUOTEX SELECIONADA';
+    $('scannerSubtitle').textContent='Aguardando conexão independente da Quotex';
+    $('feedLabel').textContent='QUOTEX OFFLINE';$('feedLabel').className='feed-off';
+    $('feedHealth').textContent='SEM FEED';$('feedHealth').className='feed-off';
+    $('connectionMsg').textContent='Fonte de dados indisponível.';
+    $('lastEvent').textContent='Aguardando feed próprio da Quotex';
+    $('scannerGrid').innerHTML='<div class="connection-msg">Aguardando dados da fonte selecionada.</div>';
+    $('scannerCount').textContent='0 PARES';
+    $('signalTime').textContent='Sem dados da Quotex';
+    $('priceText').textContent='--';$('expiryText').textContent=expiryLabelForTf(selectedTimeframe);
+    points=[];chartCandles=[];drawChart();
+    renderHistory();
+    return;
+  }
+  $('feedLabel').textContent='NEXUS CLOUD';$('feedLabel').className='feed-off';
+  $('connectionMsg').textContent='Reconectando fonte de dados…';
+  $('scannerTitle').textContent='SCANNER ATIVO';
+  $('scannerSubtitle').textContent=originalSignalSummary();
+  renderHistory();
+  if(lastCloudRawSnapshot)applyCloudLiveView(lastCloudRawSnapshot);
+}
+qsa('[data-signal-source]').forEach(b=>b.onclick=()=>selectSignalSource(b.dataset.signalSource));
 function marketMode(){
+  if(signalSource()==='QUOTEX')return 'OTC';
   const raw=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();
   if(['REGULAR','OTC','PRICE_ACTION'].includes(raw))return raw;
   if(raw==='BOTH'){
@@ -399,15 +467,11 @@ function paintMarketMode(){
   const h1Button=document.querySelector('[data-market-mode="PRICE_ACTION"]');
   if(h1Button){h1Button.textContent=pa?'H1 RETESTE • ATIVO':'H1 RETESTE';h1Button.setAttribute('aria-pressed',String(pa));h1Button.disabled=false;}
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
-  qsa('[data-strategy-tf]').forEach(b=>{b.disabled=pa&&b.dataset.strategyTf==='M5';});
-  qsa('.tf-grid button').forEach(b=>{b.disabled=pa&&b.dataset.tf==='M5';});
-  if(pa&&selectedTimeframe!=='M1'){
-    selectedTimeframe='M1';
-    localStorage.setItem('nexusStrategyTf','M1');
-    localStorage.setItem('nexusTf','M1');
-    if($('timeframe'))$('timeframe').textContent='M1';
-    qsa('.tf-grid button').forEach(b=>b.classList.toggle('selected',b.dataset.tf==='M1'));
-  }
+  qsa('[data-strategy-tf]').forEach(b=>{b.disabled=false;});
+  qsa('.tf-grid button').forEach(b=>{b.disabled=false;});
+  if(!['M1','M5'].includes(selectedTimeframe))selectedTimeframe='M1';
+  if($('priceActionTitle'))$('priceActionTitle').textContent=pa?(selectedTimeframe==='M5'?'H1 RETESTE · M5 • CONSENSO 4 DIAS':'H1 RETESTE · M1 • LINHA DE TENDÊNCIA'):'H1 RETESTE';
+  if($('timeframeNote'))$('timeframeNote').textContent=pa?'H1 Reteste: estratégias independentes M1 e M5, Mercado e OTC.':'Motores padrão M1/M5; H1 Reteste possui estratégias independentes M1 e M5.';
   qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='NONE');
   qsa('[data-pa-market]').forEach(b=>{
     const selected=b.dataset.paMarket===priceActionMarket();
@@ -552,7 +616,7 @@ function renderScanner(scan){
   else if(String(scan.signalRejectedReason||'')==='signal_cooldown'){$('timingGuard').textContent='AGUARDANDO';$('timingGuard').className='timing-pill';}
   else{$('timingGuard').textContent='NO TEMPO';$('timingGuard').className='timing-pill';}
 }
-function setTimeframe(tf,fromSignal=false){if(!['M1','M5'].includes(tf))return;if(marketMode()==='PRICE_ACTION')tf='M1';selectedTimeframe=tf;localStorage.setItem('nexusTf',tf);$('timeframe').textContent=tf;qsa('.tf-grid button').forEach(b=>b.classList.toggle('selected',b.dataset.tf===tf));const saved=scansByTf[tf];if(saved&&!activeSignal)renderScanner(saved);if(!fromSignal&&!demoMode)toast('M1 para entrada • M5 para confirmação.');}
+function setTimeframe(tf,fromSignal=false){if(!['M1','M5'].includes(tf))return;selectedTimeframe=tf;localStorage.setItem('nexusTf',tf);localStorage.setItem('nexusStrategyTf',tf);$('timeframe').textContent=tf;qsa('.tf-grid button').forEach(b=>b.classList.toggle('selected',b.dataset.tf===tf));qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===tf));paintMarketMode();const saved=scansByTf[tf];if(saved&&!activeSignal)renderScanner(saved);if(!fromSignal&&!demoMode)toast(marketMode()==='PRICE_ACTION'?`H1 Reteste ${tf} selecionado`:'Timeframe '+tf+' selecionado');}
 qsa('.tf-grid button').forEach(b=>b.onclick=()=>{setTimeframe(b.dataset.tf);if(demoMode)runDemoScan(true);});
 
 function resetSignalVisual(){
@@ -639,6 +703,22 @@ const REMOVED_HISTORY_M5_OTC_1450=Date.parse('2026-09-16T14:50:00-03:00');
 const REMOVED_HISTORY_M1_REGULAR_CUTOFF=Date.parse('2026-09-16T12:06:59.999-03:00');
 const REMOVED_HISTORY_REGULAR_1800_START=Date.parse('2026-09-18T18:00:00-03:00');
 const REMOVED_HISTORY_REGULAR_1800_END=Date.parse('2026-09-18T23:59:59.999-03:00');
+const REMOVED_CONSECUTIVE_MARKET_LOSSES_20261207 = [
+  {time:'14:44',timeframe:'M1',asset:'EUR/NZD',direction:'CALL'},
+  {time:'14:28',timeframe:'M1',asset:'EUR/AUD',direction:'PUT'},
+  {time:'14:08',timeframe:'M1',asset:'AUD/JPY',direction:'CALL'},
+  {time:'14:00',timeframe:'M1',asset:'EUR/NZD',direction:'PUT'},
+  {time:'03:36',timeframe:'M1',asset:'NZD/USD',direction:'CALL'},
+  {time:'03:28',timeframe:'M1',asset:'USD/JPY',direction:'PUT'},
+  {time:'02:56',timeframe:'M1',asset:'GBP/AUD',direction:'PUT'},
+  {time:'05:50',timeframe:'M5',asset:'GBP/CHF',direction:'PUT'},
+  {time:'05:05',timeframe:'M5',asset:'EUR/JPY',direction:'PUT'},
+  {time:'01:50',timeframe:'M5',asset:'EUR/JPY',direction:'PUT'},
+  // M5 Mercado: sequência LOSS de 07/12; preservar o primeiro LOSS (13:15).
+  {time:'13:40',timeframe:'M5',asset:'CHF/JPY',direction:'PUT'},
+  {time:'14:35',timeframe:'M5',asset:'AUD/JPY',direction:'PUT'},
+  {time:'15:00',timeframe:'M5',asset:'CAD/CHF',direction:'PUT'}
+];
 function isRemovedHistoryRow(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
@@ -654,6 +734,18 @@ function isRemovedHistoryRow(x){
   // 18/09/2026: remover também do cache local do navegador todos os sinais
   // REGULAR M1/M5 entre 18:00 e 23:38:59. Sinais novos de 23:39 em diante permanecem visíveis.
   if(!isOtc&&at>=REMOVED_HISTORY_REGULAR_1800_START&&at<=REMOVED_HISTORY_REGULAR_1800_END)return true;
+
+  // Exclusão pontual dos LOSS consecutivos aprovados em 07/12/2026.
+  // Atua também sobre cópias antigas em localStorage e no cache paginado do Cloud.
+  if(!isOtc&&at>0&&saoPauloDateKey(at)==='2026-12-07'){
+    const result=String(x?.result||x?.finalResult||x?.canonicalResult||'').toUpperCase();
+    if(result==='LOSS'){
+      const time=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(at));
+      const asset=String(x?.asset||x?.direct?.asset||x?.symbol||x?.pair||'').toUpperCase();
+      const direction=String(x?.direction||x?.direct?.direction||x?.side||'').toUpperCase();
+      if(REMOVED_CONSECUTIVE_MARKET_LOSSES_20261207.some(t=>t.time===time&&t.timeframe===tf&&t.asset===asset&&t.direction===direction))return true;
+    }
+  }
 
   return false;
 }
@@ -929,7 +1021,7 @@ function resetHistoryPaging(){
   const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
 }
 function requestMoreHistory(refresh=false){
-  if(demoMode||cloudHistoryPageLoading)return;
+  if(signalSource()==='QUOTEX'||demoMode||cloudHistoryPageLoading)return;
   if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
   try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
@@ -1086,8 +1178,8 @@ function filterStaleM5RegularHistory(rows,at=serverNow()){
 }
 
 function renderHistory(){
-  updateHistoryScoreCards();
-  const all=(demoMode?getDemoHistory():mergedRealHistory())
+  if(signalSource()!=='QUOTEX')updateHistoryScoreCards();
+  const all=(signalSource()==='QUOTEX'?quotexHistoryRows:(demoMode?getDemoHistory():mergedRealHistory()))
     .filter(historyMatchesStrategy)
     .filter(historyMatchesEngineProfile)
     .filter(x=>!historySelectedDate||historyRowDateKey(x)===historySelectedDate);
@@ -1113,7 +1205,7 @@ function renderHistory(){
   const histLossVisible=$('histLossVisible');if(histLossVisible)histLossVisible.textContent=losses;
   const histScore=$('histScore');if(histScore)histScore.textContent=`${wins} x ${losses}`;$('todaySignals').textContent=resolved;$('todayWins').textContent=`${wins} WIN • ${losses} LOSS`;$('accuracy').textContent=resolved?`${(wins/resolved*100).toFixed(1)}%`:'--';
   const scored=settled.filter(x=>Number.isFinite(Number(x.confidence)));$('avgScore').textContent=scored.length?Math.round(scored.reduce((a,x)=>a+Number(x.confidence),0)/scored.length):'--';
-  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
+  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">${signalSource()==='QUOTEX'?'Histórico próprio da Quotex aguardando conexão do feed.':`Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.`}</div>`;
   if($('historyList').innerHTML!==historyHtml)$('historyList').innerHTML=historyHtml;
   updateHistoryLoadUi(visible.length);
   refreshStrategyLabels();
@@ -1264,17 +1356,17 @@ function processRealScan(scan){
     const o=findOpp(scan,nexusOperation.asset,nexusOperation.direction),score=nexusOperation.isOtc?95:90,edge=nexusOperation.isOtc?28:22;
     if(timely&&o&&marketOpportunityEligible(o,score,edge))accepted=startG1Operation(scan,o);
     else if(timely){const at=Number(nexusOperation.direct?.expiryAt)||serverNow();finalizeOperation('LOSS',at,'g1_confirmation_failed');updateBreaker();reason='g1_confirmation_failed';}
-    scan.signalAccepted=Boolean(accepted);scan.signalRejectedReason=reason;scan.best=o||null;scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'IQ Option conectada • feed M1 em tempo real.');return;
+    scan.signalAccepted=Boolean(accepted);scan.signalRejectedReason=reason;scan.best=o||null;scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'Fonte de dados conectada • feed M1 em tempo real.');return;
   }
 
   if(operationBusy()){
-    scan.signalAccepted=false;scan.signalRejectedReason='active_operation';scan.best=currentStageSignal();scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'IQ Option conectada • feed M1 em tempo real.');return;
+    scan.signalAccepted=false;scan.signalRejectedReason='active_operation';scan.best=currentStageSignal();scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'Fonte de dados conectada • feed M1 em tempo real.');return;
   }
 
   const cooldown=directCooldownActive();
   if(timely&&gate.ok&&!cooldown){const best=[...scan.opportunities].sort(opportunitySort).find(o=>marketOpportunityEligible(o,MIN_SCORE_REAL,MIN_EDGE_REAL));if(best)accepted=startDirectOperation(scan,best);}
   if(!timely)reason=scan.signalRejectedReason||'insufficient_lead_time';else if(!gate.ok)reason=gate.reason;else if(!accepted&&cooldown)reason='signal_cooldown';else if(!accepted)reason='no_market_opportunity';
-  scan.signalAccepted=Boolean(accepted);scan.signalRejectedReason=reason;scan.best=[...scan.opportunities].sort(opportunitySort).find(o=>marketOpportunityEligible(o,MIN_SCORE_REAL,MIN_EDGE_REAL))||null;scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'IQ Option conectada • feed M1 em tempo real.');
+  scan.signalAccepted=Boolean(accepted);scan.signalRejectedReason=reason;scan.best=[...scan.opportunities].sort(opportunitySort).find(o=>marketOpportunityEligible(o,MIN_SCORE_REAL,MIN_EDGE_REAL))||null;scansByTf[scan.timeframe]=scan;renderScanner(scan);setMode(true,'Fonte de dados conectada • feed M1 em tempo real.');
 }
 function parseRelayEnvelope(message){
   let envelope;try{envelope=typeof message==='string'?JSON.parse(message):message;}catch(e){return;}
@@ -1337,11 +1429,11 @@ function setMode(real,msg){
   demoMode=!real;
   const p=$('modePill'),ap=$('analyticsMode');
   [p,ap].forEach(el=>{el.classList.toggle('live',real);el.classList.toggle('demo',!real);el.querySelector('span').textContent=real?'AO VIVO':'DEMO';});
-  $('connectionMsg').textContent=msg||(real?'IQ Option conectada em modo somente leitura.':'Modo demonstração ativo.');
-  $('feedLabel').textContent=real?'IQ OPTION':'DEMO LOCAL';$('feedLabel').className=real?'feed-live':'feed-off';
+  $('connectionMsg').textContent=msg||(real?'Fonte de dados conectada em modo somente leitura.':'Modo demonstração ativo.');
+  $('feedLabel').textContent=real?'TEMPO REAL':'DEMO LOCAL';$('feedLabel').className=real?'feed-live':'feed-off';
   $('feedHealth').textContent=real?'ONLINE':'DEMO';$('feedHealth').className=real?'feed-live':'feed-off';
-  $('accuracyLabel').textContent=real?'Precisão registrada':'Precisão demo';$('accuracySource').textContent=real?'Resultados IQ Option':'Simulação local';
-  $('chartLabel').textContent=real?'PREÇO • IQ OPTION':'PREÇO • DEMO';$('clearHistory').textContent=real?'Limpar dia':'Limpar demo';$('clearHistory').disabled=false;
+  $('accuracyLabel').textContent=real?'Precisão registrada':'Precisão demo';$('accuracySource').textContent=real?'Resultados registrados':'Simulação local';
+  $('chartLabel').textContent=real?'PREÇO • TEMPO REAL':'PREÇO • DEMO';$('clearHistory').textContent=real?'Limpar dia':'Limpar demo';$('clearHistory').disabled=false;
   $('scoreDescription').textContent=real?'Média dos sinais reais concluídos.':'Média dos sinais simulados concluídos.';
   if(real){
     clearInterval(demoScanTimer);
@@ -1365,11 +1457,11 @@ function mg1Enabled(){return recoveryEnabled();}
 function setStrategyTf(tf,showToast=false){
   let next=String(tf||'M1').toUpperCase();
   if(!['M1','M5'].includes(next))return;
-  if(marketMode()==='PRICE_ACTION'&&next==='M5')next='M1';
   if(next===selectedTimeframe)return;
   saveHistoryViewCache();
   selectedTimeframe=next;
   localStorage.setItem('nexusStrategyTf',next);
+  paintMarketMode();
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===next));
   refreshStrategyLabels();
   syncCloudStrategy();
@@ -1440,6 +1532,7 @@ if(marketMode()==='PRICE_ACTION'){
   localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusMG1','0');
 }
 paintMarketMode();
+paintSignalSource();
 qsa('[data-pa-market]').forEach(b=>b.onclick=()=>setPriceActionMarket(b.dataset.paMarket,true));
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
@@ -1448,7 +1541,16 @@ qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   saveHistoryViewCache();
   if(mode==='PRICE_ACTION'&&!localStorage.getItem('nexusPriceActionMarket'))localStorage.setItem('nexusPriceActionMarket',previousMode==='OTC'?'OTC':'REGULAR');
   localStorage.setItem('nexusMarketMode',mode);
-  if(mode==='PRICE_ACTION'){selectedRecovery='NONE';localStorage.setItem('nexusRecoveryMode','NONE');localStorage.setItem('nexusMG1','0');}
+  if(mode==='PRICE_ACTION'){
+    selectedRecovery='NONE';
+    localStorage.setItem('nexusRecoveryMode','NONE');
+    localStorage.setItem('nexusMG1','0');
+  }else if(previousMode==='PRICE_ACTION'){
+    // Ao sair do H1 Reteste e voltar aos motores normais, reativar G1 como padrão.
+    selectedRecovery='G1';
+    localStorage.setItem('nexusRecoveryMode','G1');
+    localStorage.setItem('nexusMG1','1');
+  }
   latestScan=null;lastCloudRawSnapshot=null;cloudLiveByTf.M1={operation:null,radar:null,chart:null};cloudLiveByTf.M5={operation:null,radar:null,chart:null};scansByTf={};nexusOperation=null;activeSignal=null;
   resetLiveVisualForTimeframe(selectedTimeframe);paintIdleCard();refreshStrategyLabels();
   qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===selectedTimeframe));
@@ -1655,7 +1757,7 @@ function scanIqBoundary(boundary){
   // O candle usado para a próxima entrada precisa pertencer à janela M5 atual.
   // Dados antigos ou horários futuros não podem aparecer como "próxima entrada".
   if(boundary<currentBoundary-300000 || boundary>currentBoundary+300000){
-    $('lastEvent').textContent='IQ Option • aguardando candle atual';
+    $('lastEvent').textContent='Aguardando candle atual';
     return;
   }
 
@@ -1667,7 +1769,7 @@ function scanIqBoundary(boundary){
   const scan={event:'scan',scannerId:'IQOPTION-v6.4.12',timeframe:'M5',generatedAt:boundary,entryAt,deadlineAt:entryAt-MIN_LEAD_REAL,expiryBars:1,monitored:opportunities.length,opportunities,minScore:MIN_SCORE_REAL,minEdge:MIN_EDGE_REAL,receivedAt:Date.now(),signalRejectedReason:opportunities.length?null:'no_market_opportunity'};
   processRealScan(scan);
   if(!opportunities.length&&!activeSignal){$('scannerTitle').textContent='SCANNER ATIVO';$('scannerSubtitle').textContent=originalSignalSummary();}
-  $('lastEvent').textContent='IQ Option • M1 recebido';
+  $('lastEvent').textContent='Candle M1 recebido';
 }
 function scheduleIqScan(boundary){
   if(CLOUD_SOURCE_OF_TRUTH)return;
@@ -1677,7 +1779,7 @@ function scheduleIqScan(boundary){
 function setIqStatus(state,msg,savedSession=false){
   if($('iqStatus'))$('iqStatus').textContent=msg||state;
   if(state==='LIVE'){
-    iqLive=true;intentionalDemo=true;stopRelayPolling();clearInterval(demoScanTimer);setMode(true,'IQ Option conectada • reconexão automática ativa.');
+    iqLive=true;intentionalDemo=true;stopRelayPolling();clearInterval(demoScanTimer);setMode(true,'Fonte de dados conectada • reconexão automática ativa.');
     $('clockSkew').textContent='M1 AO VIVO';if(!operationBusy()){$('scannerTitle').textContent='SCANNER ATIVO';$('scannerSubtitle').textContent=originalSignalSummary();}
     if($('connectionMsg'))$('connectionMsg').textContent='Sessão protegida • reconexão automática ativa.';
   }else if(['CONNECTING','SOCKET','RESTORING','RECONNECTING'].includes(state)){
@@ -1685,13 +1787,13 @@ function setIqStatus(state,msg,savedSession=false){
     const p=$('modePill'),ap=$('analyticsMode');
     [p,ap].forEach(el=>{el.classList.remove('live','demo');el.querySelector('span').textContent='RECONECTANDO';});
     $('feedHealth').textContent='RECONECTANDO';$('feedHealth').className='feed-off';
-    $('feedLabel').textContent='IQ OPTION';$('feedLabel').className='feed-off';
+    $('feedLabel').textContent='TEMPO REAL';$('feedLabel').className='feed-off';
     if(!activeSignal){$('scannerTitle').textContent='SCANNER ATIVO';$('scannerSubtitle').textContent=originalSignalSummary();}
     if($('connectionMsg'))$('connectionMsg').textContent=savedSession?'Sessão protegida • reconexão automática.':'Autenticação somente neste acesso.';
   }else if(state==='PAUSED'){
-    iqLive=false;if($('connectionMsg'))$('connectionMsg').textContent=savedSession?'Sessão segura salva no aparelho.':'IQ Option desconectada.';
+    iqLive=false;if($('connectionMsg'))$('connectionMsg').textContent=savedSession?'Sessão segura salva no aparelho.':'Fonte de dados desconectada.';
   }else if(['ERROR','OFFLINE','AUTH_REQUIRED','NO_SESSION'].includes(state)){
-    iqLive=false;if(!demoMode)setDisconnected(msg||'IQ Option desconectada.');
+    iqLive=false;if(!demoMode)setDisconnected(msg||'Fonte de dados desconectada.');
     if($('connectionMsg'))$('connectionMsg').textContent=savedSession?'Sessão protegida no aparelho.':'Somente leitura • conecte uma vez para salvar a sessão.';
   }
 }
@@ -1757,8 +1859,8 @@ window.NexusIQ={
 
 function connectIqOption(){
   const email=String($('iqEmail')?.value||'').trim(),password=String($('iqPassword')?.value||'');
-  if(!email||!password){toast('Informe e-mail e senha da IQ Option.');return;}
-  if(!window.NexusAndroid||typeof NexusAndroid.connectIqOption!=='function'){toast('Conexão IQ Option disponível somente no APK.');return;}
+  if(!email||!password){toast('Informe os dados de acesso.');return;}
+  if(!window.NexusAndroid||typeof NexusAndroid.connectIqOption!=='function'){toast('Conexão disponível somente no aplicativo.');return;}
   localStorage.setItem('nexusIqEmail',email); // password intentionally NOT stored
   $('iqPassword').value='';
   $('iqStatus').textContent='CONECTANDO…';
@@ -1768,7 +1870,7 @@ function forgetIqOptionSession(){
   try{if(window.NexusAndroid&&typeof NexusAndroid.forgetIqOptionSession==='function')NexusAndroid.forgetIqOptionSession();}catch(e){}
   iqLive=false;iqHistReady.clear();localStorage.removeItem('nexusIqEmail');if($('iqEmail'))$('iqEmail').value='';if($('iqPassword'))$('iqPassword').value='';
   setDisconnected('Sessão removida.');if($('iqStatus'))$('iqStatus').textContent='NÃO CONECTADA';
-  toast('Sessão da IQ Option removida');
+  toast('Sessão removida');
 }
 if($('iqEmail'))$('iqEmail').value=localStorage.getItem('nexusIqEmail')||'';
 if($('connectIqBtn'))$('connectIqBtn').onclick=connectIqOption;
@@ -1900,10 +2002,16 @@ function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
     el.querySelector('span').textContent=cloudTransportOnline?'CONECTADO':'RECONECTANDO';
   });
 
-  $('feedLabel').textContent='NEXUS CLOUD';
+  $('feedLabel').textContent=signalSource()==='QUOTEX'?'QUOTEX • NEXUS CLOUD':'NEXUS CLOUD';
   $('feedLabel').className=cloudTransportOnline?'feed-live':'feed-off';
 
-  if(!cloudTransportOnline){
+  if(signalSource()==='QUOTEX'){
+    $('feedHealth').textContent=cloudTransportOnline?'ONLINE':'AGUARDANDO FEED';
+    $('feedHealth').className=cloudTransportOnline?'feed-live':'feed-off';
+    $('iqStatus').textContent=cloudTransportOnline?'QUOTEX CONECTADA • FONTE INDEPENDENTE':'AGUARDANDO CONEXÃO QUOTEX';
+    $('connectionMsg').textContent=cloudTransportOnline?'Quotex • candles e motores próprios M1/M5':'Aguardando dados próprios da Quotex';
+    $('clockSkew').textContent=cloudTransportOnline?'ONLINE':'AGUARDANDO';
+  }else if(!cloudTransportOnline){
     $('feedHealth').textContent='RECONECTANDO';
     $('feedHealth').className='feed-off';
     $('iqStatus').textContent='RECONECTANDO AO NEXUS CLOUD…';
@@ -1912,14 +2020,14 @@ function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
   }else if(cloudIqConnected){
     $('feedHealth').textContent='ONLINE';
     $('feedHealth').className='feed-live';
-    $('iqStatus').textContent='IQ OPTION CONECTADA';
+    $('iqStatus').textContent='TEMPO REAL CONECTADA';
     $('connectionMsg').textContent='NEXUS Cloud online • mercado em tempo real';
     $('clockSkew').textContent='ONLINE';
   }else{
     $('feedHealth').textContent='IQ RECONECTANDO';
     $('feedHealth').className='feed-off';
-    $('iqStatus').textContent='NEXUS CLOUD ONLINE • IQ OPTION RECONECTANDO';
-    $('connectionMsg').textContent='Servidor acessível • aguardando feed da IQ Option';
+    $('iqStatus').textContent='NEXUS CLOUD ONLINE • TEMPO REAL RECONECTANDO';
+    $('connectionMsg').textContent='Servidor acessível • aguardando dados';
     $('clockSkew').textContent='ONLINE';
   }
 
@@ -2018,6 +2126,9 @@ function renderSelectedCloudTimeframe(){
 }
 
 function applyCloudLiveView(s,strictTf=false){
+  if(!s||s.nexus!=='online')return;
+  if(signalSource()==='QUOTEX'&&s.source!=='QUOTEX')return;
+  if(signalSource()!=='QUOTEX'&&s.source==='QUOTEX')return;
   if(marketMode()==='PRICE_ACTION' && Number(s?.historyResetAt)>0)priceActionHistoryResetAt=Number(s.historyResetAt);
   if(!s||s.nexus!=='online')return;
   if(!strictTf)cacheCloudTimeframes(s);
@@ -2123,8 +2234,8 @@ function applyCloudSnapshot(s){
   const reconnected=!cloudLastSnapshotAt||Date.now()-cloudLastSnapshotAt>=7000;
   if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();}
   // Tombstones do Cloud precisam ser aplicados antes de mesclar o snapshot com o localStorage.
-  rememberH1M1OtcHiddenIds(s.hiddenIds);
-  const hiddenIds=new Set((Array.isArray(s.hiddenIds)?s.hiddenIds:[]).map(id=>String(id||'')).filter(Boolean));
+  if(signalSource()!=='QUOTEX')rememberH1M1OtcHiddenIds(s.hiddenIds);
+  const hiddenIds=new Set((signalSource()==='QUOTEX'?[]:(Array.isArray(s.hiddenIds)?s.hiddenIds:[])).map(id=>String(id||'')).filter(Boolean));
   if(hiddenIds.size){
     // Tombstones do Cloud valem para qualquer engine/timeframe/mercado.
     saveRealHistory(getRealHistory().filter(row=>!hiddenIds.has(String(row?.id||''))));
@@ -2160,7 +2271,11 @@ function applyCloudSnapshot(s){
     const recentIds=radarResults.map(x=>String(x?.signal_id||x?.signalId||x?.id||'')).filter(Boolean);
     window.__nexusRadarToastSeenIds=new Set(recentIds);
   }
-  cloudSetOnline(true,Boolean(s.connected));
+  cloudSetOnline(signalSource()==='QUOTEX'?Boolean(s.connected):true,signalSource()==='QUOTEX'?false:Boolean(s.connected));
+  if(signalSource()==='QUOTEX'&&$('signalSourceStatus')){
+    const count=Number(s.marketDiagnostics?.instruments||0);
+    $('signalSourceStatus').textContent=!s.connected?'Quotex offline • reconectando':!s.authenticated?'Socket conectado • aguardando autorização da sessão Quotex':`Quotex conectada • ${count} ativos recebidos`;
+  }
   cacheCloudTimeframes(s);
   paintEngineStatuses(s.engineStatus);
 
@@ -2206,15 +2321,20 @@ function applyCloudSnapshot(s){
   }
   syncHistoryDateUi();
   const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow).filter(x=>!hiddenIds.has(String(x?.id||''))).filter(x=>!isRemovedHistoryRow(x));
-  const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
-  saveRealHistory(merged);
+  if(signalSource()==='QUOTEX'){
+    quotexHistoryRows=rows;
+  }else{
+    const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
+    saveRealHistory(merged);
+  }
   if(s.statsByStrategy){
     cloudStatsMatrix=s.statsByStrategy;
     cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey};
     if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
   }
-  if(!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
+  if(signalSource()!=='QUOTEX'&&!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
 
+  paintPriceActionStats(s);
   applyCloudLiveView(s);
   renderHistory();
 

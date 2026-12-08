@@ -24,14 +24,14 @@ try{
  const opts={file,clock:()=>clock,available:()=>[],metadata:()=>({})};
  let engine=createPriceAction(opts);
  assert.equal(engine.snapshot('M1','OTC').history.length,1,'legacy M1 H1 history remains available');
- assert.equal(engine.snapshot('M5','OTC').history.length,1,'legacy M5 view redirects to the surviving M1 history');
- assert.equal(engine.operation,null,'the discontinued H1 M5 active operation is not restored');
- assert.deepEqual(Object.keys(engine.profiles).sort(),['M1:OTC','M1:REGULAR'],
-   'only the two independent H1 Reteste M1 profiles are created');
+ assert.equal(engine.snapshot('M5','OTC').history.length,1,'legacy M5 active operation is restored in its own history');
+ assert.equal(engine.snapshot('M5','OTC').operation?.timeframe,'M5','H1 M5 operation is restored in its own profile');
+ assert.deepEqual(Object.keys(engine.profiles).sort(),['M1:OTC','M1:REGULAR','M5:OTC','M5:REGULAR'],
+   'four independent H1 Reteste timeframe/market profiles are created');
  engine=createPriceAction(opts);
- assert.equal(engine.operation,null,'restart does not reactivate the removed H1 M5 operation');
+ assert.equal(engine.snapshot('M5','OTC').operation?.timeframe,'M5','restart preserves the H1 M5 active operation');
  assert.equal(engine.snapshot('M1','OTC').history.length,1,'restart preserves legacy M1 OTC history');
- assert.equal(engine.snapshot('M5','OTC').history.length,1,'legacy M5 request remains mapped to M1');
+ assert.equal(engine.snapshot('M5','OTC').history.length,1,'restart preserves H1 M5 history separately');
  assert.equal(context.projectHistoryRow(legacy,'NONE').result,'LOSS');
- console.log('PASS: H1 Reteste M5 removed, M1 Mercado/OTC profiles retained, legacy M1 history and G1 projections preserved');
+ console.log('PASS: H1 Reteste M1/M5 and Mercado/OTC profiles restored independently, legacy history and G1 projections preserved');
 }finally{fs.rmSync(root,{recursive:true,force:true});}

@@ -62,6 +62,38 @@ run(`
   candles.TEST=[];candles['TEST-OTC']=[];
   candlesM5.TEST=[];candlesM5['TEST-OTC']=[];
 
+  // Per-timeframe live timestamps must override stale persisted candle tails.
+  market.TEST.lastCandleAtM1=testTime;
+  candles.TEST=[{from:testTime-10*M1,to:testTime-9*M1,confirmed:true}];
+  assert.equal(marketIsFresh('TEST'),true,'fresh M1 feed timestamp overrides stale candle cache tail');
+  market.TEST.lastCandleAtM5=testTime;
+  candlesM5.TEST=[{from:testTime-10*M5,to:testTime-9*M5,confirmed:true}];
+  assert.equal(m5MarketIsFresh('TEST'),true,'fresh M5 feed timestamp overrides stale candle cache tail');
+
+  // OTC catalog may omit a tradeable product while its native feed is fresh.
+  enterEngine('M1:OTC');
+  market['TEST-OTC'].products={};
+  liveFeedHealth.M1.OTC.count=1;liveFeedHealth.M1.OTC.at=testTime;
+  assert.equal(platformTradeableNow('TEST-OTC',{coverRecovery:true}),true,
+    'fresh OTC live feed is eligible when no explicit market suspension/closure exists');
+  market['TEST-OTC'].products={'turbo-option':{...liveProduct('turbo-option'),open:false,availabilitySource:{suspended:true}}};
+  assert.equal(platformTradeableNow('TEST-OTC',{coverRecovery:true}),false,
+    'explicit OTC suspension must still block entries');
+  market['TEST-OTC'].products={};
+  leaveEngine();
+
+  // Empty native candle buffers must be visible as a waiting-history reason.
+  enterEngine('M1:REGULAR');
+  operation=null;queuedDirect=null;lastScanBoundary=0;
+  scanEngineTick();
+  assert.equal(latestScan.signalRejectedReason,'waiting_history');
+  leaveEngine();
+  enterEngine('M5:OTC');
+  operation=null;queuedDirect=null;lastScanBoundary=0;
+  m5FreshTick();
+  assert.equal(latestScan.signalRejectedReason,'warming_m5_native_history');
+  leaveEngine();
+
   const candidate=asset=>({
     asset,isOtc:asset.endsWith('-OTC'),direction:'CALL',payout:90,
     confidence:99,edge:40,qualityScore:150,price:1,rsi:60,trendAligned:true,
@@ -575,60 +607,63 @@ run(`
     ['M5','REGULAR','TEST'],['M5','OTC','TEST-OTC']
   ]){
     const key=tf+':'+mode;
+    const interval=tf==='M5'?M5:4*M1;
     setUserPrefs('silent-gate-test',{timeframe:tf,marketMode:mode,recovery:'G1'});
     enterEngine(key);
     operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
     recoveryPublicationBlocked=false;
     engines[key].recoveryPublicationBlocked=false;
+    engines[key].postLossValidationPending=false;
     engines[key].qualityPaused=false;
-    engines[key].qualityWindow=['LOSS','LOSS','LOSS'];
-    engines[key].qualityPatternWindow=[];
     history=history.filter(row=>row.profileKey!==key);
     let entry=Math.ceil((testTime+M1)/(tf==='M5'?M5:M1))*(tf==='M5'?M5:M1);
     const start=(at)=>startDirect({generatedAt:testTime,entryAt:at,timeframe:tf},candidate(asset));
+
     assert.equal(start(entry),true,key+' public signal starts');
     assert.equal(operation.internalRecovery,false,key+' first signal is public');
     finalize('LOSS','test_public_loss');
     assert.equal(engines[key].recoveryPublicationBlocked,true,key+' public LOSS closes publication gate');
+    assert.equal(engines[key].postLossValidationPending,true,key+' post-loss state is persisted');
     assert(history.some(row=>row.profileKey===key&&row.result==='LOSS'),key+' original public LOSS remains in history');
-    for(let n=0;n<2;n++){
-      repeatGuard=null;lastTimedEntryAt=0;entry+=(tf==='M5'?M5:3*M1);
-      assert.equal(start(entry),true,key+' internal validation '+n+' starts');
-      const internalId=operation.id;
-      assert.equal(operation.internalRecovery,true,key+' validation must be internal');
-      assert.equal(history.some(row=>row.id===internalId),false,key+' internal validation never enters history');
-      finalize('LOSS','test_internal_loss');
-      assert.equal(engines[key].recoveryPublicationBlocked,true,key+' internal LOSS keeps gate closed');
-      assert.equal(history.some(row=>row.id===internalId),false,key+' internal LOSS remains absent from history');
-    }
-    for(let n=1;n<=3;n++){
-      repeatGuard=null;lastTimedEntryAt=0;entry+=(tf==='M5'?M5:3*M1);
-      assert.equal(start(entry),true,key+' internal recovery WIN '+n+' starts');
-      const winId=operation.id;
-      assert.equal(operation.internalRecovery,true,key+' recovery WIN remains internal');
-      finalize('WIN_DIRECT','test_internal_win_'+n);
-      assert.equal(history.some(row=>row.id===winId),false,key+' internal WIN remains absent from history');
-      assert.equal(engines[key].recoveryPublicationBlocked,n<3,key+' resumes only when WIN exceeds LOSS in the latest four');
-    }
-    assert.deepEqual(engines[key].qualityWindow,['LOSS','WIN','WIN','WIN']);
-    repeatGuard=null;lastTimedEntryAt=0;entry+=(tf==='M5'?M5:3*M1);
-    assert.equal(start(entry),true,key+' next public signal starts after quality recovery');
+
+    entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
+    assert.equal(start(entry),true,key+' first internal validation starts');
+    const firstInternalId=operation.id;
+    assert.equal(operation.internalRecovery,true,key+' validation must be internal');
+    assert.equal(history.some(row=>row.id===firstInternalId),false,key+' internal validation never enters history');
+    finalize('LOSS','test_internal_loss');
+    assert.equal(engines[key].recoveryPublicationBlocked,true,key+' internal LOSS keeps gate closed');
+    assert.equal(history.some(row=>row.id===firstInternalId),false,key+' internal LOSS remains absent from history');
+
+    entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
+    assert.equal(start(entry),true,key+' next internal validation starts');
+    const winId=operation.id;
+    assert.equal(operation.internalRecovery,true,key+' recovery WIN remains internal');
+    finalize('WIN_DIRECT','test_internal_win');
+    assert.equal(history.some(row=>row.id===winId),false,key+' internal WIN remains absent from history');
+    assert.equal(engines[key].recoveryPublicationBlocked,false,key+' first internal WIN releases publication');
+    assert.equal(engines[key].postLossValidationPending,false,key+' post-loss state clears after internal WIN');
+
+    entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
+    assert.equal(start(entry),true,key+' next public signal starts after internal WIN');
     assert.equal(operation.internalRecovery,false,key+' next signal is public');
-    operation=null;queuedDirect=null;recoveryPublicationBlocked=false;syncActiveEngine();leaveEngine();
+    operation=null;queuedDirect=null;recoveryPublicationBlocked=false;
+    engines[key].postLossValidationPending=false;
+    syncActiveEngine();leaveEngine();
   }
-  // Uma perda em um perfil não pode bloquear nenhum dos outros três.
+
+  // A loss in one profile cannot block any of the other three profiles.
   for(const key of ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC']){
     engines[key].recoveryPublicationBlocked=false;
+    engines[key].postLossValidationPending=false;
     engines[key].operation=null;
     engines[key].queuedDirect=null;
   }
-  // Isola a fixture do teste: não reutiliza IDs nem espaçamento de cenários anteriores.
   history=history.filter(row=>!['M1:REGULAR','M1:OTC'].includes(row.profileKey));
   enterEngine('M1:REGULAR');
   operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
-  engines['M1:REGULAR'].qualityWindow=['LOSS','LOSS','LOSS'];
-  engines['M1:REGULAR'].qualityPatternWindow=[];
   engines['M1:REGULAR'].qualityPaused=false;
+  engines['M1:REGULAR'].postLossValidationPending=false;
   const isolatedEntry=Math.ceil((testTime+M1)/M1)*M1+5*M1;
   assert.equal(startDirect({generatedAt:testTime,entryAt:isolatedEntry,timeframe:'M1'},candidate('TEST')),true);
   finalize('LOSS','test_market_gate_isolation');
@@ -639,15 +674,29 @@ run(`
   leaveEngine();
   enterEngine('M1:OTC');
   operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
-  assert.equal(startDirect({generatedAt:testTime,entryAt:isolatedEntry+3*M1,timeframe:'M1'},candidate('TEST-OTC')),true,
+  assert.equal(startDirect({generatedAt:testTime,entryAt:isolatedEntry+4*M1,timeframe:'M1'},candidate('TEST-OTC')),true,
     'M1 OTC must remain publishable after M1 REGULAR LOSS');
   assert.equal(operation.internalRecovery,false);
   operation=null;queuedDirect=null;recoveryPublicationBlocked=false;syncActiveEngine();leaveEngine();
   for(const key of ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC']){
     engines[key].recoveryPublicationBlocked=false;
+    engines[key].postLossValidationPending=false;
     engines[key].operation=null;
     engines[key].queuedDirect=null;
   }
+  // A queued M5 operation is discarded if its scheduled entry is already stale.
+  enterEngine('M5:OTC');
+  operation=null;queuedDirect=null;lastTimedEntryAt=0;
+  const staleQueuedAt=testTime-20000;
+  queuedDirect=buildDirectOperation({generatedAt:testTime,entryAt:staleQueuedAt,timeframe:'M5'},
+    {...candidate('TEST-OTC'),timeframe:'M5',isOtc:true});
+  recordOperationObject(queuedDirect);
+  const staleQueuedId=queuedDirect.id;
+  assert.equal(activateQueuedDirectIfFree(),false,'late queued M5 direct must not be promoted');
+  assert.equal(queuedDirect,null,'late queued operation is cleared');
+  assert.equal(operation,null,'late queued operation never becomes active');
+  assert.equal(history.some(row=>row.id===staleQueuedId),false,'late queued operation is removed from public history');
+  leaveEngine();
 
   botRelay.result=savedBotResult;
   publishRadarResult=savedPublishResult;
