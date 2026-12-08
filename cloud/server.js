@@ -3176,7 +3176,10 @@ function startDirect(scan, o, options = {}) {
   }
   lastG1PreviewAt = 0;
   operation = buildDirectOperation(scan, o);
-  if (options.schedulerGenerated) operation.schedulerGenerated = true;
+  if (options.schedulerGenerated) {
+    operation.schedulerGenerated = true;
+    operation.recoveryMode = "G1";
+  }
   if(isLineTrendM1){
     Object.assign(operation,{detected_at:Number(scan.detected_at),entry_time:Number(scan.entry_time),sent_at:Number(scan.sent_at),delay_seconds:Number(scan.delay_seconds)});
     Object.assign(operation.direct,{detected_at:Number(scan.detected_at),entry_time:Number(scan.entry_time),sent_at:Number(scan.sent_at),delay_seconds:Number(scan.delay_seconds)});
