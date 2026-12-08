@@ -464,28 +464,16 @@ function marketMode(){
 function otcEnabled(){return marketMode()==='OTC';}
 function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
-  const pa=false;
-  const h1Button=document.querySelector('[data-market-mode="PRICE_ACTION"]');
-  if(h1Button){h1Button.textContent=pa?'H1 RETESTE • ATIVO':'H1 RETESTE';h1Button.setAttribute('aria-pressed',String(pa));h1Button.disabled=false;}
-  if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
   qsa('[data-strategy-tf]').forEach(b=>{b.disabled=false;});
   qsa('.tf-grid button').forEach(b=>{b.disabled=false;});
   if(!['M1','M5'].includes(selectedTimeframe))selectedTimeframe='M1';
-  if($('priceActionTitle'))$('priceActionTitle').textContent=pa?(selectedTimeframe==='M5'?'H1 RETESTE · M5 • CONSENSO 4 DIAS':'H1 RETESTE · M1 • LINHA DE TENDÊNCIA'):'H1 RETESTE';
   if($('timeframeNote'))$('timeframeNote').textContent='Motores M1/M5 disponíveis em Mercado e OTC.';
-  qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='NONE');
-  qsa('[data-pa-market]').forEach(b=>{
-    const selected=b.dataset.paMarket===priceActionMarket();
-    b.classList.toggle('selected',selected);
-    b.style.background=selected?'rgba(0,230,118,.12)':'transparent';
-    b.style.borderColor=selected?'rgba(0,230,118,.42)':'var(--line,rgba(255,255,255,.12))';
-  });
+  qsa('[data-recovery]').forEach(b=>{b.disabled=false;});
   const mode=marketMode();
   qsa('[data-market-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.marketMode===mode));
 }
 function marketThresholds(o,scoreMin=MIN_SCORE_REAL,edgeMin=MIN_EDGE_REAL){return o?.isOtc?{score:Math.max(scoreMin,MIN_SCORE_OTC),edge:Math.max(edgeMin,MIN_EDGE_OTC)}:{score:scoreMin,edge:edgeMin};}
 function marketOpportunityEligible(o,scoreMin=MIN_SCORE_REAL,edgeMin=MIN_EDGE_REAL){
-  if(marketMode()==='PRICE_ACTION')return o?.engine==='PRICE_ACTION';
   if(!o)return false;
   const t=marketThresholds(o,scoreMin,edgeMin);
   const dir=String(o.direction||'').toUpperCase(),r=Number(o.rsi);
@@ -542,7 +530,7 @@ function renderScanner(scan){
   const currentMode=marketMode();
   const marketRows=[...scan.opportunities].filter(o=>{
     const isOtc=Boolean(o?.isOtc)||String(o?.asset||'').toUpperCase().endsWith('-OTC');
-    return currentMode==='PRICE_ACTION'?o.engine==='PRICE_ACTION':currentMode==='OTC'?isOtc:!isOtc;
+    return currentMode==='OTC'?isOtc:!isOtc;
   });
   const opp=marketRows.sort((a,b)=>{const ae=scanOpportunityEligible(a,scoreMin,edgeMin)?1:0,be=scanOpportunityEligible(b,scoreMin,edgeMin)?1:0;return be-ae||(Number(b.confidence)||0)-(Number(a.confidence)||0)||(Number(b.edge)||0)-(Number(a.edge)||0);});
   opp.forEach(x=>ensureAsset(String(x.asset).toUpperCase(),x.price));
@@ -1534,45 +1522,25 @@ if(marketMode()==='PRICE_ACTION'){
 }
 paintMarketMode();
 paintSignalSource();
-qsa('[data-pa-market]').forEach(b=>b.onclick=()=>setPriceActionMarket(b.dataset.paMarket,true));
 qsa('[data-market-mode]').forEach(b=>b.onclick=()=>{
   const mode=String(b.dataset.marketMode||'REGULAR').toUpperCase();
-  if(!['REGULAR','OTC','PRICE_ACTION'].includes(mode))return;
-  const previousMode=marketMode();
+  if(!['REGULAR','OTC'].includes(mode)||mode===marketMode())return;
   saveHistoryViewCache();
-  if(mode==='PRICE_ACTION'&&!localStorage.getItem('nexusPriceActionMarket'))localStorage.setItem('nexusPriceActionMarket',previousMode==='OTC'?'OTC':'REGULAR');
   localStorage.setItem('nexusMarketMode',mode);
-  if(mode==='PRICE_ACTION'){
-    selectedRecovery='NONE';
-    localStorage.setItem('nexusRecoveryMode','NONE');
-    localStorage.setItem('nexusMG1','0');
-  }else if(previousMode==='PRICE_ACTION'){
-    // Ao sair do H1 Reteste e voltar aos motores normais, reativar G1 como padrão.
-    selectedRecovery='G1';
-    localStorage.setItem('nexusRecoveryMode','G1');
-    localStorage.setItem('nexusMG1','1');
-  }
-  latestScan=null;lastCloudRawSnapshot=null;cloudLiveByTf.M1={operation:null,radar:null,chart:null};cloudLiveByTf.M5={operation:null,radar:null,chart:null};scansByTf={};nexusOperation=null;activeSignal=null;
+  localStorage.setItem('nexusOTC',mode==='OTC'?'1':'0');
+  latestScan=null;lastCloudRawSnapshot=null;
+  cloudLiveByTf.M1={operation:null,radar:null,chart:null};
+  cloudLiveByTf.M5={operation:null,radar:null,chart:null};
+  scansByTf={};nexusOperation=null;activeSignal=null;
   resetLiveVisualForTimeframe(selectedTimeframe);paintIdleCard();refreshStrategyLabels();
-  qsa('[data-strategy-tf]').forEach(b=>b.classList.toggle('selected',b.dataset.strategyTf===selectedTimeframe));
-  qsa('[data-recovery]').forEach(b=>b.classList.toggle('selected',b.dataset.recovery===selectedRecovery));
-  localStorage.setItem('nexusOTC',mode==='REGULAR'?'0':'1');
+  qsa('[data-strategy-tf]').forEach(x=>x.classList.toggle('selected',x.dataset.strategyTf===selectedTimeframe));
+  qsa('[data-recovery]').forEach(x=>x.classList.toggle('selected',x.dataset.recovery===selectedRecovery));
   paintMarketMode();
-
-  historyMarketFilter=mode==='PRICE_ACTION'?priceActionMarket():'ALL';
-  qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',String(x.dataset.historyMarket||'ALL').toUpperCase()===historyMarketFilter));
-  cloudHistoryStats=null;
-  cloudStatsMatrix=null;
-  cloudStatsScope=null;
-  syncCloudStrategy();
-  switchHistoryViewInstant();
-
-  if(latestScan)renderScanner(latestScan);
-  if(lastCloudRawSnapshot){
-    try{applyCloudLiveView(lastCloudRawSnapshot);}catch(e){}
-  }
-
-  toast(mode==='REGULAR'?'Somente mercado aberto':mode==='OTC'?'Somente OTC':'H1 RETESTE ATIVO • SOMENTE M1 • SEM GALE');
+  historyMarketFilter='ALL';
+  qsa('[data-history-market]').forEach(x=>x.classList.toggle('selected',String(x.dataset.historyMarket||'ALL').toUpperCase()==='ALL'));
+  cloudHistoryStats=null;cloudStatsMatrix=null;cloudStatsScope=null;
+  syncCloudStrategy();switchHistoryViewInstant();
+  toast(mode==='REGULAR'?'Somente mercado aberto':'Somente OTC');
 });
 $('notifToggle').checked=localStorage.getItem('nexusNotif')!=='0';
 function syncPushPreference(showToast=false){
