@@ -2921,6 +2921,7 @@ function recordOperationObject(op, { honorHistoryReset = false } = {}) {
   const rec = {
     id: op.id,
     profileKey:op.profileKey || null,
+    schedulerGenerated:op.schedulerGenerated === true,
     reason:op.reason || null,
     awaitingData:op.awaitingData || false,
     asset: op.asset,
@@ -3051,6 +3052,7 @@ function restorePendingOperationForActiveProfile() {
     isOtc: Boolean(row.isOtc),
     payout: row.payout,
     recoveryMode: row.recoveryMode || currentEnginePrefs().recovery,
+    schedulerGenerated: row.schedulerGenerated === true,
     createdAt: row.createdAt || now(),
     direct: row.direct,
     g1: row.g1 || null,
