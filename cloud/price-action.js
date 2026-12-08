@@ -348,7 +348,8 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       best:best?{...best,engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,trend:best.direction==="CALL"?"Alta":"Baixa"}:null,
       signalAccepted:false,signalRejectedReason:best?null:(eligible.length?"no_asset_passed_all_rules":"no_eligible_assets"),
       strategyConfig:tf==="M1"?{...M1_STRATEGY_CONFIG}:{historicalSameTimeCandles:4,cycleMinutes:10,analysisWindowMinutes:5,leadMinutes:1},historyCoverage:tf==="M1"?{requiredCandles:M1_STRATEGY_CONFIG.lookback,m5EmaCandles:50,checkedAssets:eligible.length,validAssets:valid.length}:{requiredCandles:4,checkedAssets:eligible.length,validAssets:valid.length},
-      rejectionCounts,sampleRejections:checks.filter(x=>!x.ok).slice(0,12).map(x=>({asset:x.asset,reason:x.reason,lineTouches:x.lineTouches||null,rsi:x.rsi||null,slope:x.slope||null})),
+      rejectionCounts,filterCounts:{assetsChecked:eligible.length,strategyPassed:valid.length,strategyRejected:eligible.length-valid.length},
+      sampleRejections:checks.filter(x=>!x.ok).slice(0,12).map(x=>({asset:x.asset,reason:x.reason,lineTouches:x.lineTouches||null,rsi:x.rsi||null,slope:x.slope||null})),
       qualityPaused:false,qualityPausedMs:0,historyProgress};
     console.info("NEXUS H1 RETEST SCAN",JSON.stringify({profile:profile.key,entryAt,monitored:eligible.length,candidates:valid.length,rejectionCounts,
       qualityPaused:false,qualityPausedMs:0,historyProgress,sampleRejections:profile.latestScan.sampleRejections}));

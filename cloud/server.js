@@ -4879,7 +4879,7 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
   const rejectionCounts = {};
   const reject = reason => { rejectionCounts[reason]=(rejectionCounts[reason]||0)+1; };
   const diagnostics = {profile:activeEngineKey,timeframe:tf,marketMode:String(activeEngineKey||"").split(":")[1]||null,
-    monitored:assets.length,candidateCount:0,passedTrend:0,rejectionCounts,selectedAsset:null,direction:null,
+    monitored:assets.length,candidateCount:0,passedHistory:0,passedTrigger:0,passedTrend:0,rejectionCounts,selectedAsset:null,direction:null,
     qualityPaused:false,qualityPausedMs:0};
   rotation.cursor = Math.max(0, Number(rotation.cursor) || 0) % assets.length;
   rotation.usedAssets = Array.isArray(rotation.usedAssets)
@@ -4905,11 +4905,13 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
       .filter(c=>c && Number(c.to)<=boundary && c.confirmed!==false)
       .slice(-lookback);
     if (rows.length < lookback) { reject("insufficient_candles"); continue; }
+    diagnostics.passedHistory++;
 
     const last = rows.at(-1);
     if(tf==="M1"&&(Number(last.to)!==Number(boundary)||Number(last.from)!==Number(boundary)-M1||last.confirmed!==true)) { reject("trigger_candle_not_closed"); continue; }
+    diagnostics.passedTrigger++;
     const trendRows=rows.slice(-trendLookback);
-    if(trendRows.length<trendLookback)continue;
+    if(trendRows.length<trendLookback) { reject("trend_history_insufficient"); continue; }
     const trendBullish=trendRows.filter(c=>Number(c.close)>Number(c.open)).length;
     const trendBearish=trendRows.filter(c=>Number(c.close)<Number(c.open)).length;
     const trendMove=Number(trendRows.at(-1).close)-Number(trendRows[0].open);
@@ -4918,6 +4920,7 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
       trendBearish>trendBullish&&trendBearish>=threshold&&trendMove<0?"PUT":null;
     // Tendência apenas valida a direção já sorteada/rotacionada; nunca a escolhe.
     if(trendDirection!==direction) { reject("trend_direction_mismatch"); continue; }
+    diagnostics.passedTrend++;
 
     const meta = market[asset] || {};
     diagnostics.candidateCount=1;diagnostics.passedTrend=1;diagnostics.selectedAsset=asset;diagnostics.direction=direction;
@@ -5039,8 +5042,14 @@ function autonomousM1Tick(boundary) {
     const internal = operation.internalRecovery === true;
     latestScan={...(latestScan||{}),event:"scan",timeframe:"M1",generatedAt:boundary,
       opportunities:internal?[]:(latestScan?.opportunities||[]),
-      signalAccepted:false,signalRejectedReason:internal?"recovery_signal_hidden":"active_operation",
-      best:internal?null:(operation.g1||operation.direct||null)};
+      signalAccepted:false,signalRejectedReason:internal?"recovery_signal_hidden":"waiting_previous_result",
+      best:internal?null:(operation.g1||operation.direct||null),
+      monitored:Number(engines[activeEngineKey]?.lastCycleDiagnostics?.monitored||0),candidateCount:0,
+      rejectionCounts:engines[activeEngineKey]?.lastCycleDiagnostics?.rejectionCounts||{},
+      qualityPaused:false,qualityPausedMs:0};
+    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M1",
+      monitored:latestScan.monitored,candidateCount:0,rejectionCounts:latestScan.rejectionCounts,
+      reason:latestScan.signalRejectedReason,qualityPaused:false,qualityPausedMs:0}));
     return;
   }
   // Publica o M1 na leitura da vela fechada, com 60s de antecedência
@@ -5340,9 +5349,15 @@ function m5FreshScan(boundary) {
     latestScan = {
       ...(latestScan || {}), event:'scan', scannerId:'NEXUS-CLOUD-M5-TREND-20261020',
       timeframe:'M5', generatedAt:now(), boundary, opportunities:internal?[]:(latestScan?.opportunities||[]),
-      signalAccepted:false, signalRejectedReason:internal?'recovery_signal_hidden':'active_operation',
-      best: internal ? null : (operation.g1 || operation.direct || null)
+      signalAccepted:false, signalRejectedReason:internal?'recovery_signal_hidden':'waiting_previous_result',
+      best: internal ? null : (operation.g1 || operation.direct || null),
+      monitored:Number(engines[activeEngineKey]?.lastCycleDiagnostics?.monitored||0),candidateCount:0,
+      rejectionCounts:engines[activeEngineKey]?.lastCycleDiagnostics?.rejectionCounts||{},
+      qualityPaused:false,qualityPausedMs:0
     };
+    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M5",
+      monitored:latestScan.monitored,candidateCount:0,rejectionCounts:latestScan.rejectionCounts,
+      reason:latestScan.signalRejectedReason,qualityPaused:false,qualityPausedMs:0}));
     return;
   }
 
