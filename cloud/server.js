@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const https = require("https");
+const SignalScheduler = require("./signal-scheduler");
 const { DeviceProofAuthority, proofError: deviceProofError } = require("./device-proof");
 const { createHistoryRowRemoval } = require("./history-row-removal");
 const botRelay = require("./bot-relay").createBotRelay({url:process.env.NEXUS_BOT_SIGNAL_URL,token:process.env.NEXUS_BOT_SIGNAL_TOKEN});
@@ -611,6 +612,11 @@ const IQ_PASSWORD = String(process.env.IQ_PASSWORD || "");
 const API_KEY = String(process.env.NEXUS_API_KEY || "").trim();
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const SIGNAL_AUDIT_FILE = path.join(DATA_DIR, "nexus-signal-audit.jsonl");
+function writeSignalAudit(event) {
+  try { SignalScheduler.recordAudit(SIGNAL_AUDIT_FILE, event); }
+  catch (err) { console.error("NEXUS SIGNAL AUDIT WRITE FAILED", String(err?.message || err).slice(0, 200)); }
+}
 const HISTORY_DELETION_TOMBSTONES_FILE = path.join(DATA_DIR, "nexus-history-deletion-tombstones.json");
 let historyDeletionTombstones = new Set();
 try {
@@ -2116,6 +2122,7 @@ function ensureProfileEngine(prefs) {
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
     lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null,recoveryPublicationBlocked:false,
+    internalWinStreak:0,schedulerEntryAt:0,schedulerNextEntryAt:0,schedulerLastEntryAt:0,rotationFingerprint:null,rotationIndex:0,
     qualityPaused:false,qualityPausedSince:0,qualityPausedMs:0,qualityWindow:[],qualityPatternWindow:[]
   };
   // A execução autônoma está limitada a G1 em todos os perfis.
@@ -3108,11 +3115,12 @@ function buildDirectOperation(scan, o) {
     finalResult: null,
     // Após LOSS, somente este perfil (timeframe + mercado) entra em validação interna.
     // A validação só libera nova publicação depois de WIN; seu resultado permanece oculto.
-    internalRecovery: profileRecoveryBlocked
+    internalRecovery: profileRecoveryBlocked,
+    schedulerGenerated: Boolean(o.schedulerGenerated)
   };
 }
 
-function startDirect(scan, o) {
+function startDirect(scan, o, options = {}) {
   const directTf=String(scan?.timeframe||o?.timeframe||strategyTimeframe()).toUpperCase()==="M5"?"M5":"M1";
   const directEntryAt=Number(scan?.entryAt||scan?.entry_time||o?.entryAt||o?.entry_time||0);
   const checkedAt=typeof now==="function"?now():Number(scan?.generatedAt||0);
@@ -3147,8 +3155,8 @@ function startDirect(scan, o) {
   // perfil em vez de sobrescrevê-lo com um novo sinal.
   restorePendingOperationForActiveProfile();
   if (operation || queuedDirect) return false;
-  if (!trendCandidate(o) || !directSpacingAllows(scan.entryAt)) return false;
-  if (!engineAcceptsNewSignals() || !executionMarketAllowed(o)) return false;
+  if (!options.schedulerGenerated && (!trendCandidate(o) || !directSpacingAllows(scan.entryAt))) return false;
+  if (!options.schedulerGenerated && (!engineAcceptsNewSignals() || !executionMarketAllowed(o))) return false;
   if (currentEnginePrefs().marketMode === "PRICE_ACTION" && !repeatGuardAllows(o, Number(scan.generatedAt || now()))) return false;
 
   const expectedId = operationId(scan.entryAt);
@@ -3158,6 +3166,7 @@ function startDirect(scan, o) {
   }
   lastG1PreviewAt = 0;
   operation = buildDirectOperation(scan, o);
+  if (options.schedulerGenerated) operation.schedulerGenerated = true;
   if(isLineTrendM1){
     Object.assign(operation,{detected_at:Number(scan.detected_at),entry_time:Number(scan.entry_time),sent_at:Number(scan.sent_at),delay_seconds:Number(scan.delay_seconds)});
     Object.assign(operation.direct,{detected_at:Number(scan.detected_at),entry_time:Number(scan.entry_time),sent_at:Number(scan.sent_at),delay_seconds:Number(scan.delay_seconds)});
@@ -3168,6 +3177,7 @@ function startDirect(scan, o) {
     }));
   }
   recordOperation();
+  if (operation.schedulerGenerated) writeSignalAudit({event:"SIGNAL_CREATED",profileKey:operation.profileKey,operationId:operation.id,asset:operation.asset,direction:operation.direction,timeframe:directTf,marketMode:operation.isOtc?"OTC":"REGULAR",entryAt:operation.direct.entryAt,internal:operation.internalRecovery===true});
   if (operation.internalRecovery !== true) {
     void sendNexusPush("ENTRY", operation.asset, operation.direction, operation.direct.entryAt, operation.direct.timeframe);
   }
@@ -3223,7 +3233,8 @@ function activateQueuedDirectIfFree() {
 
 function startG1(scan, o, decisionMeta = {}) {
   if (!operation || operation.status !== "WAIT_G1") return;
-  if (!o || !recoveryAllows(1) || !executionMarketAllowed(o, operation.profileKey)) return;
+  const schedulerGenerated = operation.schedulerGenerated === true || decisionMeta.schedulerGenerated === true;
+  if (!o || (!schedulerGenerated && (!recoveryAllows(1) || !executionMarketAllowed(o, operation.profileKey)))) return;
 
   // G1 é SEMPRE a vela imediatamente seguinte à entrada direta.
   // Ex.: direto 16:05 -> fecha 16:06 -> G1 entra 16:06 e fecha 16:07.
@@ -3347,16 +3358,28 @@ function finalize(result, reason = null) {
   // Pós-loss simples por perfil: após LOSS público, exatamente a próxima
   // sequência é interna. Só um WIN interno libera a publicação seguinte.
   // LOSS/DRAW interno mantém a trava; não existe análise histórica/IA aqui.
-  const nextBlockedState = wasInternalRecovery
-    ? !String(normalizedFinalResult).startsWith("WIN")
-    : normalizedFinalResult === "LOSS";
+  let nextBlockedState = false;
+  if (wasInternalRecovery && finishedEngine) {
+    const recovery = SignalScheduler.applyRecoveryResult(finishedEngine, normalizedFinalResult);
+    nextBlockedState = finishedEngine.recoveryPublicationBlocked === true;
+    console.log("NEXUS INTERNAL RECOVERY",JSON.stringify({profile:recoveryStateKey,result:normalizedFinalResult,streak:recovery.streak,released:recovery.released}));
+  } else {
+    nextBlockedState = normalizedFinalResult === "LOSS";
+    if (finishedEngine) finishedEngine.internalWinStreak = 0;
+  }
   if (finishedEngine) {
     finishedEngine.qualityPaused = false;
     finishedEngine.qualityPausedSince = 0;
     finishedEngine.qualityPausedMs = 0;
     finishedEngine.postLossValidationPending = nextBlockedState;
     finishedEngine.recoveryPublicationBlocked = nextBlockedState;
+    if (operation.schedulerGenerated) {
+      const finalAt = Number(finishedStage?.resultTimestamp || finishedStage?.expiryAt || operation.finalizedAt) || operation.finalizedAt;
+      finishedEngine.schedulerNextEntryAt = finishedTf === "M5" ? finalAt + 5 * M1 : Number(operation.direct?.entryAt || finishedEntryAt) + 4 * M1;
+      finishedEngine.schedulerEntryAt = 0;
+    }
   }
+  if (operation.schedulerGenerated) writeSignalAudit({event:"SIGNAL_RESULT",profileKey:finishedProfileKey,operationId:operation.id,asset:finishedAsset,direction:finishedDirection,timeframe:finishedTf,marketMode:operation.isOtc?"OTC":"REGULAR",result:normalizedFinalResult,internal:wasInternalRecovery===true,finalizedAt:operation.finalizedAt});
   if (activeEngineKey === recoveryStateKey) recoveryPublicationBlocked = nextBlockedState;
   if (wasInternalRecovery && latestScan) {
     latestScan = {...latestScan, signalAccepted:false, best:null, opportunities:[],
@@ -3460,7 +3483,7 @@ function resolveOperation() {
       return true;
     }
 
-    if (recoveryAllows(1)) {
+    if (operation.schedulerGenerated || recoveryAllows(1)) {
       const g1EntryAt = Number(stage.expiryAt);
 
       operation.status = "WAIT_G1";
@@ -4734,6 +4757,54 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
   return changed;
 }
 
+function runSignalSchedulerTick() {
+  const tf = strategyTimeframe() === "M5" ? "M5" : "M1";
+  const mode = String(activeEngineKey || "").endsWith(":OTC") ? "OTC" : "REGULAR";
+  const state = engines[activeEngineKey];
+  if (!state) return;
+  const t = now(), step = tf === "M5" ? 5 * M5 : 4 * M1;
+  const lead = tf === "M5" ? 3 * M1 : M1;
+  const cycle = tf === "M5" ? 10 * M1 : 2 * M1;
+  if (operation || queuedDirect) {
+    latestScan = {...(latestScan || {}),event:"scan",scannerId:"NEXUS-SCHEDULER-V1",timeframe:tf,generatedAt:t,
+      opportunities:[],best:null,signalAccepted:false,
+      signalRejectedReason:state.recoveryPublicationBlocked ? "protection_pause" : "waiting_previous_result",
+      protectionPauseActive:state.recoveryPublicationBlocked === true};
+    return;
+  }
+  let target = Number(state.schedulerNextEntryAt || state.schedulerEntryAt || 0);
+  if (!target) target = tf === "M1" ? SignalScheduler.nextM1EntryAt(t) : SignalScheduler.nextM5EntryAt(t, 0);
+  while (target - lead < t || (mode === "REGULAR" && !SignalScheduler.marketWindow(target, cycle))) target += step;
+  state.schedulerEntryAt = target;
+  state.schedulerNextEntryAt = 0;
+  if (t < target - lead) {
+    latestScan = {event:"scan",scannerId:"NEXUS-SCHEDULER-V1",timeframe:tf,generatedAt:t,entryAt:target,
+      monitored:0,candidateCount:0,opportunities:[],best:null,signalAccepted:false,
+      signalRejectedReason:state.recoveryPublicationBlocked ? "protection_pause" : "waiting_publication_window",
+      protectionPauseActive:state.recoveryPublicationBlocked === true};
+    return;
+  }
+  const pairs = [...new Set(ACTIVES.values())].filter(asset => mode === "OTC" ? /-OTC$/i.test(asset) : !/-OTC$/i.test(asset));
+  const asset = SignalScheduler.selectRotatingPair(state, pairs);
+  if (!asset) return;
+  const direction = SignalScheduler.randomDirection();
+  const candidate = {asset,direction,isOtc:mode === "OTC",payout:null,confidence:0,edge:0,price:null,
+    timeframe:tf,schedulerGenerated:true,trend:"—",momentum:"OK",confirm:"OK"};
+  const scan = {event:"scan",scannerId:"NEXUS-SCHEDULER-V1",timeframe:tf,generatedAt:t,entryAt:target,opportunities:[],best:null};
+  const started = startDirect(scan,candidate,{schedulerGenerated:true});
+  if (started) {
+    state.schedulerLastEntryAt = target;
+    state.schedulerEntryAt = target;
+    latestScan = {event:"scan",scannerId:"NEXUS-SCHEDULER-V1",timeframe:tf,generatedAt:t,entryAt:target,
+      monitored:pairs.length,candidateCount:state.recoveryPublicationBlocked ? 0 : 1,
+      opportunities:state.recoveryPublicationBlocked ? [] : [candidate],best:state.recoveryPublicationBlocked ? null : candidate,
+      signalAccepted:!state.recoveryPublicationBlocked,
+      signalRejectedReason:state.recoveryPublicationBlocked ? "protection_pause" : null,
+      protectionPauseActive:state.recoveryPublicationBlocked === true};
+    saveState();
+  }
+}
+
 function scanWatchdogTick() {
   if (!connected) return;
 
@@ -4817,8 +4888,7 @@ function scanWatchdogTick() {
         }
       }
 
-      if (strategyTimeframe() === "M5") m5FreshTick();
-      else scanEngineTick();
+      runSignalSchedulerTick();
     } catch (e) {
       console.error(`NEXUS ${key} watchdog:`, e.message);
     } finally {
