@@ -643,13 +643,30 @@ run(`
     assert.equal(start(entry),true,key+' next internal validation starts');
     const winId=operation.id;
     assert.equal(operation.internalRecovery,true,key+' recovery WIN remains internal');
-    finalize('WIN_DIRECT','test_internal_win');
+    finalize('WIN_DIRECT','test_internal_win_1');
     assert.equal(history.some(row=>row.id===winId),false,key+' internal WIN remains absent from history');
-    assert.equal(engines[key].recoveryPublicationBlocked,false,key+' first internal WIN releases publication');
-    assert.equal(engines[key].postLossValidationPending,false,key+' post-loss state clears after internal WIN');
+    assert.equal(engines[key].recoveryPublicationBlocked,true,key+' first internal WIN keeps protection active');
+    assert.equal(engines[key].postLossValidationPending,true,key+' post-loss state remains persisted after first WIN');
 
     entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
-    assert.equal(start(entry),true,key+' next public signal starts after internal WIN');
+    assert.equal(start(entry),true,key+' second internal validation starts');
+    const secondWinId=operation.id;
+    assert.equal(operation.internalRecovery,true,key+' second recovery WIN remains internal');
+    finalize('WIN_G1','test_internal_win_2');
+    assert.equal(history.some(row=>row.id===secondWinId),false,key+' second internal WIN remains absent from history');
+    assert.equal(engines[key].recoveryPublicationBlocked,true,key+' second internal WIN keeps protection active');
+
+    entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
+    assert.equal(start(entry),true,key+' third internal validation starts');
+    const thirdWinId=operation.id;
+    assert.equal(operation.internalRecovery,true,key+' third recovery WIN remains internal');
+    finalize('WIN_DIRECT','test_internal_win_3');
+    assert.equal(history.some(row=>row.id===thirdWinId),false,key+' third internal WIN remains absent from history');
+    assert.equal(engines[key].recoveryPublicationBlocked,false,key+' third consecutive internal WIN releases publication');
+    assert.equal(engines[key].postLossValidationPending,false,key+' post-loss state clears after third internal WIN');
+
+    entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
+    assert.equal(start(entry),true,key+' next public signal starts after three internal WINs');
     assert.equal(operation.internalRecovery,false,key+' next signal is public');
     operation=null;queuedDirect=null;recoveryPublicationBlocked=false;
     engines[key].postLossValidationPending=false;
