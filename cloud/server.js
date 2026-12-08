@@ -4441,7 +4441,9 @@ function scheduleRecoveryTests(boundary, entryAt) {
 
 function marketIsFresh(asset) {
   const last = (candles[asset] || []).at(-1);
-  const lastTo = Number(last?.to || market[asset]?.lastCandleAt || 0);
+  // A última vela persistida pode ficar atrás do feed vivo; usar o timestamp
+  // do último evento M1 recebido sem confundir com o fluxo M5.
+  const lastTo = Math.max(Number(last?.to||0),Number(market[asset]?.lastCandleAtM1||0));
   return lastTo > 0 && now() - lastTo <= M1 * 2;
 }
 
@@ -4449,7 +4451,8 @@ function marketIsFresh(asset) {
 // operacional, espelhando a correção do M1 sem depender do schedule/open.
 function m5MarketIsFresh(asset) {
   const last = (candlesM5[asset] || []).at(-1);
-  const lastTo = Number(last?.to || 0);
+  // Frescor exclusivo M5: não reutilizar lastCandleAtM1 como se fosse M5.
+  const lastTo = Math.max(Number(last?.to||0),Number(market[asset]?.lastCandleAtM5||0));
   return lastTo > 0 && now() - lastTo <= M5 * 2;
 }
 
@@ -6548,7 +6551,8 @@ function handleLiveCandle(msg) {
   market[asset] = {
     ...market[asset],
     updatedAt: now(),
-    lastCandleAt: Number(c.to) || now()
+    lastCandleAt: Number(c.to) || now(),
+    [isM5Candle?"lastCandleAtM5":"lastCandleAtM1"]:Number(c.to)||now()
   };
 
   // Cada engine resolve seus próprios estágios usando a fonte correspondente.

@@ -62,6 +62,14 @@ run(`
   candles.TEST=[];candles['TEST-OTC']=[];
   candlesM5.TEST=[];candlesM5['TEST-OTC']=[];
 
+  // Per-timeframe live timestamps must override stale persisted candle tails.
+  market.TEST.lastCandleAtM1=testTime;
+  candles.TEST=[{from:testTime-10*M1,to:testTime-9*M1,confirmed:true}];
+  assert.equal(marketIsFresh('TEST'),true,'fresh M1 feed timestamp overrides stale candle cache tail');
+  market.TEST.lastCandleAtM5=testTime;
+  candlesM5.TEST=[{from:testTime-10*M5,to:testTime-9*M5,confirmed:true}];
+  assert.equal(m5MarketIsFresh('TEST'),true,'fresh M5 feed timestamp overrides stale candle cache tail');
+
   // OTC catalog may omit a tradeable product while its native feed is fresh.
   enterEngine('M1:OTC');
   market['TEST-OTC'].products={};
