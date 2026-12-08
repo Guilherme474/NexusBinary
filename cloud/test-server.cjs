@@ -731,6 +731,8 @@ run(`
   connected=true;
   botRelay.result=async()=>({ok:true});
   publishRadarResult=async()=>0;
+  history=history.filter(row=>row.profileKey!=='M1:OTC');
+  engines['M1:OTC'].operation=null;engines['M1:OTC'].queuedDirect=null;
   enterEngine('M1:OTC');
   const schedulerState=engines['M1:OTC'];
   operation=null;queuedDirect=null;
