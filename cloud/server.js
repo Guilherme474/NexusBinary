@@ -4441,7 +4441,7 @@ function m5FreshResolveOperation() {
     operation.direct = stage;
     if (r === 'WIN') { finalize('WIN_DIRECT'); return true; }
     if (r === 'DRAW') { finalize('DRAW'); return true; }
-    if (recoveryAllows(1)) {
+    if (operation.schedulerGenerated || recoveryAllows(1)) {
       operation.status = 'WAIT_G1';
       operation.waitG1Since = expiryAt;
       recordOperation();
