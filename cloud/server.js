@@ -1772,7 +1772,8 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   else if (rec === "G2") out.recovery = "G1";
   if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;
   else if (mode === "BOTH") out.marketMode = "REGULAR";
-  // PRICE_ACTION/H1 Reteste removido: modos válidos são somente Mercado e OTC.
+  // Qualquer preferência legada inválida (incluindo H1 Reteste) volta para Mercado.
+  if (!["REGULAR","OTC"].includes(String(out.marketMode||"").toUpperCase())) out.marketMode = "REGULAR";
   if (["REGULAR","OTC"].includes(paMarket)) out.priceActionMarket = paMarket;
   if (!["REGULAR","OTC"].includes(String(out.priceActionMarket||"").toUpperCase())) out.priceActionMarket = "REGULAR";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
