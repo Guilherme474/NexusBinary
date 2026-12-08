@@ -125,7 +125,8 @@ try{
       rows.push({asset:m5Asset,from,to:from+M5,open:1.1,close:1.101,high:1.102,low:1.099,confirmed:true});
     }
     let m5Now=m5EntryAt-2*M+1000;
-    const m5Engine=createPriceAction({file:path.join(testDir,"state.json"),clock:()=>m5Now,
+    const m5StateFile=path.join(testDir,"state.json");
+    const m5Engine=createPriceAction({file:m5StateFile,clock:()=>m5Now,
       available:market=>market==="OTC"?[m5Asset]:[],metadata:()=>({available:true,payout:90})});
     m5Engine.ingestHistory(m5Asset,rows,"M5");
     m5Engine.tick();
@@ -137,6 +138,18 @@ try{
     assert.equal(m5Op.detected_at,m5EntryAt-2*M);
     assert.equal(m5Op.expiryAt,m5EntryAt+M5);
     assert.equal(m5Op.recoveryMode,"NONE");
+    m5Engine.setHistoryProgress({M5:{OTC:{loadedAssets:1,totalAssets:1,progressPct:100}}});
+    assert.equal(m5Engine.snapshot("M5","OTC").historyProgress.M5.OTC.progressPct,100);
+    const restarted=createPriceAction({file:m5StateFile,clock:()=>m5Now,
+      available:market=>market==="OTC"?[m5Asset]:[],metadata:()=>({available:true})});
+    assert.equal(restarted.stores.M5[m5Asset].length,4,"M5 candle cache must restore from disk after restart");
+
+    // Um dos quatro candles pode chegar com até 60s de desvio do mesmo minuto.
+    const shiftedRows=rows.map((row,i)=>i===1?{...row,from:row.from+60000,to:row.to+60000}:row);
+    const shiftedHistory=createPriceAction({clock:()=>m5Now,available:market=>market==="OTC"?[m5Asset]:[],metadata:()=>({available:true})});
+    shiftedHistory.ingestHistory(m5Asset,shiftedRows,"M5");
+    shiftedHistory.tick();
+    assert.ok(shiftedHistory.snapshot("M5","OTC").operation,"previousFour accepts nearest same-minute candle within 60s");
 
     // A candle-color mismatch among the four days must block the candidate.
     const mismatchRows=rows.map((row,i)=>i===2?{...row,open:1.102,close:1.101}:row);

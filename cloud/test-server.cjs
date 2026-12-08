@@ -652,6 +652,20 @@ run(`
     engines[key].operation=null;
     engines[key].queuedDirect=null;
   }
+  // A queued M5 operation is discarded if its scheduled entry is already stale.
+  enterEngine('M5:OTC');
+  operation=null;queuedDirect=null;lastTimedEntryAt=0;
+  const staleQueuedAt=testTime-20000;
+  queuedDirect=buildDirectOperation({generatedAt:testTime,entryAt:staleQueuedAt,timeframe:'M5'},
+    {...candidate('TEST-OTC'),timeframe:'M5',isOtc:true});
+  recordOperationObject(queuedDirect);
+  const staleQueuedId=queuedDirect.id;
+  assert.equal(activateQueuedDirectIfFree(),false,'late queued M5 direct must not be promoted');
+  assert.equal(queuedDirect,null,'late queued operation is cleared');
+  assert.equal(operation,null,'late queued operation never becomes active');
+  assert.equal(history.some(row=>row.id===staleQueuedId),false,'late queued operation is removed from public history');
+  leaveEngine();
+
   botRelay.result=savedBotResult;
   publishRadarResult=savedPublishResult;
 `);
