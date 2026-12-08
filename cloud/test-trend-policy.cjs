@@ -4,9 +4,14 @@ const source=fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
 function fn(name){const a=source.indexOf('function '+name+'(');assert(a>=0);const b=source.indexOf('\nfunction ',a+1);return source.slice(a,b<0?source.length:b);}
 const ctx={history:[],activeEngineKey:'M1:OTC',lastTimedEntryAt:0,SIGNAL_INTERVAL_MS:240000,M5:300000,M5_SIGNAL_INTERVAL_MS:300000,strategyTimeframe:()=>"M1",currentEnginePrefs:()=>({marketMode:'REGULAR'}),lastSequenceEndAt:0};
 vm.createContext(ctx);vm.runInContext(fn('trendCandidate')+fn('directSpacingAllows')+fn('m5FreshNextEntryAt'),ctx);
-const good={open:true,direction:'CALL',trendAligned:true,dataFresh:true,regimeOk:true,volatilityOk:true,reversalGuard:{blocked:false,riskScore:2},confidence:87,precisionRank:80,score:90,entryQuality:{blocked:false}};
-for(const direction of ['CALL','PUT']){const c=ctx.trendCandidate({...good,direction});assert.equal(c.direction,direction);assert.equal(c.confidence,87);assert.equal(c.reversalGuard,good.reversalGuard);}
-for(const override of [{trendAligned:false},{direction:'WAIT'},{dataFresh:false},{reversalBlocked:true},{reversalGuard:{blocked:true}},{regimeOk:false},{volatilityOk:false}])assert.equal(ctx.trendCandidate({...good,...override}),null);
+const good={asset:'EURUSD',direction:'CALL',confidence:60,edge:20};
+for(const direction of ['CALL','PUT']){
+  const c=ctx.trendCandidate({...good,direction});
+  assert.equal(c.direction,direction,'execution boundary preserves the strategy direction');
+  assert.equal(c.confidence,60);
+}
+for(const direction of ['WAIT','',null,'UP'])assert.equal(ctx.trendCandidate({...good,direction}),null);
+assert.equal(ctx.trendCandidate(null),null);
 ctx.history=[{profileKey:'M1:OTC',direct:{entryAt:600000}},{profileKey:'M5:REGULAR',direct:{entryAt:1800000}}];
 assert.equal(ctx.directSpacingAllows(839999),false);assert.equal(ctx.directSpacingAllows(840000),true);
 ctx.lastSequenceEndAt=600000;assert.equal(ctx.m5FreshNextEntryAt(600000),900000);assert.equal(ctx.m5FreshNextEntryAt(1200000),1500000);
