@@ -4775,7 +4775,7 @@ function runSignalSchedulerTick() {
   const mode = String(activeEngineKey || "").endsWith(":OTC") ? "OTC" : "REGULAR";
   const state = engines[activeEngineKey];
   if (!state) return;
-  const t = now(), step = tf === "M5" ? 5 * M5 : 4 * M1;
+  const t = now(), step = tf === "M5" ? 5 * M1 : 4 * M1;
   const lead = tf === "M5" ? 3 * M1 : M1;
   const cycle = tf === "M5" ? 10 * M1 : 2 * M1;
   if (operation || queuedDirect) {
