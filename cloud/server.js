@@ -3961,7 +3961,7 @@ function finalize(result, reason = null) {
       engines[finishedProfileKey].lastFinalizedAt = lastFinalizedAt;
     }
     const nextM5EntryAt = Math.ceil((lastSequenceEndAt + M5) / M5) * M5;
-    console.info("NEXUS M5 FINAL RESULT COOLDOWN",JSON.stringify({
+    console.log("NEXUS M5 FINAL RESULT COOLDOWN",JSON.stringify({
       profile:finishedProfileKey,result,finalResultAt:lastSequenceEndAt,
       nextSignalAt:nextM5EntryAt,waitMs:Math.max(0,nextM5EntryAt-now())
     }));
