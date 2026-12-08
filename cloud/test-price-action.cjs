@@ -112,59 +112,30 @@ try{
 }
 
 
-// H1 Reteste M5: quatro candles históricos do mesmo horário e publicação 2 min antes.
+// H1 Reteste M5 now uses the Prompt 2 evaluator; the four-day color rule is retired.
 {
-  const testDir=fs.mkdtempSync(path.join(os.tmpdir(),"nexus-h1-m5-"));
+  const {evaluateM5Retest,aggregate}=require("./h1-retest-m5-strategy");
+  const asset="EUR/USD-OTC",entry=Date.UTC(2026,11,6,12,0,0);
+  const shortRows=Array.from({length:4},(_,i)=>({asset,from:entry-(4-i)*M5,to:entry-(3-i)*M5,open:1.1,close:1.101,high:1.102,low:1.099,confirmed:true}));
+  assert.equal(aggregate(shortRows,15*M).length,0,"incomplete M15 buckets are not accepted");
+  const insufficient=evaluateM5Retest({m5:shortRows,asset,market:"OTC",entryAt:entry});
+  assert.equal(insufficient.ok,false);
+  assert.equal(insufficient.reason,"M5_HISTORY_INSUFFICIENT");
+  const testDir=fs.mkdtempSync(path.join(os.tmpdir(),"nexus-h1-m5-prompt2-"));
   try{
-    const m5Asset="EUR/USD-OTC";
-    const m5EntryAt=Date.UTC(2026,11,6,12,0,0);
-    const analysisAt=m5EntryAt-10*M;
-    const rows=[];
-    for(let day=1;day<=4;day++){
-      const from=analysisAt-day*86400000;
-      rows.push({asset:m5Asset,from,to:from+M5,open:1.1,close:1.101,high:1.102,low:1.099,confirmed:true});
-    }
-    let m5Now=m5EntryAt-2*M+1000;
-    const m5StateFile=path.join(testDir,"state.json");
-    const m5Engine=createPriceAction({file:m5StateFile,clock:()=>m5Now,
-      available:market=>market==="OTC"?[m5Asset]:[],metadata:()=>({available:true,payout:90})});
-    m5Engine.ingestHistory(m5Asset,rows,"M5");
-    m5Engine.tick();
-    const m5Op=m5Engine.snapshot("M5","OTC").operation;
-    assert.ok(m5Op,"M5 OTC should publish from four same-color historical candles");
-    assert.equal(m5Op.strategyType,"CONSENSO_4_DIAS");
-    assert.deepEqual(m5Op.historicalColors,["CALL","CALL","CALL","CALL"]);
-    assert.equal(m5Op.entryAt,m5EntryAt);
-    assert.equal(m5Op.detected_at,m5EntryAt-2*M);
-    assert.equal(m5Op.expiryAt,m5EntryAt+M5);
-    assert.equal(m5Op.recoveryMode,"NONE");
-    m5Engine.setHistoryProgress({M5:{OTC:{loadedAssets:1,totalAssets:1,progressPct:100}}});
-    assert.equal(m5Engine.snapshot("M5","OTC").historyProgress.M5.OTC.progressPct,100);
-    const restarted=createPriceAction({file:m5StateFile,clock:()=>m5Now,
-      available:market=>market==="OTC"?[m5Asset]:[],metadata:()=>({available:true})});
-    assert.equal(restarted.stores.M5[m5Asset].length,4,"M5 candle cache must restore from disk after restart");
-
-    // Um dos quatro candles pode chegar com até 60s de desvio do mesmo minuto.
-    const shiftedRows=rows.map((row,i)=>i===1?{...row,from:row.from+60000,to:row.to+60000}:row);
-    const shiftedHistory=createPriceAction({clock:()=>m5Now,available:market=>market==="OTC"?[m5Asset]:[],metadata:()=>({available:true})});
-    shiftedHistory.ingestHistory(m5Asset,shiftedRows,"M5");
-    shiftedHistory.tick();
-    assert.ok(shiftedHistory.snapshot("M5","OTC").operation,"previousFour accepts nearest same-minute candle within 60s");
-
-    // A candle-color mismatch among the four days must block the candidate.
-    const mismatchRows=rows.map((row,i)=>i===2?{...row,open:1.102,close:1.101}:row);
-    let mismatchNow=m5EntryAt-2*M+1000;
-    const mismatch=createPriceAction({clock:()=>mismatchNow,available:market=>market==="OTC"?[m5Asset]:[],metadata:()=>({available:true})});
-    mismatch.ingestHistory(m5Asset,mismatchRows,"M5");
-    mismatch.tick();
-    assert.equal(mismatch.snapshot("M5","OTC").operation,null);
-    assert.equal(mismatch.snapshot("M5","OTC").radar.signalRejectedReason,"no_asset_passed_all_rules");
-  }finally{
-    fs.rmSync(testDir,{recursive:true,force:true});
-  }
+    let now=entry+1000;
+    const engine=createPriceAction({file:path.join(testDir,"state.json"),clock:()=>now,
+      available:market=>market==="OTC"?[asset]:[],metadata:()=>({available:true,payout:90})});
+    engine.ingestHistory(asset,shortRows,"M5");
+    engine.tick();
+    const state=engine.snapshot("M5","OTC");
+    assert.equal(state.operation,null,"M5 must not signal from the retired four-day rule");
+    assert.ok(state.radar.rejectionCounts.M5_HISTORY_INSUFFICIENT>=1);
+    assert.equal(state.radar.scannerId,"NEXUS_H1_RETEST_M5_PROMPT2_V1");
+    assert.equal(engine.profiles["M5:OTC"].timeframe,"M5");
+  }finally{fs.rmSync(testDir,{recursive:true,force:true});}
 }
-
-
+ 
 // H1 M1 accepts the latest actually closed candle when the feed clock differs slightly from the scheduled detection slot.
 {
   const shiftedAt=Date.UTC(2026,11,6,12,0,0);
