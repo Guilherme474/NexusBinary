@@ -451,7 +451,8 @@ qsa('[data-signal-source]').forEach(b=>b.onclick=()=>selectSignalSource(b.datase
 function marketMode(){
   if(signalSource()==='QUOTEX')return 'OTC';
   const raw=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();
-  if(['REGULAR','OTC','PRICE_ACTION'].includes(raw))return raw;
+  if(['REGULAR','OTC'].includes(raw))return raw;
+  if(raw==='PRICE_ACTION')localStorage.setItem('nexusMarketMode','REGULAR');
   if(raw==='BOTH'){
     localStorage.setItem('nexusMarketMode','REGULAR');
     localStorage.setItem('nexusOTC','0');
@@ -463,7 +464,7 @@ function marketMode(){
 function otcEnabled(){return marketMode()==='OTC';}
 function regularEnabled(){return marketMode()==='REGULAR';}
 function paintMarketMode(){
-  const pa=marketMode()==='PRICE_ACTION';
+  const pa=false;
   const h1Button=document.querySelector('[data-market-mode="PRICE_ACTION"]');
   if(h1Button){h1Button.textContent=pa?'H1 RETESTE • ATIVO':'H1 RETESTE';h1Button.setAttribute('aria-pressed',String(pa));h1Button.disabled=false;}
   if($('priceActionNotice'))$('priceActionNotice').hidden=!pa;
@@ -471,7 +472,7 @@ function paintMarketMode(){
   qsa('.tf-grid button').forEach(b=>{b.disabled=false;});
   if(!['M1','M5'].includes(selectedTimeframe))selectedTimeframe='M1';
   if($('priceActionTitle'))$('priceActionTitle').textContent=pa?(selectedTimeframe==='M5'?'H1 RETESTE · M5 • CONSENSO 4 DIAS':'H1 RETESTE · M1 • LINHA DE TENDÊNCIA'):'H1 RETESTE';
-  if($('timeframeNote'))$('timeframeNote').textContent=pa?'H1 Reteste: estratégias independentes M1 e M5, Mercado e OTC.':'Motores padrão M1/M5; H1 Reteste possui estratégias independentes M1 e M5.';
+  if($('timeframeNote'))$('timeframeNote').textContent='Motores M1/M5 disponíveis em Mercado e OTC.';
   qsa('[data-recovery]').forEach(b=>b.disabled=pa&&b.dataset.recovery!=='NONE');
   qsa('[data-pa-market]').forEach(b=>{
     const selected=b.dataset.paMarket===priceActionMarket();
