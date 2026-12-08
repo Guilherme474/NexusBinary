@@ -6,13 +6,14 @@ const SIGNAL_SEND_TOLERANCE_MS = {
   M5:Math.max(0,Number(process.env.NEXUS_SIGNAL_TOLERANCE_M5_MS)||15000)
 };
 const { CONFIG:M1_STRATEGY_CONFIG, evaluateM1Trendline } = require("./h1-retest-m1-strategy");
+const { evaluateM5Retest } = require("./h1-retest-m5-strategy");
 const MARKETS = ["REGULAR","OTC"], TIMEFRAMES = ["M1","M5"];
 function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],metadata=()=>({}),onResult=()=>{},file="",candlesFile=""}={}) {
   const stores={M1:Object.create(null),M5:Object.create(null)},profiles=Object.create(null);
   const cacheFile=candlesFile||(file?file.replace(/\.json$/,"-candles.json"):"");
   let lastCachePersistAt=0,historyProgress={};
   const keyOf=(tf,market)=>tf+":"+market, profileOf=(tf,market)=>profiles[keyOf(tf,market)];
-  const durationOf=tf=>tf==="M5"?M5:M1*M1_STRATEGY_CONFIG.expiryCandles, intervalOf=tf=>tf==="M5"?10*M1:3*M1;
+  const durationOf=tf=>tf==="M5"?M5:M1*M1_STRATEGY_CONFIG.expiryCandles, intervalOf=tf=>tf==="M5"?M5:3*M1;
   const marketOf=asset=>/-OTC$/i.test(String(asset||""))?"OTC":"REGULAR";
   const cleanCandle=(asset,row,duration)=>{
     const fr=Number(row?.from??row?.at??row?.time??row?.timestamp??0),tr=Number(row?.to??0);
@@ -201,7 +202,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
   function exposeOperation(profile,op){
     if(!op)return false;
     const sentAt=Number(clock()),entryTime=Number(op.entry_time??op.entryAt),detectedAt=Number(op.detected_at??entryTime);
-    const expectedDetection=entryTime-(profile.timeframe==="M5"?LEAD_M5:LEAD_M1);
+    const expectedDetection=entryTime-(profile.timeframe==="M5"?0:LEAD_M1);
     const delayMs=Math.abs(sentAt-expectedDetection),tolerance=SIGNAL_SEND_TOLERANCE_MS[profile.timeframe]||5000;
     const lateBy=sentAt-entryTime;
     if(!entryTime||lateBy>tolerance||detectedAt!==expectedDetection||delayMs>tolerance){
@@ -281,16 +282,12 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       return {ok:false,reason:"PAIR_COOLDOWN",asset,cooldownRemainingCandles:Math.ceil((cooldownMs-(detectedAt-lastSignalAt))/M1)};
     let analysis;
     if(profile.timeframe==="M5"){
-      const analysisWindowStartAt=Number(entryAt)-10*M1;
-      const historical=previousFour("M5",asset,analysisWindowStartAt);
-      if(!historical)return {ok:false,reason:"FOUR_DAY_M5_HISTORY_MISSING",asset,required:4};
-      const colors=historical.map(candleDirection);
-      if(colors.some(direction=>direction==="DRAW")||new Set(colors).size!==1)
-        return {ok:false,reason:"FOUR_DAY_M5_COLOR_MISMATCH",asset,colors};
-      analysis={ok:true,direction:colors[0],strategyType:"CONSENSO_4_DIAS",historicalCandles:4,
-        historicalColors:colors,historicalTimes:historical.map(c=>c.from),
-        analysisWindowStartAt,analysisWindowEndAt:analysisWindowStartAt+5*M1,
-        detected_at:detectedAt,entry_time:entryAt};
+      const closedRows=(stores.M5[asset]||[]).filter(c=>c&&c.confirmed!==false&&Number(c.to)<=Number(entryAt));
+      if(!closedRows.length||Number(entryAt)-Number(closedRows.at(-1).to)>5000)
+        return {ok:false,reason:"M5_TRIGGER_CANDLE_NOT_CLOSED",asset,lastClosedAt:Number(closedRows.at(-1)?.to)||0,entryAt};
+      analysis=evaluateM5Retest({m5:closedRows,asset,market:profile.marketMode,entryAt});
+      if(!analysis.ok)return {...analysis,asset};
+      analysis={...analysis,detected_at:entryAt,entry_time:entryAt};
     }else{
       const rows=stores.M1[asset]||[],m5Rows=stores.M5[asset]||[];
       // O horário de detecção é o slot de envio, mas o feed pode confirmar
@@ -342,12 +339,12 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
     const valid=checks.filter(x=>x.ok).sort((a,b)=>b.strength-a.strength),best=valid[0]||null;
     const rejectionCounts={};for(const check of checks)if(!check.ok){const reason=String(check.reason||"unknown");rejectionCounts[reason]=(rejectionCounts[reason]||0)+1;}
     profile.lastError=null;
-    profile.latestScan={event:"scan",scannerId:tf==="M5"?"NEXUS_H1_RETEST_M5_4DAY_COLOR_V1":"NEXUS_H1_RETEST_M1_TRENDLINE_V1",engine:"PRICE_ACTION",timeframe:tf,marketMode:market,
+    profile.latestScan={event:"scan",scannerId:tf==="M5"?"NEXUS_H1_RETEST_M5_PROMPT2_V1":"NEXUS_H1_RETEST_M1_TRENDLINE_V1",engine:"PRICE_ACTION",timeframe:tf,marketMode:market,
       generatedAt:Number(clock()),entryAt,detected_at:detectedAt,entry_time:entryAt,deadlineAt:detectedAt,monitored:eligible.length,candidateCount:valid.length,
       opportunities:valid.slice(0,20).map(x=>({...x,engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,trend:x.direction==="CALL"?"Alta":"Baixa"})),
       best:best?{...best,engine:"PRICE_ACTION",marketMode:market,isOtc:market==="OTC",open:true,trend:best.direction==="CALL"?"Alta":"Baixa"}:null,
       signalAccepted:false,signalRejectedReason:best?null:(eligible.length?"no_asset_passed_all_rules":"no_eligible_assets"),
-      strategyConfig:tf==="M1"?{...M1_STRATEGY_CONFIG}:{historicalSameTimeCandles:4,cycleMinutes:10,analysisWindowMinutes:5,leadMinutes:1},historyCoverage:tf==="M1"?{requiredCandles:M1_STRATEGY_CONFIG.lookback,m5EmaCandles:50,checkedAssets:eligible.length,validAssets:valid.length}:{requiredCandles:4,checkedAssets:eligible.length,validAssets:valid.length},
+      strategyConfig:tf==="M1"?{...M1_STRATEGY_CONFIG}:{strategy:"H1_TREND_EMA50_ZONE_RETEST_M15_M5_TRIGGER",cycleMinutes:5,expiryCandles:1,entry:"NEXT_M5_OPEN",scoreRegular:"3_OF_4",scoreOtc:"4_OF_4"},historyCoverage:tf==="M1"?{requiredCandles:M1_STRATEGY_CONFIG.lookback,m5EmaCandles:50,checkedAssets:eligible.length,validAssets:valid.length}:{requiredH1Candles:60,requiredM5Candles:720,checkedAssets:eligible.length,validAssets:valid.length},
       rejectionCounts,filterCounts:{assetsChecked:eligible.length,strategyPassed:valid.length,strategyRejected:eligible.length-valid.length},
       sampleRejections:checks.filter(x=>!x.ok).slice(0,12).map(x=>({asset:x.asset,reason:x.reason,lineTouches:x.lineTouches||null,rsi:x.rsi||null,slope:x.slope||null})),
       qualityPaused:false,qualityPausedMs:0,historyProgress};
@@ -355,7 +352,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       filterCounts:profile.latestScan.filterCounts,rejectionCounts,qualityPaused:false,qualityPausedMs:0,
       historyProgress,sampleRejections:profile.latestScan.sampleRejections}));
     if(!best)return;
-    const leadTime=tf==="M5"?LEAD_M5:LEAD_M1;
+    const leadTime=tf==="M5"?0:LEAD_M1;
     const duration=durationOf(tf),id="H1R-"+profile.key+"-"+entryAt+"-"+best.asset.replace(/[^A-Z0-9]/gi,"");
     const op={id,engine:"PRICE_ACTION",engineKey:"PRICE_ACTION:"+profile.key,profileKey:"PRICE_ACTION:"+profile.key,
       asset:best.asset,isOtc:market==="OTC",market,marketMode:market,timeframe:tf,direction:best.direction,price:best.price??null,payout:best.payout??null,
@@ -364,7 +361,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
       strategyType:best.strategyType,lineId:best.lineId,lineTouches:best.lineTouches,slope:best.slope,slopeAtr:best.slopeAtr,
       historicalCandles:best.historicalCandles,historicalColors:best.historicalColors,historicalTimes:best.historicalTimes,
       analysisWindowStartAt:best.analysisWindowStartAt,analysisWindowEndAt:best.analysisWindowEndAt,
-      rsi:best.rsi,atr:best.atr,triggerType:best.triggerType,linePrice:best.linePrice,pivot1At:best.pivot1At,pivot2At:best.pivot2At,lineKey:best.lineKey,
+      rsi:best.rsi,atr:best.atr,triggerType:best.triggerType,score:best.score,requiredScore:best.required,scorePoints:best.points,zone:best.zone,zoneTouches:best.touches,zoneWidth:best.zoneWidth,ema50:best.ema50,m15Confirmed:best.m15Confirmed,linePrice:best.linePrice,pivot1At:best.pivot1At,pivot2At:best.pivot2At,lineKey:best.lineKey,
       recoveryMode:"NONE",status:"DIRECT",result:"PENDING",finalResult:"PENDING"};
     op.direct={...op,stage:"DIRECT"};
     if(profile.operation){
@@ -397,11 +394,11 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
         settle(profile);
         const interval=intervalOf(profile.timeframe),tolerance=SIGNAL_SEND_TOLERANCE_MS[profile.timeframe]||5000;
         const entryAt=profile.timeframe==="M5"
-          ?Math.round((t+LEAD_M5)/interval)*interval
+          ?Math.floor(t/interval)*interval
           :Math.floor(t/interval)*interval+M1;
-        const detectedAt=entryAt-(profile.timeframe==="M5"?LEAD_M5:LEAD_M1);
+        const detectedAt=entryAt-(profile.timeframe==="M5"?0:LEAD_M1);
         const delayMs=t-detectedAt;
-        // M1 é publicado 60s antes (acima do mínimo de 40s); M5, 2min antes.
+        // M1 é publicado 60s antes; M5 confirma o gatilho no fechamento e publica para a abertura seguinte.
         if(delayMs<0)continue;
         const rejectionCounts=profile.latestScan?.rejectionCounts||{};
         const retryableMissingData=profile.latestScan?.signalRejectedReason==="asset_catalog_error"||
@@ -409,7 +406,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
           Number(rejectionCounts.M1_CLOSED_CANDLE_STALE||0)>0||
           Number(rejectionCounts.M1_HISTORY_INSUFFICIENT||0)>0||
           Number(rejectionCounts.M5_EMA50_HISTORY_INSUFFICIENT||0)>0||
-          Number(rejectionCounts.FOUR_DAY_M5_HISTORY_MISSING||0)>0;
+          Number(rejectionCounts.M5_HISTORY_INSUFFICIENT||0)>0;
         if(entryAt===profile.lastAttemptSlot&&
           !(retryableMissingData&&delayMs<=tolerance))continue;
         profile.lastAttemptSlot=entryAt;profile.lastAttemptAt=t;
