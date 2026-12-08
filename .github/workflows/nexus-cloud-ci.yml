@@ -24,7 +24,8 @@ jobs:
       - name: JavaScript syntax
         run: |
           node --check cloud/server.js
-          node --check cloud/engine-strategy.js\n          node --check cloud/signal-scheduler.js
+          node --check cloud/engine-strategy.js
+          node --check cloud/signal-scheduler.js
           node --check cloud/quotex-feed.js
           node --check cloud/account-device-bind.js
           node --check cloud/history-audit.js
@@ -38,7 +39,8 @@ jobs:
           node --check cloud/device-proof.js
       - name: Cloud engine and data regression tests
         run: |
-          node cloud/test-signal-scheduler.cjs\n          node cloud/test-quotex-feed.cjs
+          node cloud/test-signal-scheduler.cjs
+          node cloud/test-quotex-feed.cjs
           node cloud/test-m1-settlement.cjs
           node cloud/test-m5-settlement.cjs
           node cloud/test-m5-history-filter.cjs
