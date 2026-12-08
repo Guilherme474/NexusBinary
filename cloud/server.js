@@ -2183,6 +2183,9 @@ function currentEnginePrefs() {
   };
 }
 const PERMANENT_ENGINE_MODES = ["REGULAR","OTC"];
+// Reset de estratégias: os perfis Mercado/OTC continuam disponíveis, mas nenhum
+// scanner legado pode publicar sinais até receber as novas regras.
+const NEXUS_STRATEGIES_ENABLED = false;
 const PERMANENT_ENGINE_TIMEFRAMES = ["M1","M5"];
 
 function ensurePermanentEngineProfiles() {
@@ -5073,6 +5076,12 @@ function autonomousM1Tick(boundary) {
 
 function scan(boundary, { allowEntry = true } = {}) {
   if (!connected || !allowEntry) return;
+  if (!NEXUS_STRATEGIES_ENABLED) {
+    latestScan={event:"scan",timeframe:"M1",generatedAt:now(),boundary,monitored:[...new Set(ACTIVES.values())].length,
+      candidateCount:0,opportunities:[],best:null,signalAccepted:false,
+      signalRejectedReason:"strategies_reset_waiting_new_rules",qualityPaused:false,qualityPausedMs:0};
+    return;
+  }
   autonomousM1Tick(boundary);
 }
 
@@ -5310,6 +5319,12 @@ function m5FreshResolveOperation() {
 
 function m5FreshScan(boundary) {
   if (!connected) return;
+  if (!NEXUS_STRATEGIES_ENABLED) {
+    latestScan={event:"scan",scannerId:"NEXUS-STRATEGIES-RESET",timeframe:"M5",generatedAt:now(),boundary,
+      monitored:[...new Set(ACTIVES.values())].length,candidateCount:0,opportunities:[],best:null,
+      signalAccepted:false,signalRejectedReason:"strategies_reset_waiting_new_rules",qualityPaused:false,qualityPausedMs:0};
+    return;
+  }
   if (activeEngineKey && engines[activeEngineKey]) engines[activeEngineKey].lastScanAt = now();
   if (!operation && !engineAcceptsNewSignals()) return;
   // v3.20.40: FINALIZED é histórico, não operação ativa.
