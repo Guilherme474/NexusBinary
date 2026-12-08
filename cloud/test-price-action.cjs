@@ -27,7 +27,7 @@ function fixture(asset,entryAt){
 
 const entryAt=Date.UTC(2026,11,6,12,0,0);
 const regular=fixture("EUR/USD",entryAt);
-const evaluated=evaluateM1Trendline({m1:regular.m1,m5:regular.m5,entryAt});
+const evaluated=evaluateM1Trendline({m1:regular.m1,m5:regular.m5,entryAt:entryAt+M});
 assert.equal(CONFIG.pivotN,3);
 assert.equal(CONFIG.lookback,100);
 assert.equal(CONFIG.channelEnabled,false);
@@ -41,7 +41,7 @@ assert.equal(evaluated.triggerType,"PAVIO_REJEICAO");
 // Um fechamento além da LTA invalida a linha e impede o sinal.
 const brokenLine=regular.m1.map(c=>({...c}));
 brokenLine[99]={...brokenLine[99],open:108.1,close:107.85,high:108.25,low:107.75};
-const rejected=evaluateM1Trendline({m1:brokenLine,m5:regular.m5,entryAt});
+const rejected=evaluateM1Trendline({m1:brokenLine,m5:regular.m5,entryAt:entryAt+M});
 assert.equal(rejected.ok,false);
 assert.equal(rejected.reason,"NO_VALID_THIRD_TRENDLINE_TOUCH");
 

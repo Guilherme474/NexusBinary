@@ -143,7 +143,7 @@ function findBaseTrendline(rows,atrValue,n,minDistance,minSlopeAtr,maxSlopeAtr){
 function evaluateM1Trendline({m1=[],m5=[],entryAt,settings={}}={}){
   const cfg={...CONFIG,...settings};
   const rows=m1.filter(c=>c&&c.confirmed!==false&&Number(c.to)<=Number(entryAt)).slice(-cfg.lookback);
-  if(!rows.length||Number(rows.at(-1)?.to)!==Number(entryAt)-M1||Number(rows.at(-1)?.from)!==Number(entryAt)-2*M1)return {ok:false,reason:"M1_TRIGGER_CANDLE_NOT_CLOSED",candles:rows.length};
+  if(!rows.length||Number(rows.at(-1)?.to)!==Number(entryAt))return {ok:false,reason:"M1_TRIGGER_CANDLE_NOT_CLOSED",candles:rows.length};
   if(rows.length<Math.max(60,cfg.pivotN*2+20))return {ok:false,reason:"M1_HISTORY_INSUFFICIENT",candles:rows.length};
   const current=rows.at(-1),previous=rows.at(-2),atrValue=atr(rows,14),rsiValue=rsi(rows,14);
   if(!atrValue||!Number.isFinite(rsiValue))return {ok:false,reason:"M1_ATR_RSI_UNAVAILABLE"};

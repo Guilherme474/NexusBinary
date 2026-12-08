@@ -335,7 +335,7 @@ function createPriceAction({clock=Date.now,minute={},m5={},available=()=>[],meta
         detected_at:detectedAt,entry_time:entryAt};
     }else{
       const rows=stores.M1[asset]||[],m5Rows=stores.M5[asset]||[];
-      analysis=evaluateM1Trendline({m1:rows,m5:m5Rows,entryAt:detectedAt});
+      analysis=evaluateM1Trendline({m1:rows,m5:m5Rows,entryAt});
       if(!analysis.ok)return {...analysis,asset};
       // Usa o candle M1 já fechado para analisar e agenda a entrada 40s depois.
       analysis={...analysis,detected_at:detectedAt,entry_time:entryAt};

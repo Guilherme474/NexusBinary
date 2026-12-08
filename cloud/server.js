@@ -3949,20 +3949,23 @@ function finalize(result, reason = null) {
   operation.reason = reason || null;
 
   lastFinalizedAt = operation.finalizedAt;
-  // M5 agenda o próximo DIRECT a partir do FIM REAL da sequência.
-  // Usa o horário de fechamento da última etapa executada, não o instante
-  // (alguns segundos depois) em que o servidor conseguiu confirmar o resultado.
-  if (strategyTimeframe() === "M5") {
+  const finishedProfileKey = String(operation.profileKey || activeEngineKey || "");
+  const finishedTf = String(operation.direct?.timeframe || operation.g1?.timeframe || strategyTimeframe()).toUpperCase();
+  // O descanso do M5 começa no fechamento do resultado FINAL da sequência
+  // (DIRECT ou G1) e fica salvo no perfil correspondente, inclusive M5 OTC.
+  if (finishedTf === "M5") {
     const lastStage = operation.g1 || operation.direct;
     lastSequenceEndAt = Number(lastStage?.resultTimestamp || lastStage?.expiryAt || operation.finalizedAt) || operation.finalizedAt;
+    if (engines[finishedProfileKey]) {
+      engines[finishedProfileKey].lastSequenceEndAt = lastSequenceEndAt;
+      engines[finishedProfileKey].lastFinalizedAt = lastFinalizedAt;
+    }
   }
   recordOperation();
 
-  const finishedProfileKey = String(operation.profileKey || activeEngineKey || "");
   const wasInternalRecovery = operation.internalRecovery === true;
   const finishedAsset = operation.asset;
   const finishedDirection = operation.direction;
-  const finishedTf = operation.direct?.timeframe || strategyTimeframe();
   const finishedEntryAt = operation.direct?.entryAt || operation.createdAt || now();
   const finishedStage = operation.g1 || operation.direct;
   repeatGuard = {
@@ -6254,7 +6257,7 @@ function publishPriceActionEntries(){
     if(profile.validationRequired===true || profile.queuedOperation?.internalValidation===true ||
        !op || op.internalValidation===true || op.internalRecovery===true || op.signal_sent===true || priceActionPushSent.has(op.id))continue;
     const sentAt=now(),entryTime=Number(op.entry_time??op.entryAt),detectedAt=Number(op.detected_at??entryTime);
-    const expectedDetection=String(op.timeframe).toUpperCase()==="M5"?entryTime-M1:entryTime;
+    const expectedDetection=String(op.timeframe).toUpperCase()==="M5"?entryTime-2*M1:entryTime;
     const delayMs=Math.abs(sentAt-expectedDetection),tolerance=String(op.timeframe).toUpperCase()==="M5"?SIGNAL_SEND_TOLERANCE_M5_MS:SIGNAL_SEND_TOLERANCE_M1_MS;
     if(!entryTime||detectedAt!==expectedDetection||delayMs>tolerance){
       priceActionPushSent.add(op.id);
