@@ -744,7 +744,7 @@ run(`
   assert.ok(scheduledEntry>schedulerNow,'M1 scheduler reserves a future grid entry');
   schedulerNow=scheduledEntry-M1-5000;
   runSignalSchedulerTick();
-  assert.equal(operation.schedulerGenerated,true,'scheduler creates an operation marked for scheduler lifecycle');
+  assert.equal(operation.schedulerGenerated,true,'scheduler creates an operation marked for scheduler lifecycle; debug='+JSON.stringify({activeEngineKey,operation:operation&&{id:operation.id,schedulerGenerated:operation.schedulerGenerated,internalRecovery:operation.internalRecovery},scan:latestScan&&{reason:latestScan.signalRejectedReason,entryAt:latestScan.entryAt,accepted:latestScan.signalAccepted},target:scheduledEntry,now:schedulerNow,state:{entry:schedulerState.schedulerEntryAt,next:schedulerState.schedulerNextEntryAt,blocked:schedulerState.recoveryPublicationBlocked},history:history.filter(row=>row.profileKey==='M1:OTC').map(row=>({id:row.id,result:row.result,createdAt:row.createdAt}))}));
   assert.equal(operation.direct.entryAt,scheduledEntry,'scheduler preserves the reserved M1 entry');
   const scheduledId=operation.id;
   assert.equal(history.find(row=>row.id===scheduledId)?.schedulerGenerated,true,'public history persists scheduler origin');
