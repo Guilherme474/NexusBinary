@@ -6462,8 +6462,8 @@ function priceActionSnapshot(uid,prefs=uid?getUserPrefs(uid):{timeframe:"M1",pri
     return [value,{total:settled.length,wins,losses:settled.length-wins,winRate:settled.length?Number((wins/settled.length*100).toFixed(2)):0}];
   }));
   const statsByType=breakdown("strategyType"),statsByPair=breakdown("asset");
-  return {nexus:"online",connected,time:now(),latestBotExecutionResult:latestBotExecutionResult(uid),radarResults:radarResultsForUser(uid),historyResetAt:p.historyResetAt||0,version:tf==="M5"?"PRICE_ACTION_H1_M5_4DAY_COLOR_V1":"PRICE_ACTION_H1_M1_TRENDLINE_V1",
-    config:{timeframe:tf,recovery:"NONE",marketMode:"PRICE_ACTION",priceActionMarket:paMarket,engineLabel:"H1 Reteste",mg1:false,analysisTimeframe:tf==="M5"?"M5":"M1+M5",expirationTimeframe:tf,strategy:tf==="M5"?"FOUR_DAY_SAME_TIME_CANDLE_COLOR":"TRENDLINE_3RD_TOUCH"},
+  return {nexus:"online",connected,time:now(),latestBotExecutionResult:latestBotExecutionResult(uid),radarResults:radarResultsForUser(uid),historyResetAt:p.historyResetAt||0,version:tf==="M5"?"PRICE_ACTION_H1_M5_PROMPT2_V1":"PRICE_ACTION_H1_M1_TRENDLINE_V1",
+    config:{timeframe:tf,recovery:"NONE",marketMode:"PRICE_ACTION",priceActionMarket:paMarket,engineLabel:"H1 Reteste",mg1:false,analysisTimeframe:tf==="M5"?"H1+M15+M5":"M1+M5",expirationTimeframe:tf,strategy:tf==="M5"?"H1_EMA50_ZONE_RETEST_M15_M5_TRIGGER":"TRENDLINE_3RD_TOUCH"},
     operation:op,operations:{M1:tf==="M1"?op:null,M5:tf==="M5"?op:null},radar:p.radar,radars:{M1:tf==="M1"?p.radar:null,M5:tf==="M5"?p.radar:null},
     chart,charts:{M1:tf==="M1"?chart:null,M5:tf==="M5"?chart:null},history:rows.slice(0,SNAPSHOT_HISTORY_LIMIT),hiddenIds:paMarket==="OTC"?[...(p.hiddenIds||[])]:[],
     historyDays:[...new Set(p.history.map(historyRowDateKey))],todayKey:today,stats:buildStats(rows),statsByStrategy:buildStatsMatrix(rows),statsByType,statsByPair,
