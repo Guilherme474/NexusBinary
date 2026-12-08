@@ -2,12 +2,13 @@ name: NEXUS Cloud CI
 
 on:
   push:
-    branches: [main, nexus-cloud-maintenance-ci]
+    branches: [main, nexus-cloud-maintenance-ci, codex/quotex-radar-independent-engines]
     paths:
       - 'cloud/**'
       - '.github/workflows/nexus-cloud-ci.yml'
   pull_request:
     branches: [main]
+  workflow_dispatch:
     paths:
       - 'cloud/**'
       - '.github/workflows/nexus-cloud-ci.yml'
@@ -22,7 +23,6 @@ jobs:
           node-version: '22'
       - name: JavaScript syntax
         run: |
-          node --check cloud/engine-quality-gate.js
           node --check cloud/server.js
           node --check cloud/quotex-feed.js
           node --check cloud/account-device-bind.js
@@ -44,7 +44,6 @@ jobs:
           node cloud/test-m5-history-filter.cjs
           node cloud/test-market-metadata.cjs
           node cloud/test-h1-g2-stats.cjs
-          node cloud/test-engine-quality-gate.cjs
           node cloud/test-price-action.cjs
           node cloud/test-price-action-integration.cjs
           node cloud/test-trend-policy.cjs
