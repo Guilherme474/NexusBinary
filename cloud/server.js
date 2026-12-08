@@ -4777,7 +4777,7 @@ function runSignalSchedulerTick() {
   while (target - lead < t || (mode === "REGULAR" && !SignalScheduler.marketWindow(target, cycle))) target += step;
   state.schedulerEntryAt = target;
   state.schedulerNextEntryAt = 0;
-  if (t < target - lead) {
+  if (t < target - lead - 10000) {
     latestScan = {event:"scan",scannerId:"NEXUS-SCHEDULER-V1",timeframe:tf,generatedAt:t,entryAt:target,
       monitored:0,candidateCount:0,opportunities:[],best:null,signalAccepted:false,
       signalRejectedReason:state.recoveryPublicationBlocked ? "protection_pause" : "waiting_publication_window",
