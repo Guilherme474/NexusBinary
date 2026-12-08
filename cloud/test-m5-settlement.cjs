@@ -52,6 +52,28 @@ vm.runInContext(`
 
 
 
+// M1 must evaluate the last closed candle at entryAt - M1, not the future entry candle.
+vm.runInContext(`
+{
+  const asset='EUR/USD',entryAt=now()+M1,boundary=entryAt-M1;
+  enterEngine('M1:REGULAR');
+  engines['M1:REGULAR'].rotation={cursor:0,usedAssets:[],nextDirection:'CALL',sequence:0};
+  market[asset]={asset,isOtc:false,payout:90};
+  candles[asset]=[];
+  for(let i=0;i<40;i++){
+    const from=boundary-(40-i)*M1,open=1+i*0.001,close=open+0.0005;
+    candles[asset].push({asset,from,to:from+M1,open,close,high:close+0.0002,low:open-0.0002,confirmed:true});
+  }
+  const selected=autonomousRotationCandidate([asset],entryAt,'M1');
+  assert.ok(selected,'M1 must accept the last closed candle one minute before entry');
+  assert.equal(selected.detected_at,boundary);
+  assert.equal(selected.entry_time,entryAt);
+  assert.equal(engines['M1:REGULAR'].lastCycleDiagnostics.passedHistory,1);
+  assert.equal(engines['M1:REGULAR'].lastCycleDiagnostics.passedTrigger,1);
+  assert.equal(engines['M1:REGULAR'].lastCycleDiagnostics.passedTrend,1);
+  leaveEngine();
+}
+`,context);
 // M5 OTC rotation must admit a valid 20-candle trend without changing direction logic.
 vm.runInContext(`
 {

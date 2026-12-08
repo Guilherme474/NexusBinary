@@ -62,6 +62,17 @@ run(`
   candles.TEST=[];candles['TEST-OTC']=[];
   candlesM5.TEST=[];candlesM5['TEST-OTC']=[];
 
+  // OTC catalog may omit a tradeable product while its native feed is fresh.
+  enterEngine('M1:OTC');
+  market['TEST-OTC'].products={};
+  assert.equal(platformTradeableNow('TEST-OTC',{coverRecovery:true}),true,
+    'fresh OTC live feed is eligible when no explicit market suspension/closure exists');
+  market['TEST-OTC'].products={'turbo-option':{...liveProduct('turbo-option'),availabilitySource:{suspended:true}}};
+  assert.equal(platformTradeableNow('TEST-OTC',{coverRecovery:true}),false,
+    'explicit OTC suspension must still block entries');
+  market['TEST-OTC'].products={};
+  leaveEngine();
+
   const candidate=asset=>({
     asset,isOtc:asset.endsWith('-OTC'),direction:'CALL',payout:90,
     confidence:99,edge:40,qualityScore:150,price:1,rsi:60,trendAligned:true,
