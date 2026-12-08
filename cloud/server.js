@@ -2864,6 +2864,71 @@ function confirmedStagePrices(stage) {
   if (entry === null || exit === null || !["CALL","PUT"].includes(String(stage.direction).toUpperCase())) return null;
   return {entry,exit,referenceFrom,resultFrom};
 }
+function timeoutSchedulerOperation(stage) {
+  if (!operation || !stage || operation.schedulerGenerated !== true) return false;
+  const timedOut = operation;
+  const tf = String(stage.timeframe || timedOut.direct?.timeframe || strategyTimeframe()).toUpperCase() === "M5" ? "M5" : "M1";
+  const expiryAt = Number(stage.expiryAt || 0);
+  if (!expiryAt || now() < expiryAt + OPERATION_DATA_TIMEOUT_MS) return false;
+
+  const profileKey = String(timedOut.profileKey || activeEngineKey || "");
+  const timeoutAt = now();
+  const asset = String(timedOut.asset || stage.asset || "");
+  const internal = timedOut.internalRecovery === true;
+  timedOut.awaitingData = true;
+  timedOut.status = "RESULT_TIMEOUT";
+  timedOut.reason = "RESULT_TIMEOUT";
+
+  // Preserve the already-published signal as unresolved, but never create a
+  // public WIN/LOSS result or include it in performance totals.
+  const publicRow = history.find(row => String(row?.id || "") === String(timedOut.id || ""));
+  if (publicRow) {
+    publicRow.status = "RESULT_TIMEOUT";
+    publicRow.result = "PENDING";
+    publicRow.awaitingData = true;
+    publicRow.reason = "RESULT_TIMEOUT";
+    archiveHistoryRecord(publicRow);
+  }
+
+  const profile = engines[profileKey];
+  if (profile) {
+    profile.operation = null;
+    profile.queuedDirect = null;
+    profile.schedulerEntryAt = 0;
+    profile.schedulerNextEntryAt = tf === "M5"
+      ? expiryAt + 5 * M1
+      : Number(timedOut.direct?.entryAt || stage.entryAt) + 4 * M1;
+    profile.schedulerLastTimeoutAt = timeoutAt;
+    if (tf === "M5") profile.lastSequenceEndAt = Math.max(Number(profile.lastSequenceEndAt) || 0, expiryAt);
+  }
+
+  writeSignalAudit({
+    event: "RESULT_TIMEOUT", profileKey, operationId: timedOut.id || null,
+    asset, direction: timedOut.direction || stage.direction || null,
+    timeframe: tf, marketMode: timedOut.isOtc ? "OTC" : "REGULAR",
+    internal, result: null, counted: false, published: false,
+    expiryAt, timeoutAt, reason: "confirmed_result_not_received_within_30s"
+  });
+  console.warn("NEXUS RESULT_TIMEOUT", JSON.stringify({
+    profileKey, operationId: timedOut.id || null, timeframe: tf,
+    expiryAt, timeoutAt, nextEntryAt: profile?.schedulerNextEntryAt || null,
+    internal, counted: false
+  }));
+
+  if (activeEngineKey === profileKey) {
+    latestScan = {...(latestScan || {}), event:"scan", generatedAt:timeoutAt,
+      opportunities:[], best:null, signalAccepted:false,
+      signalRejectedReason: profile?.recoveryPublicationBlocked ? "protection_pause" : "result_timeout",
+      protectionPauseActive: profile?.recoveryPublicationBlocked === true};
+  }
+  operation = null;
+  queuedDirect = null;
+  lastG1PreviewAt = 0;
+  lastOperationHistoryRequestAt = 0;
+  saveState();
+  return true;
+}
+
 function waitForResultData(stage) {
   if (!operation || !stage) return false;
 
@@ -2877,12 +2942,10 @@ function waitForResultData(stage) {
     recordOperation();
   }
 
-  // Scheduler signals stay pending until a confirmed result is collected.
-  // Never release an unknown scheduler result and let the next signal overlap it.
+  // Scheduler operations expire as unresolved after the bounded broker-history
+  // recovery window. The audit records the timeout; no result is fabricated.
   if (operation.schedulerGenerated === true) {
-    operation.reason = "scheduler_waiting_confirmed_result";
-    recordOperation();
-    return false;
+    return timeoutSchedulerOperation(stage);
   }
 
   // Candle ausente/atrasado nunca vira DRAW. Nos demais motores, preservamos
