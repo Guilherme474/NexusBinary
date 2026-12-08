@@ -39,6 +39,8 @@ function marketWindow(epochMs, cycleDurationMs = 0) {
   return true;
 }
 
+function cadenceStep(timeframe) { return (String(timeframe).toUpperCase() === "M5" ? 5 : 4) * MINUTE; }
+
 function nextM1EntryAt(nowMs) {
   const step = 4 * MINUTE;
   const first = Math.ceil((nowMs + MINUTE) / step) * step;
@@ -101,6 +103,6 @@ function applyRecoveryResult(state, result) {
 
 module.exports = Object.freeze({
   MINUTE, DAY, PROFILES, profileKey, saoPauloParts, marketWindow,
-  nextM1EntryAt, nextM5EntryAt, selectRotatingPair, randomDirection,
+  cadenceStep, nextM1EntryAt, nextM5EntryAt, selectRotatingPair, randomDirection,
   shouldPublish, recordAudit, applyRecoveryResult
 });
