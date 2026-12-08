@@ -2284,6 +2284,20 @@ function applyCloudSnapshot(s){
 
   const previousTodayKey=cloudTodayKey;
   cloudTodayKey=String(s.todayKey||cloudTodayKey||saoPauloDateKey());
+  // One-time client cache purge matching the server's 2026-12-08 Mercado/OTC reset.
+  // Old localStorage and paginated-view rows must not repopulate the cleared day.
+  const historyResetKey=`nexusHistoryResetMercadoOtcV1:${cloudTodayKey}`;
+  if(!localStorage.getItem(historyResetKey)){
+    saveRealHistory(getRealHistory().filter(row=>historyRowDateKey(row)!==cloudTodayKey));
+    cloudPagedHistory=[];
+    cloudHistoryViewCache.clear();
+    cloudHistoryPageOffset=0;
+    cloudHistoryPageTotal=0;
+    cloudHistoryHasMore=false;
+    cloudHistoryPageLoadedOnce=false;
+    cloudHistoryStats=null;
+    localStorage.setItem(historyResetKey,'1');
+  }
   cloudHistoryDays=Array.isArray(s.historyDays)?s.historyDays.map(String):cloudHistoryDays;
   if(!historySelectedDate||(previousTodayKey&&historySelectedDate===previousTodayKey&&previousTodayKey!==cloudTodayKey)){
     historySelectedDate=cloudTodayKey;cloudHistoryStats=null;resetHistoryPaging();
