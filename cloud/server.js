@@ -2760,6 +2760,19 @@ try {
   console.error("NEXUS_MARKET_OTC_FULL_RESET_FAILED",e.message);
 }
 
+// Remover também perfis PRICE_ACTION antigos que possam ter vindo de backups.
+let removedH1Profiles = 0;
+for (const key of Object.keys(engines || {})) {
+  if (String(key).toUpperCase().includes("PRICE_ACTION")) {
+    delete engines[key];
+    removedH1Profiles++;
+  }
+}
+if (removedH1Profiles) {
+  saveState();
+  console.log("NEXUS_H1_RETEST_PROFILES_REMOVED",JSON.stringify({removed:removedH1Profiles}));
+}
+
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
 // arquivado por dia. Depois disso cada nova operação atualiza seu arquivo diário.
 try { archiveHistoryRecordsBatch(history); } catch (e) { console.error("NEXUS history migration:", e.message); }
