@@ -712,7 +712,7 @@ run(`
   assert.equal(recoverStuckOperation(),false,'missing scheduler result is not auto-finalized');
   assert.equal(operation.id,'timeout-scheduler-test','timed-out operation remains persisted and blocks overlap');
   assert.equal(operation.reason,'scheduler_waiting_confirmed_result','timeout records explicit scheduler wait reason');
-  assert.equal(operation.finalResult,null,'timeout never fabricates WIN/LOSS');
+  assert.equal(operation.finalResult,undefined,'timeout never fabricates WIN/LOSS');
   operation=null;engines['M1:OTC'].operation=null;
   resolveOperation=savedResolve;requestOperationHistory=savedRequestHistory;
   now=()=>testTime;
