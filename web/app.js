@@ -526,6 +526,7 @@ function renderScanner(scan){
   scansByTf[String(scan.timeframe||selectedTimeframe).toUpperCase()]=scan;
   if(String(scan.timeframe||selectedTimeframe).toUpperCase()!==selectedTimeframe && !(activeSignal&&String(activeSignal.timeframe||'').toUpperCase()===String(scan.timeframe||'').toUpperCase()))return;
   latestScan=scan;
+  const schedulerScan=String(scan.scannerId||"")==="NEXUS-SCHEDULER-V1";
   const scoreMin=Number(scan.minScore)||82,edgeMin=Number(scan.minEdge)||14;
   const currentMode=marketMode();
   const marketRows=[...scan.opportunities].filter(o=>{
@@ -563,7 +564,6 @@ function renderScanner(scan){
     const isActive=Boolean(activeSignal&&activeSignal.asset===o.asset&&activeSignal.direction===o.direction);
     return `<div class="opportunity ${scoreClass(o)} ${!activeSignal&&i===0?'leader':''} ${isActive?'active-trade':''}"><span class="rank">${isActive?'•':i+1}</span><div class="pair-info"><b>${flagForAsset(o.asset)} ${o.asset}${isActive?' • SINAL ATUAL':''}</b><small class="entry-mini">${isActive?'Sinal atual':'Analisando...'}</small></div><span class="direction-mini">${o.direction==='WAIT'?'AGUARDAR':o.direction}</span><strong>${schedulerScan?'—':(o.confidence??'--')}<small>${schedulerScan?'':'/100'}</small></strong></div>`;
   }).join(''):`<div class="connection-msg">Sem oportunidades</div>`;
-  const schedulerScan=String(scan.scannerId||"")==="NEXUS-SCHEDULER-V1";
   const bestEligible=schedulerScan?opp[0]:opp.find(o=>scanOpportunityEligible(o,scoreMin,edgeMin));
   const serverAccepted=scan.signalAccepted===true;
   const acceptedBest=serverAccepted
