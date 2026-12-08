@@ -67,7 +67,7 @@ run(`
   market['TEST-OTC'].products={};
   assert.equal(platformTradeableNow('TEST-OTC',{coverRecovery:true}),true,
     'fresh OTC live feed is eligible when no explicit market suspension/closure exists');
-  market['TEST-OTC'].products={'turbo-option':{...liveProduct('turbo-option'),availabilitySource:{suspended:true}}};
+  market['TEST-OTC'].products={'turbo-option':{...liveProduct('turbo-option'),open:false,availabilitySource:{suspended:true}}};
   assert.equal(platformTradeableNow('TEST-OTC',{coverRecovery:true}),false,
     'explicit OTC suspension must still block entries');
   market['TEST-OTC'].products={};

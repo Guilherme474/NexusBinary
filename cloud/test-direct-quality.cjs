@@ -30,11 +30,16 @@ const policy={
 vm.createContext(policy);
 vm.runInContext(extract('autonomousRotationCandidate'),policy);
 const rows=Array.from({length:40},(_,i)=>({from:i*60000,to:(i+1)*60000,open:100,close:i===39?100.01:100.001,high:100.02,low:99.99,confirmed:true}));
-policy.candles.EURUSD=rows;
+const m1Rows=Array.from({length:40},(_,i)=>({from:(i-1)*60000,to:i*60000,open:100,close:i===39?100.01:100.001,high:100.02,low:99.99,confirmed:true}));
+policy.candles.EURUSD=m1Rows;
 let candidate=policy.autonomousRotationCandidate(['EURUSD'],40*60000,'M1');
 assert.equal(candidate.asset,'EURUSD');
 assert.equal(candidate.direction,'CALL');
 assert.equal(candidate.analyzedCandles,40);
+assert.equal(candidate.detected_at,39*60000,'M1 detection uses the candle closed one minute before entry');
+assert.equal(policy.engines['M1:REGULAR'].lastCycleDiagnostics.passedHistory,1);
+assert.equal(policy.engines['M1:REGULAR'].lastCycleDiagnostics.passedTrigger,1);
+assert.equal(policy.engines['M1:REGULAR'].lastCycleDiagnostics.passedTrend,1);
 assert.equal(candidate.executionMode,'ROTATION_DIRECTION_THEN_TREND_FILTER');
 policy.engines['M1:REGULAR'].rotation={cursor:0,usedAssets:[]};
 policy.candlesM5.EURUSD=rows.map(c=>({...c,from:c.from*5,to:c.to*5}));
