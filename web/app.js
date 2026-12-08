@@ -561,12 +561,13 @@ function renderScanner(scan){
   }
   $('scannerGrid').innerHTML=visible.length?visible.map((o,i)=>{
     const isActive=Boolean(activeSignal&&activeSignal.asset===o.asset&&activeSignal.direction===o.direction);
-    return `<div class="opportunity ${scoreClass(o)} ${!activeSignal&&i===0?'leader':''} ${isActive?'active-trade':''}"><span class="rank">${isActive?'•':i+1}</span><div class="pair-info"><b>${flagForAsset(o.asset)} ${o.asset}${isActive?' • SINAL ATUAL':''}</b><small class="entry-mini">${isActive?'Sinal atual':'Analisando...'}</small></div><span class="direction-mini">${o.direction==='WAIT'?'AGUARDAR':o.direction}</span><strong>${o.confidence??'--'}<small>/100</small></strong></div>`;
+    return `<div class="opportunity ${scoreClass(o)} ${!activeSignal&&i===0?'leader':''} ${isActive?'active-trade':''}"><span class="rank">${isActive?'•':i+1}</span><div class="pair-info"><b>${flagForAsset(o.asset)} ${o.asset}${isActive?' • SINAL ATUAL':''}</b><small class="entry-mini">${isActive?'Sinal atual':'Analisando...'}</small></div><span class="direction-mini">${o.direction==='WAIT'?'AGUARDAR':o.direction}</span><strong>${schedulerScan?'—':(o.confidence??'--')}<small>${schedulerScan?'':'/100'}</small></strong></div>`;
   }).join(''):`<div class="connection-msg">Sem oportunidades</div>`;
-  const bestEligible=opp.find(o=>scanOpportunityEligible(o,scoreMin,edgeMin));
+  const schedulerScan=String(scan.scannerId||"")==="NEXUS-SCHEDULER-V1";
+  const bestEligible=schedulerScan?opp[0]:opp.find(o=>scanOpportunityEligible(o,scoreMin,edgeMin));
   const serverAccepted=scan.signalAccepted===true;
   const acceptedBest=serverAccepted
-    ? (scan.best&&scanOpportunityEligible(scan.best,scoreMin,edgeMin)?scan.best:bestEligible)
+    ? (schedulerScan?(scan.best||bestEligible):(scan.best&&scanOpportunityEligible(scan.best,scoreMin,edgeMin)?scan.best:bestEligible))
     : null;
   const best=acceptedBest||opp[0];
   if(!demoMode&&cardHasActiveMarket()){
