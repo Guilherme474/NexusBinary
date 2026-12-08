@@ -35,6 +35,22 @@ for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(co
 `,context);
 console.log('PASS: immediate confirmed M5 settlement, G1 at expiry, both markets/directions, pending unconfirmed and throttled fetch');
 
+// Exact post-result schedule: DIRECT WIN at 15:05 -> 15:10; G1 WIN/LOSS at 15:10 -> 15:15.
+vm.runInContext(`
+{
+  const base=Date.UTC(2026,11,8,15,0,0);
+  enterEngine('M5:OTC');
+  operation=null;queuedDirect=null;
+  lastTimedEntryAt=base;
+  lastSequenceEndAt=base+M5;
+  assert.equal(m5FreshNextEntryAt(base+M5),base+2*M5,'DIRECT WIN 15:05 -> next 15:10');
+  lastSequenceEndAt=base+2*M5;
+  assert.equal(m5FreshNextEntryAt(base+2*M5),base+3*M5,'G1 WIN/LOSS 15:10 -> next 15:15');
+  leaveEngine();
+}
+`,context);
+
+
 
 // M5 OTC rotation must admit a valid 20-candle trend without changing direction logic.
 vm.runInContext(`
