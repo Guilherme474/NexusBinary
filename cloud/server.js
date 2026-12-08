@@ -3517,7 +3517,7 @@ function resolveOperation() {
 
       // Nunca manter a operação presa em WAIT_G1: se a pré-análise falhar,
       // iniciar o G1 com a própria entrada direta, preservando ativo e direção.
-      const fallback = compactG1Candidate(operation.direct) || {
+      const fallback = {
         ...operation.direct,
         asset: operation.asset,
         direction: String(operation.direct?.direction || operation.direction || "").toUpperCase(),
@@ -3529,7 +3529,7 @@ function resolveOperation() {
         rsi: Number(operation.direct?.rsi) || 50,
         trend: operation.direct?.trend || "Direção original",
         momentum: operation.direct?.momentum || "G1 fixo",
-        confirm: operation.direct?.confirm || "DIREÇÃO ORIGINAL"
+        confirm: "DIREÇÃO ORIGINAL • SEM REANÁLISE"
       };
       startG1(
         { ...(latestScan || {}), generatedAt: now(), entryAt: g1EntryAt, timeframe: operation.direct?.timeframe || "M1" },
