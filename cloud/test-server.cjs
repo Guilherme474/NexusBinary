@@ -694,8 +694,8 @@ run(`
   assert(internalAudit.every(row=>['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC'].includes(row.profileKey)),'internal audit keeps profile identity');
   globalThis.protectionSimulationPassed=true;
 
-  // Missing confirmed result: the scheduler reaches its 30s timeout,
-  // keeps the unresolved operation and blocks that profile (no fake LOSS/WIN).
+  // Missing confirmed result: after 30s the operation is audited as RESULT_TIMEOUT,
+  // excluded from public performance, and the profile resumes its next cadence slot.
   enterEngine('M1:OTC');
   operation=null;queuedDirect=null;
   const savedResolve=resolveOperation,savedRequestHistory=requestOperationHistory;
@@ -704,17 +704,46 @@ run(`
   resolveOperation=()=>false;
   requestOperationHistory=()=>true;
   lastOperationHistoryRequestAt=timeoutNow;
+  engines['M1:OTC'].schedulerNextEntryAt=0;
   operation={id:'timeout-scheduler-test',profileKey:'M1:OTC',asset:'TEST-OTC',direction:'CALL',
     schedulerGenerated:true,status:'DIRECT',createdAt:testTime,internalRecovery:false,
     direct:{asset:'TEST-OTC',direction:'CALL',timeframe:'M1',entryAt:timeoutExpiry-M1,expiryAt:timeoutExpiry,
       settlementDurationMs:M1,result:'PENDING'}};
   engines['M1:OTC'].operation=operation;
-  assert.equal(recoverStuckOperation(),false,'missing scheduler result is not auto-finalized');
-  assert.equal(operation.id,'timeout-scheduler-test','timed-out operation remains persisted and blocks overlap');
-  assert.equal(operation.reason,'scheduler_waiting_confirmed_result','timeout records explicit scheduler wait reason');
-  assert.equal(operation.finalResult,undefined,'timeout never fabricates WIN/LOSS');
-  operation=null;engines['M1:OTC'].operation=null;
+  assert.equal(recoverStuckOperation(),true,'missing scheduler result releases after bounded timeout');
+  assert.equal(operation,null,'timed-out operation no longer blocks overlap');
+  assert.equal(engines['M1:OTC'].operation,null,'timed-out operation is cleared from persisted profile');
+  assert.equal(engines['M1:OTC'].schedulerNextEntryAt,timeoutExpiry+3*M1,'M1 resumes the four-minute entry cadence');
+  assert.equal(history.some(row=>row.id==='timeout-scheduler-test'&&row.result==='WIN'),false,'timeout is never counted as WIN');
+  assert.equal(history.find(row=>row.id==='timeout-scheduler-test')?.status,'RESULT_TIMEOUT','public signal remains explicitly unresolved');
+  let timeoutAudit=realFs.readFileSync(auditFile,'utf8').split(/\\r?\\n/).filter(Boolean).map(line=>JSON.parse(line));
+  assert(timeoutAudit.some(row=>row.event==='RESULT_TIMEOUT'&&row.operationId==='timeout-scheduler-test'&&row.counted===false&&row.result===null),
+    'M1 timeout is written to private audit with no result');
   resolveOperation=savedResolve;requestOperationHistory=savedRequestHistory;
+  leaveEngine();
+
+  // The same timeout and release contract applies to M5 after its final stage expiry.
+  enterEngine('M5:REGULAR');
+  operation=null;queuedDirect=null;
+  const savedM5Resolve=m5FreshResolveOperation;
+  const m5TimeoutExpiry=testTime+20*M1,m5TimeoutNow=m5TimeoutExpiry+OPERATION_DATA_TIMEOUT_MS+1000;
+  now=()=>m5TimeoutNow;
+  m5FreshResolveOperation=()=>false;
+  lastOperationHistoryRequestAt=m5TimeoutNow;
+  engines['M5:REGULAR'].schedulerNextEntryAt=0;
+  operation={id:'timeout-scheduler-m5-test',profileKey:'M5:REGULAR',asset:'TEST',direction:'PUT',
+    schedulerGenerated:true,status:'DIRECT',createdAt:testTime,internalRecovery:true,
+    direct:{asset:'TEST',direction:'PUT',timeframe:'M5',entryAt:m5TimeoutExpiry-5*M1,expiryAt:m5TimeoutExpiry,
+      settlementDurationMs:5*M1,result:'PENDING'}};
+  engines['M5:REGULAR'].operation=operation;
+  assert.equal(recoverStuckOperation(),true,'M5 missing result releases after bounded timeout');
+  assert.equal(operation,null,'M5 timeout clears active operation');
+  assert.equal(engines['M5:REGULAR'].schedulerNextEntryAt,m5TimeoutExpiry+5*M1,'M5 resumes five minutes after unresolved final expiry');
+  assert.equal(engines['M5:REGULAR'].recoveryPublicationBlocked,false,'timeout is not counted as a recovery WIN or LOSS');
+  timeoutAudit=realFs.readFileSync(auditFile,'utf8').split(/\\r?\\n/).filter(Boolean).map(line=>JSON.parse(line));
+  assert(timeoutAudit.some(row=>row.event==='RESULT_TIMEOUT'&&row.operationId==='timeout-scheduler-m5-test'&&row.internal===true),
+    'M5 internal timeout is audited without a result');
+  m5FreshResolveOperation=savedM5Resolve;
   now=()=>testTime;
   syncActiveEngine();leaveEngine();
 
