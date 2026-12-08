@@ -4538,7 +4538,10 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
     const knownPayouts=products.filter(p=>p?.listedNow===true&&p?.open===true)
       .map(knownPayout).filter(value=>value!==null);
     const allPayoutsBelowMinimum=knownPayouts.length>0&&knownPayouts.every(value=>value<MIN_PAYOUT);
-    if(!allExplicitlyBlocked&&!allPayoutsBelowMinimum&&scheduleNow!==false&&recoverySchedule!==false){
+    const otcFeedHealth=typeof liveFeedHealth!=="undefined"?liveFeedHealth[tf]?.OTC:null;
+    const otcFeedRecent=Number(otcFeedHealth?.count||0)>0&&Number(otcFeedHealth?.at||0)>0&&
+      now()-Number(otcFeedHealth.at)<=(tf==="M5"?FEED_STALE_M5_MS:FEED_STALE_M1_MS);
+    if(otcFeedRecent&&!allExplicitlyBlocked&&!allPayoutsBelowMinimum&&scheduleNow!==false&&recoverySchedule!==false){
       m.availableInstrumentTypes=["otc-live-feed"];
       m.preferredInstrumentType="otc-live-feed";
       return true;

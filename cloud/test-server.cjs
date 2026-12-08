@@ -65,6 +65,7 @@ run(`
   // OTC catalog may omit a tradeable product while its native feed is fresh.
   enterEngine('M1:OTC');
   market['TEST-OTC'].products={};
+  liveFeedHealth.M1.OTC.count=1;liveFeedHealth.M1.OTC.at=testTime;
   assert.equal(platformTradeableNow('TEST-OTC',{coverRecovery:true}),true,
     'fresh OTC live feed is eligible when no explicit market suspension/closure exists');
   market['TEST-OTC'].products={'turbo-option':{...liveProduct('turbo-option'),open:false,availabilitySource:{suspended:true}}};
