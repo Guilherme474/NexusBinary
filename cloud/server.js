@@ -5058,7 +5058,7 @@ function autonomousM1Tick(boundary) {
       monitored:Number(engines[activeEngineKey]?.lastCycleDiagnostics?.monitored||0),candidateCount:0,
       rejectionCounts:engines[activeEngineKey]?.lastCycleDiagnostics?.rejectionCounts||{},
       qualityPaused:false,qualityPausedMs:0};
-    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M1",
+    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M1",
       monitored:latestScan.monitored,candidateCount:0,rejectionCounts:latestScan.rejectionCounts,
       reason:latestScan.signalRejectedReason,qualityPaused:false,qualityPausedMs:0}));
     return;
@@ -5084,7 +5084,7 @@ function autonomousM1Tick(boundary) {
       monitored:Number(diagnostics.monitored||0),candidateCount:0,rejectionCounts:diagnostics.rejectionCounts||{},
       qualityPaused:false,qualityPausedMs:0,
       signalRejectedReason:diagnostics.reason||"no_eligible_assets",reason:diagnostics.reason||"no_eligible_assets",opportunities:[]};
-    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
+    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
     return;
   }
   const scanState={event:"scan",scannerId:"NEXUS-AUTONOMOUS-ROTATION",
@@ -5095,7 +5095,7 @@ function autonomousM1Tick(boundary) {
     qualityPaused:false,qualityPausedMs:0,selectionMode:"AUTONOMOUS_ROTATION"};
   if (!startDirect(scanState,candidate)) {
     latestScan={...scanState,signalAccepted:false,signalRejectedReason:operation?"waiting_previous_result":"direct_start_blocked"};
-    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
+    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
     return;
   }
   commitAutonomousRotation(candidate);
@@ -5104,7 +5104,7 @@ function autonomousM1Tick(boundary) {
   latestScan=internal
     ? {...scanState,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"recovery_signal_hidden",selectionMode:"POST_LOSS_INTERNAL_VALIDATION"}
     : {...scanState,signalAccepted:true,signalRejectedReason:null};
-  console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:internal?"internal_validation":null,signalAccepted:!internal}));
+  console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:internal?"internal_validation":null,signalAccepted:!internal}));
   saveState();
 }
 
@@ -5366,7 +5366,7 @@ function m5FreshScan(boundary) {
       rejectionCounts:engines[activeEngineKey]?.lastCycleDiagnostics?.rejectionCounts||{},
       qualityPaused:false,qualityPausedMs:0
     };
-    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M5",
+    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M5",
       monitored:latestScan.monitored,candidateCount:0,rejectionCounts:latestScan.rejectionCounts,
       reason:latestScan.signalRejectedReason,qualityPaused:false,qualityPausedMs:0}));
     return;
@@ -5421,7 +5421,7 @@ function m5FreshScan(boundary) {
   };
 
   if (!best) {
-    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
+    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
     return;
   }
 
@@ -5435,7 +5435,7 @@ function m5FreshScan(boundary) {
       signalRejectedReason:operation ? 'waiting_previous_result' : 'direct_start_blocked',
       best:operation ? (operation.g1 || operation.direct) : best
     };
-    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
+    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:latestScan.signalRejectedReason}));
     saveState();
     return;
   }
@@ -5446,7 +5446,7 @@ function m5FreshScan(boundary) {
   latestScan = internal
     ? {...latestScan,opportunities:[],best:null,signalAccepted:false,signalRejectedReason:"recovery_signal_hidden",selectionMode:"POST_LOSS_INTERNAL_VALIDATION"}
     : {...latestScan,signalAccepted:true,signalRejectedReason:null,qualityWaitSince:0};
-  console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:internal?"internal_validation":null,signalAccepted:!internal}));
+  console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({...diagnostics,entryAt:scheduledEntryAt,reason:internal?"internal_validation":null,signalAccepted:!internal}));
   saveState();
 }
 
@@ -5468,7 +5468,7 @@ function m5FreshTick() {
       rejectionCounts:engines[activeEngineKey]?.lastCycleDiagnostics?.rejectionCounts||{},
       signalAccepted:false,signalRejectedReason:internal?"internal_validation":"waiting_previous_result",
       qualityPaused:false,qualityPausedMs:0};
-    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M5",
+    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M5",
       monitored:latestScan.monitored,candidateCount:0,rejectionCounts:latestScan.rejectionCounts,
       reason:latestScan.signalRejectedReason,qualityPaused:false,qualityPausedMs:0}));
     return;
@@ -5491,7 +5491,7 @@ function m5FreshTick() {
       qualityPaused:false,qualityPausedMs:0,signalAccepted:false,
       signalRejectedReason:'warming_m5_native_history',opportunities:[]
     };
-    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M5",
+    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:"M5",
       monitored:liveAssets.length,assetsWithHistory:0,requiredCandles,candidateCount:0,
       rejectionCounts:latestScan.rejectionCounts,reason:"warming_m5_native_history",qualityPaused:false,qualityPausedMs:0}));
     return;
@@ -5542,7 +5542,7 @@ function scanEngineTick() {
     latestScan={event:"scan",timeframe:strategyTimeframe(),generatedAt:now(),monitored:liveAssets.length,
       assetsWithHistory:0,candidateCount:0,rejectionCounts:{insufficient_candles:liveAssets.length},
       signalAccepted:false,signalRejectedReason:"waiting_history",qualityPaused:false,qualityPausedMs:0};
-    console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:strategyTimeframe(),
+    console.log("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:strategyTimeframe(),
       monitored:liveAssets.length,assetsWithHistory:0,candidateCount:0,rejectionCounts:latestScan.rejectionCounts,
       reason:"waiting_history",qualityPaused:false,qualityPausedMs:0}));
     return;
