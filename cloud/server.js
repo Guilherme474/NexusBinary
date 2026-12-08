@@ -4518,23 +4518,29 @@ function platformTradeableNow(asset, { coverRecovery = false } = {}) {
   // catálogo não pode ser usado como prova de "fechado", pois ele simplesmente
   // não representa esse mercado. O feed nativo recente volta a ser a autoridade
   // operacional do REGULAR, como já era no motor estável anterior.
+  const scheduleNow=scheduleWindowOpen(m,now());
+  const allExplicitlyBlocked=products.length>0 && products.every(p =>
+    p?.availabilitySource?.suspended===true || p?.availabilitySource?.enabled===false
+  );
+  const duration=tf==="M5"?M5:M1;
+  const recoverySchedule=coverRecovery?scheduleCoversRange(m,now(),now()+4*duration):null;
   if(!m.isOtc){
-    // Catálogo parcial não pode invalidar candles regulares vivos. O fallback
-    // exige payout conhecido/recente e não sobrepõe agenda explicitamente fechada
-    // nem um catálogo que marque todos os produtos como suspensos/desativados.
-    const scheduleNow=scheduleWindowOpen(m,now());
-    const allExplicitlyBlocked=products.length>0 && products.every(p =>
-      p?.availabilitySource?.suspended===true || p?.availabilitySource?.enabled===false
-    );
-    const duration=tf==="M5"?M5:M1;
-    const recoverySchedule=coverRecovery?scheduleCoversRange(m,now(),now()+4*duration):null;
-    // O feed M1/M5 vivo é a autoridade para gerar sinais REGULAR quando o
-    // catálogo não publica os pares FX. Payout ausente não bloqueia o sinal;
-    // o valor segue null até a IQ fornecer o dado real. Agenda fechada e
-    // suspensão/desativação explícitas continuam bloqueando.
+    // Feed nativo REGULAR permanece autoridade quando o catálogo é parcial.
     if(!allExplicitlyBlocked && scheduleNow!==false && recoverySchedule!==false){
       m.availableInstrumentTypes=["regular-live-feed"];
       m.preferredInstrumentType="regular-live-feed";
+      return true;
+    }
+  }else{
+    // OTC também pode operar com o feed nativo recente quando o catálogo
+    // não fornece payout/produto negociável. Suspensão ou agenda fechada
+    // explicitamente continuam bloqueando; nenhuma regra de tendência muda.
+    const knownPayouts=products.filter(p=>p?.listedNow===true&&p?.open===true)
+      .map(knownPayout).filter(value=>value!==null);
+    const allPayoutsBelowMinimum=knownPayouts.length>0&&knownPayouts.every(value=>value<MIN_PAYOUT);
+    if(!allExplicitlyBlocked&&!allPayoutsBelowMinimum&&scheduleNow!==false&&recoverySchedule!==false){
+      m.availableInstrumentTypes=["otc-live-feed"];
+      m.preferredInstrumentType="otc-live-feed";
       return true;
     }
   }
@@ -4890,7 +4896,9 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
     rotation.sequence = (Number(rotation.sequence) || 0) + 1;
   }
 
-  const boundary = Number(entryAt) - (tf === "M5" ? M5 : 0);
+  // O M1 analisa a vela que fechou no instante de detecção (entrada - 1m);
+  // o M5 analisa a vela que fechou no instante de detecção (entrada - 5m).
+  const boundary = Number(entryAt) - (tf === "M5" ? M5 : M1);
   // A direção é definida pela rotação do motor ANTES de consultar candles.
   // Se o par não confirmar essa direção, tenta o próximo par mantendo a mesma
   // direção da rodada. Só a publicação confirmada alterna CALL <-> PUT.
