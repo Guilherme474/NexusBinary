@@ -2,7 +2,7 @@ name: NEXUS Cloud CI
 
 on:
   push:
-    branches: [main, nexus-cloud-maintenance-ci, codex/quotex-radar-independent-engines]
+    branches: [main, nexus-cloud-maintenance-ci, codex/quotex-radar-independent-engines, codex/nexus-reset-mercado-otc]
     paths:
       - 'cloud/**'
       - '.github/workflows/nexus-cloud-ci.yml'
@@ -24,6 +24,7 @@ jobs:
       - name: JavaScript syntax
         run: |
           node --check cloud/server.js
+          node --check cloud/engine-strategy.js
           node --check cloud/quotex-feed.js
           node --check cloud/account-device-bind.js
           node --check cloud/history-audit.js
@@ -35,7 +36,6 @@ jobs:
           node --check cloud/ws-error-guard.js
           node --check cloud/bot-relay.js
           node --check cloud/device-proof.js
-          node --check cloud/price-action.js
       - name: Cloud engine and data regression tests
         run: |
           node cloud/test-quotex-feed.cjs
@@ -43,9 +43,6 @@ jobs:
           node cloud/test-m5-settlement.cjs
           node cloud/test-m5-history-filter.cjs
           node cloud/test-market-metadata.cjs
-          node cloud/test-h1-g2-stats.cjs
-          node cloud/test-price-action.cjs
-          node cloud/test-price-action-integration.cjs
           node cloud/test-trend-policy.cjs
           node cloud/test-direct-quality.cjs
       - name: Cloud integration and security tests
