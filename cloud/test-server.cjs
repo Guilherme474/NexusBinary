@@ -2,6 +2,9 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+const TEST_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(),'nexus-server-test-'));
+const SIGNAL_AUDIT_TEST_FILE = path.join(TEST_DATA_DIR,'nexus-signal-audit.jsonl');
 
 const files = new Map();
 const routes = new Map();
@@ -29,8 +32,8 @@ const fakeFs={
 };
 const context={
   assert,
-  process:{env:{DATA_DIR:'/test'},on(){},exit(){}},
-  __dirname:'/test',files,
+  process:{env:{DATA_DIR:TEST_DATA_DIR},on(){},exit(){}},
+  __dirname:'/test',realFs:fs,auditFile:SIGNAL_AUDIT_TEST_FILE,
   Buffer,URL,URLSearchParams,
   setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},
   console:{log(){},warn(){},error(){}},
@@ -755,12 +758,13 @@ run(`
   assert.equal(operation.schedulerGenerated,true,'restored operation retains scheduler origin');
   finalize('WIN_DIRECT','scheduler_persistence_test');
   assert.equal(schedulerState.schedulerNextEntryAt,scheduledEntry+4*M1,'M1 next entry remains on four-minute cadence');
-  const auditText=files.get('/test/nexus-signal-audit.jsonl')||'';
+  const auditText=realFs.readFileSync(auditFile,'utf8');
   assert.match(auditText,/SIGNAL_CREATED/,'persistent audit records signal creation');
   assert.match(auditText,/SIGNAL_RESULT/,'persistent audit records final result');
   leaveEngine();
 `);
 
+fs.rmSync(TEST_DATA_DIR,{recursive:true,force:true});
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G1 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
 
