@@ -5539,7 +5539,7 @@ function scanEngineTick() {
     ? liveAssets.filter(a => (candlesM5[a] || []).length >= 40).length
     : liveAssets.filter(a => (candles[a] || []).length >= 40).length;
   if (assetsWithHistory <= 0) {
-    latestScan={event:"scan",timeframe:strategyTimeframe(),generatedAt:tickAt,monitored:liveAssets.length,
+    latestScan={event:"scan",timeframe:strategyTimeframe(),generatedAt:now(),monitored:liveAssets.length,
       assetsWithHistory:0,candidateCount:0,rejectionCounts:{insufficient_candles:liveAssets.length},
       signalAccepted:false,signalRejectedReason:"waiting_history",qualityPaused:false,qualityPausedMs:0};
     console.info("NEXUS ENGINE PROFILE CYCLE",JSON.stringify({profile:activeEngineKey,timeframe:strategyTimeframe(),
