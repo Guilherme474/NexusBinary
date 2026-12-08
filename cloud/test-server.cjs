@@ -22,6 +22,7 @@ const fakeFs={
   mkdirSync(){},
   readFileSync:p=>{if(!files.has(p))throw Error('ENOENT');return files.get(p)},
   writeFileSync:(p,v)=>files.set(p,v),
+  appendFileSync:(p,v)=>files.set(p,(files.get(p)||"")+v),
   renameSync:(a,b)=>{files.set(b,files.get(a));files.delete(a)},
   readdirSync:()=>[],
   unlinkSync:p=>files.delete(p)
@@ -29,7 +30,7 @@ const fakeFs={
 const context={
   assert,
   process:{env:{DATA_DIR:'/test'},on(){},exit(){}},
-  __dirname:'/test',
+  __dirname:'/test',files,
   Buffer,URL,URLSearchParams,
   setInterval:()=>1,clearInterval(){},setTimeout:()=>1,clearTimeout(){},
   console:{log(){},warn(){},error(){}},
@@ -721,6 +722,41 @@ run(`
 
   botRelay.result=savedBotResult;
   publishRadarResult=savedPublishResult;
+`);
+
+
+run(`
+  let schedulerNow=Date.parse('2026-12-07T12:00:00-03:00');
+  now=()=>schedulerNow;
+  connected=true;
+  botRelay.result=async()=>({ok:true});
+  publishRadarResult=async()=>0;
+  enterEngine('M1:OTC');
+  const schedulerState=engines['M1:OTC'];
+  operation=null;queuedDirect=null;
+  schedulerState.operation=null;schedulerState.queuedDirect=null;
+  schedulerState.schedulerEntryAt=0;schedulerState.schedulerNextEntryAt=0;
+  schedulerState.schedulerLastEntryAt=0;schedulerState.rotationIndex=0;
+  runSignalSchedulerTick();
+  const scheduledEntry=schedulerState.schedulerEntryAt;
+  assert.ok(scheduledEntry>schedulerNow,'M1 scheduler reserves a future grid entry');
+  schedulerNow=scheduledEntry-M1-5000;
+  runSignalSchedulerTick();
+  assert.equal(operation.schedulerGenerated,true,'scheduler creates an operation marked for scheduler lifecycle');
+  assert.equal(operation.direct.entryAt,scheduledEntry,'scheduler preserves the reserved M1 entry');
+  const scheduledId=operation.id;
+  assert.equal(history.find(row=>row.id===scheduledId)?.schedulerGenerated,true,'public history persists scheduler origin');
+  syncActiveEngine();
+  schedulerState.operation=null;operation=null;
+  enterEngine('M1:OTC');
+  assert.equal(restorePendingOperationForActiveProfile(),true,'pending scheduler operation restores from history');
+  assert.equal(operation.schedulerGenerated,true,'restored operation retains scheduler origin');
+  finalize('WIN_DIRECT','scheduler_persistence_test');
+  assert.equal(schedulerState.schedulerNextEntryAt,scheduledEntry+4*M1,'M1 next entry remains on four-minute cadence');
+  const auditText=files.get('/test/nexus-signal-audit.jsonl')||'';
+  assert.match(auditText,/SIGNAL_CREATED/,'persistent audit records signal creation');
+  assert.match(auditText,/SIGNAL_RESULT/,'persistent audit records final result');
+  leaveEngine();
 `);
 
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G1 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
