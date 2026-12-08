@@ -1772,14 +1772,10 @@ function normalizeUserPrefs(input = {}, base = defaultUserPrefs()) {
   else if (rec === "G2") out.recovery = "G1";
   if (["REGULAR","OTC"].includes(mode)) out.marketMode = mode;
   else if (mode === "BOTH") out.marketMode = "REGULAR";
-  else if (mode === "PRICE_ACTION") out.marketMode = "PRICE_ACTION";
+  // PRICE_ACTION/H1 Reteste removido: modos válidos são somente Mercado e OTC.
   if (["REGULAR","OTC"].includes(paMarket)) out.priceActionMarket = paMarket;
   if (!["REGULAR","OTC"].includes(String(out.priceActionMarket||"").toUpperCase())) out.priceActionMarket = "REGULAR";
   if (typeof input.notifications === "boolean") out.notifications = input.notifications;
-  if(out.marketMode==="PRICE_ACTION"){
-    if(["REGULAR","OTC"].includes(rec))out.priceActionMarket=rec;
-    out.recovery="NONE";
-  }
   return out;
 }
 
@@ -2705,95 +2701,59 @@ try {
   console.error("NEXUS_M5_STATE_DIAGNOSTIC_FAILED",e.message);
 }
 
-// Reset isolado do H1 Reteste (motor PRICE_ACTION / perfil M1:PRICE_ACTION).
-// Limpa o histórico em memória e em todos os arquivos diários, além do estado
-// pendente/scan/filas do próprio motor. Nenhum outro perfil é alterado.
-const H1_RETEST_FULL_RESET_MARKER = path.join(DATA_DIR,"nexus-h1-retest-full-reset-v4.done");
-const isH1RetestHistoryRow = row => {
-  if (!row || typeof row !== "object") return false;
-  const profile = String(row.profileKey || row.profile || "").toUpperCase();
-  const engine = String(row.engine || row.engineKey || "").toUpperCase();
-  const mode = String(row.executionMode || row.direct?.executionMode || "").toUpperCase();
-  const scanner = String(row.scannerId || row.direct?.scannerId || "").toUpperCase();
-  return profile.includes(":PRICE_ACTION") ||
-    engine.includes("PRICE_ACTION") ||
-    mode === "H1_RETESTE_MULTI_CONFLUENCE" ||
-    scanner.includes("H1-RETESTE");
-};
+// RESET DEFINITIVO NEXUS: remove todo o histórico do dia em São Paulo e
+// zera operações/filas dos motores uma única vez. Mantém apenas Mercado e OTC.
+const NEXUS_MARKET_OTC_RESET_MARKER = path.join(DATA_DIR,"nexus-reset-mercado-otc-v1.done");
 try {
-  if (!fs.existsSync(H1_RETEST_FULL_RESET_MARKER)) {
-    let removedDaily = 0;
-    let changedDays = 0;
-    if (fs.existsSync(HISTORY_DIR)) {
-      for (const name of fs.readdirSync(HISTORY_DIR)) {
-        if (!/^\d{4}-\d{2}-\d{2}\.json$/.test(name)) continue;
-        const dateKey = name.slice(0,10);
-        const before = readDailyHistory(dateKey);
-        const after = before.filter(row => !isH1RetestHistoryRow(row));
-        const removed = before.length - after.length;
-        if (!removed) continue;
-        removedDaily += removed;
-        changedDays += 1;
-        const file = dailyHistoryFile(dateKey);
-        if (after.length) writeDailyHistory(dateKey,after);
-        else if (file && fs.existsSync(file)) fs.unlinkSync(file);
-      }
-    }
-    // H1 Reteste: remover também o estado persistido da estratégia antiga.
-    for (const file of [
-      path.join(DATA_DIR,"price-action-state.json"),
-      path.join(DATA_DIR,"price-action-state.json.tmp")
-    ]) { try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch(e) { console.error("H1_RETEST_STATE_CLEAR_FAILED",e.message); } }
-
+  if (!fs.existsSync(NEXUS_MARKET_OTC_RESET_MARKER)) {
+    const resetDate = saoPauloDateKey();
+    const dailyFile = dailyHistoryFile(resetDate);
+    const beforeDaily = readDailyHistory(resetDate);
+    const removedDaily = beforeDaily.length;
+    if (dailyFile && fs.existsSync(dailyFile)) fs.unlinkSync(dailyFile);
     const beforeMemory = history.length;
-    history = history.filter(row => !isH1RetestHistoryRow(row));
+    history = history.filter(row => historyRowDateKey(row) !== resetDate);
     const removedMemory = beforeMemory - history.length;
-
-    const priceActionKeys = new Set(
-      Object.entries(engines)
-        .filter(([key,value]) => String(key).toUpperCase().includes(":PRICE_ACTION") ||
-          String(value?.prefs?.marketMode || "").toUpperCase() === "PRICE_ACTION")
-        .map(([key]) => key)
-    );
-    priceActionKeys.add("M1:PRICE_ACTION");
-    for (const key of priceActionKeys) {
-      const target = engines[key] || ensureProfileEngine({
-        timeframe:key.startsWith("M5") ? "M5" : "M1",
-        marketMode:"PRICE_ACTION",recovery:"NONE"
-      });
-      target.prefs = {
-        timeframe:key.startsWith("M5") ? "M5" : "M1",
-        marketMode:"PRICE_ACTION",recovery:"NONE"
-      };
-      target.operation = null;
-      target.queuedDirect = null;
-      target.latestScan = null;
-      target.pairRecovery = {};
-      target.lastScanBoundary = 0;
-      target.lastTimedEntryAt = 0;
-      target.lastG1PreviewAt = 0;
-      target.lastOperationHistoryRequestAt = 0;
-      target.lastFinalizedAt = 0;
-      target.lastSequenceEndAt = 0;
-      target.lastTickAt = 0;
-      target.lastScanAt = 0;
-      target.watchdogRecoveries = 0;
-      target.repeatGuard = null;
+    let resetEngines = 0;
+    for (const [key,state] of Object.entries(engines || {})) {
+      if (!state || typeof state !== "object") continue;
+      state.operation = null;
+      state.queuedDirect = null;
+      state.latestScan = null;
+      state.pairRecovery = {};
+      state.lastScanBoundary = 0;
+      state.lastTimedEntryAt = 0;
+      state.lastG1PreviewAt = 0;
+      state.lastOperationHistoryRequestAt = 0;
+      state.lastFinalizedAt = 0;
+      state.lastSequenceEndAt = 0;
+      state.lastTickAt = 0;
+      state.lastScanAt = 0;
+      state.watchdogRecoveries = 0;
+      state.repeatGuard = null;
+      state.postLossValidationPending = false;
+      state.recoveryPublicationBlocked = false;
+      if (state.prefs) {
+        state.prefs = {...state.prefs,marketMode:["REGULAR","OTC"].includes(String(state.prefs.marketMode||"").toUpperCase())?String(state.prefs.marketMode).toUpperCase():"REGULAR"};
+      }
+      resetEngines++;
     }
-
-    fs.writeFileSync(H1_RETEST_FULL_RESET_MARKER,JSON.stringify({
-      profile:"M1:PRICE_ACTION",removedDaily,removedMemory,changedDays,
-      preserved:["M1:REGULAR","M1:OTC","M5:REGULAR","M5:OTC"],
-      at:now()
-    }));
+    for (const file of ["price-action-state.json","price-action-state.json.tmp"]) {
+      const target = path.join(DATA_DIR,file);
+      if (fs.existsSync(target)) fs.unlinkSync(target);
+    }
+    fs.writeFileSync(NEXUS_MARKET_OTC_RESET_MARKER,JSON.stringify({
+      date:resetDate,removedDaily,removedMemory,resetEngines,
+      activeMarkets:["REGULAR","OTC"],h1Retest:"disabled",at:now()
+    },null,2),{mode:0o600});
     saveState();
-    console.log("NEXUS_H1_RETEST_FULL_RESET",JSON.stringify({
-      profile:"M1:PRICE_ACTION",removedDaily,removedMemory,changedDays,
-      preserved:["M1:REGULAR","M1:OTC","M5:REGULAR","M5:OTC"]
+    console.log("NEXUS_MARKET_OTC_FULL_RESET",JSON.stringify({
+      date:resetDate,removedDaily,removedMemory,resetEngines,
+      activeMarkets:["REGULAR","OTC"],h1Retest:"disabled"
     }));
   }
 } catch (e) {
-  console.error("NEXUS_H1_RETEST_FULL_RESET_FAILED",e.message);
+  console.error("NEXUS_MARKET_OTC_FULL_RESET_FAILED",e.message);
 }
 
 // Migração automática: tudo que ainda existe no histórico legado passa a ficar
@@ -7507,7 +7467,7 @@ function radarForUser(scanState, prefs) {
 }
 
 function userSnapshot(prefs,uid=null) {
-  if(prefs.marketMode==="PRICE_ACTION")return priceActionSnapshot(uid,prefs);
+  // H1 Reteste removido; somente Mercado e OTC usam o snapshot principal.
   requestChartCandleRefresh(prefs);
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
   const today=saoPauloDateKey();
@@ -8105,7 +8065,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const offset=Math.max(0,Number(req.query.offset)||0),limit=Math.max(1,Math.min(500,Number(req.query.limit)||250));
   const viewRecovery=normalizeHistoryFilter(req.query.recovery,["NONE","G1"],prefs.recovery);
   const requestedTf=normalizeHistoryFilter(req.query.timeframe,["M1","M5"],prefs.timeframe);
-  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC","PRICE_ACTION"],prefs.marketMode);
+  const engineMode=normalizeHistoryFilter(req.query.engineMode,["REGULAR","OTC"],prefs.marketMode);
   const viewTf=requestedTf;
   const viewMarket=normalizeHistoryFilter(req.query.market,["ALL","REGULAR","OTC"],engineMode==="PRICE_ACTION"?prefs.priceActionMarket:engineMode);
   const scopedPrefs={...prefs,timeframe:viewTf,marketMode:engineMode};
