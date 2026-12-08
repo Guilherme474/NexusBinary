@@ -15,6 +15,11 @@ assert.equal(S.marketWindow(at("2026-12-07T16:59:00-03:00"), 0), true); // Monda
 assert.equal(S.marketWindow(at("2026-12-07T17:00:00-03:00"), 0), false);
 assert.equal(S.marketWindow(at("2026-12-07T22:00:00-03:00"), 0), true);
 assert.equal(S.marketWindow(at("2026-12-11T16:55:00-03:00"), 10*M), false); // Friday cycle crosses 17:00
+assert.equal(S.marketWindow(at("2026-12-07T16:59:00-03:00"), 2*M), false); // M1 direct + G1 may not cross 17:00
+assert.equal(S.marketWindow(at("2026-12-07T16:50:00-03:00"), 10*M), true); // M5 cycle ends exactly at 17:00
+assert.equal(S.marketWindow(at("2026-12-07T16:55:00-03:00"), 10*M), false); // M5 cycle would cross 17:00
+assert.equal(S.marketWindow(at("2026-12-11T16:50:00-03:00"), 10*M), true); // Friday cycle can finish exactly at close
+assert.equal(S.marketWindow(at("2026-12-11T16:55:00-03:00"), 10*M), false); // Friday cycle may not cross close
 assert.equal(S.marketWindow(at("2026-12-11T17:00:00-03:00"), 0), false);
 assert.equal(S.marketWindow(at("2026-12-11T22:00:00-03:00"), 0), false); // Friday stays closed
 assert.equal(S.marketWindow(at("2026-12-12T12:00:00-03:00"), 0), false);
