@@ -3424,7 +3424,8 @@ function finalize(result, reason = null) {
   if (!wasInternalRecovery) {
     const finishedMarketMode=String(operation.marketMode||currentEnginePrefs().marketMode||"REGULAR").toUpperCase();
     void botRelay.result({asset:finishedAsset,timeframe:finishedTf,entryAt:finishedEntryAt,result,marketMode:finishedMarketMode,profileKey:finishedProfileKey});
-    const radarResult=String(result||"").toUpperCase().startsWith("WIN")?"WIN":String(result||"").toUpperCase()==="LOSS"?"LOSS":"";
+    const normalizedRadarResult=String(result||"").toUpperCase();
+    const radarResult=normalizedRadarResult==="WIN_G1"?"WIN_G1":(normalizedRadarResult==="WIN_DIRECT"||normalizedRadarResult==="WIN")?"WIN_DIRECT":normalizedRadarResult==="LOSS"?"LOSS":"";
     if(radarResult){
       const signalKey=radarSignalKey(finishedProfileKey,finishedAsset,finishedDirection,finishedEntryAt);
       void publishRadarResult({signalKey,signalId:operation.id,asset:finishedAsset,direction:finishedDirection,
