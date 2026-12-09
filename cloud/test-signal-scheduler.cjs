@@ -48,14 +48,14 @@ assert.equal(S.randomDirection(() => 0), "CALL");
 assert.equal(S.randomDirection(() => 1), "PUT");
 
 const recovery = { recoveryPublicationBlocked:true, postLossValidationPending:true };
-assert.deepEqual(S.applyRecoveryResult(recovery,"WIN"),{released:false,streak:1});
-assert.deepEqual(S.applyRecoveryResult(recovery,"WIN_G1"),{released:false,streak:2});
-assert.deepEqual(S.applyRecoveryResult(recovery,"WIN_DIRECT"),{released:true,streak:3});
+assert.deepEqual(S.applyRecoveryResult(recovery,"WIN"),{released:false,streak:1,requiredWins:3});
+assert.deepEqual(S.applyRecoveryResult(recovery,"WIN_G1"),{released:false,streak:2,requiredWins:3});
+assert.deepEqual(S.applyRecoveryResult(recovery,"WIN_DIRECT"),{released:true,streak:3,requiredWins:3});
 assert.equal(recovery.recoveryPublicationBlocked,false);
 assert.equal(recovery.postLossValidationPending,false);
 assert.equal(recovery.internalWinStreak,0);
 const reset = { recoveryPublicationBlocked:true, postLossValidationPending:true, internalWinStreak:2 };
-assert.deepEqual(S.applyRecoveryResult(reset,"LOSS"),{released:false,streak:0});
+assert.deepEqual(S.applyRecoveryResult(reset,"LOSS"),{released:false,streak:0,requiredWins:3});
 assert.equal(reset.recoveryPublicationBlocked,true);
 assert.equal(reset.postLossValidationPending,true);
 const draw = { recoveryPublicationBlocked:true, postLossValidationPending:true, internalWinStreak:2 };
