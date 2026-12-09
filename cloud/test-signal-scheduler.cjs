@@ -59,7 +59,28 @@ assert.deepEqual(S.applyRecoveryResult(reset,"LOSS"),{released:false,streak:0});
 assert.equal(reset.recoveryPublicationBlocked,true);
 assert.equal(reset.postLossValidationPending,true);
 const draw = { recoveryPublicationBlocked:true, postLossValidationPending:true, internalWinStreak:2 };
-assert.deepEqual(S.applyRecoveryResult(draw,"DRAW"),{released:false,streak:0});
+assert.deepEqual(S.applyRecoveryResult(draw,"DRAW"),{released:false,streak:0,requiredWins:3});
 assert.equal(draw.recoveryPublicationBlocked,true);
 
-console.log("PASS: scheduler cadence, lead windows, Sao Paulo market hours, pair rotation, cryptographic direction contract and three-consecutive-WIN recovery state");
+const m5Recovery = { prefs:{timeframe:"M5"}, recoveryPublicationBlocked:true, postLossValidationPending:true };
+assert.deepEqual(S.applyRecoveryResult(m5Recovery,"WIN"),{released:true,streak:1,requiredWins:1});
+assert.equal(m5Recovery.recoveryPublicationBlocked,false);
+assert.equal(m5Recovery.postLossValidationPending,false);
+assert.equal(m5Recovery.internalWinStreak,0);
+const m5Loss = { prefs:{timeframe:"M5"}, recoveryPublicationBlocked:true, postLossValidationPending:true, internalWinStreak:0 };
+assert.deepEqual(S.applyRecoveryResult(m5Loss,"LOSS"),{released:false,streak:0,requiredWins:1});
+assert.equal(m5Loss.recoveryPublicationBlocked,true);
+
+const candles = [];
+for (let i=0;i<20;i++) {
+  const open=100+i, close=open+0.8;
+  candles.push({from:i*300000,to:(i+1)*300000,open,close,high:close+0.2,low:open-0.2,confirmed:true});
+}
+assert.equal(S.analyzeM5Candles(candles,20*300000).candidate.direction,"CALL");
+assert.equal(S.analyzeM5Candles(candles.slice(0,19),20*300000).reason,"insufficient_confirmed_candles");
+const futureOnly = candles.map(c=>({...c,to:30*300000}));
+assert.equal(S.analyzeM5Candles(futureOnly,20*300000).reason,"insufficient_confirmed_candles");
+const conflicting = candles.map((c,i)=>({...c,open:100+i,close:100+i+(i%2?0.7:-0.7)}));
+assert.notEqual(S.analyzeM5Candles(conflicting,20*300000).candidate?.direction,"CALL");
+
+console.log("PASS: scheduler cadence, one-WIN M5 recovery, three-WIN non-M5 recovery and 20-candle M5 trend/momentum analysis");
