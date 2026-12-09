@@ -97,13 +97,13 @@ function applyRecoveryResult(state, result) {
   } else {
     state.internalWinStreak = 0;
   }
-  // O contrato do finalize() define uma única sequência interna de validação:
-  // um WIN (direto ou G1) libera a próxima publicação; LOSS/DRAW mantém a trava.
-  if (state.internalWinStreak >= 1) {
+  // A proteção pós-LOSS exige três vitórias internas consecutivas.
+  // LOSS ou DRAW zera a sequência; somente a terceira vitória libera.
+  if (state.internalWinStreak >= 3) {
     state.recoveryPublicationBlocked = false;
     state.postLossValidationPending = false;
     state.internalWinStreak = 0;
-    return { released: true, streak: 1 };
+    return { released: true, streak: 3 };
   }
   state.recoveryPublicationBlocked = true;
   state.postLossValidationPending = true;
