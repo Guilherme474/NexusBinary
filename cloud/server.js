@@ -4989,8 +4989,15 @@ function tickConfirmedSettlement() {
     if (!operation) return;
     const stage=operation.status==='MG1'?operation.g1:operation.direct;
     if (!stage || now()<Number(stage.expiryAt)) return;
-    if (tf === "M5") m5FreshResolveOperation();
-    else resolveOperation();
+    if (tf === "M5") {
+      // M5 também precisa executar o caminho de recuperação/timeout quando a
+      // vela exata de liquidação não chega. Sem isso, um DIRECT/G1 podia ficar
+      // ativo indefinidamente e bloquear o perfil M5 Mercado ou OTC.
+      const resolved = m5FreshResolveOperation();
+      if (!resolved && operation) recoverStuckOperation();
+    } else {
+      resolveOperation();
+    }
   });
 }
 function startScanWatchdog() {
