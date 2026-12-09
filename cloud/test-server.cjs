@@ -661,11 +661,28 @@ run(`
     assert.equal(history.some(row=>row.id===winId),false,key+' internal WIN remains absent from history');
     assert.equal(botResultCalls,botBefore+1,key+' internal WIN never reaches Nexus Bot');
     assert.equal(radarResultCalls,radarBefore+1,key+' internal WIN never reaches radar');
-    assert.equal(engines[key].recoveryPublicationBlocked,false,key+' one internal WIN releases publication');
-    assert.equal(engines[key].postLossValidationPending,false,key+' post-loss state clears after one internal WIN');
+    assert.equal(engines[key].recoveryPublicationBlocked,true,key+' first internal WIN keeps protection active');
+    assert.equal(engines[key].postLossValidationPending,true,key+' post-loss state remains after first WIN');
 
     entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
-    assert.equal(start(entry),true,key+' next public signal starts after one internal WIN');
+    assert.equal(start(entry),true,key+' second internal validation starts');
+    const secondWinId=operation.id;
+    assert.equal(operation.internalRecovery,true,key+' second recovery WIN remains internal');
+    finalize('WIN_G1','test_internal_win_2');
+    assert.equal(history.some(row=>row.id===secondWinId),false,key+' second internal WIN remains absent from history');
+    assert.equal(engines[key].recoveryPublicationBlocked,true,key+' second internal WIN keeps protection active');
+
+    entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
+    assert.equal(start(entry),true,key+' third internal validation starts');
+    const thirdWinId=operation.id;
+    assert.equal(operation.internalRecovery,true,key+' third recovery WIN remains internal');
+    finalize('WIN_DIRECT','test_internal_win_3');
+    assert.equal(history.some(row=>row.id===thirdWinId),false,key+' third internal WIN remains absent from history');
+    assert.equal(engines[key].recoveryPublicationBlocked,false,key+' third consecutive internal WIN releases publication');
+    assert.equal(engines[key].postLossValidationPending,false,key+' post-loss state clears after third internal WIN');
+
+    entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
+    assert.equal(start(entry),true,key+' next public signal starts after three internal WINs');
     assert.equal(operation.internalRecovery,false,key+' next signal is public');
     operation=null;queuedDirect=null;recoveryPublicationBlocked=false;
     engines[key].postLossValidationPending=false;
@@ -673,7 +690,7 @@ run(`
   }
 
   const internalAudit=realFs.readFileSync(auditFile,'utf8').split(/\\r?\\n/).filter(Boolean).map(line=>JSON.parse(line)).filter(row=>row.event==='SIGNAL_RESULT'&&row.internal===true);
-  assert.equal(internalAudit.length,8,'four independent profiles persist one internal LOSS and one internal WIN each in audit');
+  assert.equal(internalAudit.length,16,'four independent profiles persist one internal LOSS and three internal WINs each in audit');
   assert(internalAudit.every(row=>['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC'].includes(row.profileKey)),'internal audit keeps profile identity');
   globalThis.protectionSimulationPassed=true;
 
@@ -818,7 +835,7 @@ run(`
 `);
 
 fs.rmSync(TEST_DATA_DIR,{recursive:true,force:true});
-if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; publication released after one internal WIN; 30s RESULT_TIMEOUT audit releases M1/M5 cadence without fabricated result');
+if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; publication released after 3 consecutive WINs; 30s RESULT_TIMEOUT audit releases M1/M5 cadence without fabricated result');
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G1 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
 
