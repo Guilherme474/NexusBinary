@@ -41,9 +41,17 @@ function marketWindow(epochMs, cycleDurationMs = 0) {
 
 function cadenceStep(timeframe) { return (String(timeframe).toUpperCase() === "M5" ? 5 : 4) * MINUTE; }
 
+function minimumPublicationLeadMs(timeframe) {
+  return String(timeframe).toUpperCase() === "M5" ? 3 * MINUTE : 40_000;
+}
+
+function hasMinimumPublicationLead({ timeframe, nowMs, entryAt }) {
+  return Number(entryAt) - Number(nowMs) >= minimumPublicationLeadMs(timeframe);
+}
+
 function nextM1EntryAt(nowMs) {
   const step = 4 * MINUTE;
-  const first = Math.ceil((nowMs + MINUTE) / step) * step;
+  const first = Math.ceil((nowMs + minimumPublicationLeadMs("M1")) / step) * step;
   return first;
 }
 
@@ -72,8 +80,7 @@ function randomDirection(randomInt = crypto.randomInt) {
 
 function shouldPublish({ timeframe, marketMode, nowMs, entryAt, cycleDurationMs }) {
   const tf = String(timeframe).toUpperCase();
-  const lead = tf === "M5" ? 3 * MINUTE : MINUTE;
-  if (nowMs < entryAt - lead || nowMs >= entryAt) return false;
+  if (!hasMinimumPublicationLead({ timeframe: tf, nowMs, entryAt }) || nowMs >= entryAt) return false;
   if (String(marketMode).toUpperCase() === "OTC") return true;
   return marketWindow(entryAt, cycleDurationMs);
 }
@@ -103,6 +110,7 @@ function applyRecoveryResult(state, result) {
 
 module.exports = Object.freeze({
   MINUTE, DAY, PROFILES, profileKey, saoPauloParts, marketWindow,
-  cadenceStep, nextM1EntryAt, nextM5EntryAt, selectRotatingPair, randomDirection,
+  cadenceStep, minimumPublicationLeadMs, hasMinimumPublicationLead,
+  nextM1EntryAt, nextM5EntryAt, selectRotatingPair, randomDirection,
   shouldPublish, recordAudit, applyRecoveryResult
 });

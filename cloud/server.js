@@ -3201,6 +3201,14 @@ function startDirect(scan, o, options = {}) {
   const directTolerance=directTf==="M1"
     ?(typeof SIGNAL_SEND_TOLERANCE_M1_MS==="number"?SIGNAL_SEND_TOLERANCE_M1_MS:5000)
     :(typeof SIGNAL_SEND_TOLERANCE_M5_MS==="number"?SIGNAL_SEND_TOLERANCE_M5_MS:15000);
+  const minimumLeadMs=SignalScheduler.minimumPublicationLeadMs(directTf);
+  if(options.schedulerGenerated && directEntryAt>0 && directEntryAt-checkedAt<minimumLeadMs){
+    console.warn("NEXUS publicação bloqueada: antecedência mínima não atendida",JSON.stringify({
+      profile:activeEngineKey,asset:o?.asset,timeframe:directTf,entryAt:directEntryAt,checkedAt,
+      remainingLeadMs:directEntryAt-checkedAt,minimumLeadMs,reason:"minimum_publication_lead"
+    }));
+    return false;
+  }
   if(directEntryAt>0&&directLateBy>directTolerance){
     console.warn("NEXUS operação descartada: atrasado "+(directLateBy/1000).toFixed(3)+" segundos",JSON.stringify({
       profile:activeEngineKey,asset:o?.asset,timeframe:directTf,entryAt:directEntryAt,checkedAt,
@@ -4839,7 +4847,7 @@ function runSignalSchedulerTick() {
   const state = engines[activeEngineKey];
   if (!state) return;
   const t = now(), step = SignalScheduler.cadenceStep(tf);
-  const lead = tf === "M5" ? 3 * M1 : M1;
+  const lead = SignalScheduler.minimumPublicationLeadMs(tf);
   const cycle = tf === "M5" ? 10 * M1 : 2 * M1;
   if (operation || queuedDirect) {
     latestScan = {...(latestScan || {}),event:"scan",scannerId:"NEXUS-SCHEDULER-V1",timeframe:tf,generatedAt:t,
