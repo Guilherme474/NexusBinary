@@ -747,6 +747,33 @@ run(`
   now=()=>testTime;
   syncActiveEngine();leaveEngine();
 
+  // The actual 500ms settlement timer must also run bounded recovery for both
+  // M5 profiles; testing recoverStuckOperation alone missed this production path.
+  const savedM5ResolverForTimer=m5FreshResolveOperation;
+  const savedHistoryRequestForTimer=requestOperationHistory;
+  m5FreshResolveOperation=()=>false;
+  requestOperationHistory=()=>true;
+  for (const key of ['M5:REGULAR','M5:OTC']) {
+    enterEngine(key);
+    operation=null;queuedDirect=null;
+    const expiry=testTime+30*M1,timeoutAt=expiry+OPERATION_DATA_TIMEOUT_MS+1000;
+    now=()=>timeoutAt;
+    lastOperationHistoryRequestAt=timeoutAt;
+    engines[key].schedulerNextEntryAt=0;
+    operation={id:'timer-timeout-'+key,profileKey:key,asset:key.endsWith(':OTC')?'TEST-OTC':'TEST',
+      direction:'CALL',schedulerGenerated:true,status:'DIRECT',createdAt:testTime,internalRecovery:true,
+      direct:{asset:key.endsWith(':OTC')?'TEST-OTC':'TEST',direction:'CALL',timeframe:'M5',
+        entryAt:expiry-5*M1,expiryAt:expiry,settlementDurationMs:5*M1,result:'PENDING'}};
+    engines[key].operation=operation;
+    tickConfirmedSettlement();
+    assert.equal(engines[key].operation,null,key+' settlement timer releases missing M5 result after 30s');
+    assert.equal(engines[key].schedulerNextEntryAt,expiry+5*M1,key+' resumes its own M5 cadence after timeout');
+  }
+  m5FreshResolveOperation=savedM5ResolverForTimer;
+  requestOperationHistory=savedHistoryRequestForTimer;
+  now=()=>testTime;
+  leaveEngine();
+
   // A loss in one profile cannot block any of the other three profiles.
   for(const key of ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC']){
     engines[key].recoveryPublicationBlocked=false;
