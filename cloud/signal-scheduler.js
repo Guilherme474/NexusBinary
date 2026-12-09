@@ -162,5 +162,5 @@ module.exports = Object.freeze({
   MINUTE, DAY, PROFILES, profileKey, saoPauloParts, marketWindow,
   cadenceStep, minimumPublicationLeadMs, hasMinimumPublicationLead,
   nextM1EntryAt, nextM5EntryAt, selectRotatingPair, randomDirection,
-  shouldPublish, recordAudit, applyRecoveryResult
+  shouldPublish, recordAudit, applyRecoveryResult, analyzeM5Candles
 });
