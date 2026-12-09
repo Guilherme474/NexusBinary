@@ -207,7 +207,7 @@ function showNextNexusResultToast(){
 }
 function showNexusResultToast(evt){
   const result=String(evt?.result||'').toUpperCase();
-  if(!['WIN','LOSS'].includes(result))return;
+  if(!['WIN','WIN_DIRECT','WIN_G1','LOSS'].includes(result))return;
   const eventKey=String(evt?.signal_id||evt?.signalId||evt?.id||[evt?.asset,evt?.entryAt,evt?.result].join('|'));
   if(!eventKey)return;
   let seen=[];
