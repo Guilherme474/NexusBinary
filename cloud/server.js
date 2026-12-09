@@ -7607,11 +7607,10 @@ function runHistoryRowRemoval({date,targets,apply=false,strict=false,actor="unkn
   return out;
 }
 
-// One-shot, exact three-row cleanup requested for 2026-12-09.
-// Match by Sao Paulo date/time + asset + OTC + LOSS; timeframe/direction are
-// intentionally not guessed. If any time/asset resolves to zero or multiple
-// unique IDs, abort all three. Tombstones protect against Cloud/state resurrection.
-const NEXUS_THREE_OTC_LOSSES_20261209_MARKER = path.join(DATA_DIR,"nexus-three-otc-losses-20261209-0812-0828-0920.done");
+// One-shot exact cleanup requested for the three OTC LOSS rows at 08:12, 08:28 and 09:20.
+// The date, direction and timeframe were not supplied; resolve globally by time+asset+OTC+LOSS.
+// Each target must resolve to exactly one unique row ID across all daily archives and memory.
+const NEXUS_THREE_OTC_LOSSES_20261209_MARKER = path.join(DATA_DIR,"nexus-three-otc-losses-0812-0828-0920.done");
 const NEXUS_THREE_OTC_LOSSES_20261209_TARGETS = [
   {time:"08:12",asset:"USDHKD-OTC"},
   {time:"08:28",asset:"GBPCHF-OTC"},
@@ -7619,53 +7618,64 @@ const NEXUS_THREE_OTC_LOSSES_20261209_TARGETS = [
 ];
 try {
   if (!fs.existsSync(NEXUS_THREE_OTC_LOSSES_20261209_MARKER)) {
-    const date = "2026-12-09";
-    const archiveFile = dailyHistoryFile(date);
-    let archiveBytes = null, archiveRows = [];
-    if (archiveFile && fs.existsSync(archiveFile)) {
-      archiveBytes = fs.readFileSync(archiveFile);
-      const parsed = JSON.parse(archiveBytes.toString("utf8"));
-      if (!Array.isArray(parsed)) throw new Error("daily_history_not_array");
-      archiveRows = parsed;
+    const dailyArchives = new Map();
+    if (fs.existsSync(HISTORY_DIR)) {
+      for (const name of fs.readdirSync(HISTORY_DIR).filter(name=>/^\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name))) {
+        const file = path.join(HISTORY_DIR,name), bytes = fs.readFileSync(file);
+        const rows = JSON.parse(bytes.toString("utf8"));
+        if (!Array.isArray(rows)) throw new Error("daily_history_not_array:"+name);
+        dailyArchives.set(name.slice(0,10),{file,bytes,rows});
+      }
     }
     const describe = row => historyRowRemoval.describe(row);
     const matches = (row,target) => {
       const d = describe(row);
-      return d.date === date && d.time === target.time && d.asset === target.asset &&
+      return d.time === target.time && d.asset === target.asset &&
         d.market === "OTC" && d.result === "LOSS";
     };
     const resolutions = NEXUS_THREE_OTC_LOSSES_20261209_TARGETS.map(target => {
-      const archiveHits = archiveRows.filter(row => matches(row,target));
-      const memoryHits = history.filter(row => matches(row,target));
-      const ids = [...new Set([...archiveHits,...memoryHits].map(row=>row?.id).filter(id=>id!=null).map(String))];
-      return {target,ids,archiveHits:archiveHits.length,memoryHits:memoryHits.length};
+      const archiveHits = [];
+      for (const [date,archive] of dailyArchives) {
+        for (const row of archive.rows) if (matches(row,target)) archiveHits.push({date,row});
+      }
+      const memoryHits = history.filter(row=>matches(row,target)).map(row=>({date:describe(row).date,row}));
+      const byId = new Map();
+      for (const hit of [...archiveHits,...memoryHits]) {
+        if (hit.row?.id != null) byId.set(String(hit.row.id),hit);
+      }
+      return {target,ids:[...byId.keys()],matches:[...byId.values()].map(hit=>({
+        id:String(hit.row.id),date:hit.date,...describe(hit.row)
+      })),archiveHits:archiveHits.length,memoryHits:memoryHits.length};
     });
     const allUnique = resolutions.every(item=>item.ids.length===1);
     if (!allUnique) {
-      console.error("NEXUS_THREE_OTC_LOSSES_20261209_NOT_REMOVED",JSON.stringify({
+      console.error("NEXUS_THREE_OTC_LOSSES_NOT_REMOVED",JSON.stringify({
         reason:"each target must resolve to exactly one unique row ID; no partial deletion performed",
         resolutions
       }));
     } else {
       const ids = new Set(resolutions.map(item=>item.ids[0]));
-      let backupFile = null, backupSha256 = null;
-      if (archiveBytes) {
+      const backups = [];
+      const affectedArchives = [...dailyArchives.entries()].filter(([,archive]) =>
+        archive.rows.some(row=>ids.has(String(row?.id||""))));
+      for (const [date,archive] of affectedArchives) {
         const backupDir = path.join(DATA_DIR,"history-row-removal-backups");
         fs.mkdirSync(backupDir,{recursive:true,mode:0o700});
-        backupFile = path.join(backupDir,"2026-12-09.nexus-three-otc-losses-0812-0828-0920.json");
-        fs.writeFileSync(backupFile,archiveBytes,{flag:"wx",mode:0o600});
-        backupSha256 = crypto.createHash("sha256").update(fs.readFileSync(backupFile)).digest("hex");
-        const sourceSha = crypto.createHash("sha256").update(archiveBytes).digest("hex");
-        if (backupSha256 !== sourceSha) throw new Error("history_backup_verification_failed");
+        const backupFile = path.join(backupDir,date+".nexus-three-otc-losses-0812-0828-0920.json");
+        fs.writeFileSync(backupFile,archive.bytes,{flag:"wx",mode:0o600});
+        const backupSha256 = crypto.createHash("sha256").update(fs.readFileSync(backupFile)).digest("hex");
+        const sourceSha = crypto.createHash("sha256").update(archive.bytes).digest("hex");
+        if (backupSha256 !== sourceSha) throw new Error("history_backup_verification_failed:"+date);
+        backups.push({date,backupFile:path.basename(backupFile),backupSha256});
       }
       for (const id of ids) historyDeletionTombstones.add(id);
       persistHistoryDeletionTombstones();
-      const remainingArchive = archiveRows.filter(row=>!ids.has(String(row?.id||"")));
-      if (archiveFile && archiveBytes) {
-        const tmp = archiveFile+".three-loss-removal.tmp";
-        fs.writeFileSync(tmp,JSON.stringify(remainingArchive,null,2));
-        fs.renameSync(tmp,archiveFile);
-        const verify = JSON.parse(fs.readFileSync(archiveFile,"utf8"));
+      for (const [,archive] of affectedArchives) {
+        const remaining = archive.rows.filter(row=>!ids.has(String(row?.id||"")));
+        const tmp = archive.file+".three-loss-removal.tmp";
+        fs.writeFileSync(tmp,JSON.stringify(remaining,null,2));
+        fs.renameSync(tmp,archive.file);
+        const verify = JSON.parse(fs.readFileSync(archive.file,"utf8"));
         if (!Array.isArray(verify) || verify.some(row=>ids.has(String(row?.id||"")))) {
           throw new Error("history_archive_post_delete_verification_failed");
         }
@@ -7680,24 +7690,26 @@ try {
       if (matchesDeleted(operation)) operation=null;
       if (matchesDeleted(queuedDirect)) queuedDirect=null;
       if (!saveState()) throw new Error("state_save_failed_after_history_removal");
-      const absentFromArchive = !archiveRows.length || !JSON.parse(fs.readFileSync(archiveFile,"utf8"))
-        .some(row=>ids.has(String(row?.id||"")));
+      const absentFromArchive = [...dailyArchives.values()].every(archive => {
+        const verify = JSON.parse(fs.readFileSync(archive.file,"utf8"));
+        return !verify.some(row=>ids.has(String(row?.id||"")));
+      });
       const absentFromMemory = !history.some(row=>ids.has(String(row?.id||"")));
       if (!absentFromArchive || !absentFromMemory || [...ids].some(id=>!historyDeletionTombstones.has(id))) {
         throw new Error("history_removal_final_verification_failed");
       }
       const marker = {
-        at:now(),date,timezone:"America/Sao_Paulo",status:"verified",
+        at:now(),timezone:"America/Sao_Paulo",status:"verified",
         targets:resolutions.map(item=>({...item,removedId:item.ids[0]})),
-        removedIds:[...ids],removedCount:ids.size,backupFile:backupFile?path.basename(backupFile):null,
-        backupSha256,absentFromArchive,absentFromMemory,tombstonesPersisted:true
+        removedIds:[...ids],removedCount:ids.size,backups,
+        absentFromArchive,absentFromMemory,tombstonesPersisted:true
       };
       fs.writeFileSync(NEXUS_THREE_OTC_LOSSES_20261209_MARKER,JSON.stringify(marker,null,2),{flag:"wx",mode:0o600});
-      console.log("NEXUS_THREE_OTC_LOSSES_20261209_VERIFIED",JSON.stringify(marker));
+      console.log("NEXUS_THREE_OTC_LOSSES_VERIFIED",JSON.stringify(marker));
     }
   }
 } catch(err) {
-  console.error("NEXUS_THREE_OTC_LOSSES_20261209_FAILED",String(err?.message||err).slice(0,300));
+  console.error("NEXUS_THREE_OTC_LOSSES_FAILED",String(err?.message||err).slice(0,300));
 }
 
 // One-shot exact cleanup for USD/PLN-OTC CALL M5 at 02:35 on 2026-12-04.
