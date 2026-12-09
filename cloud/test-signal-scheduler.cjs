@@ -48,19 +48,18 @@ assert.equal(S.randomDirection(() => 0), "CALL");
 assert.equal(S.randomDirection(() => 1), "PUT");
 
 const recovery = { recoveryPublicationBlocked:true, postLossValidationPending:true };
-assert.deepEqual(S.applyRecoveryResult(recovery,"WIN"),{released:true,streak:1});
+assert.deepEqual(S.applyRecoveryResult(recovery,"WIN"),{released:false,streak:1});
+assert.deepEqual(S.applyRecoveryResult(recovery,"WIN_G1"),{released:false,streak:2});
+assert.deepEqual(S.applyRecoveryResult(recovery,"WIN_DIRECT"),{released:true,streak:3});
 assert.equal(recovery.recoveryPublicationBlocked,false);
 assert.equal(recovery.postLossValidationPending,false);
 assert.equal(recovery.internalWinStreak,0);
-const recoveryG1 = { recoveryPublicationBlocked:true, postLossValidationPending:true };
-assert.deepEqual(S.applyRecoveryResult(recoveryG1,"WIN_G1"),{released:true,streak:1});
-assert.equal(recoveryG1.recoveryPublicationBlocked,false);
 const reset = { recoveryPublicationBlocked:true, postLossValidationPending:true, internalWinStreak:2 };
 assert.deepEqual(S.applyRecoveryResult(reset,"LOSS"),{released:false,streak:0});
 assert.equal(reset.recoveryPublicationBlocked,true);
 assert.equal(reset.postLossValidationPending,true);
-const draw = { recoveryPublicationBlocked:true, postLossValidationPending:true, internalWinStreak:1 };
+const draw = { recoveryPublicationBlocked:true, postLossValidationPending:true, internalWinStreak:2 };
 assert.deepEqual(S.applyRecoveryResult(draw,"DRAW"),{released:false,streak:0});
 assert.equal(draw.recoveryPublicationBlocked,true);
 
-console.log("PASS: scheduler cadence, lead windows, Sao Paulo market hours, pair rotation, cryptographic direction contract and one-WIN recovery state");
+console.log("PASS: scheduler cadence, lead windows, Sao Paulo market hours, pair rotation, cryptographic direction contract and three-consecutive-WIN recovery state");
