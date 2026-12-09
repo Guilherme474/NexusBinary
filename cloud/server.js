@@ -3201,7 +3201,7 @@ function startDirect(scan, o, options = {}) {
   const directTolerance=directTf==="M1"
     ?(typeof SIGNAL_SEND_TOLERANCE_M1_MS==="number"?SIGNAL_SEND_TOLERANCE_M1_MS:5000)
     :(typeof SIGNAL_SEND_TOLERANCE_M5_MS==="number"?SIGNAL_SEND_TOLERANCE_M5_MS:15000);
-  const minimumLeadMs=directTf==="M5" ? 3*M1 : 40_000;
+  const minimumLeadMs=directTf==="M5" ? 180_000 : 40_000;
   if(options.schedulerGenerated && directEntryAt>0 && directEntryAt-checkedAt<minimumLeadMs){
     console.warn("NEXUS publicação bloqueada: antecedência mínima não atendida",JSON.stringify({
       profile:activeEngineKey,asset:o?.asset,timeframe:directTf,entryAt:directEntryAt,checkedAt,
