@@ -92,22 +92,70 @@ function recordAudit(filePath, event) {
 
 function applyRecoveryResult(state, result) {
   const normalized = String(result || "").toUpperCase();
+  const timeframe = String(state?.prefs?.timeframe || state?.timeframe || "").toUpperCase();
+  const requiredWins = timeframe === "M5" ? 1 : 3;
   if (normalized === "WIN" || normalized === "WIN_DIRECT" || normalized === "WIN_G1") {
     state.internalWinStreak = Math.max(0, Number(state.internalWinStreak) || 0) + 1;
   } else {
     state.internalWinStreak = 0;
   }
-  // A proteção pós-LOSS exige três vitórias internas consecutivas.
-  // LOSS ou DRAW zera a sequência; somente a terceira vitória libera.
-  if (state.internalWinStreak >= 3) {
+  // M5: uma única validação interna WIN libera o radar.
+  // M1 e perfis sem timeframe explícito preservam a regra anterior de 3 WINs.
+  if (state.internalWinStreak >= requiredWins) {
     state.recoveryPublicationBlocked = false;
     state.postLossValidationPending = false;
     state.internalWinStreak = 0;
-    return { released: true, streak: 3 };
+    return { released: true, streak: requiredWins, requiredWins };
   }
   state.recoveryPublicationBlocked = true;
   state.postLossValidationPending = true;
-  return { released: false, streak: state.internalWinStreak };
+  return { released: false, streak: state.internalWinStreak, requiredWins };
+}
+
+function analyzeM5Candles(rows, boundary = Infinity) {
+  const candles = (Array.isArray(rows) ? rows : [])
+    .filter(c => c && c.confirmed === true && Number(c.to) <= Number(boundary) &&
+      [c.open,c.close,c.high,c.low].every(v => Number.isFinite(Number(v))) &&
+      Number(c.high) >= Number(c.low))
+    .sort((a,b) => Number(a.from) - Number(b.from))
+    .slice(-20);
+  if (candles.length < 20) return { candidate: null, reason: "insufficient_confirmed_candles", sample: candles.length };
+
+  const closes = candles.map(c => Number(c.close));
+  const ranges = candles.map(c => Math.max(Number(c.high)-Number(c.low), Math.abs(Number(c.close)-Number(c.open))));
+  const avgRange = ranges.reduce((sum,v)=>sum+v,0)/ranges.length;
+  if (!(avgRange > 0)) return { candidate: null, reason: "flat_market", sample: 20 };
+
+  const mean = values => values.reduce((sum,v)=>sum+v,0)/values.length;
+  const fast = mean(closes.slice(-5));
+  const slow = mean(closes.slice(-12));
+  const slope = (closes[19]-closes[0])/19;
+  const direction = fast > slow && slope > 0 ? "CALL" : fast < slow && slope < 0 ? "PUT" : null;
+  if (!direction) return { candidate: null, reason: "trend_conflict", sample: 20 };
+
+  const lastFive = candles.slice(-5);
+  const aligned = lastFive.filter(c => direction === "CALL"
+    ? Number(c.close) > Number(c.open)
+    : Number(c.close) < Number(c.open)).length;
+  const alignment = aligned / 5;
+  const impulse = direction === "CALL"
+    ? closes[19]-closes[16]
+    : closes[16]-closes[19];
+  const trendStrength = Math.abs(fast-slow)/avgRange;
+  const slopeStrength = Math.abs(slope)/avgRange;
+  const score = Math.min(99, Math.round(50 +
+    Math.min(15,trendStrength*10) +
+    Math.min(15,slopeStrength*20) +
+    alignment*20));
+  if (alignment < 0.6 || impulse/avgRange < 0.2 || score < 70) {
+    return { candidate: null, reason: "weak_momentum_or_confirmation", sample: 20, score, alignment };
+  }
+  const edge = Math.min(45,Math.round(20+(trendStrength+slopeStrength)*10));
+  return {
+    candidate: { direction, confidence: score, edge, trend: direction === "CALL" ? "Alta" : "Baixa",
+      momentum: "OK", confirm: "OK", sampleCandles: 20 },
+    reason: null, sample: 20, score, alignment
+  };
 }
 
 module.exports = Object.freeze({
