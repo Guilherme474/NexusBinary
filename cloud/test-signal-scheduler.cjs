@@ -95,7 +95,12 @@ assert.equal(S.analyzeM1Candles(lowScore,100*300000,{confirmationRows:lowScore})
   "public M1 signal must retain the historical score/entry-quality floor");
 assert.equal(S.analyzeM1Candles(lowScore,100*300000,{confirmationRows:lowScore,recoveryValidation:true}).candidate?.direction,"CALL",
   "hidden M1 recovery validation uses historical trend/regime gates, not public score floor");
-const overbought=rising.map((c,i)=>i>=rising.length-20?{...c,open:c.close-.8,close:c.close+.2,high:c.close+.3,low:c.close-.9}:c);
+const overbought=rising.map((c,i)=>{
+  if(i<rising.length-20)return c;
+  const previous=rising[i-1].close;
+  const open=previous+.1,close=previous+.8;
+  return {...c,open,close,high:close+.1,low:open-.1};
+});
 assert.equal(S.analyzeM5Candles(overbought,100*300000,{confirmationRows:overbought}).candidate,null,
   "strict M5 keeps its historical RSI band");
 assert.equal(S.analyzeM5Candles(overbought,100*300000,{confirmationRows:overbought,relaxed:true}).candidate?.direction,"CALL",
