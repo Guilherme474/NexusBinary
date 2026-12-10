@@ -4873,7 +4873,7 @@ function runSignalSchedulerTick() {
   if (!pairs.length) return;
 
   let candidate = null;
-  const sampleSize = 30;
+  const sampleSize = 80;
   let analysisDiagnostics = { monitored:pairs.length, assetsWithHistory:0, analyzed:0, rejectionCounts:{} };
   const firstPair = SignalScheduler.selectRotatingPair(state,pairs);
   const firstIndex = Math.max(0,pairs.indexOf(firstPair));
@@ -4883,8 +4883,13 @@ function runSignalSchedulerTick() {
   const evaluated = [];
   for (const asset of orderedPairs) {
     const rows = candleStore[asset] || [];
-    const result = SignalScheduler.analyzePriceActionCandles(rows,analysisBoundary,sampleSize);
-    if (result.sample >= sampleSize) analysisDiagnostics.assetsWithHistory++;
+    const confirmationRows = tf === "M1"
+      ? (candlesM5[asset] || [])
+      : aggregateCandles(rows,15 * M1);
+    const result = SignalScheduler.analyzePriceActionCandles(rows,analysisBoundary,80,{
+      timeframe:tf,isOtc:/-OTC$/i.test(asset),confirmationRows
+    });
+    if (result.sample >= 80) analysisDiagnostics.assetsWithHistory++;
     analysisDiagnostics.analyzed++;
     if (result.candidate) evaluated.push({asset,...result.candidate,analysisScore:result.score,
       analysisAlignment:result.alignment});
@@ -4896,7 +4901,7 @@ function runSignalSchedulerTick() {
   if (best) candidate = { ...best, isOtc:mode === "OTC", payout:null,
     timeframe:tf,schedulerGenerated:true };
   if (!candidate) {
-    latestScan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-PRICE-ACTION-30" : "NEXUS-M1-PRICE-ACTION-30",
+    latestScan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-HISTORICAL-ANALYSIS" : "NEXUS-M1-HISTORICAL-ANALYSIS",
       timeframe:tf,generatedAt:t,entryAt:target,monitored:pairs.length,
       assetsWithHistory:analysisDiagnostics.assetsWithHistory,candidateCount:0,opportunities:[],best:null,
       signalAccepted:false,rejectionCounts:analysisDiagnostics.rejectionCounts,
