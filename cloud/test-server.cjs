@@ -742,7 +742,7 @@ run(`{
   }
   leaveEngine();
   enterEngine('M1:OTC');
-  assert.equal(pairRecovery['TEST-OTC']?.blocked,false,'M1 OTC pair remains available after M1 Mercado LOSS');
+  assert.equal(Boolean(pairRecovery['TEST-OTC']?.blocked),false,'M1 OTC pair remains available after M1 Mercado LOSS');
   leaveEngine();
   for(const key of ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC']){
     engines[key].recoveryPublicationBlocked=false;
