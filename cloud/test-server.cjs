@@ -601,7 +601,7 @@ assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecor
 
 // Historical per-pair recovery: M1 requires three consecutive virtual wins;
 // M5 blocks only the losing pair for 45 minutes. No profile-wide publication gate.
-run(\`
+run(`
   const savedTime=now;
   for(const [tf,mode,asset] of [
     ['M1','REGULAR','TEST'],['M1','OTC','TEST-OTC'],
@@ -635,7 +635,7 @@ run(\`
   }
   now=savedTime;
   globalThis.protectionSimulationPassed=true;
-\`);
+`);
 
 
 // Missing confirmed result: after 30s the operation is audited as RESULT_TIMEOUT,
