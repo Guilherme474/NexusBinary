@@ -248,6 +248,7 @@ function reversalGuard(rows,direction,{rsi,m5rsi,atr,e9,mh,prevMh},blockScore=5)
     lastBias:lastBias===1?"BULL":lastBias===-1?"BEAR":"FLAT"};
 }
 function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options={}) {
+  const relaxed=options.relaxed===true;
   const tf=String(options.timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
   const isOtc=options.isOtc===true;
   const minCandles=80;
@@ -304,25 +305,28 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
   const trendAligned=direction==="CALL"
     ? e9>e21&&(e50===null||last.close>e50)
     : e9<e21&&(e50===null||last.close<e50);
-  const regimeOk=tf==="M1"?spread>=.18&&confirmOk:trendAligned&&spread>=.10&&confirmOk;
+  const trendStrength=spread;
+  const regimeOk=tf==="M1"?spread>=.18&&confirmOk:trendAligned&&spread>=(relaxed?.04:.10)&&confirmOk;
   const rsiOk=tf==="M1"
     ? (direction==="CALL"?rsi>=50&&rsi<=72:rsi>=28&&rsi<=50)
-    : (direction==="CALL"?rsi>=53&&rsi<=68:rsi>=32&&rsi<=47);
+    : relaxed?true:(direction==="CALL"?rsi>=53&&rsi<=68:rsi>=32&&rsi<=47);
   const reversal=tf==="M1"?reversalGuard(candles,direction,{rsi,m5rsi:crsi,atr,e9,mh:macd,prevMh:prevMacd}):
-    {enabled:true,blocked:(direction==="CALL"?rsi>=72||last.close<e9&&macd<=0:rsi<=28||last.close>e9&&macd>=0),riskScore:0,level:"SAFE",reasons:[]};
-  const structure=analyzeEntryStructure(candles,direction,atr,e9,e21,tf,isOtc);
+    {enabled:false,blocked:false,riskScore:0,level:"SAFE",reasons:[]};
+  const structure=tf==="M1"?analyzeEntryStructure(candles,direction,atr,e9,e21,tf,isOtc):
+    {score:100,blocked:false,reason:null};
   let minScore,minEdge;
   if(tf==="M1"){minScore=94;minEdge=28;}
+  else if(relaxed){minScore=isOtc?76:74;minEdge=12;}
   else {minScore=isOtc?86:82;minEdge=isOtc?26:22;}
-  const trendStrength=spread;
   const oppositeCandle=candleBias(last)===(direction==="CALL"?-1:1)&&body>=.55;
+  const macdAligned=direction==="CALL"?macd>0:macd<0;
   const reason=!volatilityOk?"low_volatility":
     !confirmOk?"higher_timeframe_confirmation":
     !regimeOk?"weak_trend_regime":
     !rsiOk?"rsi_out_of_direction_band":
     reversal.blocked?"reversal_guard":
     structure.blocked?structure.reason:
-    tf==="M5"&&(!trendAligned||trendStrength<.10||oppositeCandle)?"m5_trend_or_counter_candle":
+    tf==="M5"&&(!trendAligned||trendStrength<(relaxed?.04:.10)||!macdAligned||oppositeCandle)?"m5_trend_or_counter_candle":
     confidence<minScore||edge<minEdge?"score_or_edge_below_historical_floor":null;
   if(reason)return {candidate:null,reason,sample:candles.length,score:confidence,edge,
     structureScore:structure.score,reversalRisk:reversal.riskScore,trendStrength};
