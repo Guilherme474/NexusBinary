@@ -93,7 +93,14 @@ function recordAudit(filePath, event) {
 function applyRecoveryResult(state, result) {
   const normalized = String(result || "").toUpperCase();
   const timeframe = String(state?.prefs?.timeframe || state?.timeframe || "").toUpperCase();
-  const requiredWins = timeframe === "M5" ? 1 : 3;
+  if (timeframe === "M5") {
+    // M5 historical recovery is a 45-minute per-pair quarantine, not virtual wins.
+    state.internalWinStreak = 0;
+    state.recoveryPublicationBlocked = false;
+    state.postLossValidationPending = false;
+    return {released:true,streak:0,requiredWins:0,mode:"PAIR_COOLDOWN"};
+  }
+  const requiredWins = 3;
   if (normalized === "WIN" || normalized === "WIN_DIRECT" || normalized === "WIN_G1") {
     state.internalWinStreak = Math.max(0, Number(state.internalWinStreak) || 0) + 1;
   } else {
