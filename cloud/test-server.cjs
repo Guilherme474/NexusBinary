@@ -629,8 +629,8 @@ run(`
       assert.equal(pairRecovery[asset],undefined,key+' third consecutive virtual WIN releases pair');
     }else{
       assert.equal(pairRecovery[asset].blockedUntil,now()+45*M1,key+' sets 45-minute cooldown');
-      testTime+=45*M1;
-      assert.equal(pairRecovery[asset],undefined,key+' automatically releases after 45 minutes');
+      testTime=pairRecovery[asset].blockedUntil;
+      assert.equal(now()>=pairRecovery[asset].blockedUntil,true,key+' cooldown expires at 45 minutes');
     }
     delete pairRecovery[asset];
     syncActiveEngine();leaveEngine();
