@@ -164,83 +164,187 @@ function aggregateForConfirmation(rows, interval, boundary) {
     confirmed:true
   })).filter(c=>c.to<=boundary);
 }
-function analyzePriceActionCandles(rows, boundary = Infinity, sampleSize = 80, options = {}) {
-  const tf = String(options.timeframe || "M1").toUpperCase() === "M5" ? "M5" : "M1";
-  const isOtc = options.isOtc === true;
-  const minimum = tf === "M5" ? 80 : 80;
-  const candles = (Array.isArray(rows) ? rows : [])
-    .filter(c => c && c.confirmed !== false && Number.isFinite(Number(c.from)) &&
-      Number.isFinite(Number(c.to)) && Number(c.to) <= Number(boundary) &&
-      [c.open,c.close,c.high,c.low].every(v => Number.isFinite(Number(v))) &&
-      Number(c.high) >= Number(c.low) && Number(c.high) >= Math.max(Number(c.open),Number(c.close)) &&
-      Number(c.low) <= Math.min(Number(c.open),Number(c.close)))
-    .sort((a,b) => Number(a.from) - Number(b.from)).slice(-Math.max(minimum, sampleSize));
-  if (candles.length < minimum) return {candidate:null,reason:"insufficient_confirmed_candles",sample:candles.length};
-  const closes=candles.map(c=>Number(c.close)), last=candles.at(-1), prev=candles.at(-2);
-  const e9=emaLast(closes,9),e21=emaLast(closes,21),e50=emaLast(closes,50),e200=emaLast(closes,200);
-  const rsi=rsiLast(closes,14),macd=macdHistogram(closes);
-  const atrs=atrSeries(candles,14).filter(Number.isFinite),atr=atrs.at(-1);
-  const recentAtr=atrs.slice(-30),atrAvg=recentAtr.length?recentAtr.reduce((a,b)=>a+b,0)/recentAtr.length:null;
-  if (![e9,e21,e50,e200,rsi,macd,atr].every(Number.isFinite) || !(atr>0))
+function candleBias(c) {
+  if (!c) return 0;
+  return Number(c.close) > Number(c.open) ? 1 : Number(c.close) < Number(c.open) ? -1 : 0;
+}
+function candleBodyRatio(c) {
+  const range=Math.max(Number(c.high)-Number(c.low),1e-10);
+  return Math.abs(Number(c.close)-Number(c.open))/range;
+}
+function analyzeEntryStructure(rows,direction,atr,e9,e21,timeframe,isOtc) {
+  const recent=rows.slice(-16);
+  if(recent.length<10||!["CALL","PUT"].includes(direction))return {score:0,blocked:true,reason:"INSUFFICIENT_STRUCTURE"};
+  const last=recent.at(-1),span=Math.max(...recent.map(c=>c.high))-Math.min(...recent.map(c=>c.low));
+  const range=Math.max(last.high-last.low,1e-10),body=candleBodyRatio(last);
+  const aligned=direction==="CALL"?last.close>last.open:last.close<last.open;
+  const upper=(last.high-Math.max(last.open,last.close))/range;
+  const lower=(Math.min(last.open,last.close)-last.low)/range;
+  const adverse=direction==="CALL"?upper:lower;
+  const biases=recent.slice(-12).map(candleBias).filter(Boolean);
+  let flips=0;for(let i=1;i<biases.length;i++)if(biases[i]!==biases[i-1])flips++;
+  const spread=atr>0?Math.abs(e9-e21)/atr:0;
+  const extension=atr>0?Math.abs(last.close-e9)/atr:0;
+  const closePosition=span>0?(last.close-Math.min(...recent.map(c=>c.low)))/span:.5;
+  const favorable=direction==="CALL"?closePosition:1-closePosition;
+  const floor=String(timeframe).toUpperCase()==="M5"?(isOtc?56:53):(isOtc?59:56);
+  let score=0;
+  score+=aligned?18:0;
+  score+=body>=.48?16:body>=.30?9:0;
+  score+=favorable>=.68?18:favorable>=.54?11:0;
+  score+=spread>=.22?18:spread>=.12?11:0;
+  score+=flips<=3?16:flips<=5?8:0;
+  score+=adverse<=.28?9:adverse<=.42?4:0;
+  score+=extension<=1.35?5:0;
+  const reason=(flips>=7&&spread<.20)?"SIDEWAYS_CHOP":
+    (!aligned&&body>=(isOtc?.52:.58))?"COUNTER_CANDLE":
+    extension>=2.15?"LATE_ENTRY_EXTENSION":
+    (adverse>=.62&&body<.30)?"STRONG_REJECTION_AGAINST":
+    score<floor?"LOW_ENTRY_QUALITY":null;
+  return {score:Math.round(score),floor,blocked:Boolean(reason),reason,chopFlips:flips,
+    emaSpreadAtr:Number(spread.toFixed(3)),extensionAtr:Number(extension.toFixed(3)),
+    favorablePosition:Number(favorable.toFixed(3))};
+}
+function reversalGuard(rows,direction,{rsi,m5rsi,atr,e9,mh,prevMh},blockScore=5) {
+  const safe={enabled:true,blocked:false,riskScore:0,level:"SAFE",reasons:[]};
+  if(!Array.isArray(rows)||rows.length<6||!["CALL","PUT"].includes(direction))return safe;
+  const last=rows.at(-1),prev=rows.at(-2),prev2=rows.at(-3);
+  const wanted=direction==="CALL"?1:-1,opposite=-wanted;
+  const lastBias=candleBias(last),prevBias=candleBias(prev);
+  const lastBody=candleBodyRatio(last),prevBody=candleBodyRatio(prev);
+  const reasons=[];let risk=0,hard=false;
+  const add=(points,code,isHard=false)=>{risk+=points;reasons.push(code);if(isHard)hard=true;};
+  if(lastBias===opposite&&prevBias===opposite&&(lastBody+prevBody)/2>=.34)add(5,"M1_COUNTER_SEQUENCE",true);
+  if(Number.isFinite(e9)&&Number.isFinite(mh)){
+    const lost=direction==="CALL"?last.close<e9:last.close>e9;
+    const against=direction==="CALL"?mh<=0:mh>=0;
+    if(lost&&against)add(4,"FAST_TREND_BREAK");else if(lost)add(2,"EMA9_LOST");
+  }
+  if(Number.isFinite(mh)&&Number.isFinite(prevMh)){
+    const aligned=direction==="CALL"?mh>0:mh<0;
+    const prevAligned=direction==="CALL"?prevMh>0:prevMh<0;
+    if(aligned&&prevAligned&&Math.abs(mh)<Math.abs(prevMh)*.58)add(1,"MOMENTUM_DECELERATION");
+  }
+  const range=Math.max(last.high-last.low,1e-10);
+  const upper=(last.high-Math.max(last.open,last.close))/range;
+  const lower=(Math.min(last.open,last.close)-last.low)/range;
+  const rejection=direction==="CALL"?upper:lower;
+  if(rejection>=.46)add(2,"REJECTION_WICK");else if(rejection>=.34)add(1,"WICK_WARNING");
+  const extreme=Number.isFinite(rsi)&&(direction==="CALL"?rsi>=69:rsi<=31);
+  const near=Number.isFinite(rsi)&&(direction==="CALL"?rsi>=66:rsi<=34);
+  if(extreme)add(2,"RSI_EXTREME");else if(near)add(1,"RSI_STRETCHED");
+  if(Number.isFinite(m5rsi)&&(direction==="CALL"?m5rsi>=72:m5rsi<=28))add(1,"M5_RSI_EXTREME");
+  const stretch=atr>0&&Number.isFinite(e9)?Math.abs(last.close-e9)/atr:0;
+  if(stretch>=1.55)add(3,"ATR_OVEREXTENSION");else if(stretch>=1.15)add(2,"ATR_STRETCH");
+  const recent=rows.slice(-5).map(candleBias);let streak=0;
+  for(let i=recent.length-1;i>=0;i--){if(recent[i]===wanted)streak++;else break;}
+  if(streak>=4&&(stretch>=1.15||near))add(3,"LATE_TREND_EXHAUSTION");
+  else if(streak>=3&&extreme)add(2,"TREND_EXHAUSTION");
+  if(extreme&&rejection>=.46)add(2,"EXTREME_REJECTION",true);
+  if(streak>=4&&stretch>=1.55)add(2,"STRETCHED_STREAK",true);
+  const blocked=hard||risk>=blockScore;
+  return {enabled:true,blocked,riskScore:risk,blockScore,level:blocked?"BLOCK":risk>=3?"WATCH":"SAFE",
+    reasons,stretchAtr:Number(stretch.toFixed(3)),streak,
+    lastBias:lastBias===1?"BULL":lastBias===-1?"BEAR":"FLAT"};
+}
+function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options={}) {
+  const tf=String(options.timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
+  const isOtc=options.isOtc===true;
+  const minCandles=80;
+  const candles=(Array.isArray(rows)?rows:[])
+    .filter(c=>c&&c.confirmed!==false&&Number.isFinite(Number(c.from))&&Number.isFinite(Number(c.to))&&
+      Number(c.to)<=Number(boundary)&&[c.open,c.close,c.high,c.low].every(v=>Number.isFinite(Number(v)))&&
+      Number(c.high)>=Number(c.low)&&Number(c.high)>=Math.max(Number(c.open),Number(c.close))&&
+      Number(c.low)<=Math.min(Number(c.open),Number(c.close)))
+    .sort((a,b)=>Number(a.from)-Number(b.from)).slice(-Math.max(minCandles,sampleSize));
+  if(candles.length<minCandles)return {candidate:null,reason:"insufficient_confirmed_candles",sample:candles.length};
+  const closes=candles.map(c=>Number(c.close)),last=candles.at(-1),prev=candles.at(-2);
+  const e9=emaLast(closes,9),e21=emaLast(closes,21),e50=emaLast(closes,50);
+  const e200=tf==="M1"?emaLast(closes,200):null;
+  const rsi=rsiLast(closes,14),prevRsi=rsiLast(closes.slice(0,-1),14);
+  const macd=macdHistogram(closes),prevMacd=macdHistogram(closes.slice(0,-1));
+  const atrs=atrSeries(candles,14),atr=atrs.at(-1);
+  const recentAtr=atrs.filter(Number.isFinite).slice(-30);
+  const atrAvg=recentAtr.length?recentAtr.reduce((a,b)=>a+b,0)/recentAtr.length:null;
+  if(![e9,e21,e50,rsi,macd,atr].every(Number.isFinite)||!(atr>0))
     return {candidate:null,reason:"indicator_warmup",sample:candles.length};
-  const confirmRows = Array.isArray(options.confirmationRows) ? options.confirmationRows : [];
-  const confirmCandles = tf==="M5"
-    ? aggregateForConfirmation(confirmRows,15*60_000,Number(boundary))
-    : confirmRows.filter(c=>Number(c.to)<=Number(boundary)).slice(-90);
-  const confirmCloses=confirmCandles.map(c=>Number(c.close)).filter(Number.isFinite);
+  const confirmationRows=Array.isArray(options.confirmationRows)?options.confirmationRows:[];
+  const confirmation=tf==="M5"
+    ? aggregateForConfirmation(confirmationRows,15*MINUTE,Number(boundary))
+    : confirmationRows.filter(c=>Number(c.to)<=Number(boundary)).slice(-90);
+  const confirmCloses=confirmation.map(c=>Number(c.close)).filter(Number.isFinite);
   const ce9=emaLast(confirmCloses,9),ce21=emaLast(confirmCloses,21),crsi=rsiLast(confirmCloses,14);
   const confirmUp=ce9!==null&&ce21!==null&&ce9>ce21&&(crsi===null||crsi>=48);
   const confirmDown=ce9!==null&&ce21!==null&&ce9<ce21&&(crsi===null||crsi<=52);
+  const range=Math.max(Number(last.high)-Number(last.low),1e-10),body=candleBodyRatio(last);
   let call=0,put=0;
-  if(e9>e21)call+=18;if(e9<e21)put+=18;
-  if(last.close>e50)call+=13;if(last.close<e50)put+=13;
-  if(last.close>e200)call+=9;if(last.close<e200)put+=9;
-  if(rsi>=52&&rsi<=70)call+=13;if(rsi>=30&&rsi<=48)put+=13;
-  if(macd>0)call+=12;if(macd<0)put+=12;
-  const range=Math.max(Number(last.high)-Number(last.low),1e-10);
-  const body=Math.abs(Number(last.close)-Number(last.open))/range;
-  if(last.close>last.open&&body>=.34)call+=8;
-  if(last.close<last.open&&body>=.34)put+=8;
-  if(last.close>prev.high)call+=8;if(last.close<prev.low)put+=8;
-  if(confirmUp)call+=19;if(confirmDown)put+=19;
+  if(tf==="M1"){
+    if(e9>e21)call+=18;if(e9<e21)put+=18;
+    if(e50!==null&&last.close>e50)call+=13;if(e50!==null&&last.close<e50)put+=13;
+    if(e200!==null&&last.close>e200)call+=9;if(e200!==null&&last.close<e200)put+=9;
+    if(rsi>=52&&rsi<=70)call+=13;if(rsi>=30&&rsi<=48)put+=13;
+    if(macd>0)call+=12;if(macd<0)put+=12;
+    if(last.close>last.open&&body>=.34)call+=8;if(last.close<last.open&&body>=.34)put+=8;
+    if(last.close>prev.high)call+=8;if(last.close<prev.low)put+=8;
+    if(confirmUp)call+=19;if(confirmDown)put+=19;
+  }else{
+    if(e9>e21)call+=22;if(e9<e21)put+=22;
+    if(last.close>e50)call+=12;if(last.close<e50)put+=12;
+    if(rsi>=51)call+=12;if(rsi<=49)put+=12;
+    if(macd>0)call+=12;if(macd<0)put+=12;
+    if(last.close>last.open)call+=8;if(last.close<last.open)put+=8;
+    if(last.close>prev.high)call+=8;if(last.close<prev.low)put+=8;
+    if(confirmUp)call+=20;if(confirmDown)put+=20;
+  }
   const direction=call>put?"CALL":put>call?"PUT":null;
   const confidence=Math.max(call,put),edge=Math.abs(call-put);
-  if(!direction)return {candidate:null,reason:"direction_score_tie",sample:candles.length,score:confidence};
-  const confirmed=direction==="CALL"?confirmUp:confirmDown;
-  const emaSpread=Math.abs(e9-e21)/atr;
-  const volatilityFloor=isOtc?.72:.62;
+  if(!direction)return {candidate:null,reason:"direction_score_tie",sample:candles.length,score:confidence,edge};
+  const confirmOk=direction==="CALL"?confirmUp:confirmDown;
+  const spread=atr>0?Math.abs(e9-e21)/atr:0;
+  const volatilityFloor=tf==="M5"?.65:(isOtc?.72:.62);
   const volatilityOk=atrAvg===null||atr>=atrAvg*volatilityFloor;
-  const regimeOk=emaSpread>=.18&&confirmed;
-  const rsiOk=direction==="CALL"?rsi>=50&&rsi<=72:rsi>=28&&rsi<=50;
-  const reversal = direction==="CALL"
-    ? (last.close<last.open&&body>=.58)||(rsi>=72)||(last.close<e9&&macd<=0)
-    : (last.close>last.open&&body>=.58)||(rsi<=28)||(last.close>e9&&macd>=0);
-  const recent=candles.slice(-16), biases=recent.slice(-12).map(c=>Math.sign(Number(c.close)-Number(c.open))).filter(Boolean);
-  let flips=0;for(let i=1;i<biases.length;i++)if(biases[i]!==biases[i-1])flips++;
-  const adverseWick=direction==="CALL"
-    ? (Number(last.high)-Math.max(Number(last.open),Number(last.close)))/range
-    : (Math.min(Number(last.open),Number(last.close))-Number(last.low))/range;
-  const extension=Math.abs(Number(last.close)-e9)/atr;
-  const floor=tf==="M5"?(isOtc?56:53):(isOtc?59:56);
-  const structureScore=(Number(last.close)!==Number(last.open)?18:0)+(body>=.48?16:body>=.30?9:0)+
-    (flips<=3?16:flips<=5?8:0)+(adverseWick<=.28?9:adverseWick<=.42?4:0)+(extension<=1.35?5:0)+
-    (emaSpread>=.22?18:emaSpread>=.12?11:0);
-  const blockedReason=!volatilityOk?"low_volatility":!regimeOk?"higher_timeframe_or_trend_conflict":
-    !rsiOk?"rsi_out_of_direction_band":reversal?"reversal_guard":
-    (flips>=7&&emaSpread<.20)?"sideways_chop":extension>=2.15?"late_entry_extension":
-    adverseWick>.55?"adverse_rejection":structureScore<floor?"entry_structure_below_floor":
-    confidence<58||edge<18?"directional_score_below_threshold":null;
-  if(blockedReason)return {candidate:null,reason:blockedReason,sample:candles.length,score:confidence,edge,structureScore};
+  const trendAligned=direction==="CALL"
+    ? e9>e21&&(e50===null||last.close>e50)
+    : e9<e21&&(e50===null||last.close<e50);
+  const regimeOk=tf==="M1"?spread>=.18&&confirmOk:trendAligned&&spread>=.10&&confirmOk;
+  const rsiOk=tf==="M1"
+    ? (direction==="CALL"?rsi>=50&&rsi<=72:rsi>=28&&rsi<=50)
+    : (direction==="CALL"?rsi>=53&&rsi<=68:rsi>=32&&rsi<=47);
+  const reversal=tf==="M1"?reversalGuard(candles,direction,{rsi,m5rsi:crsi,atr,e9,mh:macd,prevMh:prevMacd}):
+    {enabled:true,blocked:(direction==="CALL"?rsi>=72||last.close<e9&&macd<=0:rsi<=28||last.close>e9&&macd>=0),riskScore:0,level:"SAFE",reasons:[]};
+  const structure=analyzeEntryStructure(candles,direction,atr,e9,e21,tf,isOtc);
+  let minScore,minEdge;
+  if(tf==="M1"){minScore=94;minEdge=28;}
+  else {minScore=isOtc?86:82;minEdge=isOtc?26:22;}
+  const trendStrength=spread;
+  const oppositeCandle=candleBias(last)===(direction==="CALL"?-1:1)&&body>=.55;
+  const reason=!volatilityOk?"low_volatility":
+    !confirmOk?"higher_timeframe_confirmation":
+    !regimeOk?"weak_trend_regime":
+    !rsiOk?"rsi_out_of_direction_band":
+    reversal.blocked?"reversal_guard":
+    structure.blocked?structure.reason:
+    tf==="M5"&&(!trendAligned||trendStrength<.10||oppositeCandle)?"m5_trend_or_counter_candle":
+    confidence<minScore||edge<minEdge?"score_or_edge_below_historical_floor":null;
+  if(reason)return {candidate:null,reason,sample:candles.length,score:confidence,edge,
+    structureScore:structure.score,reversalRisk:reversal.riskScore,trendStrength};
+  const precisionRank=(confirmOk?35:0)+(trendAligned?25:0)+Math.min(15,trendStrength*10)+
+    Math.max(0,1-Math.abs(rsi-(direction==="CALL"?60:40))/22)*10+
+    Math.min(8,Math.abs(macd)/atr*4)+body*4+
+    (direction==="CALL"?last.close>prev.high:last.close<prev.low?3:0);
   return {candidate:{direction,confidence,edge,rsi,trend:direction==="CALL"?"Alta":"Baixa",
-    momentum:"OK",confirm:"OK",trendAligned:true,regimeOk:true,volatilityOk:true,
-    sampleCandles:candles.length,structureScore,precisionRank:structureScore},
-    reason:null,sample:candles.length,score:confidence,edge,structureScore};
+    momentum:"OK",confirm:tf==="M5"?"M15 OK":"M5 OK",trendAligned,regimeOk:true,volatilityOk:true,
+    sampleCandles:candles.length,structureScore:structure.score,precisionRank,regimeStrength:trendStrength,
+    reversalGuard:reversal,reversalRisk:reversal.riskScore,entryQuality:structure,
+    trendStrength,qualityScore:confidence+edge+Math.min(20,trendStrength*40)},
+    reason:null,sample:candles.length,score:confidence,edge,structureScore:structure.score,
+    reversalRisk:reversal.riskScore,trendStrength};
 }
 function analyzeM1Candles(rows,boundary=Infinity,options={}) {
-  return analyzePriceActionCandles(rows,boundary,80,{...options,timeframe:"M1"});
+  return analyzePriceActionCandles(rows,boundary,260,{...options,timeframe:"M1"});
 }
 function analyzeM5Candles(rows,boundary=Infinity,options={}) {
-  return analyzePriceActionCandles(rows,boundary,80,{...options,timeframe:"M5"});
+  return analyzePriceActionCandles(rows,boundary,260,{...options,timeframe:"M5"});
 }
 module.exports = Object.freeze({
   MINUTE, DAY, PROFILES, profileKey, saoPauloParts, marketWindow,
