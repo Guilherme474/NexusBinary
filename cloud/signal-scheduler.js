@@ -269,9 +269,7 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
   if(![e9,e21,e50,rsi,macd,atr].every(Number.isFinite)||!(atr>0))
     return {candidate:null,reason:"indicator_warmup",sample:candles.length};
   const confirmationRows=Array.isArray(options.confirmationRows)?options.confirmationRows:[];
-  const confirmation=tf==="M5"
-    ? aggregateForConfirmation(confirmationRows,15*MINUTE,Number(boundary))
-    : confirmationRows.filter(c=>Number(c.to)<=Number(boundary)).slice(-90);
+  const confirmation=aggregateForConfirmation(confirmationRows,tf==="M5"?15*MINUTE:5*MINUTE,Number(boundary));
   const confirmCloses=confirmation.map(c=>Number(c.close)).filter(Number.isFinite);
   const ce9=emaLast(confirmCloses,9),ce21=emaLast(confirmCloses,21),crsi=rsiLast(confirmCloses,14);
   const confirmUp=ce9!==null&&ce21!==null&&ce9>ce21&&(crsi===null||crsi>=48);
