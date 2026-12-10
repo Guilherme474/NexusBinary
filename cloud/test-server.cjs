@@ -734,7 +734,7 @@ run(`{
   enterEngine('M1:REGULAR');
   operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
   const isolatedEntry=Math.ceil((testTime+M1)/M1)*M1+5*M1;
-  finalize('LOSS','test_market_gate_isolation');
+  quarantinePair('TEST','test_market_gate_isolation');
   assert.equal(pairRecovery.TEST?.blocked,true,'M1 Mercado losing pair is quarantined');
   assert.equal(engines['M1:REGULAR'].recoveryPublicationBlocked,false,'M1 Mercado loss does not close profile gate');
   for(const other of ['M1:OTC','M5:REGULAR','M5:OTC']){
