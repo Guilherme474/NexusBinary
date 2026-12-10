@@ -106,8 +106,7 @@ function applyRecoveryResult(state, result) {
   } else {
     state.internalWinStreak = 0;
   }
-  // M5: uma única validação interna WIN libera o radar.
-  // M1 e perfis sem timeframe explícito preservam a regra anterior de 3 WINs.
+  // M1: três WINs virtuais consecutivos liberam o par após LOSS.
   if (state.internalWinStreak >= requiredWins) {
     state.recoveryPublicationBlocked = false;
     state.postLossValidationPending = false;
