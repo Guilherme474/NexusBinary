@@ -3808,7 +3808,7 @@ function scheduleRecoveryTests(boundary, entryAt) {
     const meta=market[asset];
     if (!meta || (mode==="OTC")!==Boolean(meta.isOtc) || !marketUsable(asset)) continue;
     const analysis=SignalScheduler.analyzeM1Candles(candles[asset]||[],boundary,{
-      isOtc:Boolean(meta.isOtc),confirmationRows:candles[asset]||[]
+      isOtc:Boolean(meta.isOtc),confirmationRows:candles[asset]||[],recoveryValidation:true
     });
     if (!analysis.candidate) continue;
     state.pending={stage:"DIRECT",direction:analysis.candidate.direction,entryAt:Number(entryAt),expiryAt:Number(entryAt)+M1};
