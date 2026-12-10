@@ -3642,11 +3642,10 @@ function pairIsQuarantined(asset) {
     const cooldown = M5_LOSS_COOLDOWN_MS;
     const since = Number(state.since) || now();
     let blockedUntil = Number(state.blockedUntil) || 0;
-    if (!blockedUntil || (isOtc && blockedUntil - since > cooldown)) {
+    if (!blockedUntil) {
       blockedUntil = since + cooldown;
       state.blockedUntil = blockedUntil;
       state.timeframe = "M5";
-      state.isOtc = isOtc;
       state.pending = null;
       saveState();
     }
