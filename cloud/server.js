@@ -728,8 +728,7 @@ const M15 = 900000;
 const MIN_PAYOUT = 80;
 
 const M5_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
-// M5 OTC respeita a cadência de 5 min: a proteção após LOSS não pode
-// bloquear o mesmo ativo por 45 min e esvaziar o universo OTC.
+// A quarentena pós-LOSS do M5 é de 45 minutos tanto no Mercado quanto no OTC.
 const M5_OTC_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
 const DIRECT_QUALITY_WAIT_MS = 15 * M1;
 
