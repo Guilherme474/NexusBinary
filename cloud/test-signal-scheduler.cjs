@@ -71,24 +71,27 @@ const m5Loss = { prefs:{timeframe:"M5"}, recoveryPublicationBlocked:true, postLo
 assert.deepEqual(S.applyRecoveryResult(m5Loss,"LOSS"),{released:false,streak:0,requiredWins:1});
 assert.equal(m5Loss.recoveryPublicationBlocked,true);
 
-const candles = [];
-for(let i=0;i<100;i++){const open=100+i*.5,close=open+.4;candles.push({from:i*300000,to:(i+1)*300000,open,close,high:close+.05,low:open-.05,confirmed:true});}
-const confirmM5=[];
-for(let i=0;i<100;i++){const open=100+i*2,close=open+1.8;confirmM5.push({from:i*300000,to:(i+1)*300000,open,close,high:close+.1,low:open-.1,confirmed:true});}
-const confirmM15=[];
-for(let i=0;i<40;i++){const open=100+i*5,close=open+4.5;confirmM15.push({from:i*900000,to:(i+1)*900000,open,close,high:close+.1,low:open-.1,confirmed:true});}
-assert.equal(S.analyzeM1Candles(candles,100*300000,{confirmationRows:confirmM5}).candidate?.direction,"CALL");
-assert.equal(S.analyzeM5Candles(candles,100*300000,{confirmationRows:candles}).candidate?.direction,"CALL");
-assert.equal(S.analyzeM5Candles(candles.slice(0,79),100*300000,{confirmationRows:candles}).reason,"insufficient_confirmed_candles");
-const futureOnly=candles.map(c=>({...c,to:110*300000}));
-assert.equal(S.analyzeM5Candles(futureOnly,100*300000,{confirmationRows:candles}).reason,"insufficient_confirmed_candles");
-const falling=[];
-for(let i=0;i<100;i++){const open=150-i*.5,close=open-.4;falling.push({from:i*300000,to:(i+1)*300000,open,close,high:open+.05,low:close-.05,confirmed:true});}
-const fallingConfirm=[];
-for(let i=0;i<100;i++){const open=150-i*2,close=open-1.8;fallingConfirm.push({from:i*300000,to:(i+1)*300000,open,close,high:open+.1,low:close-.1,confirmed:true});}
-assert.equal(S.analyzeM1Candles(falling,100*300000,{confirmationRows:fallingConfirm}).candidate?.direction,"PUT");
+function trendCandles(direction,count=100,interval=300000){
+  const out=[];let price=150;
+  for(let i=0;i<count;i++){
+    const step=direction==="CALL"?(i%3===2?-1.2:1):(i%3===2?1.2:-1);
+    const open=price,close=price+step;
+    out.push({from:i*interval,to:(i+1)*interval,open,close,
+      high:Math.max(open,close)+.1,low:Math.min(open,close)-.1,confirmed:true});
+    price=close;
+  }
+  return out;
+}
+const rising=trendCandles("CALL"),falling=trendCandles("PUT");
+assert.equal(S.analyzeM1Candles(rising,100*300000,{confirmationRows:rising}).candidate?.direction,"CALL");
+assert.equal(S.analyzeM5Candles(rising,100*300000,{confirmationRows:rising}).candidate?.direction,"CALL");
+assert.equal(S.analyzeM5Candles(rising.slice(0,79),100*300000,{confirmationRows:rising}).reason,"insufficient_confirmed_candles");
+const futureOnly=rising.map(c=>({...c,to:110*300000}));
+assert.equal(S.analyzeM5Candles(futureOnly,100*300000,{confirmationRows:rising}).reason,"insufficient_confirmed_candles");
+assert.equal(S.analyzeM1Candles(falling,100*300000,{confirmationRows:falling}).candidate?.direction,"PUT");
 assert.equal(S.analyzeM5Candles(falling,100*300000,{confirmationRows:falling}).candidate?.direction,"PUT");
-const conflict=falling.map(c=>({...c,open:c.close-.1,close:c.open+.1,high:c.open+.2,low:c.close-.2}));
+const conflict=falling.map(c=>({...c,open:c.close-.1,close:c.open+.1,
+  high:Math.max(c.close-.1,c.open+.1)+.1,low:Math.min(c.close-.1,c.open+.1)-.1}));
 assert.notEqual(S.analyzeM5Candles(conflict,100*300000,{confirmationRows:falling}).candidate?.direction,"CALL",
-  "M5 counter-direction candle cannot override the M15 trend");
+  "M5 counter-direction candles cannot override the M15 trend");
 console.log("PASS: scheduler cadence, one-WIN M5 recovery, three-WIN non-M5 recovery and 30-candle M1/M5 price-action analysis");
