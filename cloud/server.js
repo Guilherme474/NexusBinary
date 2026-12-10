@@ -730,7 +730,7 @@ const MIN_PAYOUT = 80;
 const M5_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
 // M5 OTC respeita a cadência de 5 min: a proteção após LOSS não pode
 // bloquear o mesmo ativo por 45 min e esvaziar o universo OTC.
-const M5_OTC_LOSS_COOLDOWN_MS = 5 * 60 * 1000;
+const M5_OTC_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
 
 const COOLDOWN_MS = 0; // v3.11: sem cooldown global; a cadência continua fixa por tempo.
 const RESULT_SETTLE_DELAY_MS = 4000;
@@ -3432,26 +3432,13 @@ function finalize(result, reason = null) {
         timeframe:finishedTf,result:radarResult,marketMode:finishedMarketMode,engine:"STANDARD",entryAt:finishedEntryAt});
     }
   }
-  // Ciclo isolado por perfil: M1 Mercado, M1 OTC, M5 Mercado e M5 OTC.
-  // LOSS público bloqueia apenas o próprio perfil. As operações seguintes ficam
-  // internas até WIN; WIN interno libera apenas a próxima operação desse perfil.
+  // Recuperação histórica por par: M1 exige três WINs virtuais consecutivos;
+  // M5 mantém o ativo em quarentena por 45 minutos. Não bloquear o perfil inteiro.
   const normalizedFinalResult = String(result || "").toUpperCase();
   const recoveryStateKey = finishedProfileKey || activeEngineKey;
   const finishedEngine = recoveryStateKey ? engines[recoveryStateKey] : null;
-  // Avalia somente os quatro sinais concluídos mais recentes deste perfil.
-  // Resultados internos também entram na janela, mas nunca são publicados.
-  // Pós-loss simples por perfil: após LOSS público, exatamente a próxima
-  // sequência é interna. Só um WIN interno libera a publicação seguinte.
-  // LOSS/DRAW interno mantém a trava; não existe análise histórica/IA aqui.
-  let nextBlockedState = false;
-  if (wasInternalRecovery && finishedEngine) {
-    const recovery = SignalScheduler.applyRecoveryResult(finishedEngine, normalizedFinalResult);
-    nextBlockedState = finishedEngine.recoveryPublicationBlocked === true;
-    console.log("NEXUS INTERNAL RECOVERY",JSON.stringify({profile:recoveryStateKey,result:normalizedFinalResult,streak:recovery.streak,released:recovery.released}));
-  } else {
-    nextBlockedState = normalizedFinalResult === "LOSS";
-    if (finishedEngine) finishedEngine.internalWinStreak = 0;
-  }
+  const nextBlockedState = false;
+  if (finishedEngine) finishedEngine.internalWinStreak = 0;
   if (finishedEngine) {
     finishedEngine.qualityPaused = false;
     finishedEngine.qualityPausedSince = 0;
@@ -3646,15 +3633,13 @@ function resolveOperation() {
 
 
 function pairIsQuarantined(asset) {
-  if (currentEnginePrefs().marketMode !== "PRICE_ACTION") return false;
   const state = pairRecovery?.[asset];
   if (!state?.blocked) return false;
 
   // v3.20.40: no M5 o bloqueio é exclusivamente temporal. Depois de 45 min
   // o par volta automaticamente ao universo de seleção.
   if (activeEngineTf === "M5" || String(state.timeframe || "").toUpperCase() === "M5") {
-    const isOtc = market[asset]?.isOtc === true || /-OTC$/i.test(String(asset || ""));
-    const cooldown = isOtc ? M5_OTC_LOSS_COOLDOWN_MS : M5_LOSS_COOLDOWN_MS;
+    const cooldown = M5_LOSS_COOLDOWN_MS;
     const since = Number(state.since) || now();
     let blockedUntil = Number(state.blockedUntil) || 0;
     if (!blockedUntil || (isOtc && blockedUntil - since > cooldown)) {
@@ -3678,12 +3663,12 @@ function pairIsQuarantined(asset) {
 }
 
 function quarantinePair(asset, reason = "loss") {
-  if (!asset || currentEnginePrefs().marketMode !== "PRICE_ACTION") return;
+  if (!asset) return;
   const previous = pairRecovery[asset] || {};
   const isM5 = activeEngineTf === "M5" || String(previous.timeframe || "").toUpperCase() === "M5";
   const isOtc = market[asset]?.isOtc === true || /-OTC$/i.test(String(asset || ""));
   const since = now();
-  const cooldown = isOtc ? M5_OTC_LOSS_COOLDOWN_MS : M5_LOSS_COOLDOWN_MS;
+  const cooldown = M5_LOSS_COOLDOWN_MS;
 
   pairRecovery[asset] = {
     blocked: true,
@@ -3813,31 +3798,25 @@ function resolveRecoveryTests() {
 }
 
 function scheduleRecoveryTests(boundary, entryAt) {
-  // v3.20.40: M5 usa quarentena temporal de 45 min após LOSS; não cria
-  // testes virtuais de recuperação durante esse período.
-  if (activeEngineTf === "M5") return;
-  for (const [asset, state] of Object.entries(pairRecovery)) {
-    if (!state?.blocked || state.pending) continue;
-    if (Number(state.lastTestEntryAt) === Number(entryAt)) continue;
-
-    const m = market[asset];
-    if (!m || !marketUsable(asset)) continue;
-
-    const c = timedCandidate(asset, boundary);
-    if (!c) continue;
-
-    state.pending = {
-      stage: "DIRECT",
-      direction: c.direction,
-      entryAt,
-      expiryAt: entryAt + M1
-    };
-    state.lastTestEntryAt = entryAt;
-    console.log(`NEXUS • recovery teste ${asset}: ${c.direction} @ ${new Date(entryAt).toISOString()}`);
+  // Recuperação histórica M1: três WINs virtuais consecutivos por par.
+  // M5 usa exclusivamente a quarentena temporal de 45 minutos.
+  if (activeEngineTf !== "M1") return;
+  const mode=String(currentEnginePrefs().marketMode||"REGULAR").toUpperCase();
+  for (const [asset,state] of Object.entries(pairRecovery)) {
+    if (!state?.blocked || String(state.timeframe||"M1").toUpperCase()!=="M1" || state.pending) continue;
+    if (Number(state.lastTestEntryAt)===Number(entryAt)) continue;
+    const meta=market[asset];
+    if (!meta || (mode==="OTC")!==Boolean(meta.isOtc) || !marketUsable(asset)) continue;
+    const analysis=SignalScheduler.analyzeM1Candles(candles[asset]||[],boundary,{
+      isOtc:Boolean(meta.isOtc),confirmationRows:candlesM5[asset]||[]
+    });
+    if (!analysis.candidate) continue;
+    state.pending={stage:"DIRECT",direction:analysis.candidate.direction,entryAt:Number(entryAt),expiryAt:Number(entryAt)+M1};
+    state.lastTestEntryAt=Number(entryAt);
+    console.log(`NEXUS • recovery virtual M1 ${asset}: ${analysis.candidate.direction} @ ${new Date(entryAt).toISOString()}`);
   }
   saveState();
 }
-
 function marketIsFresh(asset) {
   const last = (candles[asset] || []).at(-1);
   // A última vela persistida pode ficar atrás do feed vivo; usar o timestamp
@@ -4847,6 +4826,13 @@ function runSignalSchedulerTick() {
   const mode = String(activeEngineKey || "").endsWith(":OTC") ? "OTC" : "REGULAR";
   const state = engines[activeEngineKey];
   if (!state) return;
+  if (!operation && !queuedDirect && state.recoveryPublicationBlocked === true) {
+    state.recoveryPublicationBlocked = false;
+    state.postLossValidationPending = false;
+    recoveryPublicationBlocked = false;
+    saveState();
+  }
+  if (tf === "M1") resolveRecoveryTests();
   const t = now(), step = SignalScheduler.cadenceStep(tf);
   const lead = SignalScheduler.minimumPublicationLeadMs(tf);
   const cycle = tf === "M5" ? 10 * M1 : 2 * M1;
@@ -4871,6 +4857,7 @@ function runSignalSchedulerTick() {
   }
   const pairs = [...new Set(ACTIVES.values())].filter(asset => mode === "OTC" ? /-OTC$/i.test(asset) : !/-OTC$/i.test(asset));
   if (!pairs.length) return;
+  if (tf === "M1") scheduleRecoveryTests(Math.floor(t/M1)*M1,target);
 
   let candidate = null;
   const sampleSize = 260;
@@ -4882,17 +4869,37 @@ function runSignalSchedulerTick() {
   const analysisBoundary = Math.floor(t / (tf === "M5" ? 5 * M1 : M1)) * (tf === "M5" ? 5 * M1 : M1);
   const evaluated = [];
   for (const asset of orderedPairs) {
-    const rows = candleStore[asset] || [];
-    const confirmationRows = tf === "M1" ? (candlesM5[asset] || []) : rows;
-    const result = SignalScheduler.analyzePriceActionCandles(rows,analysisBoundary,80,{
+    if (pairIsQuarantined(asset)) {
+      analysisDiagnostics.rejectionCounts.pair_quarantine = Number(analysisDiagnostics.rejectionCounts.pair_quarantine || 0)+1;
+      continue;
+    }
+    const meta=market[asset];
+    if (!meta || !marketUsable(asset)) {
+      analysisDiagnostics.rejectionCounts.market_unavailable = Number(analysisDiagnostics.rejectionCounts.market_unavailable || 0)+1;
+      continue;
+    }
+    const rows=candleStore[asset]||[];
+    const confirmedRows=rows.filter(c=>Number(c.to)<=analysisBoundary);
+    const last=confirmedRows.at(-1);
+    if(!last||analysisBoundary-Number(last.to)>(tf==="M5"?M5:M1)){
+      analysisDiagnostics.rejectionCounts.stale_feed=Number(analysisDiagnostics.rejectionCounts.stale_feed||0)+1;
+      continue;
+    }
+    const payout=knownPayout(meta);
+    if(mode==="OTC"&&(payout===null||payout<MIN_PAYOUT)){
+      analysisDiagnostics.rejectionCounts.payout_below_minimum=Number(analysisDiagnostics.rejectionCounts.payout_below_minimum||0)+1;
+      continue;
+    }
+    const confirmationRows=tf==="M1"?(candlesM5[asset]||[]):rows;
+    const result=SignalScheduler.analyzePriceActionCandles(rows,analysisBoundary,260,{
       timeframe:tf,isOtc:/-OTC$/i.test(asset),confirmationRows
     });
-    if (result.sample >= 80) analysisDiagnostics.assetsWithHistory++;
+    if(result.sample>=80)analysisDiagnostics.assetsWithHistory++;
     analysisDiagnostics.analyzed++;
-    if (result.candidate) evaluated.push({asset,...result.candidate,analysisScore:result.score,
-      analysisAlignment:result.alignment});
-    else analysisDiagnostics.rejectionCounts[result.reason || "no_candidate"] =
-      Number(analysisDiagnostics.rejectionCounts[result.reason || "no_candidate"] || 0) + 1;
+    if(result.candidate)evaluated.push({asset,...result.candidate,analysisScore:result.score,
+      analysisAlignment:result.candidate.trendAligned,payout});
+    else analysisDiagnostics.rejectionCounts[result.reason||"no_candidate"]=
+      Number(analysisDiagnostics.rejectionCounts[result.reason||"no_candidate"]||0)+1;
   }
   evaluated.sort((a,b)=>Number(b.analysisScore||0)-Number(a.analysisScore||0));
   const best = evaluated[0];
