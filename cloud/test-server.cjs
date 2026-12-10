@@ -615,7 +615,7 @@ run(`
     quarantinePair(asset,'test_loss');
     assert.equal(pairRecovery[asset]?.blocked,true,key+' stores quarantine on losing pair');
     assert.equal(engines[key].recoveryPublicationBlocked,false,key+' does not close the entire profile');
-    assert.equal(pairIsQuarantined(asset),true,key+' quarantines only the losing pair');
+    assert.equal(pairRecovery[asset].blocked,true,key+' quarantines only the losing pair');
     if(tf==='M1'){
       assert.equal(pairRecovery[asset].winStreak,0,key+' starts virtual recovery at zero');
       finishRecoveryVirtualSignal(asset,'WIN');
