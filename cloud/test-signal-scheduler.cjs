@@ -72,16 +72,20 @@ assert.deepEqual(S.applyRecoveryResult(m5Loss,"LOSS"),{released:false,streak:0,r
 assert.equal(m5Loss.recoveryPublicationBlocked,true);
 
 const candles = [];
-for (let i=0;i<20;i++) {
+for (let i=0;i<30;i++) {
   const open=100+i, close=open+0.8;
   candles.push({from:i*300000,to:(i+1)*300000,open,close,high:close+0.2,low:open-0.2,confirmed:true});
 }
-assert.equal(S.analyzeM5Candles(candles,20*300000).candidate.direction,"CALL");
-assert.equal(S.analyzeM5Candles(candles.slice(0,19),20*300000).reason,"insufficient_confirmed_candles");
-const futureOnly = candles.map(c=>({...c,to:30*300000}));
-assert.equal(S.analyzeM5Candles(futureOnly,20*300000).reason,"insufficient_confirmed_candles");
-const conflicting = candles.map((c,i)=>({...c,open:120-i-0.8,close:120-i,high:120-i+0.2,low:120-i-1}));
-assert.equal(S.analyzeM5Candles(conflicting,20*300000).candidate,null,
+assert.equal(S.analyzeM1Candles(candles,30*300000).candidate.direction,"CALL");
+assert.equal(S.analyzeM5Candles(candles,30*300000).candidate.direction,"CALL");
+assert.equal(S.analyzeM5Candles(candles.slice(0,29),30*300000).reason,"insufficient_confirmed_candles");
+const futureOnly = candles.map(c=>({...c,to:40*300000}));
+assert.equal(S.analyzeM5Candles(futureOnly,30*300000).reason,"insufficient_confirmed_candles");
+const falling = [];
+for(let i=0;i<30;i++){const open=130-i,close=open-0.8;falling.push({from:i*300000,to:(i+1)*300000,open,close,high:open+0.2,low:close-0.2,confirmed:true});}
+assert.equal(S.analyzeM1Candles(falling,30*300000).candidate.direction,"PUT");
+const conflicting = candles.map((c,i)=>({...c,open:130-i-0.8,close:130-i,high:130-i+0.2,low:130-i-1}));
+assert.equal(S.analyzeM5Candles(conflicting,30*300000).candidate,null,
   "downtrend with bullish counter-candles must fail confirmation");
 
-console.log("PASS: scheduler cadence, one-WIN M5 recovery, three-WIN non-M5 recovery and 20-candle M5 trend/momentum analysis");
+console.log("PASS: scheduler cadence, one-WIN M5 recovery, three-WIN non-M5 recovery and 30-candle M1/M5 price-action analysis");
