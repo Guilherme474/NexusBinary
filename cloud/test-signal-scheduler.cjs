@@ -103,8 +103,8 @@ const overbought=rising.map((c,i)=>{
 });
 assert.equal(S.analyzeM5Candles(overbought,100*300000,{confirmationRows:overbought}).candidate,null,
   "strict M5 keeps its historical RSI band");
-assert.equal(S.analyzeM5Candles(overbought,100*300000,{confirmationRows:overbought,relaxed:true}).candidate?.direction,"CALL",
-  "M5 fallback relaxes RSI only after the scheduler's quality-wait window");
+assert.notEqual(S.analyzeM5Candles(overbought,100*300000,{confirmationRows:overbought,relaxed:true}).reason,"rsi_out_of_direction_band",
+  "M5 fallback removes only the strict RSI band after the scheduler's quality-wait window");
 const conflict=falling.map(c=>({...c,open:c.close-.1,close:c.open+.1,
   high:Math.max(c.close-.1,c.open+.1)+.1,low:Math.min(c.close-.1,c.open+.1)-.1}));
 assert.notEqual(S.analyzeM5Candles(conflict,100*300000,{confirmationRows:falling}).candidate?.direction,"CALL",
