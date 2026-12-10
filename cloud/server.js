@@ -2122,7 +2122,7 @@ function ensureProfileEngine(prefs) {
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
     lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null,recoveryPublicationBlocked:false,
-    internalWinStreak:0,schedulerEntryAt:0,schedulerNextEntryAt:0,schedulerLastEntryAt:0,rotationFingerprint:null,rotationIndex:0,
+    internalWinStreak:0,schedulerEntryAt:0,schedulerNextEntryAt:0,schedulerLastEntryAt:0,schedulerQualityWaitSince:0,rotationFingerprint:null,rotationIndex:0,
     qualityPaused:false,qualityPausedSince:0,qualityPausedMs:0,qualityWindow:[],qualityPatternWindow:[]
   };
   // A execução autônoma está limitada a G1 em todos os perfis.
@@ -4905,6 +4905,7 @@ function runSignalSchedulerTick() {
   if (best) candidate = { ...best, isOtc:mode === "OTC", payout:null,
     timeframe:tf,schedulerGenerated:true };
   if (!candidate) {
+    if(!Number(state.schedulerQualityWaitSince))state.schedulerQualityWaitSince=t;
     latestScan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-HISTORICAL-ANALYSIS" : "NEXUS-M1-HISTORICAL-ANALYSIS",
       timeframe:tf,generatedAt:t,entryAt:target,monitored:pairs.length,
       assetsWithHistory:analysisDiagnostics.assetsWithHistory,candidateCount:0,opportunities:[],best:null,
@@ -4914,6 +4915,7 @@ function runSignalSchedulerTick() {
     state.latestScan = latestScan;
     return;
   }
+  state.schedulerQualityWaitSince=0;
   const scan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-HISTORICAL-FILTERS-28NOV" : "NEXUS-M1-HISTORICAL-FILTERS-28NOV",
     timeframe:tf,generatedAt:t,entryAt:target,opportunities:[],best:null};
   const started = startDirect(scan,candidate,{schedulerGenerated:true});
