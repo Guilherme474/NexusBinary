@@ -4873,7 +4873,7 @@ function runSignalSchedulerTick() {
   if (!pairs.length) return;
 
   let candidate = null;
-  const sampleSize = 80;
+  const sampleSize = 260;
   let analysisDiagnostics = { monitored:pairs.length, assetsWithHistory:0, analyzed:0, rejectionCounts:{} };
   const firstPair = SignalScheduler.selectRotatingPair(state,pairs);
   const firstIndex = Math.max(0,pairs.indexOf(firstPair));
@@ -4883,9 +4883,7 @@ function runSignalSchedulerTick() {
   const evaluated = [];
   for (const asset of orderedPairs) {
     const rows = candleStore[asset] || [];
-    const confirmationRows = tf === "M1"
-      ? (candlesM5[asset] || [])
-      : aggregateCandles(rows,15 * M1);
+    const confirmationRows = tf === "M1" ? (candlesM5[asset] || []) : rows;
     const result = SignalScheduler.analyzePriceActionCandles(rows,analysisBoundary,80,{
       timeframe:tf,isOtc:/-OTC$/i.test(asset),confirmationRows
     });
