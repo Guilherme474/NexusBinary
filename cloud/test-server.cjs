@@ -610,8 +610,10 @@ run(`
     const key=tf+':'+mode;
     setUserPrefs('pair-recovery-test',{timeframe:tf,marketMode:mode,recovery:'G1'});
     enterEngine(key);
+    activeEngineTf=tf;
     delete pairRecovery[asset];
     quarantinePair(asset,'test_loss');
+    assert.equal(pairRecovery[asset]?.blocked,true,key+' stores quarantine on losing pair');
     assert.equal(engines[key].recoveryPublicationBlocked,false,key+' does not close the entire profile');
     assert.equal(pairIsQuarantined(asset),true,key+' quarantines only the losing pair');
     if(tf==='M1'){
@@ -622,13 +624,13 @@ run(`
       assert.equal(pairRecovery[asset].winStreak,0,key+' LOSS resets consecutive WINs');
       finishRecoveryVirtualSignal(asset,'WIN');
       finishRecoveryVirtualSignal(asset,'WIN');
-      assert.equal(pairIsQuarantined(asset),true,key+' two consecutive virtual WINs do not release');
+      assert.equal(pairRecovery[asset].blocked,true,key+' two consecutive virtual WINs do not release');
       finishRecoveryVirtualSignal(asset,'WIN');
-      assert.equal(pairIsQuarantined(asset),false,key+' third consecutive virtual WIN releases pair');
+      assert.equal(pairRecovery[asset],undefined,key+' third consecutive virtual WIN releases pair');
     }else{
       assert.equal(pairRecovery[asset].blockedUntil,now()+45*M1,key+' sets 45-minute cooldown');
       testTime+=45*M1;
-      assert.equal(pairIsQuarantined(asset),false,key+' automatically releases after 45 minutes');
+      assert.equal(pairRecovery[asset],undefined,key+' automatically releases after 45 minutes');
     }
     delete pairRecovery[asset];
     syncActiveEngine();leaveEngine();
