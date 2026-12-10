@@ -731,6 +731,7 @@ const M5_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
 // M5 OTC respeita a cadência de 5 min: a proteção após LOSS não pode
 // bloquear o mesmo ativo por 45 min e esvaziar o universo OTC.
 const M5_OTC_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
+const DIRECT_QUALITY_WAIT_MS = 15 * M1;
 
 const COOLDOWN_MS = 0; // v3.11: sem cooldown global; a cadência continua fixa por tempo.
 const RESULT_SETTLE_DELAY_MS = 4000;
