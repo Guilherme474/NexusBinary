@@ -4890,8 +4890,10 @@ function runSignalSchedulerTick() {
       continue;
     }
     const confirmationRows=rows;
+    const relaxed=tf==="M5"&&Number(state.schedulerQualityWaitSince)>0&&
+      t-Number(state.schedulerQualityWaitSince)>=DIRECT_QUALITY_WAIT_MS;
     const result=SignalScheduler.analyzePriceActionCandles(rows,analysisBoundary,260,{
-      timeframe:tf,isOtc:/-OTC$/i.test(asset),confirmationRows
+      timeframe:tf,isOtc:/-OTC$/i.test(asset),confirmationRows,relaxed
     });
     if(result.sample>=80)analysisDiagnostics.assetsWithHistory++;
     analysisDiagnostics.analyzed++;
@@ -4902,7 +4904,7 @@ function runSignalSchedulerTick() {
   }
   evaluated.sort((a,b)=>Number(b.analysisScore||0)-Number(a.analysisScore||0));
   const best = evaluated[0];
-  if (best) candidate = { ...best, isOtc:mode === "OTC", payout:null,
+  if (best) candidate = { ...best, isOtc:mode === "OTC", payout:best.payout ?? null,
     timeframe:tf,schedulerGenerated:true };
   if (!candidate) {
     if(!Number(state.schedulerQualityWaitSince))state.schedulerQualityWaitSince=t;
