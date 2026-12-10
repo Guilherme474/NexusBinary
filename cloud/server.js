@@ -4914,7 +4914,7 @@ function runSignalSchedulerTick() {
     state.latestScan = latestScan;
     return;
   }
-  const scan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-PRICE-ACTION-30" : "NEXUS-M1-PRICE-ACTION-30",
+  const scan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-HISTORICAL-FILTERS-28NOV" : "NEXUS-M1-HISTORICAL-FILTERS-28NOV",
     timeframe:tf,generatedAt:t,entryAt:target,opportunities:[],best:null};
   const started = startDirect(scan,candidate,{schedulerGenerated:true});
   if (started) {
