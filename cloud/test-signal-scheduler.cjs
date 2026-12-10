@@ -74,7 +74,7 @@ assert.equal(m5Loss.recoveryPublicationBlocked,true);
 function trendCandles(direction,count=100,interval=300000){
   const out=[];let price=150;
   for(let i=0;i<count;i++){
-    const step=direction==="CALL"?(i%3===2?-1.2:1):(i%3===2?1.2:-1);
+    const step=i===count-1?(direction==="CALL"?1.5:-1.5):(direction==="CALL"?(i%3===2?-1.2:1):(i%3===2?1.2:-1));
     const open=price,close=price+step;
     out.push({from:i*interval,to:(i+1)*interval,open,close,
       high:Math.max(open,close)+.1,low:Math.min(open,close)-.1,confirmed:true});
