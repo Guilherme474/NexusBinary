@@ -302,9 +302,11 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
   const spread=atr>0?Math.abs(e9-e21)/atr:0;
   const volatilityFloor=tf==="M5"?.65:(isOtc?.72:.62);
   const volatilityOk=atrAvg===null||atr>=atrAvg*volatilityFloor;
-  const trendAligned=direction==="CALL"
-    ? e9>e21&&(e50===null||last.close>e50)
-    : e9<e21&&(e50===null||last.close<e50);
+  const trendAligned=tf==="M1"
+    ? (direction==="CALL"
+      ? e9>e21&&(e50===null||e21>e50)&&(e200===null||e50===null||e50>e200)
+      : e9<e21&&(e50===null||e21<e50)&&(e200===null||e50===null||e50<e200))
+    : (direction==="CALL"?e9>e21&&(e50===null||last.close>e50):e9<e21&&(e50===null||last.close<e50));
   const trendStrength=spread;
   const regimeOk=tf==="M1"?spread>=.18&&confirmOk:trendAligned&&spread>=(relaxed?.04:.10)&&confirmOk;
   const rsiOk=tf==="M1"
@@ -320,14 +322,16 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
   else {minScore=isOtc?86:82;minEdge=isOtc?26:22;}
   const oppositeCandle=candleBias(last)===(direction==="CALL"?-1:1)&&body>=.55;
   const macdAligned=direction==="CALL"?macd>0:macd<0;
+  const recoveryValidation=options.recoveryValidation===true;
   const reason=!volatilityOk?"low_volatility":
     !confirmOk?"higher_timeframe_confirmation":
     !regimeOk?"weak_trend_regime":
-    !rsiOk?"rsi_out_of_direction_band":
+    recoveryValidation&&!trendAligned?"ema_stack_not_aligned":
+    !recoveryValidation&&!rsiOk?"rsi_out_of_direction_band":
     reversal.blocked?"reversal_guard":
-    structure.blocked?structure.reason:
+    !recoveryValidation&&structure.blocked?structure.reason:
     tf==="M5"&&(!trendAligned||trendStrength<(relaxed?.04:.10)||!macdAligned||oppositeCandle)?"m5_trend_or_counter_candle":
-    confidence<minScore||edge<minEdge?"score_or_edge_below_historical_floor":null;
+    !recoveryValidation&&(confidence<minScore||edge<minEdge)?"score_or_edge_below_historical_floor":null;
   if(reason)return {candidate:null,reason,sample:candles.length,score:confidence,edge,
     structureScore:structure.score,reversalRisk:reversal.riskScore,trendStrength};
   const precisionRank=(confirmOk?35:0)+(trendAligned?25:0)+Math.min(15,trendStrength*10)+
