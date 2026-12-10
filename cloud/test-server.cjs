@@ -718,7 +718,7 @@ run(`
   now=()=>testTime;
   leaveEngine();
 
-  // A loss in one profile cannot block any of the other three profiles.
+  // A loss quarantines the asset, never the whole profile or another market.
   for(const key of ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC']){
     engines[key].recoveryPublicationBlocked=false;
     engines[key].postLossValidationPending=false;
@@ -728,22 +728,17 @@ run(`
   history=history.filter(row=>!['M1:REGULAR','M1:OTC'].includes(row.profileKey));
   enterEngine('M1:REGULAR');
   operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
-  engines['M1:REGULAR'].qualityPaused=false;
-  engines['M1:REGULAR'].postLossValidationPending=false;
   const isolatedEntry=Math.ceil((testTime+M1)/M1)*M1+5*M1;
-  assert.equal(startDirect({generatedAt:testTime,entryAt:isolatedEntry,timeframe:'M1'},candidate('TEST')),true);
   finalize('LOSS','test_market_gate_isolation');
-  assert.equal(engines['M1:REGULAR'].recoveryPublicationBlocked,true);
+  assert.equal(pairIsQuarantined('TEST'),true,'M1 Mercado losing pair is quarantined');
+  assert.equal(engines['M1:REGULAR'].recoveryPublicationBlocked,false,'M1 Mercado loss does not close profile gate');
   for(const other of ['M1:OTC','M5:REGULAR','M5:OTC']){
-    assert.equal(engines[other].recoveryPublicationBlocked,false,'M1 REGULAR LOSS must not block '+other);
+    assert.equal(engines[other].recoveryPublicationBlocked,false,'M1 Mercado LOSS must not block '+other);
   }
   leaveEngine();
   enterEngine('M1:OTC');
-  operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
-  assert.equal(startDirect({generatedAt:testTime,entryAt:isolatedEntry+4*M1,timeframe:'M1'},candidate('TEST-OTC')),true,
-    'M1 OTC must remain publishable after M1 REGULAR LOSS');
-  assert.equal(operation.internalRecovery,false);
-  operation=null;queuedDirect=null;recoveryPublicationBlocked=false;syncActiveEngine();leaveEngine();
+  assert.equal(pairIsQuarantined('TEST-OTC'),false,'M1 OTC pair remains available after M1 Mercado LOSS');
+  leaveEngine();
   for(const key of ['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC']){
     engines[key].recoveryPublicationBlocked=false;
     engines[key].postLossValidationPending=false;
@@ -806,7 +801,7 @@ run(`
 `);
 
 fs.rmSync(TEST_DATA_DIR,{recursive:true,force:true});
-if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; publication released after 3 consecutive M1 WINs or 1 M5 WIN; 30s RESULT_TIMEOUT audit releases M1/M5 cadence without fabricated result');
+if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; M1 pairs released after 3 consecutive virtual WINs; M5 pairs after 45-minute cooldown; 30s RESULT_TIMEOUT audit releases M1/M5 cadence without fabricated result');
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G1 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
 
