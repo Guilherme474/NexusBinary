@@ -3808,7 +3808,7 @@ function scheduleRecoveryTests(boundary, entryAt) {
     const meta=market[asset];
     if (!meta || (mode==="OTC")!==Boolean(meta.isOtc) || !marketUsable(asset)) continue;
     const analysis=SignalScheduler.analyzeM1Candles(candles[asset]||[],boundary,{
-      isOtc:Boolean(meta.isOtc),confirmationRows:candlesM5[asset]||[]
+      isOtc:Boolean(meta.isOtc),confirmationRows:candles[asset]||[]
     });
     if (!analysis.candidate) continue;
     state.pending={stage:"DIRECT",direction:analysis.candidate.direction,entryAt:Number(entryAt),expiryAt:Number(entryAt)+M1};
@@ -4890,7 +4890,7 @@ function runSignalSchedulerTick() {
       analysisDiagnostics.rejectionCounts.payout_below_minimum=Number(analysisDiagnostics.rejectionCounts.payout_below_minimum||0)+1;
       continue;
     }
-    const confirmationRows=tf==="M1"?(candlesM5[asset]||[]):rows;
+    const confirmationRows=rows;
     const result=SignalScheduler.analyzePriceActionCandles(rows,analysisBoundary,260,{
       timeframe:tf,isOtc:/-OTC$/i.test(asset),confirmationRows
     });
