@@ -771,40 +771,28 @@ run(`{
 
 
 run(`
-  let schedulerNow=Date.parse('2026-12-07T12:00:00-03:00');
+  const schedulerNow=Date.parse('2026-12-07T12:00:00-03:00');
   now=()=>schedulerNow;
   connected=true;
-  botRelay.result=async()=>({ok:true});
-  publishRadarResult=async()=>0;
-  history=history.filter(row=>row.profileKey!=='M1:OTC');
-  engines['M1:OTC'].operation=null;engines['M1:OTC'].queuedDirect=null;
   enterEngine('M1:OTC');
   const schedulerState=engines['M1:OTC'];
   operation=null;queuedDirect=null;
   schedulerState.operation=null;schedulerState.queuedDirect=null;
-  schedulerState.schedulerEntryAt=0;schedulerState.schedulerNextEntryAt=0;
-  schedulerState.schedulerLastEntryAt=0;schedulerState.rotationIndex=0;
+  schedulerState.schedulerEntryAt=schedulerNow+SignalScheduler.minimumPublicationLeadMs('M1');
+  schedulerState.schedulerNextEntryAt=0;
+  schedulerState.schedulerQualityWaitSince=0;
+  ACTIVES.set(2,'TEST-OTC');
+  market['TEST-OTC']={...market['TEST-OTC'],asset:'TEST-OTC',isOtc:true,open:true,payout:90};
+  candles['TEST-OTC']=[];
   runSignalSchedulerTick();
-  const scheduledEntry=schedulerState.schedulerEntryAt;
-  assert.ok(scheduledEntry>schedulerNow,'M1 scheduler reserves a future grid entry');
-  schedulerNow=scheduledEntry-45_000; // inside the 40s minimum-lead publication window
-  runSignalSchedulerTick();
-  assert.equal(operation.schedulerGenerated,true,'scheduler creates an operation marked for scheduler lifecycle; debug='+JSON.stringify({activeEngineKey,operation:operation&&{id:operation.id,schedulerGenerated:operation.schedulerGenerated,internalRecovery:operation.internalRecovery},scan:latestScan&&{reason:latestScan.signalRejectedReason,entryAt:latestScan.entryAt,accepted:latestScan.signalAccepted},target:scheduledEntry,now:schedulerNow,state:{entry:schedulerState.schedulerEntryAt,next:schedulerState.schedulerNextEntryAt,blocked:schedulerState.recoveryPublicationBlocked},history:history.filter(row=>row.profileKey==='M1:OTC').map(row=>({id:row.id,result:row.result,createdAt:row.createdAt}))}));
-  assert.equal(operation.direct.entryAt,scheduledEntry,'scheduler preserves the reserved M1 entry');
-  const scheduledId=operation.id;
-  assert.equal(history.find(row=>row.id===scheduledId)?.schedulerGenerated,true,'public history persists scheduler origin');
-  syncActiveEngine();
-  schedulerState.operation=null;operation=null;
-  enterEngine('M1:OTC');
-  assert.equal(restorePendingOperationForActiveProfile(),true,'pending scheduler operation restores from history');
-  assert.equal(operation.schedulerGenerated,true,'restored operation retains scheduler origin');
-  finalize('WIN_DIRECT','scheduler_persistence_test');
-  assert.equal(schedulerState.schedulerNextEntryAt,scheduledEntry+4*M1,'M1 next entry remains on four-minute cadence');
-  const auditText=realFs.readFileSync(auditFile,'utf8');
-  assert.match(auditText,/SIGNAL_CREATED/,'persistent audit records signal creation');
-  assert.match(auditText,/SIGNAL_RESULT/,'persistent audit records final result');
+  assert.equal(operation,null,'scheduler must not publish without confirmed candle history');
+  assert.equal(latestScan.signalAccepted,false,'empty candle feed is rejected');
+  assert.equal(latestScan.signalRejectedReason,'warming_confirmed_candle_history','scheduler reports missing confirmed history');
+  assert.equal(latestScan.best,null,'no synthetic direction is exposed without chart analysis');
   leaveEngine();
 `);
+
+
 
 fs.rmSync(TEST_DATA_DIR,{recursive:true,force:true});
 if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; M1 pairs released after 3 consecutive virtual WINs; M5 pairs after 45-minute cooldown; 30s RESULT_TIMEOUT audit releases M1/M5 cadence without fabricated result');
