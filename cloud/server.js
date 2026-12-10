@@ -3807,8 +3807,11 @@ function scheduleRecoveryTests(boundary, entryAt) {
     if (Number(state.lastTestEntryAt)===Number(entryAt)) continue;
     const meta=market[asset];
     if (!meta || (mode==="OTC")!==Boolean(meta.isOtc) || !marketUsable(asset)) continue;
-    const analysis=SignalScheduler.analyzeM1Candles(candles[asset]||[],boundary,{
-      isOtc:Boolean(meta.isOtc),confirmationRows:candles[asset]||[],recoveryValidation:true
+    const recoveryRows=(candles[asset]||[]).filter(c=>Number(c.to)<=Number(boundary));
+    const recoveryLast=recoveryRows.at(-1);
+    if(!recoveryLast||Number(boundary)-Number(recoveryLast.to)>M1)continue;
+    const analysis=SignalScheduler.analyzeM1Candles(recoveryRows,boundary,{
+      isOtc:Boolean(meta.isOtc),confirmationRows:recoveryRows,recoveryValidation:true
     });
     if (!analysis.candidate) continue;
     state.pending={stage:"DIRECT",direction:analysis.candidate.direction,entryAt:Number(entryAt),expiryAt:Number(entryAt)+M1};
@@ -4886,7 +4889,7 @@ function runSignalSchedulerTick() {
       continue;
     }
     const payout=knownPayout(meta);
-    if(mode==="OTC"&&(payout===null||payout<MIN_PAYOUT)){
+    if(mode==="OTC"&&(payout!==null&&payout<MIN_PAYOUT || tf==="M1"&&payout===null)){
       analysisDiagnostics.rejectionCounts.payout_below_minimum=Number(analysisDiagnostics.rejectionCounts.payout_below_minimum||0)+1;
       continue;
     }
