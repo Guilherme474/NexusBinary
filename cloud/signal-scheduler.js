@@ -112,99 +112,136 @@ function applyRecoveryResult(state, result) {
   return { released: false, streak: state.internalWinStreak, requiredWins };
 }
 
-function analyzePriceActionCandles(rows, boundary = Infinity, sampleSize = 30) {
-  const size = Math.max(24, Math.min(60, Number(sampleSize) || 30));
+function emaLast(values, period) {
+  const rows = values.filter(Number.isFinite);
+  if (!rows.length) return null;
+  const alpha = 2 / (period + 1);
+  return rows.reduce((prev, value, index) => index === 0 ? value : alpha * value + (1 - alpha) * prev, rows[0]);
+}
+function rsiLast(values, period = 14) {
+  if (values.length <= period) return null;
+  let gains = 0, losses = 0;
+  for (let i = values.length - period; i < values.length; i++) {
+    const delta = values[i] - values[i - 1];
+    if (delta > 0) gains += delta; else losses -= delta;
+  }
+  const avgGain = gains / period, avgLoss = losses / period;
+  if (avgLoss === 0) return 100;
+  return 100 - 100 / (1 + avgGain / avgLoss);
+}
+function macdHistogram(values) {
+  if (values.length < 35) return null;
+  const macd = [];
+  for (let i = 0; i < values.length; i++) {
+    const sample = values.slice(0, i + 1);
+    macd.push(emaLast(sample, 12) - emaLast(sample, 26));
+  }
+  return macd.at(-1) - emaLast(macd, 9);
+}
+function atrSeries(rows, period = 14) {
+  const ranges = rows.map((c, i) => {
+    const previous = i ? Number(rows[i - 1].close) : Number(c.open);
+    return Math.max(Number(c.high) - Number(c.low),
+      Math.abs(Number(c.high) - previous), Math.abs(Number(c.low) - previous));
+  });
+  return ranges.map((_, i) => i + 1 < period ? null :
+    ranges.slice(i + 1 - period, i + 1).reduce((a, b) => a + b, 0) / period);
+}
+function aggregateForConfirmation(rows, interval, boundary) {
+  const groups = new Map();
+  for (const c of (Array.isArray(rows) ? rows : [])) {
+    const from = Number(c.from), to = Number(c.to);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to > boundary) continue;
+    const key = Math.floor(from / interval) * interval;
+    const group = groups.get(key) || [];
+    group.push(c); groups.set(key, group);
+  }
+  return [...groups.entries()].sort((a,b)=>a[0]-b[0]).map(([from, group]) => ({
+    from, to:from + interval, open:Number(group[0].open),
+    close:Number(group.at(-1).close),
+    high:Math.max(...group.map(c=>Number(c.high))),
+    low:Math.min(...group.map(c=>Number(c.low))),
+    confirmed:true
+  })).filter(c=>c.to<=boundary);
+}
+function analyzePriceActionCandles(rows, boundary = Infinity, sampleSize = 80, options = {}) {
+  const tf = String(options.timeframe || "M1").toUpperCase() === "M5" ? "M5" : "M1";
+  const isOtc = options.isOtc === true;
+  const minimum = tf === "M5" ? 80 : 80;
   const candles = (Array.isArray(rows) ? rows : [])
-    .filter(c => c && c.confirmed === true && Number.isFinite(Number(c.from)) &&
+    .filter(c => c && c.confirmed !== false && Number.isFinite(Number(c.from)) &&
       Number.isFinite(Number(c.to)) && Number(c.to) <= Number(boundary) &&
       [c.open,c.close,c.high,c.low].every(v => Number.isFinite(Number(v))) &&
       Number(c.high) >= Number(c.low) && Number(c.high) >= Math.max(Number(c.open),Number(c.close)) &&
       Number(c.low) <= Math.min(Number(c.open),Number(c.close)))
-    .sort((a,b) => Number(a.from) - Number(b.from))
-    .slice(-size);
-  if (candles.length < size) return { candidate:null, reason:"insufficient_confirmed_candles", sample:candles.length };
-
-  const open = candles.map(c => Number(c.open));
-  const close = candles.map(c => Number(c.close));
-  const high = candles.map(c => Number(c.high));
-  const low = candles.map(c => Number(c.low));
-  const mean = values => values.reduce((sum,v)=>sum+v,0)/values.length;
-  const ranges = candles.map((c,i) => Math.max(high[i]-low[i],
-    Math.abs(high[i]-(i?close[i-1]:open[i])),Math.abs(low[i]-(i?close[i-1]:open[i]))));
-  const atr = mean(ranges.slice(-14));
-  if (!(atr > 0) || !Number.isFinite(atr)) return { candidate:null, reason:"flat_market", sample:size };
-
-  const ema = (values, period) => {
-    const alpha = 2/(period+1);
-    return values.reduce((value,current,index) => index===0 ? current : alpha*current+(1-alpha)*value, values[0]);
-  };
-  const fast = ema(close.slice(-Math.min(18,close.length)), 8);
-  const slow = ema(close, 21);
-  const recent = close.slice(-10);
-  const xMean = (recent.length-1)/2;
-  const yMean = mean(recent);
-  let covariance=0, variance=0;
-  for(let i=0;i<recent.length;i++){covariance+=(i-xMean)*(recent[i]-yMean);variance+=(i-xMean)**2;}
-  const slope = variance ? covariance/variance : 0;
-  const direction = fast>slow && slope>0 ? "CALL" : fast<slow && slope<0 ? "PUT" : null;
-  if(!direction) return {candidate:null,reason:"trend_conflict",sample:size};
-
-  const lastFive = candles.slice(-5);
-  const aligned = lastFive.filter(c => direction==="CALL"
-    ? Number(c.close)>Number(c.open) : Number(c.close)<Number(c.open)).length;
-  const alignment = aligned/5;
-  const momentum = direction==="CALL"
-    ? (close.at(-1)-close.at(-4))/atr : (close.at(-4)-close.at(-1))/atr;
-  const trendStrength = Math.abs(fast-slow)/atr;
-  const slopeStrength = Math.abs(slope)*9/atr;
-
-  const last = candles.at(-1), prev = candles.at(-2);
-  const body = Math.abs(close.at(-1)-open.at(-1));
-  const upperWick = high.at(-1)-Math.max(open.at(-1),close.at(-1));
-  const lowerWick = Math.min(open.at(-1),close.at(-1))-low.at(-1);
-  const bullishEngulf = close.at(-1)>open.at(-1) && close.at(-2)<open.at(-2) &&
-    open.at(-1)<=close.at(-2) && close.at(-1)>=open.at(-2);
-  const bearishEngulf = close.at(-1)<open.at(-1) && close.at(-2)>open.at(-2) &&
-    open.at(-1)>=close.at(-2) && close.at(-1)<=open.at(-2);
-  const rejection = direction==="CALL"
-    ? close.at(-1)>open.at(-1) && lowerWick>=Math.max(body*1.35,atr*0.12)
-    : close.at(-1)<open.at(-1) && upperWick>=Math.max(body*1.35,atr*0.12);
-  const pattern = rejection || (direction==="CALL"?bullishEngulf:bearishEngulf);
-
-  const priorHigh = Math.max(...high.slice(-21,-1));
-  const priorLow = Math.min(...low.slice(-21,-1));
-  const distanceToBarrier = direction==="CALL" ? (priorHigh-close.at(-1))/atr : (close.at(-1)-priorLow)/atr;
-  const breakout = direction==="CALL" ? close.at(-1)>priorHigh+atr*0.08 : close.at(-1)<priorLow-atr*0.08;
-  const barrierClear = distanceToBarrier>=0.35 || breakout;
-
-  const trendScore = Math.min(22,12+trendStrength*5);
-  const slopeScore = Math.min(12,slopeStrength*8);
-  const momentumScore = Math.max(0,Math.min(18,momentum*9));
-  const alignmentScore = alignment*15;
-  const patternScore = pattern?12:(alignment>=0.8?7:3);
-  const structureScore = breakout?14:(distanceToBarrier>=0.8?14:distanceToBarrier>=0.35?9:0);
-  const score = Math.min(99,Math.round(trendScore+slopeScore+momentumScore+alignmentScore+patternScore+structureScore));
-  if(alignment<0.6) return {candidate:null,reason:"weak_candle_alignment",sample:size,score,alignment};
-  if(momentum<0.18) return {candidate:null,reason:"weak_momentum",sample:size,score,alignment};
-  if(!barrierClear) return {candidate:null,reason:"near_support_resistance",sample:size,score,alignment};
-  if(score<66) return {candidate:null,reason:"price_action_score_below_threshold",sample:size,score,alignment};
-
-  return {
-    candidate:{direction,confidence:score,edge:Math.min(45,Math.max(20,Math.round(score-45))),
-      trend:direction==="CALL"?"Alta":"Baixa",momentum:"OK",confirm:"OK",
-      sampleCandles:size,priceActionPattern:pattern?"rejection_or_engulfing":(breakout?"confirmed_breakout":"trend_continuation")},
-    reason:null,sample:size,score,alignment,atr
-  };
+    .sort((a,b) => Number(a.from) - Number(b.from)).slice(-Math.max(minimum, sampleSize));
+  if (candles.length < minimum) return {candidate:null,reason:"insufficient_confirmed_candles",sample:candles.length};
+  const closes=candles.map(c=>Number(c.close)), last=candles.at(-1), prev=candles.at(-2);
+  const e9=emaLast(closes,9),e21=emaLast(closes,21),e50=emaLast(closes,50),e200=emaLast(closes,200);
+  const rsi=rsiLast(closes,14),macd=macdHistogram(closes);
+  const atrs=atrSeries(candles,14).filter(Number.isFinite),atr=atrs.at(-1);
+  const recentAtr=atrs.slice(-30),atrAvg=recentAtr.length?recentAtr.reduce((a,b)=>a+b,0)/recentAtr.length:null;
+  if (![e9,e21,e50,e200,rsi,macd,atr].every(Number.isFinite) || !(atr>0))
+    return {candidate:null,reason:"indicator_warmup",sample:candles.length};
+  const confirmRows = Array.isArray(options.confirmationRows) ? options.confirmationRows : [];
+  const confirmCandles = tf==="M5"
+    ? aggregateForConfirmation(confirmRows,15*60_000,Number(boundary))
+    : confirmRows.filter(c=>Number(c.to)<=Number(boundary)).slice(-90);
+  const confirmCloses=confirmCandles.map(c=>Number(c.close)).filter(Number.isFinite);
+  const ce9=emaLast(confirmCloses,9),ce21=emaLast(confirmCloses,21),crsi=rsiLast(confirmCloses,14);
+  const confirmUp=ce9!==null&&ce21!==null&&ce9>ce21&&(crsi===null||crsi>=48);
+  const confirmDown=ce9!==null&&ce21!==null&&ce9<ce21&&(crsi===null||crsi<=52);
+  let call=0,put=0;
+  if(e9>e21)call+=18;if(e9<e21)put+=18;
+  if(last.close>e50)call+=13;if(last.close<e50)put+=13;
+  if(last.close>e200)call+=9;if(last.close<e200)put+=9;
+  if(rsi>=52&&rsi<=70)call+=13;if(rsi>=30&&rsi<=48)put+=13;
+  if(macd>0)call+=12;if(macd<0)put+=12;
+  const range=Math.max(Number(last.high)-Number(last.low),1e-10);
+  const body=Math.abs(Number(last.close)-Number(last.open))/range;
+  if(last.close>last.open&&body>=.34)call+=8;
+  if(last.close<last.open&&body>=.34)put+=8;
+  if(last.close>prev.high)call+=8;if(last.close<prev.low)put+=8;
+  if(confirmUp)call+=19;if(confirmDown)put+=19;
+  const direction=call>put?"CALL":put>call?"PUT":null;
+  const confidence=Math.max(call,put),edge=Math.abs(call-put);
+  if(!direction)return {candidate:null,reason:"direction_score_tie",sample:candles.length,score:confidence};
+  const confirmed=direction==="CALL"?confirmUp:confirmDown;
+  const emaSpread=Math.abs(e9-e21)/atr;
+  const volatilityFloor=isOtc?.72:.62;
+  const volatilityOk=atrAvg===null||atr>=atrAvg*volatilityFloor;
+  const regimeOk=emaSpread>=.18&&confirmed;
+  const rsiOk=direction==="CALL"?rsi>=50&&rsi<=72:rsi>=28&&rsi<=50;
+  const reversal = direction==="CALL"
+    ? (last.close<last.open&&body>=.58)||(rsi>=72)||(last.close<e9&&macd<=0)
+    : (last.close>last.open&&body>=.58)||(rsi<=28)||(last.close>e9&&macd>=0);
+  const recent=candles.slice(-16), biases=recent.slice(-12).map(c=>Math.sign(Number(c.close)-Number(c.open))).filter(Boolean);
+  let flips=0;for(let i=1;i<biases.length;i++)if(biases[i]!==biases[i-1])flips++;
+  const adverseWick=direction==="CALL"
+    ? (Number(last.high)-Math.max(Number(last.open),Number(last.close)))/range
+    : (Math.min(Number(last.open),Number(last.close))-Number(last.low))/range;
+  const extension=Math.abs(Number(last.close)-e9)/atr;
+  const floor=tf==="M5"?(isOtc?56:53):(isOtc?59:56);
+  const structureScore=(Number(last.close)!==Number(last.open)?18:0)+(body>=.48?16:body>=.30?9:0)+
+    (flips<=3?16:flips<=5?8:0)+(adverseWick<=.28?9:adverseWick<=.42?4:0)+(extension<=1.35?5:0)+
+    (emaSpread>=.22?18:emaSpread>=.12?11:0);
+  const blockedReason=!volatilityOk?"low_volatility":!regimeOk?"higher_timeframe_or_trend_conflict":
+    !rsiOk?"rsi_out_of_direction_band":reversal?"reversal_guard":
+    (flips>=7&&emaSpread<.20)?"sideways_chop":extension>=2.15?"late_entry_extension":
+    adverseWick>.55?"adverse_rejection":structureScore<floor?"entry_structure_below_floor":
+    confidence<58||edge<18?"directional_score_below_threshold":null;
+  if(blockedReason)return {candidate:null,reason:blockedReason,sample:candles.length,score:confidence,edge,structureScore};
+  return {candidate:{direction,confidence,edge,rsi,trend:direction==="CALL"?"Alta":"Baixa",
+    momentum:"OK",confirm:"OK",trendAligned:true,regimeOk:true,volatilityOk:true,
+    sampleCandles:candles.length,structureScore,precisionRank:structureScore},
+    reason:null,sample:candles.length,score:confidence,edge,structureScore};
 }
-
-function analyzeM1Candles(rows, boundary = Infinity) {
-  return analyzePriceActionCandles(rows,boundary,30);
+function analyzeM1Candles(rows,boundary=Infinity,options={}) {
+  return analyzePriceActionCandles(rows,boundary,80,{...options,timeframe:"M1"});
 }
-
-function analyzeM5Candles(rows, boundary = Infinity) {
-  return analyzePriceActionCandles(rows,boundary,30);
+function analyzeM5Candles(rows,boundary=Infinity,options={}) {
+  return analyzePriceActionCandles(rows,boundary,80,{...options,timeframe:"M5"});
 }
-
 module.exports = Object.freeze({
   MINUTE, DAY, PROFILES, profileKey, saoPauloParts, marketWindow,
   cadenceStep, minimumPublicationLeadMs, hasMinimumPublicationLead,
