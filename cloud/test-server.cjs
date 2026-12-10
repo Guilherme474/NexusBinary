@@ -599,90 +599,46 @@ run(`{
 assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecord(row)'), 'startup must not archive history one record at a time');
 
 
-// Global silent post-LOSS validation for every standard engine profile.
-// CI also runs the web history suite to verify public LOSS rows stay visible.
-// Include OTC pending-row preservation in the web regression pass.
-// The web test harness imports M1 and M5 grace windows together.
-// M5 Mercado pending cleanup must not affect M1 or OTC history.
-// M5 Mercado PENDING rows without timestamps are invalid and are filtered.
-run(`
-  const savedBotResult=botRelay.result;
-  const savedPublishResult=publishRadarResult;
-  let botResultCalls=0,radarResultCalls=0;
-  botRelay.result=async()=>{botResultCalls++;return {ok:true}};
-  publishRadarResult=async()=>{radarResultCalls++;return 0};
+// Historical per-pair recovery: M1 requires three consecutive virtual wins;
+// M5 blocks only the losing pair for 45 minutes. No profile-wide publication gate.
+run(\`
+  const savedTime=now;
   for(const [tf,mode,asset] of [
     ['M1','REGULAR','TEST'],['M1','OTC','TEST-OTC'],
     ['M5','REGULAR','TEST'],['M5','OTC','TEST-OTC']
   ]){
     const key=tf+':'+mode;
-    const interval=tf==='M5'?M5:4*M1;
-    const botBefore=botResultCalls,radarBefore=radarResultCalls;
-    setUserPrefs('silent-gate-test',{timeframe:tf,marketMode:mode,recovery:'G1'});
+    setUserPrefs('pair-recovery-test',{timeframe:tf,marketMode:mode,recovery:'G1'});
     enterEngine(key);
-    operation=null;queuedDirect=null;repeatGuard=null;lastTimedEntryAt=0;
-    recoveryPublicationBlocked=false;
-    engines[key].recoveryPublicationBlocked=false;
-    engines[key].postLossValidationPending=false;
-    engines[key].qualityPaused=false;
-    history=history.filter(row=>row.profileKey!==key);
-    let entry=Math.ceil((testTime+M1)/(tf==='M5'?M5:M1))*(tf==='M5'?M5:M1);
-    const start=(at)=>startDirect({generatedAt:testTime,entryAt:at,timeframe:tf},candidate(asset),{schedulerGenerated:true});
-
-    assert.equal(start(entry),true,key+' public signal starts');
-    assert.equal(operation.internalRecovery,false,key+' first signal is public');
-    finalize('LOSS','test_public_loss');
-    assert.equal(engines[key].recoveryPublicationBlocked,true,key+' public LOSS closes publication gate');
-    assert.equal(engines[key].postLossValidationPending,true,key+' post-loss state is persisted');
-    assert(history.some(row=>row.profileKey===key&&row.result==='LOSS'),key+' original public LOSS remains in history');
-    assert.equal(botResultCalls,botBefore+1,key+' public LOSS is relayed to Nexus Bot');
-    assert.equal(radarResultCalls,radarBefore+1,key+' public LOSS is published to radar');
-    latestScan={event:'scan',best:candidate(asset),opportunities:[candidate(asset)],signalAccepted:true};
-
-    entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
-    assert.equal(start(entry),true,key+' first internal validation starts');
-    const firstInternalId=operation.id;
-    assert.equal(operation.internalRecovery,true,key+' validation must be internal');
-    assert.equal(history.some(row=>row.id===firstInternalId),false,key+' internal validation never enters history');
-    finalize('LOSS','test_internal_loss');
-    assert.equal(engines[key].recoveryPublicationBlocked,true,key+' internal LOSS keeps gate closed');
-    assert.equal(history.some(row=>row.id===firstInternalId),false,key+' internal LOSS remains absent from history');
-    assert.equal(botResultCalls,botBefore+1,key+' internal LOSS never reaches Nexus Bot');
-    assert.equal(radarResultCalls,radarBefore+1,key+' internal LOSS never reaches radar');
-    assert.equal(latestScan.signalRejectedReason,'recovery_signal_hidden',key+' internal LOSS clears radar opportunity');
-    assert.equal(latestScan.best,null,key+' internal LOSS has no radar best');
-    assert.equal(latestScan.opportunities.length,0,key+' internal LOSS has no radar opportunities');
-
-    const requiredInternalWins = tf === 'M5' ? 1 : 3;
-    for(let winIndex=1;winIndex<=requiredInternalWins;winIndex++){
-      entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
-      assert.equal(start(entry),true,key+' internal validation '+winIndex+' starts');
-      const winId=operation.id;
-      assert.equal(operation.internalRecovery,true,key+' recovery WIN remains internal');
-      finalize(winIndex===1?'WIN_DIRECT':'WIN_G1','test_internal_win_'+winIndex);
-      assert.equal(history.some(row=>row.id===winId),false,key+' internal WIN remains absent from history');
-      assert.equal(botResultCalls,botBefore+1,key+' internal WIN never reaches Nexus Bot');
-      assert.equal(radarResultCalls,radarBefore+1,key+' internal WIN never reaches radar');
-      assert.equal(engines[key].recoveryPublicationBlocked,winIndex<requiredInternalWins,
-        key+' protection state follows its timeframe-specific WIN threshold');
-      assert.equal(engines[key].postLossValidationPending,winIndex<requiredInternalWins,
-        key+' post-loss state follows its timeframe-specific WIN threshold');
+    delete pairRecovery[asset];
+    quarantinePair(asset,'test_loss');
+    assert.equal(engines[key].recoveryPublicationBlocked,false,key+' does not close the entire profile');
+    assert.equal(pairIsQuarantined(asset),true,key+' quarantines only the losing pair');
+    if(tf==='M1'){
+      assert.equal(pairRecovery[asset].winStreak,0,key+' starts virtual recovery at zero');
+      finishRecoveryVirtualSignal(asset,'WIN');
+      assert.equal(pairRecovery[asset].winStreak,1,key+' first virtual WIN');
+      finishRecoveryVirtualSignal(asset,'LOSS');
+      assert.equal(pairRecovery[asset].winStreak,0,key+' LOSS resets consecutive WINs');
+      finishRecoveryVirtualSignal(asset,'WIN');
+      finishRecoveryVirtualSignal(asset,'WIN');
+      assert.equal(pairIsQuarantined(asset),true,key+' two consecutive virtual WINs do not release');
+      finishRecoveryVirtualSignal(asset,'WIN');
+      assert.equal(pairIsQuarantined(asset),false,key+' third consecutive virtual WIN releases pair');
+    }else{
+      assert.equal(pairRecovery[asset].blockedUntil,now()+45*M1,key+' sets 45-minute cooldown');
+      testTime+=45*M1;
+      assert.equal(pairIsQuarantined(asset),false,key+' automatically releases after 45 minutes');
     }
-
-    entry+=interval;repeatGuard=null;lastTimedEntryAt=0;
-    assert.equal(start(entry),true,key+' next public signal starts after '+requiredInternalWins+' internal WIN(s)');
-    assert.equal(operation.internalRecovery,false,key+' next signal is public');
-    operation=null;queuedDirect=null;recoveryPublicationBlocked=false;
-    engines[key].postLossValidationPending=false;
+    delete pairRecovery[asset];
     syncActiveEngine();leaveEngine();
   }
-
-  const internalAudit=realFs.readFileSync(auditFile,'utf8').split(/\\r?\\n/).filter(Boolean).map(line=>JSON.parse(line)).filter(row=>row.event==='SIGNAL_RESULT'&&row.internal===true);
-  assert.equal(internalAudit.length,12,'M1 profiles persist three internal WINs; M5 profiles persist one internal WIN after internal LOSS');
-  assert(internalAudit.every(row=>['M1:REGULAR','M1:OTC','M5:REGULAR','M5:OTC'].includes(row.profileKey)),'internal audit keeps profile identity');
+  now=savedTime;
   globalThis.protectionSimulationPassed=true;
+\`);
 
-  // Missing confirmed result: after 30s the operation is audited as RESULT_TIMEOUT,
+
+// Missing confirmed result: after 30s the operation is audited as RESULT_TIMEOUT,
   // excluded from public performance, and the profile resumes its next cadence slot.
   enterEngine('M1:OTC');
   operation=null;queuedDirect=null;
