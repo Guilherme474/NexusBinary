@@ -766,6 +766,7 @@ run(`{
 
   botRelay.result=savedBotResult;
   publishRadarResult=savedPublishResult;
+}
 `);
 
 
