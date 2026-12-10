@@ -638,6 +638,9 @@ run(`
 `);
 
 
+run(`{
+  const savedBotResult=botRelay.result;
+  const savedPublishResult=publishRadarResult;
 // Missing confirmed result: after 30s the operation is audited as RESULT_TIMEOUT,
   // excluded from public performance, and the profile resumes its next cadence slot.
   enterEngine('M1:OTC');
