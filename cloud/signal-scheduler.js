@@ -331,7 +331,7 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
   const precisionRank=(confirmOk?35:0)+(trendAligned?25:0)+Math.min(15,trendStrength*10)+
     Math.max(0,1-Math.abs(rsi-(direction==="CALL"?60:40))/22)*10+
     Math.min(8,Math.abs(macd)/atr*4)+body*4+
-    (direction==="CALL"?last.close>prev.high:last.close<prev.low?3:0);
+    ((direction==="CALL"?last.close>prev.high:last.close<prev.low)?3:0);
   return {candidate:{direction,confidence,edge,rsi,trend:direction==="CALL"?"Alta":"Baixa",
     momentum:"OK",confirm:tf==="M5"?"M15 OK":"M5 OK",trendAligned,regimeOk:true,volatilityOk:true,
     sampleCandles:candles.length,structureScore:structure.score,precisionRank,regimeStrength:trendStrength,
