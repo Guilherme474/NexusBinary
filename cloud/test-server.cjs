@@ -630,11 +630,24 @@ run(`
     }else{
       assert.equal(pairRecovery[asset].blockedUntil,now()+5*M1,key+' sets 5-minute cooldown');
       testTime=pairRecovery[asset].blockedUntil;
-      assert.equal(now()>=pairRecovery[asset].blockedUntil,true,key+' cooldown expires at 5 minutes');
+      const blockedUntil=pairRecovery[asset].blockedUntil;
+      testTime=blockedUntil-1;
+      assert.equal(pairIsQuarantined(asset),true,key+' remains blocked until the five-minute deadline');
+      testTime=blockedUntil;
+      assert.equal(pairIsQuarantined(asset),false,key+' is released at five minutes');
     }
     delete pairRecovery[asset];
     syncActiveEngine();leaveEngine();
   }
+  // Migrate persisted M5 states created under the old 45-minute timeout.
+  enterEngine('M5:OTC');
+  activeEngineTf='M5';
+  const legacySince=now()-M1;
+  pairRecovery['LEGACY-OTC']={blocked:true,timeframe:'M5',since:legacySince,blockedUntil:legacySince+45*M1};
+  assert.equal(pairIsQuarantined('LEGACY-OTC'),true,'legacy M5 quarantine remains active before five minutes');
+  assert.equal(pairRecovery['LEGACY-OTC'].blockedUntil,legacySince+5*M1,'legacy 45-minute state is shortened to five minutes');
+  testTime=legacySince+5*M1;
+  assert.equal(pairIsQuarantined('LEGACY-OTC'),false,'legacy M5 quarantine is released at five minutes');
   now=savedTime;
   globalThis.protectionSimulationPassed=true;
 `);
