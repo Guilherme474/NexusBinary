@@ -1196,11 +1196,10 @@ try{
   }
 }catch(err){console.error("NEXUS GLOBAL HISTORY CLEARS load:",err.message)}
 function persistGlobalHistoryClears(){
-  try{
-    const tmp=GLOBAL_HISTORY_CLEARS_FILE+".tmp";
-    fs.writeFileSync(tmp,JSON.stringify(globalHistoryClears,null,2));
-    fs.renameSync(tmp,GLOBAL_HISTORY_CLEARS_FILE);
-  }catch(err){console.error("NEXUS GLOBAL HISTORY CLEARS save:",err.message)}
+  const tmp=GLOBAL_HISTORY_CLEARS_FILE+".tmp";
+  fs.writeFileSync(tmp,JSON.stringify(globalHistoryClears,null,2));
+  fs.renameSync(tmp,GLOBAL_HISTORY_CLEARS_FILE);
+  return true;
 }
 
 function rowsForDate(dateKey) {
@@ -1228,34 +1227,56 @@ function rowsForDate(dateKey) {
     saveState();
     console.log("NEXUS_EXPLICIT_HISTORY_REMOVAL",JSON.stringify({date:key,removedFromArchive:true}));
   }
-  const clear = globalHistoryClears?.[key];  let cutoff = Number(clear?.clearedAt || 0);
-  let clearedTf = String(clear?.timeframe || "ALL").toUpperCase();
-  // The one-time reset marker is the durable source of truth even if the  // in-memory clear registry is missing or the daily file is reconstructed.
+  const clear = globalHistoryClears?.[key];
+  const clearRecords = [];
+  if (clear?.clears && typeof clear.clears === "object") {
+    for (const record of Object.values(clear.clears)) {
+      if (record && Number(record.clearedAt) > 0) clearRecords.push(record);
+    }
+  } else if (Number(clear?.clearedAt) > 0) {
+    // Compatibilidade com tombstones globais criados pelas versões anteriores.
+    clearRecords.push(clear);
+  }
+
+  // O marcador legado de 21/11 continua sendo respeitado.
   if (key === "2026-11-21") {
     try {
       const marker = path.join(DATA_DIR, "nexus-history-reset-2026-11-21-visibility-v2.done");
       if (fs.existsSync(marker)) {
         const saved = JSON.parse(fs.readFileSync(marker, "utf8"));
-        cutoff = Math.max(cutoff, Number(saved?.at || 0), fs.statSync(marker).mtimeMs || 0);
-        clearedTf = "ALL";
+        clearRecords.push({
+          clearedAt: Math.max(Number(saved?.at || 0), fs.statSync(marker).mtimeMs || 0),
+          timeframe: "ALL",
+          marketMode: "ALL",
+          preservedIds: []
+        });
       }
     } catch (err) {
       console.error("NEXUS_HISTORY_RESET_MARKER_READ_FAILED", err.message);
     }
   }
-  if (cutoff > 0) {
+
+  if (clearRecords.length) {
     for (const [id, row] of map) {
       const tf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
       const rowAt = normalizeEpochMs(historyRowEpoch(row));
-      const clearMode = String(clear?.marketMode || "").toUpperCase();
       const rowAsset = String(row?.asset || row?.direct?.asset || row?.g1?.asset || row?.g2?.asset || "").toUpperCase();
       const rowMarket = row?.isOtc === true || String(row?.market || row?.marketMode || row?.direct?.market || "").toUpperCase() === "OTC" || rowAsset.endsWith("-OTC") ? "OTC" : "REGULAR";
       const rowEngine = String(row?.engine || row?.engineKey || "").toUpperCase();
       const rowProfile = String(row?.profileKey || row?.profile || "").toUpperCase();
-      const isPA = rowMarket === "REGULAR" && (rowEngine.includes("PRICE_ACTION") || rowProfile.includes("PRICE_ACTION") || String(row?.marketMode || "").toUpperCase() === "PRICE_ACTION");
-      if ((clearedTf === "ALL" || clearedTf === tf) &&
-          (!clearMode || clearMode === "ALL" || (rowMarket === clearMode && !isPA)) &&
-          rowAt <= cutoff) map.delete(id);
+      const isPA = rowEngine.includes("PRICE_ACTION") || rowProfile.includes("PRICE_ACTION") || String(row?.marketMode || "").toUpperCase() === "PRICE_ACTION";
+      const rowMode = isPA ? "PRICE_ACTION" : rowMarket;
+      const applicable = clearRecords
+        .filter(record => {
+          const clearedTf = String(record?.timeframe || "ALL").toUpperCase();
+          const clearMode = String(record?.marketMode || "ALL").toUpperCase();
+          return (clearedTf === "ALL" || clearedTf === tf) &&
+            (clearMode === "ALL" || clearMode === rowMode || (clearMode === "REGULAR" && rowMarket === "REGULAR" && !isPA));
+        })
+        .sort((a,b) => Number(b.clearedAt || 0) - Number(a.clearedAt || 0));
+      const latestClear = applicable[0];
+      const preserved = new Set((Array.isArray(latestClear?.preservedIds) ? latestClear.preservedIds : []).map(String));
+      if (latestClear && rowAt <= Number(latestClear.clearedAt || 0) && !preserved.has(String(id))) map.delete(id);
     }
   }
   // Durable per-operation tombstones: prevent deleted history rows from being
@@ -6553,10 +6574,15 @@ function clearHistoryByTimeframe(dateValue, timeframeValue) {
   const date = validDateKey(dateValue) || saoPauloDateKey();
   const timeframe = normalizeHistoryFilter(timeframeValue, ["ALL","M1","M5"], "ALL");
   const activeIds = new Set(
-    Object.values(engines)
-      .flatMap(e=>[e.operation?.id,e.queuedDirect?.id])
-      .filter(Boolean)
-      .map(String)
+    [
+      ...Object.values(engines).flatMap(e => [e.operation?.id, e.queuedDirect?.id]),
+      operation?.id,
+      queuedDirect?.id,
+      priceAction.snapshot("M1","REGULAR")?.operation?.id,
+      priceAction.snapshot("M1","OTC")?.operation?.id,
+      priceAction.snapshot("M5","REGULAR")?.operation?.id,
+      priceAction.snapshot("M5","OTC")?.operation?.id
+    ].filter(Boolean).map(String)
   );
 
   const before = rowsForDate(date);
@@ -6565,41 +6591,81 @@ function clearHistoryByTimeframe(dateValue, timeframeValue) {
     const rowTf = String(row?.timeframe || row?.direct?.timeframe || "M1").toUpperCase();
     return historyRowDateKey(row) === date && (timeframe === "ALL" || rowTf === timeframe);
   };
+  const removedIds = new Set(before.filter(shouldDelete).map(row => String(row.id)));
+  const remaining = before.filter(row => !shouldDelete(row));
 
-  const removedIds = new Set(before.filter(shouldDelete).map(row=>String(row.id)));
-  history = history.filter(row => !removedIds.has(String(row?.id || "")));
+  // Cada limpeza por timeframe ganha seu próprio tombstone. Assim, limpar M1
+  // e depois M5 (ou ALL e depois M1) nunca reabre registros da limpeza anterior.
+  const previous = globalHistoryClears[date];
+  const clears = previous?.clears && typeof previous.clears === "object"
+    ? {...previous.clears}
+    : previous?.clearedAt
+      ? {[String(previous.timeframe || "ALL").toUpperCase()]: previous}
+      : {};
+  const record = {
+    clearedAt: now(),
+    timeframe,
+    marketMode: "ALL",
+    preservedIds: [...activeIds]
+  };
+  clears[timeframe] = record;
+  globalHistoryClears[date] = {version:2, clears};
+  try {
+    persistGlobalHistoryClears();
+  } catch (err) {
+    if (previous === undefined) delete globalHistoryClears[date];
+    else globalHistoryClears[date] = previous;
+    throw err;
+  }
 
-  const remaining = before.filter(row => !removedIds.has(String(row?.id || "")));
+  history = history.filter(row => !shouldDelete(row));
   const file = dailyHistoryFile(date);
+  let archiveCompacted = true;
   try {
     if (remaining.length) writeDailyHistory(date, remaining);
     else if (file && fs.existsSync(file)) fs.unlinkSync(file);
-  } catch (_) {}
+  } catch (err) {
+    // O tombstone já está persistido no volume: mesmo que a compactação física
+    // falhe, rowsForDate continuará ocultando os registros após reinicialização.
+    archiveCompacted = false;
+    console.error("NEXUS_GLOBAL_HISTORY_ARCHIVE_COMPACTION_FAILED", JSON.stringify({date,timeframe,reason:String(err?.message||err).slice(0,160)}));
+  }
 
-  globalHistoryClears[date]={
-    clearedAt:now(),
-    timeframe,
-    preservedIds:[...activeIds]
-  };
-  persistGlobalHistoryClears();
   historyResetOperationId = null;
   saveState();
-
   return {
     ok:true,
     removed:removedIds.size,
     date,
     timeframe,
-    operationPreserved:[...activeIds].some(id=>remaining.some(row=>String(row?.id||"")===id)),
+    scope:"ALL_ENGINES",
+    archiveCompacted,
+    operationPreserved:activeIds.size > 0,
     preservedIds:[...activeIds]
   };
 }
 
-app.post("/api/history/clear", (req, res) => {
+app.post("/api/history/clear", async (req, res) => {
+  const admin = await requireAdminUser(req,res);
+  if (!admin) return;
   if (String(req.body?.confirm || "") !== "CLEAR_HISTORY") {
-    return res.status(400).json({ ok: false, error: "confirmation_required" });
+    return res.status(400).json({ok:false,error:"confirmation_required"});
   }
-  res.json(clearHistoryByTimeframe(req.body?.date, req.body?.timeframe || "ALL"));
+  const date = validDateKey(req.body?.date);
+  if (!date) return res.status(400).json({ok:false,error:"valid_date_required"});
+  const timeframe = normalizeHistoryFilter(req.body?.timeframe,["ALL","M1","M5"],"ALL");
+  try {
+    const result = clearHistoryByTimeframe(date,timeframe);
+    securityLog("global_signal_history_cleared",req,{
+      date,timeframe,removed:result.removed,archiveCompacted:result.archiveCompacted,
+      preservedCount:result.preservedIds.length,
+      adminUidHash:crypto.createHash("sha256").update(String(admin.uid||"")).digest("hex").slice(0,12)
+    });
+    return res.set("Cache-Control","no-store").json(result);
+  } catch (err) {
+    securityLog("global_signal_history_clear_failed",req,{date,timeframe,reason:String(err?.message||err).slice(0,160)});
+    return res.status(503).json({ok:false,error:"history_clear_persistence_failed"});
+  }
 });
 
 app.get("/api/stats", (req, res) => {
