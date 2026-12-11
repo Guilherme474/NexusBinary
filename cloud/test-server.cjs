@@ -240,6 +240,40 @@ run(`{
   assert.equal(history.some(x=>x.id==='m5-old'),true);
 }`);
 
+// Global clear tombstones accumulate across timeframes and survive archive rehydration.
+run(`{
+  for (const e of Object.values(engines)) { e.operation=null; e.queuedDirect=null; }
+  operation=null;queuedDirect=null;
+  const savedTestTime=testTime;
+  const clearAt=testTime+2*24*60*60*1000;
+  testTime=clearAt;
+  const date=saoPauloDateKey(clearAt);
+  const rows=[
+    {id:'global-m1',timeframe:'M1',profileKey:'M1:REGULAR',asset:'TEST',market:'REGULAR',result:'WIN_DIRECT',direct:{timeframe:'M1',entryAt:clearAt-5000}},
+    {id:'global-m5',timeframe:'M5',profileKey:'M5:OTC',asset:'TEST-OTC',market:'OTC',isOtc:true,result:'LOSS',direct:{timeframe:'M5',entryAt:clearAt-5000}},
+    {id:'global-active',timeframe:'M1',profileKey:'M1:OTC',asset:'TEST-OTC',market:'OTC',isOtc:true,result:'PENDING',direct:{timeframe:'M1',entryAt:clearAt-1000}}
+  ];
+  history=rows.map(x=>({...x}));
+  activeEngineKey='M1';
+  operation={id:'global-active'};
+  engines.M1.operation=operation;
+  const first=clearHistoryByTimeframe(date,'M1');
+  assert.equal(first.removed,1,'first timeframe clear removes only settled M1 history');
+  assert.equal(history.some(x=>x.id==='global-active'),true,'active operation is preserved');
+  const second=clearHistoryByTimeframe(date,'M5');
+  assert.equal(second.removed,1,'second timeframe clear removes M5 history');
+  assert.equal(globalHistoryClears[date].version,2,'versioned global tombstone is persisted');
+  assert.ok(globalHistoryClears[date].clears.M1&&globalHistoryClears[date].clears.M5,'M1 and M5 tombstones accumulate');
+  assert.equal(fs.existsSync(GLOBAL_HISTORY_CLEARS_FILE),true,'global clear registry is written to persistent storage');
+  history=rows.map(x=>({...x}));
+  writeDailyHistory(date,rows);
+  const restored=rowsForDate(date);
+  assert.deepEqual(restored.map(x=>x.id),['global-active'],'resurrected archive rows remain hidden while active operation survives');
+  engines.M1.operation=null;
+  operation=null;activeEngineKey=null;
+  testTime=savedTestTime;
+}`);
+
 // Exact history-slot cleanup removes only the requested M5 OTC minute.
 run(`{
   for (const e of Object.values(engines)) { e.operation=null; e.queuedDirect=null; }

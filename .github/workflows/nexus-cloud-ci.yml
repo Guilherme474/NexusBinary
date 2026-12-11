@@ -2,7 +2,7 @@ name: NEXUS Cloud CI
 
 on:
   push:
-    branches: [main, nexus-cloud-maintenance-ci, codex/quotex-radar-independent-engines, codex/nexus-reset-mercado-otc, codex/nexus-new-scheduler-v1]
+    branches: [main, nexus-cloud-maintenance-ci, codex/quotex-radar-independent-engines, codex/nexus-reset-mercado-otc, codex/nexus-new-scheduler-v1, codex/global-history-clear-admin]
     paths:
       - 'cloud/**'
       - 'web/**'
