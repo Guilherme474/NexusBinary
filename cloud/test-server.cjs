@@ -252,7 +252,9 @@ run(`{
     {id:'global-active',timeframe:'M1',profileKey:'M1:OTC',asset:'TEST-OTC',market:'OTC',isOtc:true,result:'PENDING',direct:{timeframe:'M1',entryAt:clearAt-1000}}
   ];
   history=rows.map(x=>({...x}));
-  engines.M1.operation={id:'global-active'};
+  activeEngineKey='M1';
+  operation={id:'global-active'};
+  engines.M1.operation=operation;
   const first=clearHistoryByTimeframe(date,'M1');
   assert.equal(first.removed,1,'first timeframe clear removes only settled M1 history');
   assert.equal(history.some(x=>x.id==='global-active'),true,'active operation is preserved');
@@ -266,6 +268,7 @@ run(`{
   const restored=rowsForDate(date);
   assert.deepEqual(restored.map(x=>x.id),['global-active'],'resurrected archive rows remain hidden while active operation survives');
   engines.M1.operation=null;
+  operation=null;activeEngineKey=null;
 }`);
 
 // Exact history-slot cleanup removes only the requested M5 OTC minute.
