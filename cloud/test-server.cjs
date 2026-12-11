@@ -244,7 +244,9 @@ run(`{
 run(`{
   for (const e of Object.values(engines)) { e.operation=null; e.queuedDirect=null; }
   operation=null;queuedDirect=null;
+  const savedTestTime=testTime;
   const clearAt=testTime+2*24*60*60*1000;
+  testTime=clearAt;
   const date=saoPauloDateKey(clearAt);
   const rows=[
     {id:'global-m1',timeframe:'M1',profileKey:'M1:REGULAR',asset:'TEST',market:'REGULAR',result:'WIN_DIRECT',direct:{timeframe:'M1',entryAt:clearAt-5000}},
@@ -269,6 +271,7 @@ run(`{
   assert.deepEqual(restored.map(x=>x.id),['global-active'],'resurrected archive rows remain hidden while active operation survives');
   engines.M1.operation=null;
   operation=null;activeEngineKey=null;
+  testTime=savedTestTime;
 }`);
 
 // Exact history-slot cleanup removes only the requested M5 OTC minute.
