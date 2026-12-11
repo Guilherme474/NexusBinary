@@ -727,9 +727,9 @@ const SIGNAL_SEND_TOLERANCE_M5_MS = Math.max(0,Number(process.env.NEXUS_SIGNAL_T
 const M15 = 900000;
 const MIN_PAYOUT = 80;
 
-const M5_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
-// A quarentena pós-LOSS do M5 é de 45 minutos tanto no Mercado quanto no OTC.
-const M5_OTC_LOSS_COOLDOWN_MS = 45 * 60 * 1000;
+const M5_LOSS_COOLDOWN_MS = 5 * 60 * 1000;
+// A quarentena pós-LOSS do M5 é de 5 minutos tanto no Mercado quanto no OTC.
+const M5_OTC_LOSS_COOLDOWN_MS = 5 * 60 * 1000;
 const DIRECT_QUALITY_WAIT_MS = 15 * M1;
 
 const COOLDOWN_MS = 0; // v3.11: sem cooldown global; a cadência continua fixa por tempo.
@@ -3433,7 +3433,7 @@ function finalize(result, reason = null) {
     }
   }
   // Recuperação histórica por par: M1 exige três WINs virtuais consecutivos;
-  // M5 mantém o ativo em quarentena por 45 minutos. Não bloquear o perfil inteiro.
+  // M5 mantém o ativo em quarentena por 5 minutos. Não bloquear o perfil inteiro.
   const normalizedFinalResult = String(result || "").toUpperCase();
   const recoveryStateKey = finishedProfileKey || activeEngineKey;
   const finishedEngine = recoveryStateKey ? engines[recoveryStateKey] : null;
@@ -3636,13 +3636,13 @@ function pairIsQuarantined(asset) {
   const state = pairRecovery?.[asset];
   if (!state?.blocked) return false;
 
-  // v3.20.40: no M5 o bloqueio é exclusivamente temporal. Depois de 45 min
+  // No M5 o bloqueio é exclusivamente temporal. Depois de 5 minutos
   // o par volta automaticamente ao universo de seleção.
   if (activeEngineTf === "M5" || String(state.timeframe || "").toUpperCase() === "M5") {
     const cooldown = M5_LOSS_COOLDOWN_MS;
     const since = Number(state.since) || now();
     let blockedUntil = Number(state.blockedUntil) || 0;
-    if (!blockedUntil || blockedUntil - since < cooldown) {
+    if (!blockedUntil || blockedUntil - since !== cooldown) {
       blockedUntil = since + cooldown;
       state.blockedUntil = blockedUntil;
       state.timeframe = "M5";
@@ -3694,7 +3694,7 @@ function releasePair(asset) {
   if (!pairRecovery[asset]) return;
   const isM5 = String(pairRecovery[asset]?.timeframe || "").toUpperCase() === "M5";
   console.log(isM5
-    ? `NEXUS • M5 ${asset} liberado após quarentena de 45 minutos.`
+    ? `NEXUS • M5 ${asset} liberado após quarentena de 5 minutos.`
     : `NEXUS • ${asset} liberado após ${RECOVERY_WINS_REQUIRED} WIN virtuais consecutivos.`);
   delete pairRecovery[asset];
 }
@@ -3798,7 +3798,7 @@ function resolveRecoveryTests() {
 
 function scheduleRecoveryTests(boundary, entryAt) {
   // Recuperação histórica M1: três WINs virtuais consecutivos por par.
-  // M5 usa exclusivamente a quarentena temporal de 45 minutos.
+  // M5 usa exclusivamente a quarentena temporal de 5 minutos.
   if (activeEngineTf !== "M1") return;
   const mode=String(currentEnginePrefs().marketMode||"REGULAR").toUpperCase();
   for (const [asset,state] of Object.entries(pairRecovery)) {
