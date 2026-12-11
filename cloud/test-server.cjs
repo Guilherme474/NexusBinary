@@ -262,7 +262,7 @@ run(`{
   assert.equal(second.removed,1,'second timeframe clear removes M5 history');
   assert.equal(globalHistoryClears[date].version,2,'versioned global tombstone is persisted');
   assert.ok(globalHistoryClears[date].clears.M1&&globalHistoryClears[date].clears.M5,'M1 and M5 tombstones accumulate');
-  assert.equal(files.has(GLOBAL_HISTORY_CLEARS_FILE),true,'global clear registry is written to persistent storage');
+  assert.equal(fs.existsSync(GLOBAL_HISTORY_CLEARS_FILE),true,'global clear registry is written to persistent storage');
   history=rows.map(x=>({...x}));
   writeDailyHistory(date,rows);
   const restored=rowsForDate(date);
