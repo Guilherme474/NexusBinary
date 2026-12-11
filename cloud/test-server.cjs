@@ -244,7 +244,7 @@ run(`{
 run(`{
   for (const e of Object.values(engines)) { e.operation=null; e.queuedDirect=null; }
   operation=null;queuedDirect=null;
-  const clearAt=testTime+2*M1;
+  const clearAt=testTime+2*24*60*60*1000;
   const date=saoPauloDateKey(clearAt);
   const rows=[
     {id:'global-m1',timeframe:'M1',profileKey:'M1:REGULAR',asset:'TEST',market:'REGULAR',result:'WIN_DIRECT',direct:{timeframe:'M1',entryAt:clearAt-5000}},
