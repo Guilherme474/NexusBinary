@@ -600,7 +600,7 @@ assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecor
 
 
 // Historical per-pair recovery: M1 requires three consecutive virtual wins;
-// M5 blocks only the losing pair for 45 minutes. No profile-wide publication gate.
+// M5 blocks only the losing pair for 5 minutes. No profile-wide publication gate.
 run(`
   const savedTime=now;
   for(const [tf,mode,asset] of [
@@ -628,9 +628,9 @@ run(`
       finishRecoveryVirtualSignal(asset,'WIN');
       assert.equal(pairRecovery[asset],undefined,key+' third consecutive virtual WIN releases pair');
     }else{
-      assert.equal(pairRecovery[asset].blockedUntil,now()+45*M1,key+' sets 45-minute cooldown');
+      assert.equal(pairRecovery[asset].blockedUntil,now()+5*M1,key+' sets 5-minute cooldown');
       testTime=pairRecovery[asset].blockedUntil;
-      assert.equal(now()>=pairRecovery[asset].blockedUntil,true,key+' cooldown expires at 45 minutes');
+      assert.equal(now()>=pairRecovery[asset].blockedUntil,true,key+' cooldown expires at 5 minutes');
     }
     delete pairRecovery[asset];
     syncActiveEngine();leaveEngine();
@@ -795,7 +795,7 @@ run(`
 
 
 fs.rmSync(TEST_DATA_DIR,{recursive:true,force:true});
-if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; M1 pairs released after 3 consecutive virtual WINs; M5 pairs after 45-minute cooldown; 30s RESULT_TIMEOUT audit releases M1/M5 cadence without fabricated result');
+if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; M1 pairs released after 3 consecutive virtual WINs; M5 pairs after 5-minute cooldown; 30s RESULT_TIMEOUT audit releases M1/M5 cadence without fabricated result');
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G1 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
 
