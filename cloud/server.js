@@ -6745,6 +6745,27 @@ try {
   console.error("NEXUS_REQUESTED_HISTORY_CLEANUP_20261210_11_FAILED",String(err?.message||err));
 }
 
+// One-shot correction: the requested 2026-12-11 history cutoff is 20:40 Sao Paulo time,
+// not 08:40. The earlier cutoff tombstone remains in force until this later cutoff
+// is persisted; active operations are protected by clearHistoryBeforeEpoch.
+const REQUESTED_HISTORY_CUTOFF_20261211_2040_MARKER = path.join(DATA_DIR,"nexus-history-cleanup-2026-12-11-through-2040-v1.done");
+try {
+  if (!fs.existsSync(REQUESTED_HISTORY_CUTOFF_20261211_2040_MARKER)) {
+    const cutoff = Date.parse("2026-12-11T20:40:00-03:00");
+    const result = clearHistoryBeforeEpoch("2026-12-11",cutoff);
+    if (!result.ok) throw new Error(result.error || "history_cutoff_failed");
+    const report = {
+      timezone:"America/Sao_Paulo",date:"2026-12-11",through:"20:40:00",inclusive:true,
+      removed:result.removed,activeOperationsPreserved:true,
+      preservedActiveOperationIds:result.preservedIds,archiveCompacted:result.archiveCompacted,at:now()
+    };
+    fs.writeFileSync(REQUESTED_HISTORY_CUTOFF_20261211_2040_MARKER,JSON.stringify(report,null,2));
+    console.log("NEXUS_REQUESTED_HISTORY_CUTOFF_20261211_2040",JSON.stringify(report));
+  }
+} catch (err) {
+  console.error("NEXUS_REQUESTED_HISTORY_CUTOFF_20261211_2040_FAILED",String(err?.message||err));
+}
+
 app.get("/api/stats", (req, res) => {
   const date = validDateKey(req.query.date) || saoPauloDateKey();
   const rows = filterHistoryRows(rowsForDate(date), {
