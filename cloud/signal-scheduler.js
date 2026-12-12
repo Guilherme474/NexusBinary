@@ -286,12 +286,14 @@ function analyzeSignalWindow(rows,boundary=Infinity,options={}) {
   const last=candles.at(-1),lastRange=Math.max(last.high-last.low,1e-10);
   const body=Math.abs(last.close-last.open)/lastRange;
   const lastAligned=direction==="CALL"?last.close>last.open:last.close<last.open;
-  const trendScore=Math.min(25,trendStrength*10);
-  const slopeScore=Math.min(25,slopeStrength*35);
-  const alignmentScore=alignment*25;
-  const momentumScore=Math.min(15,Math.max(0,impulse/avgRange*7));
+  // Escala calibrada para produzir score comparável entre M1 e M5 sem
+  // tornar o corte 85 inalcançável em tendências consistentes, porém normais.
+  const trendScore=Math.min(15,trendStrength*12);
+  const slopeScore=Math.min(15,slopeStrength*30);
+  const alignmentScore=alignment*20;
+  const momentumScore=Math.min(10,Math.max(0,impulse/avgRange*5));
   const confirmationScore=lastAligned?(body>=.45?10:body>=.25?6:3):0;
-  const score=Math.min(100,Math.round(trendScore+slopeScore+alignmentScore+momentumScore+confirmationScore));
+  const score=Math.min(100,Math.round(45+trendScore+slopeScore+alignmentScore+momentumScore+confirmationScore));
   if(alignment<(timeframe==="M5"?.6:4/6)||impulse/avgRange<.18||!lastAligned||score<85){
     return {candidate:null,reason:score<85?"score_below_85":"weak_momentum_or_confirmation",
       sample:required,score,alignment};
