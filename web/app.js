@@ -1042,8 +1042,8 @@ let historyPrefetchBusy=false;
 let historyPrefetchSequence=0;
 let historyPrefetchExpectedKey='';
 // Mantém M1 e M5 aquecidos em paralelo lógico, sem alterar o timeframe do Radar.
-const HISTORY_PREFETCH_INTERVAL_MS=5000;
-const HISTORY_PREFETCH_STALE_MS=9000;
+const HISTORY_PREFETCH_INTERVAL_MS=15000;
+const HISTORY_PREFETCH_STALE_MS=25000;
 let historyPrefetchNextTf='M1';
 function historyPrefetchScope(tf){
   const date=historySelectedDate||cloudTodayKey||saoPauloDateKey();
@@ -1107,7 +1107,7 @@ function prefetchHistoryView(tf){
   }catch(e){try{delete window[callbackName]}catch(_){}historyPrefetchBusy=false;historyPrefetchExpectedKey='';}
 }
 function runHistoryPrefetch(){
-  if(historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode)return;
+  if(historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode||!$('history')?.classList.contains('active'))return;
   // Alterna M1/M5 continuamente. A consulta usa parâmetros explícitos e nunca
   // troca selectedTimeframe, mercado ou estado visual do Radar.
   const tf=historyPrefetchNextTf;
