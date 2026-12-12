@@ -1113,7 +1113,7 @@ function installHistorySwipeDelete(){
     const row=mergedRealHistory().find(item=>String(item?.id||'')===id);
     if(!row){toast('Sinal não encontrado na lista atual');return;}
     const info=historyDeleteTarget(row);if(!info){toast('Não foi possível identificar todos os dados do sinal');return;}
-    if(!nexusHasAdminAccess()||String(accessAccount()?.email||'').toLowerCase()!=='guilhermeferreira2819@gmail.com'){toast('Exclusão exclusiva do proprietário');return;}
+    if(!nexusHasAdminAccess()||String(nexusFirebaseAuth?.currentUser?.email||'').trim().toLowerCase()!=='guilhermeferreira2819@gmail.com'){toast('Exclusão exclusiva do proprietário');return;}
     if(!confirm('Excluir definitivamente este sinal do histórico em todos os dispositivos?'))return;
     historyDeleteBusy=true;btn.disabled=true;btn.textContent='...';
     try{
