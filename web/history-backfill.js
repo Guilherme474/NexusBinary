@@ -29,10 +29,10 @@
 })();
 
 // History-only reconciliation. No operation, signal or notification mutations.
-function mergeBackfillHistory(local, incoming, protectedIds, freshness) {
-  const map = new Map(local.filter(x=>x && x.id).map(x=>[String(x.id), x]));
+function mergeBackfillHistory(local, incoming, protectedIds, freshness, hiddenIds = new Set()) {
+  const map = new Map(local.filter(x=>x && x.id && !hiddenIds.has(String(x.id))).map(x=>[String(x.id), x]));
   for (const row of incoming) {
-    if (!row || !row.id || protectedIds.has(String(row.id))) continue;
+    if (!row || !row.id || protectedIds.has(String(row.id)) || hiddenIds.has(String(row.id))) continue;
     if (!['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(row.result).toUpperCase())) continue;
     const id = String(row.id), old = map.get(id);
     if (!old || freshness(row) >= freshness(old)) map.set(id, row);
@@ -81,7 +81,8 @@ async function runHistoryBackfill(){
         const protectedIds=new Set([nexusOperation?.id,activeSignal?.id,activeSignal?.parentId,
           ...Object.values(lastCloudRawSnapshot?.operations||{}).filter(o=>o&&o.status!=='FINALIZED').map(o=>o.id)
         ].filter(Boolean).map(String));
-        const merged=mergeBackfillHistory(getRealHistory(),p.rows.map(cloudHistoryRow),protectedIds,historyRowFreshness);
+        const hiddenIds=new Set((Array.isArray(p.hiddenIds)?p.hiddenIds:[]).map(String));
+        const merged=mergeBackfillHistory(getRealHistory(),p.rows.map(cloudHistoryRow),protectedIds,historyRowFreshness,hiddenIds);
         const pinned=merged.filter(x=>protectedIds.has(String(x.id)));
         saveRealHistory([...pinned,...merged.filter(x=>!protectedIds.has(String(x.id))).slice(0,Math.max(0,1000-pinned.length))]);
         renderHistory();
