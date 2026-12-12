@@ -5009,18 +5009,26 @@ function runSignalSchedulerTick() {
       analysisDiagnostics.rejectionCounts.payout_below_minimum=Number(analysisDiagnostics.rejectionCounts.payout_below_minimum||0)+1;
       continue;
     }
-    const requiredCandles=tf==="M5"?20:30;
-    const result=SignalScheduler.analyzeSignalWindow(rows,analysisBoundary,{timeframe:tf,isOtc:/-OTC$/i.test(asset)});
+    // M5 usa o filtro historico completo: 80 candles nativos M5,
+    // EMA 9/21/50, RSI, MACD, ATR, estrutura e confirmacao M15 agregada
+    // dos candles M1 do mesmo ativo. M1 permanece no analisador atual.
+    const requiredCandles=tf==="M5"?80:30;
+    const result=tf==="M5"
+      ? SignalScheduler.analyzeM5Candles(rows,analysisBoundary,{
+          isOtc:/-OTC$/i.test(asset),confirmationRows:candles[asset]||[]
+        })
+      : SignalScheduler.analyzeSignalWindow(rows,analysisBoundary,{timeframe:tf,isOtc:/-OTC$/i.test(asset)});
     if(result.sample>=requiredCandles)analysisDiagnostics.assetsWithHistory++;
     analysisDiagnostics.analyzed++;
-    if(result.candidate&&Number(result.score)>=85)evaluated.push({asset,...result.candidate,analysisScore:result.score,
+    if(result.candidate&&Number(result.score)>=85)evaluated.push({asset,...result.candidate,
+      analysisScore:result.score,analysisRank:tf==="M5"?Number(result.candidate.qualityScore||0):Number(result.score||0),
       analysisAlignment:result.alignment,payout});
     else {
       const reason=result.reason||(Number(result.score)<85?"score_below_85":"no_candidate");
       analysisDiagnostics.rejectionCounts[reason]=Number(analysisDiagnostics.rejectionCounts[reason]||0)+1;
     }
   }
-  evaluated.sort((a,b)=>Number(b.analysisScore||0)-Number(a.analysisScore||0));
+  evaluated.sort((a,b)=>Number(b.analysisRank||b.analysisScore||0)-Number(a.analysisRank||a.analysisScore||0));
   const best = evaluated[0];
   if (best) candidate = { ...best, isOtc:mode === "OTC", payout:best.payout ?? null,
     timeframe:tf,schedulerGenerated:true };
@@ -5028,7 +5036,7 @@ function runSignalSchedulerTick() {
     if(!Number(state.schedulerQualityWaitSince))state.schedulerQualityWaitSince=t;
     latestScan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-HISTORICAL-ANALYSIS" : "NEXUS-M1-HISTORICAL-ANALYSIS",
       timeframe:tf,generatedAt:t,entryAt:target,monitored:pairs.length,
-      assetsWithHistory:analysisDiagnostics.assetsWithHistory,requiredCandles:tf==="M5"?20:30,candidateCount:0,opportunities:[],best:null,
+      assetsWithHistory:analysisDiagnostics.assetsWithHistory,requiredCandles:tf==="M5"?80:30,candidateCount:0,opportunities:[],best:null,
       signalAccepted:false,rejectionCounts:analysisDiagnostics.rejectionCounts,
       signalRejectedReason:analysisDiagnostics.assetsWithHistory ? "analysis_no_valid_candidate_at_85" : "warming_confirmed_candle_history",
       protectionPauseActive:state.recoveryPublicationBlocked === true};
