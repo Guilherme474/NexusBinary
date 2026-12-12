@@ -8423,8 +8423,10 @@ try {
 
     // Backup is the gate: no history, audit or state mutation before verified copy.
     if (!fs.existsSync(HISTORY_DIR)) throw new Error("history_daily_directory_missing");
-    if (fs.existsSync(NEXUS_CLEANUP_20261211_BACKUP)) throw new Error("backup_destination_already_exists");
-    fs.cpSync(HISTORY_DIR,NEXUS_CLEANUP_20261211_BACKUP,{recursive:true,errorOnExist:true,force:false});
+    // Reuse a complete backup from an interrupted earlier boot; never overwrite it.
+    if (!fs.existsSync(NEXUS_CLEANUP_20261211_BACKUP)) {
+      fs.cpSync(HISTORY_DIR,NEXUS_CLEANUP_20261211_BACKUP,{recursive:true,errorOnExist:true,force:false});
+    }
     const listBackupFiles = root => {
       const found=[];
       const walk = dir => {
