@@ -96,6 +96,12 @@ assert.equal(S.analyzeSignalWindow(falling,100*300000,{timeframe:"M1"}).candidat
 assert.equal(S.analyzeSignalWindow(falling,100*300000,{timeframe:"M5"}).candidate?.direction,"PUT");
 assert.equal(S.analyzeM1Candles(rising,100*300000,{confirmationRows:rising}).candidate?.direction,"CALL");
 assert.equal(S.analyzeM5Candles(rising,100*300000,{confirmationRows:rising}).candidate?.direction,"CALL");
+assert.equal(S.isRestorableOperation({status:"DIRECT"}),true);
+assert.equal(S.isRestorableOperation({status:"MG1"}),true);
+assert.equal(S.isRestorableOperation({status:"RESULT_TIMEOUT",awaitingData:true}),false,
+  "timed-out unresolved history must not be restored as an active engine operation");
+assert.equal(S.isRestorableOperation({status:"FINALIZED"}),false);
+assert.equal(S.isRestorableOperation({status:"CANCELLED"}),false);
 assert.equal(S.analyzeM5Candles(rising,100*300000,{confirmationRows:[]}).reason,"higher_timeframe_confirmation",
   "M5 must reject entries without independent M15 confirmation");
 assert.equal(S.analyzeM5Candles(rising.slice(0,79),100*300000,{confirmationRows:rising}).reason,"insufficient_confirmed_candles");
