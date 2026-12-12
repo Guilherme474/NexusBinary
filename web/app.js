@@ -3067,6 +3067,19 @@ function accessInitFirebase(){
     nexusFirebaseAuth=firebase.auth();
     nexusFirebaseDb=firebase.firestore();
     let authBootstrapFinished=false;
+    // Limite absoluto: o callback pode iniciar e depois ficar preso em uma ponte/API.
+    // Nesse caso, mostrar o formulário de login é seguro; não concede sessão.
+    const authFlowWatchdog=setTimeout(()=>{
+      if(!document.body.classList.contains('access-locked'))return;
+      accessSetAuthPending(false);
+      accessSetGate(true);
+      accessShowView('accessHome');
+      accessSwitchPane('login');
+      accessFinishBootVisual({hideGate:false});
+      const txt=$('accessAuthLoading')?.querySelector('.access-auth-text');
+      if(txt)txt.textContent='Conecte-se para continuar';
+      console.warn('[NEXUS Firebase] autenticação excedeu o tempo limite; formulário liberado sem conceder acesso');
+    },15000);
     const authBootstrapWatchdog=setTimeout(()=>{
       if(authBootstrapFinished)return;
       // Nunca deixar todos os clientes presos na tela de carregamento se o
@@ -3114,7 +3127,10 @@ function accessInitFirebase(){
           localStorage.removeItem(NEXUS_ACCESS_SESSION_KEY);accessPauseCloud();accessSetGate(true);accessPaintAccount();
           accessSetAuthPending(false);accessFinishBootVisual({hideGate:false});
         }
-      }finally{if(!nexusBootAwaitCloud)accessSetAuthPending(false)}
+      }finally{
+        clearTimeout(authFlowWatchdog);
+        if(!nexusBootAwaitCloud)accessSetAuthPending(false);
+      }
     });
   }catch(err){
     nexusAuthReady=true;nexusFirebaseAuth=null;nexusFirebaseDb=null;accessPauseCloud();accessSetGate(true);accessSetAuthPending(false);
