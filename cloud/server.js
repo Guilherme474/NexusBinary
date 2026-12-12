@@ -1234,6 +1234,24 @@ const NEXUS_PERMANENT_HISTORY_RANGE_TO = Date.parse("2026-12-11T23:41:00.000Z");
 const NEXUS_PERMANENT_HISTORY_HIDDEN_IDS = new Set();
 let nexusRangeDiagnosticLogged = false;
 function nexusPermanentHistoryEpoch(row,dateKey="") {
+  // Use the signal entry time for range matching; createdAt can precede the entry candle.
+  const entryCandidates = [
+    row?.direct?.entryAt, row?.entryAt, row?.g1?.entryAt, row?.g2?.entryAt,
+    row?.direct?.timestamp, row?.timestamp, row?.direct?.generatedAt,
+    row?.createdAt, row?.created_at, row?.finalizedAt, row?.finalized_at
+  ];
+  for (const value of entryCandidates) {
+    if (value == null || value === "") continue;
+    const numeric = Number(value);
+    if (Number.isFinite(numeric) && numeric > 0) {
+      const epoch = normalizeEpochMs(numeric);
+      if (epoch > 0) return epoch;
+    }
+    if (typeof value === "string") {
+      const parsed = Date.parse(value);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
   const direct = historyRowEpoch(row);
   if (direct > 0) return direct;
   const dateRaw = row?.date || row?.dateKey || row?.day || row?.signalDate || row?.createdDate || row?.created_at_date || row?.entryDate || row?.direct?.date || row?.direct?.dateKey || row?.direct?.entryDate || dateKey || "";
