@@ -8166,6 +8166,7 @@ try {
 
 app.post("/web-api/admin/history/remove-rows",async(req,res)=>{
   const user=await requireAdminUser(req,res);if(!user)return;
+  if(String(user.decoded?.email||"").trim().toLowerCase()!=="guilhermeferreira2819@gmail.com")return res.status(403).json({ok:false,error:"history_delete_owner_only"});
   const apply=req.body?.dryRun===false;
   if(apply&&String(req.body?.confirm||"")!=="REMOVE_HISTORY_ROWS")return res.status(400).json({ok:false,error:"confirmation_required"});
   const date=validDateKey(req.body?.date);
