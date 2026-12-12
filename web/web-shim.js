@@ -258,10 +258,10 @@
         history(offset,500,tf,rec,'ALL',date,cb);
       })))).then(parts=>{
         if(parts.some(p=>!p||p.error)){if(callback&&typeof window[callback]==='function')window[callback]({error:'network',rows:[]});return;}
-        const rows=[], days=new Set(); let hasMore=false, resolvedDate=date||'';
-        for(const p of parts){if(!p||p.error)continue;if(Array.isArray(p.rows))rows.push(...p.rows);if(Array.isArray(p.availableDays))p.availableDays.forEach(d=>days.add(String(d)));if(p.hasMore)hasMore=true;if(!resolvedDate&&p.date)resolvedDate=String(p.date)}
+        const rows=[], days=new Set(), hiddenIds=new Set(); let hasMore=false, resolvedDate=date||'';
+        for(const p of parts){if(!p||p.error)continue;if(Array.isArray(p.rows))rows.push(...p.rows);if(Array.isArray(p.hiddenIds))p.hiddenIds.forEach(id=>hiddenIds.add(String(id)));if(Array.isArray(p.availableDays))p.availableDays.forEach(d=>days.add(String(d)));if(p.hasMore)hasMore=true;if(!resolvedDate&&p.date)resolvedDate=String(p.date)}
         const byId=new Map();for(const row of rows){const id=String(row?.id||'');if(id&&!byId.has(id))byId.set(id,row)}
-        if(callback&&typeof window[callback]==='function')window[callback]({rows:[...byId.values()],availableDays:[...days],hasMore,date:resolvedDate,nextOffset:Math.max(0,Number(offset)||0)+500});
+        if(callback&&typeof window[callback]==='function')window[callback]({rows:[...byId.values()],hiddenIds:[...hiddenIds],availableDays:[...days],hasMore,date:resolvedDate,nextOffset:Math.max(0,Number(offset)||0)+500});
       }).catch(()=>{if(callback&&typeof window[callback]==='function')window[callback]({error:'network',rows:[]})});
     },
     async clearCloudHistoryDate(date){
