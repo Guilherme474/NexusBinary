@@ -862,3 +862,11 @@ html[data-theme="light"] .tm-journal{background:#fff}
 @media(max-width:520px){.tm-journal-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.tm-journal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tm-journal-actions{flex-direction:column}.tm-journal-actions button{width:100%}.tm-journal-history-head{align-items:flex-start;flex-direction:column}.tm-journal-history-head label{width:100%}}
 @media(max-width:360px){.tm-journal-grid{grid-template-columns:1fr}}
 
+
+
+/* Admin-only swipe-to-delete history row */
+.history-swipe{position:relative;overflow:hidden;touch-action:pan-y;}
+.history-swipe .history-item{position:relative;z-index:1;background:var(--bg);transition:transform .2s ease;will-change:transform;}
+.history-delete-btn{position:absolute;right:0;top:4px;bottom:4px;width:82px;border:1px solid rgba(255,77,125,.45);border-radius:12px;background:#8f1738;color:#fff;font-size:10px;font-weight:900;letter-spacing:.5px;}
+.history-delete-btn:disabled{opacity:.6;}
+.history-swipe.revealed .history-item{transform:translateX(-88px);}
