@@ -8253,6 +8253,34 @@ for (const cleanup of M1_OTC_HISTORY_CLEANUPS) {
   }
 }
 
+// One-shot physical cleanup requested for 10/12/2026 and through 20:40 BRT on 11/12/2026.
+// Uses persistent global tombstones plus archive compaction; active operations are preserved.
+const NEXUS_HISTORY_CUTOFF_20261210_20261211_2040_v1 = [
+  {date:"2026-12-10",beforeEpoch:Date.parse("2026-12-11T02:59:59.999Z"),marker:"nexus-history-cutoff-20261210-all-engines-v1.done"},
+  {date:"2026-12-11",beforeEpoch:Date.parse("2026-12-11T23:40:00.000Z"),marker:"nexus-history-cutoff-20261211-2040-all-engines-v1.done"}
+];
+for (const item of NEXUS_HISTORY_CUTOFF_20261210_20261211_2040_v1) {
+  const markerFile=path.join(DATA_DIR,item.marker);
+  try {
+    if(fs.existsSync(markerFile))continue;
+    const out=clearHistoryBeforeEpoch(item.date,item.beforeEpoch);
+    if(out?.ok===true) {
+      fs.writeFileSync(markerFile,JSON.stringify({
+        at:now(),date:item.date,beforeEpoch:item.beforeEpoch,removed:out.removed,
+        archiveCompacted:out.archiveCompacted===true,preservedIds:out.preservedIds||[]
+      }));
+      console.log("NEXUS_HISTORY_CUTOFF_CLEANUP",JSON.stringify({
+        date:item.date,beforeEpoch:item.beforeEpoch,removed:out.removed,
+        archiveCompacted:out.archiveCompacted===true,preservedCount:(out.preservedIds||[]).length
+      }));
+    } else {
+      console.error("NEXUS_HISTORY_CUTOFF_CLEANUP_NOT_APPLIED",JSON.stringify({date:item.date,result:out||null}));
+    }
+  } catch(err) {
+    console.error("NEXUS_HISTORY_CUTOFF_CLEANUP_FAILED",JSON.stringify({date:item.date,error:String(err?.message||err).slice(0,300)}));
+  }
+}
+
 process.on("uncaughtException",err=>{
   console.error(JSON.stringify({level:"fatal",event:"uncaught_exception",at:Date.now(),message:String(err?.message||err).slice(0,500)}));
   setTimeout(()=>process.exit(1),50);
