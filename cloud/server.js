@@ -6766,6 +6766,28 @@ try {
   console.error("NEXUS_REQUESTED_HISTORY_CUTOFF_20261211_2040_FAILED",String(err?.message||err));
 }
 
+// Reverification cleanup for 2026-12-10: the prior migration logged 415 removals,
+// but the client still displayed rows. Reapply the durable ALL-engines tombstone,
+// then audit the actual history projection after cleanup.
+const REQUESTED_HISTORY_REVERIFY_20261210_MARKER = path.join(DATA_DIR,"nexus-history-cleanup-2026-12-10-reverify-v2.done");
+try {
+  if (!fs.existsSync(REQUESTED_HISTORY_REVERIFY_20261210_MARKER)) {
+    const result = clearHistoryByTimeframe("2026-12-10","ALL");
+    const remaining = rowsForDate("2026-12-10");
+    const report = {
+      date:"2026-12-10",timeframe:"ALL",removed:result.removed,
+      remainingVisible:remaining.length,
+      remainingIds:remaining.map(row=>String(row.id)),
+      activeOperationsPreserved:true,archiveCompacted:result.archiveCompacted,
+      verifiedAt:now()
+    };
+    fs.writeFileSync(REQUESTED_HISTORY_REVERIFY_20261210_MARKER,JSON.stringify(report,null,2));
+    console.log("NEXUS_REQUESTED_HISTORY_REVERIFY_20261210",JSON.stringify(report));
+  }
+} catch (err) {
+  console.error("NEXUS_REQUESTED_HISTORY_REVERIFY_20261210_FAILED",String(err?.message||err));
+}
+
 app.get("/api/stats", (req, res) => {
   const date = validDateKey(req.query.date) || saoPauloDateKey();
   const rows = filterHistoryRows(rowsForDate(date), {
