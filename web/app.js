@@ -2528,7 +2528,7 @@ window.NexusCloud={
         saveRealHistory(getRealHistory().filter(row=>!hiddenIds.has(String(row?.id||""))));
         cloudPagedHistory=cloudPagedHistory.filter(row=>!hiddenIds.has(String(row?.id||"")));
       }
-      const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow).filter(x=>!isRemovedHistoryRow(x));
+      const rows=(Array.isArray(payload?.rows)?payload.rows:[]).map(cloudHistoryRow).filter(x=>!hiddenIds.has(String(x?.id||''))&&!isRemovedHistoryRow(x));
       const map=new Map(cloudPagedHistory.map(x=>[String(x.id),x]));for(const r of rows){const old=map.get(String(r.id));if(!old||preferHistoryRow(r,old))map.set(String(r.id),r);}cloudPagedHistory=[...map.values()];
       reconcileHistoryPagePresence(payload,rows);
       cloudHistoryPageOffset=Number(payload?.offset||0)+(payload?.rows||[]).length;
