@@ -112,6 +112,52 @@ function applyRecoveryResult(state, result) {
   return { released: false, streak: state.internalWinStreak, requiredWins };
 }
 
+function analyzeM1Candles(rows, boundary = Infinity) {
+  const candles = (Array.isArray(rows) ? rows : [])
+    .filter(c => c && c.confirmed === true && Number(c.to) <= Number(boundary) &&
+      [c.open,c.close,c.high,c.low].every(v => Number.isFinite(Number(v))) &&
+      Number(c.high) >= Number(c.low))
+    .sort((a,b) => Number(a.from) - Number(b.from))
+    .slice(-30);
+  if (candles.length < 30) return { candidate:null, reason:"insufficient_confirmed_candles", sample:candles.length };
+
+  const closes = candles.map(c => Number(c.close));
+  const ranges = candles.map(c => Math.max(Number(c.high)-Number(c.low), Math.abs(Number(c.close)-Number(c.open))));
+  const avgRange = ranges.reduce((sum,v)=>sum+v,0)/ranges.length;
+  if (!(avgRange > 0)) return { candidate:null, reason:"flat_market", sample:30 };
+
+  const mean = values => values.reduce((sum,v)=>sum+v,0)/values.length;
+  const fast = mean(closes.slice(-7));
+  const slow = mean(closes.slice(-18));
+  const slope = (closes[29]-closes[0])/29;
+  const direction = fast > slow && slope > 0 ? "CALL" : fast < slow && slope < 0 ? "PUT" : null;
+  if (!direction) return { candidate:null, reason:"trend_conflict", sample:30 };
+
+  const lastSix = candles.slice(-6);
+  const aligned = lastSix.filter(c => direction === "CALL"
+    ? Number(c.close) > Number(c.open)
+    : Number(c.close) < Number(c.open)).length;
+  const alignment = aligned / 6;
+  const impulse = direction === "CALL"
+    ? closes[29]-closes[26]
+    : closes[26]-closes[29];
+  const trendStrength = Math.abs(fast-slow)/avgRange;
+  const slopeStrength = Math.abs(slope)/avgRange;
+  const score = Math.min(99, Math.round(50 +
+    Math.min(15,trendStrength*10) +
+    Math.min(15,slopeStrength*20) +
+    alignment*20));
+  if (alignment < 4/6 || impulse/avgRange < 0.18 || score < 85) {
+    return { candidate:null, reason:"score_below_85_or_weak_confirmation", sample:30, score, alignment };
+  }
+  const edge = Math.min(45,Math.round(20+(trendStrength+slopeStrength)*10));
+  return {
+    candidate:{direction,confidence:score,edge,trend:direction==="CALL"?"Alta":"Baixa",
+      momentum:"OK",confirm:"OK",sampleCandles:30},
+    reason:null,sample:30,score,alignment
+  };
+}
+
 function analyzeM5Candles(rows, boundary = Infinity) {
   const candles = (Array.isArray(rows) ? rows : [])
     .filter(c => c && c.confirmed === true && Number(c.to) <= Number(boundary) &&
@@ -147,8 +193,8 @@ function analyzeM5Candles(rows, boundary = Infinity) {
     Math.min(15,trendStrength*10) +
     Math.min(15,slopeStrength*20) +
     alignment*20));
-  if (alignment < 0.6 || impulse/avgRange < 0.2 || score < 70) {
-    return { candidate: null, reason: "weak_momentum_or_confirmation", sample: 20, score, alignment };
+  if (alignment < 0.6 || impulse/avgRange < 0.2 || score < 85) {
+    return { candidate: null, reason: "score_below_85_or_weak_momentum_or_confirmation", sample: 20, score, alignment };
   }
   const edge = Math.min(45,Math.round(20+(trendStrength+slopeStrength)*10));
   return {
@@ -162,5 +208,5 @@ module.exports = Object.freeze({
   MINUTE, DAY, PROFILES, profileKey, saoPauloParts, marketWindow,
   cadenceStep, minimumPublicationLeadMs, hasMinimumPublicationLead,
   nextM1EntryAt, nextM5EntryAt, selectRotatingPair, randomDirection,
-  shouldPublish, recordAudit, applyRecoveryResult, analyzeM5Candles
+  shouldPublish, recordAudit, applyRecoveryResult, analyzeM1Candles, analyzeM5Candles
 });
