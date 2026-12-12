@@ -219,11 +219,16 @@
   }
   async function ensureDeviceIdentity(){
     if(!window.crypto?.subtle||!window.indexedDB)throw new Error('secure_storage_unavailable');
+    const saved=await securityDbGet('identity');
+    // IndexedDB guarda a identidade criptográfica persistente. Se o WebView
+    // limpar/recriar apenas o localStorage entre sessões, reutilize a identidade
+    // existente em vez de gerar um novo dispositivo no próximo login.
+    if(saved?.deviceId&&saved?.publicKey&&saved?.privateKey){
+      try{localStorage.setItem(DEVICE_ID_KEY,String(saved.deviceId))}catch(_){}
+      return saved;
+    }
     let deviceId=String(localStorage.getItem(DEVICE_ID_KEY)||'');
     if(!deviceId){deviceId=crypto.randomUUID();localStorage.setItem(DEVICE_ID_KEY,deviceId)}
-    const saved=await securityDbGet('identity');
-    if(saved?.deviceId===deviceId&&saved?.publicKey&&saved?.privateKey)return saved;
-
     const generated=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
     const publicKey=bytesToB64(await crypto.subtle.exportKey('spki',generated.publicKey));
     const privateJwk=await crypto.subtle.exportKey('jwk',generated.privateKey);
