@@ -1265,17 +1265,21 @@ function collectPermanentHistoryRangeHiddenIds() {
   ];
   let scanned=0,matched=0;
   for(const [source,rows,dateKey] of sources) {
+    let sourceSampled=0;
     for(const row of Array.isArray(rows)?rows:[]) {
       scanned++;
-      if(!nexusPermanentHistoryRangeMatch(row,dateKey))continue;
-      matched++;
-      const id=row?.id??row?.operationId??row?.operation_id??row?.signalId??row?.signal_id;
-      if(id!=null)NEXUS_PERMANENT_HISTORY_HIDDEN_IDS.add(String(id));
-      if(samples.length<3) {
-        const fields=["entryAt","createdAt","finalizedAt","timestamp","time","entryTime","entry_time","signalTime","hour","date","dateKey","day","signalDate","direct.entryAt","direct.timestamp","direct.time"];
+      const isMatch=nexusPermanentHistoryRangeMatch(row,dateKey);
+      if(isMatch) {
+        matched++;
+        const id=row?.id??row?.operationId??row?.operation_id??row?.signalId??row?.signal_id;
+        if(id!=null)NEXUS_PERMANENT_HISTORY_HIDDEN_IDS.add(String(id));
+      }
+      if(sourceSampled<3) {
+        const fields=["id","operationId","operation_id","signalId","signal_id","entryAt","createdAt","finalizedAt","timestamp","time","entryTime","entry_time","signalTime","hour","date","dateKey","day","signalDate","createdDate","entryDate","direct","g1","g2","asset","timeframe","market","engine"];
         const raw={};
-        for(const field of fields){const value=field.split(".").reduce((v,k)=>v?.[k],row);if(value!==undefined)raw[field]=value;}
-        samples.push({source,id:id??null,rawFields:raw});
+        for(const field of fields){const value=row?.[field];if(value!==undefined)raw[field]=value;}
+        samples.push({source,matched:isMatch,keys:Object.keys(row||{}),rawFields:raw});
+        sourceSampled++;
       }
     }
   }
