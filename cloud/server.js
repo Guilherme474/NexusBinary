@@ -1246,7 +1246,8 @@ function nexusPermanentHistoryEpoch(row,dateKey="") {
     const clock=String(value??"").trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/);
     if (!clock) continue;
     const [,hh,mm,ss="0",ms="0"]=clock;
-    const epoch=Date.parse(\`\${parts[1]}-\${parts[2]}-\${parts[3]}T\${String(hh).padStart(2,"0")}:\${mm}:\${ss.padStart(2,"0")}.\${ms.padEnd(3,"0")}-03:00\`);
+    const iso=parts[1]+"-"+parts[2]+"-"+parts[3]+"T"+String(hh).padStart(2,"0")+":"+mm+":"+ss.padStart(2,"0")+"."+ms.padEnd(3,"0")+"-03:00";
+    const epoch=Date.parse(iso);
     if (Number.isFinite(epoch)) return epoch;
   }
   return 0;
