@@ -78,10 +78,21 @@ for (let i=0;i<20;i++) {
 }
 assert.equal(S.analyzeM5Candles(candles,20*300000).candidate.direction,"CALL");
 assert.equal(S.analyzeM5Candles(candles.slice(0,19),20*300000).reason,"insufficient_confirmed_candles");
+const m1Candles = [];
+for (let i=0;i<30;i++) {
+  const open=200+i, close=open+1;
+  m1Candles.push({from:i*60000,to:(i+1)*60000,open,close,high:close+0.2,low:open-0.2,confirmed:true});
+}
+assert.equal(S.analyzeM1Candles(m1Candles,30*60000).candidate.direction,"CALL");
+assert.equal(S.analyzeM1Candles(m1Candles,30*60000).score >= 85,true);
+assert.equal(S.analyzeM1Candles(m1Candles.slice(0,29),30*60000).reason,"insufficient_confirmed_candles");
+const m1FutureOnly = m1Candles.map(c=>({...c,to:40*60000}));
+assert.equal(S.analyzeM1Candles(m1FutureOnly,30*60000).reason,"insufficient_confirmed_candles");
+
 const futureOnly = candles.map(c=>({...c,to:30*300000}));
 assert.equal(S.analyzeM5Candles(futureOnly,20*300000).reason,"insufficient_confirmed_candles");
 const conflicting = candles.map((c,i)=>({...c,open:120-i-0.8,close:120-i,high:120-i+0.2,low:120-i-1}));
 assert.equal(S.analyzeM5Candles(conflicting,20*300000).candidate,null,
   "downtrend with bullish counter-candles must fail confirmation");
 
-console.log("PASS: scheduler cadence, one-WIN M5 recovery, three-WIN non-M5 recovery and 20-candle M5 trend/momentum analysis");
+console.log("PASS: scheduler cadence, recovery, M1 30-candle and M5 20-candle trend/momentum analysis with 85/100 cutoff");
