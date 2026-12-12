@@ -8348,34 +8348,202 @@ for (const cleanup of M1_OTC_HISTORY_CLEANUPS) {
   }
 }
 
-// One-shot physical cleanup requested for 10/12/2026 and through 20:40 BRT on 11/12/2026.
-// Uses persistent global tombstones plus archive compaction; active operations are preserved.
-const NEXUS_HISTORY_CUTOFF_20261210_20261211_2040_v1 = [
-  {date:"2026-12-10",beforeEpoch:Date.parse("2026-12-11T02:59:59.999Z"),marker:"nexus-history-cutoff-20261210-all-engines-v1.done"},
-  {date:"2026-12-11",beforeEpoch:Date.parse("2026-12-11T23:40:00.000Z"),marker:"nexus-history-cutoff-20261211-2040-all-engines-v1.done"}
-];
-for (const item of NEXUS_HISTORY_CUTOFF_20261210_20261211_2040_v1) {
-  const markerFile=path.join(DATA_DIR,item.marker);
-  try {
-    if(fs.existsSync(markerFile))continue;
-    const out=clearHistoryBeforeEpoch(item.date,item.beforeEpoch);
-    if(out?.ok===true) {
-      fs.writeFileSync(markerFile,JSON.stringify({
-        at:now(),date:item.date,beforeEpoch:item.beforeEpoch,removed:out.removed,
-        archiveCompacted:out.archiveCompacted===true,preservedIds:out.preservedIds||[]
-      }));
-      console.log("NEXUS_HISTORY_CUTOFF_CLEANUP",JSON.stringify({
-        date:item.date,beforeEpoch:item.beforeEpoch,removed:out.removed,
-        archiveCompacted:out.archiveCompacted===true,preservedCount:(out.preservedIds||[]).length
-      }));
-    } else {
-      console.error("NEXUS_HISTORY_CUTOFF_CLEANUP_NOT_APPLIED",JSON.stringify({date:item.date,result:out||null}));
-    }
-  } catch(err) {
-    console.error("NEXUS_HISTORY_CUTOFF_CLEANUP_FAILED",JSON.stringify({date:item.date,error:String(err?.message||err).slice(0,300)}));
-  }
-}
+// One-shot startup cleanup: UTC window 2026-12-10T03:00:00Z (inclusive)
+// through 2026-12-11T23:41:00Z (exclusive). Runs before app.listen starts feeds/motors.
+const NEXUS_CLEANUP_20261211_MARKER = path.join(DATA_DIR,".done-limpeza-20261211-2041");
+const NEXUS_CLEANUP_20261211_FROM = Date.parse("2026-12-10T03:00:00.000Z");
+const NEXUS_CLEANUP_20261211_TO = Date.parse("2026-12-11T23:41:00.000Z");
+const NEXUS_CLEANUP_20261211_BACKUP = path.join(DATA_DIR,"history-daily-backup-20261211");
 
+function nexusCleanupAuditEpoch(record) {
+  if (!record || typeof record !== "object") return 0;
+  const preferred = ["entryAt","signalAt","signalTimestamp","createdAt","finalizedAt","eventAt","occurredAt","timestamp","time","at","auditAt"];
+  const visit = (obj, depth=0) => {
+    if (!obj || typeof obj !== "object" || depth > 4) return 0;
+    for (const key of preferred) {
+      const value = obj[key];
+      if (value == null || value === "") continue;
+      const n = Number(value);
+      const epoch = Number.isFinite(n) && n > 0 ? normalizeEpochMs(n) : (typeof value === "string" ? Date.parse(value) : 0);
+      if (Number.isFinite(epoch) && epoch > 0) return epoch;
+    }
+    for (const value of Object.values(obj)) {
+      if (value && typeof value === "object") {
+        const found = visit(value,depth+1);
+        if (found) return found;
+      }
+    }
+    return 0;
+  };
+  return visit(record);
+}
+function nexusCleanupAtomicWrite(file, content) {
+  const tmp = file + ".limpeza-tmp";
+  fs.writeFileSync(tmp,content,{mode:0o600});
+  fs.renameSync(tmp,file);
+}
+function nexusCleanupResetEngine(state) {
+  if (!state || typeof state !== "object") return;
+  state.operation = null;
+  state.queuedDirect = null;
+  state.latestScan = null;
+  state.pairRecovery = {};
+  state.lastScanBoundary = 0;
+  state.lastTimedEntryAt = 0;
+  state.lastG1PreviewAt = 0;
+  state.lastOperationHistoryRequestAt = 0;
+  state.lastFinalizedAt = 0;
+  state.lastSequenceEndAt = 0;
+  state.lastTickAt = 0;
+  state.lastScanAt = 0;
+  state.watchdogRecoveries = 0;
+  state.repeatGuard = null;
+  state.recoveryPublicationBlocked = false;
+  state.internalWinStreak = 0;
+  state.postLossValidationPending = false;
+  state.schedulerEntryAt = 0;
+  state.schedulerNextEntryAt = 0;
+  state.schedulerLastEntryAt = 0;
+  state.schedulerQualityWaitSince = 0;
+  state.rotationFingerprint = null;
+  state.rotationIndex = 0;
+  state.qualityPaused = false;
+  state.qualityPausedSince = 0;
+  state.qualityPausedMs = 0;
+  state.qualityWindow = [];
+  state.qualityPatternWindow = [];
+}
+try {
+  if (!fs.existsSync(NEXUS_CLEANUP_20261211_MARKER)) {
+    console.log("NEXUS_HISTORY_CLEANUP_START",JSON.stringify({
+      fromUtc:new Date(NEXUS_CLEANUP_20261211_FROM).toISOString(),
+      toUtcExclusive:new Date(NEXUS_CLEANUP_20261211_TO).toISOString(),
+      historyDir:HISTORY_DIR,backupDir:NEXUS_CLEANUP_20261211_BACKUP
+    }));
+
+    // Backup is the gate: no history, audit or state mutation before verified copy.
+    if (!fs.existsSync(HISTORY_DIR)) throw new Error("history_daily_directory_missing");
+    if (fs.existsSync(NEXUS_CLEANUP_20261211_BACKUP)) throw new Error("backup_destination_already_exists");
+    fs.cpSync(HISTORY_DIR,NEXUS_CLEANUP_20261211_BACKUP,{recursive:true,errorOnExist:true,force:false});
+    const sourceFiles = [];
+    const walkFiles = (dir,base=dir) => {
+      for (const entry of fs.readdirSync(dir,{withFileTypes:true})) {
+        const full=path.join(dir,entry.name);
+        if (entry.isDirectory()) walkFiles(full,base);
+        else if (entry.isFile()) sourceFiles.push(path.relative(base,full));
+      }
+    };
+    const backupFiles=[];
+    walkFiles(HISTORY_DIR);
+    walkFiles(NEXUS_CLEANUP_20261211_BACKUP);
+    if (sourceFiles.length !== backupFiles.length) throw new Error("backup_file_count_mismatch");
+    for (const rel of sourceFiles) {
+      const a=fs.readFileSync(path.join(HISTORY_DIR,rel));
+      const b=fs.readFileSync(path.join(NEXUS_CLEANUP_20261211_BACKUP,rel));
+      if (!a.equals(b)) throw new Error("backup_verification_failed:"+rel);
+    }
+    console.log("NEXUS_HISTORY_CLEANUP_BACKUP_VERIFIED",JSON.stringify({
+      backup:NEXUS_CLEANUP_20261211_BACKUP,files:sourceFiles.length
+    }));
+
+    const perFile={};
+    let totalHistoryRemoved=0;
+    const removedIds=[];
+    for (const name of fs.readdirSync(HISTORY_DIR).filter(n=>n.endsWith(".json"))) {
+      const file=path.join(HISTORY_DIR,name);
+      const rows=JSON.parse(fs.readFileSync(file,"utf8"));
+      if (!Array.isArray(rows)) throw new Error("daily_history_not_array:"+name);
+      const kept=[];
+      let removed=0;
+      for (const row of rows) {
+        const epoch=historyRowEpoch(row);
+        if (epoch>=NEXUS_CLEANUP_20261211_FROM && epoch<NEXUS_CLEANUP_20261211_TO) {
+          removed++;
+          if (row?.id != null) removedIds.push(String(row.id));
+        } else kept.push(row);
+      }
+      if (removed) {
+        if (kept.length) nexusCleanupAtomicWrite(file,JSON.stringify(kept));
+        else fs.unlinkSync(file);
+        perFile[name]=removed;
+        totalHistoryRemoved+=removed;
+      }
+    }
+
+    // Keep tombstones durable so any older state/archive cannot resurrect deleted IDs.
+    for (const id of removedIds) historyDeletionTombstones.add(id);
+    if (removedIds.length) persistHistoryDeletionTombstones();
+    history=history.filter(row=>{
+      const epoch=historyRowEpoch(row);
+      return !(epoch>=NEXUS_CLEANUP_20261211_FROM && epoch<NEXUS_CLEANUP_20261211_TO);
+    });
+
+    // Remove only audit entries whose event timestamp falls in the same UTC interval.
+    const auditFiles=[
+      SIGNAL_AUDIT_FILE,
+      path.join(DATA_DIR,"history-row-removal-audit.jsonl")
+    ];
+    const auditPerFile={};
+    let totalAuditRemoved=0;
+    for (const file of auditFiles) {
+      if (!fs.existsSync(file)) continue;
+      const lines=fs.readFileSync(file,"utf8").split(/\r?\n/);
+      const kept=[];
+      let removed=0;
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let record;
+        try { record=JSON.parse(line); } catch (_) { kept.push(line); continue; }
+        const epoch=nexusCleanupAuditEpoch(record);
+        if (epoch>=NEXUS_CLEANUP_20261211_FROM && epoch<NEXUS_CLEANUP_20261211_TO) removed++;
+        else kept.push(line);
+      }
+      if (removed) {
+        nexusCleanupAtomicWrite(file,kept.length ? kept.join("\n")+"\n" : "");
+        auditPerFile[path.basename(file)]=removed;
+        totalAuditRemoved+=removed;
+      }
+    }
+
+    // Clear transient engine/protection/statistical state without touching user settings/config.
+    activeEngineKey=null;
+    activeEngineTf=null;
+    for (const state of Object.values(engines)) nexusCleanupResetEngine(state);
+    operation=null;
+    queuedDirect=null;
+    historyResetOperationId=null;
+    lastFinalizedAt=0;
+    lastScanBoundary=0;
+    latestScan=null;
+    lastG1PreviewAt=0;
+    pairRecovery={};
+    lastTimedEntryAt=0;
+    lastSequenceEndAt=0;
+    repeatGuard=null;
+    recoveryPublicationBlocked=false;
+    if (!saveState()) throw new Error("persistent_state_reset_save_failed");
+
+    const markerData={
+      at:now(),fromUtc:new Date(NEXUS_CLEANUP_20261211_FROM).toISOString(),
+      toUtcExclusive:new Date(NEXUS_CLEANUP_20261211_TO).toISOString(),
+      backup:NEXUS_CLEANUP_20261211_BACKUP,historyRemoved:totalHistoryRemoved,
+      historyPerFile:perFile,auditRemoved:totalAuditRemoved,auditPerFile,
+      tombstonesAdded:removedIds.length,stateReset:true
+    };
+    // Marker is deliberately the final write, after backup, deletions and state save.
+    fs.writeFileSync(NEXUS_CLEANUP_20261211_MARKER,JSON.stringify(markerData,null,2),{flag:"wx",mode:0o600});
+    console.log("NEXUS_HISTORY_CLEANUP_RESULT",JSON.stringify(markerData));
+    console.log("limpeza concluída");
+  } else {
+    console.log("NEXUS_HISTORY_CLEANUP_ALREADY_DONE",NEXUS_CLEANUP_20261211_MARKER);
+  }
+} catch (err) {
+  console.error("NEXUS_HISTORY_CLEANUP_ABORTED",JSON.stringify({
+    error:String(err?.message||err).slice(0,400),
+    backup:NEXUS_CLEANUP_20261211_BACKUP,
+    markerWritten:false
+  }));
+}
 process.on("uncaughtException",err=>{
   console.error(JSON.stringify({level:"fatal",event:"uncaught_exception",at:Date.now(),message:String(err?.message||err).slice(0,500)}));
   setTimeout(()=>process.exit(1),50);
