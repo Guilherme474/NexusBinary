@@ -718,7 +718,7 @@ function isRemovedHistoryRow(x){
   let at=Number.isFinite(numericAt)&&numericAt>0?(numericAt<10000000000?numericAt*1000:numericAt):0;
   if(!at&&typeof rawTime==='string'){const parsed=Date.parse(rawTime);if(Number.isFinite(parsed))at=parsed;}
   const rawDate=String(x?.date||x?.dateKey||x?.day||x?.signalDate||x?.createdDate||x?.created_at_date||'').trim();
-  const dateKey=/^\\d{4}-\\d{2}-\\d{2}$/.test(rawDate)?rawDate:/^\\d{2}\\/\\d{2}\\/\\d{4}$/.test(rawDate)?rawDate.split('/').reverse().join('-'):'';
+  const dateKey=/^\d{4}-\d{2}-\d{2}$/.test(rawDate)?rawDate:/^\d{2}\/\d{2}\/\d{4}$/.test(rawDate)?rawDate.split('/').reverse().join('-'):'';
   if(!at&&dateKey){
     const clock=String(x?.time||x?.entryTime||x?.hour||x?.entryHour||'').match(/^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?$/);
     if(clock)at=Date.parse(dateKey+'T'+String(clock[1]).padStart(2,'0')+':'+clock[2]+':'+(clock[3]||'00')+'-03:00');
