@@ -2542,6 +2542,37 @@ function saveState() {
 let M5_REGULAR_ENGINE_RESET_AT = 0;
 let M5_REGULAR_ENGINE_RESET_DATE = "";
 loadState();
+// A RESULT_TIMEOUT stays visible as unresolved history, but must never be
+// rehydrated into an active engine slot after a restart. Otherwise the stale
+// November M5 OTC operation is restored forever and can hold the profile lock.
+function releaseTimedOutOperationsFromState() {
+  const released = [];
+  for (const [profileKey, state] of Object.entries(engines)) {
+    for (const field of ["operation","queuedDirect"]) {
+      const op = state?.[field];
+      if (op && String(op.status || "").toUpperCase() === "RESULT_TIMEOUT") {
+        released.push({profileKey,field,id:String(op.id || ""),asset:String(op.asset || op.direct?.asset || "")});
+        state[field] = null;
+      }
+    }
+  }
+  if (operation && String(operation.status || "").toUpperCase() === "RESULT_TIMEOUT") {
+    released.push({profileKey:String(operation.profileKey || activeEngineKey || "legacy"),field:"activeOperation",
+      id:String(operation.id || ""),asset:String(operation.asset || operation.direct?.asset || "")});
+    operation = null;
+  }
+  if (queuedDirect && String(queuedDirect.status || "").toUpperCase() === "RESULT_TIMEOUT") {
+    released.push({profileKey:String(queuedDirect.profileKey || activeEngineKey || "legacy"),field:"activeQueuedDirect",
+      id:String(queuedDirect.id || ""),asset:String(queuedDirect.asset || queuedDirect.direct?.asset || "")});
+    queuedDirect = null;
+  }
+  if (!released.length) return;
+  const persisted = saveState();
+  console.warn("NEXUS_TIMED_OUT_ENGINE_OPERATIONS_RELEASED",JSON.stringify({
+    released,historyPreserved:true,persisted
+  }));
+}
+releaseTimedOutOperationsFromState();
 // Reapply durable deletions to restored engine snapshots as well as history.
 // This prevents an old state backup from resurrecting a deleted radar operation.
 function stripTombstonedOperationsFromState() {
