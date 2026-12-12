@@ -1276,7 +1276,8 @@ function rowsForDate(dateKey) {
         .sort((a,b) => Number(b.clearedAt || 0) - Number(a.clearedAt || 0));
       const latestClear = applicable[0];
       const preserved = new Set((Array.isArray(latestClear?.preservedIds) ? latestClear.preservedIds : []).map(String));
-      if (latestClear && rowAt <= Number(latestClear.clearedAt || 0) && !preserved.has(String(id))) map.delete(id);
+      const cutoffEpoch = Number(latestClear?.beforeEpoch || latestClear?.clearedAt || 0);
+      if (latestClear && rowAt <= cutoffEpoch && !preserved.has(String(id))) map.delete(id);
     }
   }
   // Durable per-operation tombstones: prevent deleted history rows from being
@@ -6645,6 +6646,60 @@ function clearHistoryByTimeframe(dateValue, timeframeValue) {
   };
 }
 
+
+function clearHistoryBeforeEpoch(dateValue, beforeEpochValue) {
+  const date = validDateKey(dateValue);
+  const beforeEpoch = Number(beforeEpochValue) || 0;
+  if (!date || !beforeEpoch || saoPauloDateKey(beforeEpoch) !== date) {
+    return {ok:false, removed:0, error:"invalid_date_or_cutoff"};
+  }
+  const activeIds = new Set([
+    ...Object.values(engines).flatMap(e => [e.operation?.id, e.queuedDirect?.id]),
+    operation?.id,
+    queuedDirect?.id,
+    priceAction.snapshot("M1","REGULAR")?.operation?.id,
+    priceAction.snapshot("M1","OTC")?.operation?.id,
+    priceAction.snapshot("M5","REGULAR")?.operation?.id,
+    priceAction.snapshot("M5","OTC")?.operation?.id
+  ].filter(Boolean).map(String));
+  const before = rowsForDate(date);
+  const shouldDelete = row => Boolean(row?.id) &&
+    !activeIds.has(String(row.id)) &&
+    historyRowDateKey(row) === date &&
+    historyRowEpoch(row) <= beforeEpoch;
+  const removedIds = new Set(before.filter(shouldDelete).map(row => String(row.id)));
+  const remaining = before.filter(row => !shouldDelete(row));
+
+  const previous = globalHistoryClears[date];
+  const clears = previous?.clears && typeof previous.clears === "object"
+    ? {...previous.clears}
+    : previous?.clearedAt
+      ? {[String(previous.timeframe || "ALL").toUpperCase()]: previous}
+      : {};
+  clears.ALL_BEFORE = {
+    clearedAt: now(),
+    beforeEpoch,
+    timeframe: "ALL",
+    marketMode: "ALL",
+    preservedIds: [...activeIds]
+  };
+  globalHistoryClears[date] = {version:2, clears};
+  persistGlobalHistoryClears();
+
+  history = history.filter(row => !removedIds.has(String(row?.id || "")));
+  const file = dailyHistoryFile(date);
+  let archiveCompacted = true;
+  try {
+    if (remaining.length) writeDailyHistory(date, remaining);
+    else if (file && fs.existsSync(file)) fs.unlinkSync(file);
+  } catch (err) {
+    archiveCompacted = false;
+    console.error("NEXUS_HISTORY_CUTOFF_COMPACTION_FAILED", JSON.stringify({date,reason:String(err?.message||err).slice(0,160)}));
+  }
+  saveState();
+  return {ok:true, removed:removedIds.size, date, beforeEpoch, archiveCompacted, preservedIds:[...activeIds]};
+}
+
 app.post("/api/history/clear", async (req, res) => {
   const admin = await requireAdminUser(req,res);
   if (!admin) return;
@@ -6667,6 +6722,28 @@ app.post("/api/history/clear", async (req, res) => {
     return res.status(503).json({ok:false,error:"history_clear_persistence_failed"});
   }
 });
+
+
+const REQUESTED_HISTORY_CLEANUP_20261210_11_MARKER = path.join(DATA_DIR,"nexus-history-cleanup-2026-12-10-full-2026-12-11-before-0840.done");
+try {
+  if (!fs.existsSync(REQUESTED_HISTORY_CLEANUP_20261210_11_MARKER)) {
+    const day10 = clearHistoryByTimeframe("2026-12-10","ALL");
+    const cutoff11 = Date.parse("2026-12-11T08:40:00-03:00");
+    const day11 = clearHistoryBeforeEpoch("2026-12-11",cutoff11);
+    if (!day11.ok) throw new Error(day11.error || "history_cutoff_failed");
+    const report = {
+      timezone:"America/Sao_Paulo",
+      day10:{date:"2026-12-10",removed:day10.removed},
+      day11:{date:"2026-12-11",through:"08:40:00",inclusive:true,removed:day11.removed,beforeEpoch:cutoff11},
+      activeOperationsPreserved:true,
+      at:now()
+    };
+    fs.writeFileSync(REQUESTED_HISTORY_CLEANUP_20261210_11_MARKER,JSON.stringify(report,null,2));
+    console.log("NEXUS_REQUESTED_HISTORY_CLEANUP_20261210_11",JSON.stringify(report));
+  }
+} catch (err) {
+  console.error("NEXUS_REQUESTED_HISTORY_CLEANUP_20261210_11_FAILED",String(err?.message||err));
+}
 
 app.get("/api/stats", (req, res) => {
   const date = validDateKey(req.query.date) || saoPauloDateKey();
