@@ -8,6 +8,13 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const PROFILES = Object.freeze(["M1:REGULAR","M1:OTC","M5:REGULAR","M5:OTC"]);
 
+function isRestorableOperation(operation) {
+  if (!operation || typeof operation !== "object") return false;
+  const status = String(operation.status || "").toUpperCase();
+  // RESULT_TIMEOUT is an audited unresolved history row, never a live engine lock.
+  return !["FINALIZED","CANCELLED","RESULT_TIMEOUT"].includes(status);
+}
+
 function profileKey(timeframe, marketMode) {
   const tf = String(timeframe).toUpperCase() === "M5" ? "M5" : "M1";
   const market = String(marketMode).toUpperCase() === "OTC" ? "OTC" : "REGULAR";
@@ -411,7 +418,7 @@ function analyzeM5Candles(rows,boundary=Infinity,options={}) {
 }
 module.exports = Object.freeze({
   MINUTE, DAY, PROFILES, profileKey, saoPauloParts, marketWindow,
-  cadenceStep, minimumPublicationLeadMs, hasMinimumPublicationLead,
+  isRestorableOperation, cadenceStep, minimumPublicationLeadMs, hasMinimumPublicationLead,
   nextM1EntryAt, nextM5EntryAt, selectRotatingPair, randomDirection,
   shouldPublish, recordAudit, applyRecoveryResult, analyzeSignalWindow, analyzePriceActionCandles, analyzeM1Candles, analyzeM5Candles
 });
