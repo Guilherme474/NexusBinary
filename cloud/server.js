@@ -7794,7 +7794,8 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket),
     ...(priceActionSnapshot?.hiddenIds||[]),
     ...explicitlyPurgedM5Ids,
-    ...NEXUS_PERMANENT_HISTORY_HIDDEN_IDS
+    ...NEXUS_PERMANENT_HISTORY_HIDDEN_IDS,
+    ...[...historyDeletionTombstones].filter(id=>true)
   ])];
   res.set("Cache-Control","no-store").json({rows:visibleRows.slice(offset,offset+limit),offset,limit,total:visibleRows.length,
     hasMore:offset+limit<visibleRows.length,hiddenIds:offset===0?hiddenIds:[],stats:{...buildStats(visibleRows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode,m5RegularResetAt:M5_REGULAR_ENGINE_RESET_AT,m5RegularResetDate:M5_REGULAR_ENGINE_RESET_DATE});
@@ -8201,6 +8202,27 @@ try {
   console.error("NEXUS_USDPLN_M5_OTC_0235_CLEANUP_FAILED",String(err?.message||err).slice(0,300));
 }
 
+app.get("/web-api/admin/history/pending",async(req,res)=>{
+  const user=await requireAdminUser(req,res);if(!user)return;
+  if(String(user.decoded?.email||"").trim().toLowerCase()!=="guilhermeferreira2819@gmail.com")return res.status(403).json({ok:false,error:"history_delete_owner_only"});
+  const date=validDateKey(req.query.date);if(!date)return res.status(400).json({ok:false,error:"date_required"});
+  try{
+    const activeIds=new Set();
+    const addOperation=op=>{if(!op||typeof op!=="object")return;for(const id of [op.id,op.direct?.id,op.g1?.id,op.g2?.id])if(id!=null)activeIds.add(String(id));};
+    for(const state of Object.values(engines||{})){addOperation(state?.operation);addOperation(state?.queuedDirect);}
+    addOperation(operation);addOperation(queuedDirect);
+    const rows=rowsForDate(date),items=[];
+    for(const row of rows){
+      const d=historyRowRemoval.describe(row);if(d.result!=="PENDING"||!d.id||activeIds.has(String(d.id))||historyDeletionTombstones.has(String(d.id)))continue;
+      const epoch=historyRowEpoch(row),age=now()-epoch,tf=String(d.timeframe||"").toUpperCase();
+      const safeAge=tf==="M5"?35*60*1000:tf==="M1"?15*60*1000:Infinity;
+      if(!epoch||age<safeAge)continue;
+      const target={time:d.time,asset:d.asset,direction:d.direction,timeframe:d.timeframe,market:d.market,result:"PENDING",id:d.id};
+      items.push({id:d.id,time:d.time,asset:d.asset,direction:d.direction,timeframe:d.timeframe,market:d.market,result:d.result,ageMs:age,target});
+    }
+    res.set("Cache-Control","no-store").json({ok:true,date,items,scanned:rows.length});
+  }catch(err){console.error("NEXUS_ADMIN_PENDING_HISTORY_FAILED",String(err?.message||err).slice(0,200));res.status(500).json({ok:false,error:"pending_history_list_failed"});}
+});
 app.post("/web-api/admin/history/remove-rows",async(req,res)=>{
   const user=await requireAdminUser(req,res);if(!user)return;
   if(String(user.decoded?.email||"").trim().toLowerCase()!=="guilhermeferreira2819@gmail.com")return res.status(403).json({ok:false,error:"history_delete_owner_only"});
