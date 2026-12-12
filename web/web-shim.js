@@ -7,7 +7,7 @@
   }
   const CLOUD=location.origin;
   const WEB_VERSION='6.9.15';
-  let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();
+  let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=(()=>{const r=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();return r==='G2'?'G1':(['NONE','G1'].includes(r)?r:'NONE')})();
   let historySequence=0,historyController=null,configPromise=null,pendingConfig=null;
   let lastRescanAt=0,rescanBusy=false;
   let notifications=localStorage.getItem('nexusNotif')!=='0',messaging=null,webPushToken='';
@@ -81,7 +81,7 @@
       const query=source==='QUOTEX'?('?timeframe='+encodeURIComponent(requestedTf)+'&marketMode='+encodeURIComponent(requestedMode)):'?t='+requestStartedAt;
       const raw=await request(endpoint+query);
       if(!running||requestedUser!==window.firebase?.auth?.().currentUser?.uid||requestedMode!==marketMode||requestedTf!==timeframe)return;
-      if(raw?.config?.marketMode!==marketMode)return;
+      if(raw?.config?.marketMode!==marketMode){window.NexusCloud?.onSnapshotMismatch?.({requestedMode:marketMode,snapshotMode:String(raw?.config?.marketMode||'').toUpperCase()});return;}
       if(raw&&typeof raw==='object')raw.__requestStartedAt=requestStartedAt;
       // Abrir/navegar no site deve ser somente leitura. O Cloud já mantém os
       // engines M1/M5 vivos em background; um navegador não pode disparar scan
@@ -241,9 +241,9 @@
   }
   window.NexusAndroid={
     setCloudAuthToken(v){authToken=String(v||'').trim();if(!authToken)pause()},
-    setCloudConfig(otc,mg1){refreshExplicitMode();const saved=String(localStorage.getItem('nexusRecoveryMode')||'').toUpperCase();recovery=['NONE','G1','G2'].includes(saved)?saved:(mg1?'G1':'NONE');syncConfig()},
-    setCloudStrategy(otc,tf,rec){refreshExplicitMode();timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();return syncConfig()},
-    setCloudStrategyMode(mode,tf,rec){const explicit=String(mode||'REGULAR').toUpperCase();marketMode=['REGULAR','OTC','PRICE_ACTION'].includes(explicit)?explicit:'REGULAR';localStorage.setItem('nexusMarketMode',marketMode);timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();return syncConfig()},
+    setCloudConfig(otc,mg1){refreshExplicitMode();const saved=String(localStorage.getItem('nexusRecoveryMode')||'').toUpperCase();recovery=saved==='G2'?'G1':(['NONE','G1'].includes(saved)?saved:(mg1?'G1':'NONE'));localStorage.setItem('nexusRecoveryMode',recovery);syncConfig()},
+    setCloudStrategy(otc,tf,rec){refreshExplicitMode();timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();recovery=recovery==='G2'?'G1':(['NONE','G1'].includes(recovery)?recovery:'NONE');localStorage.setItem('nexusRecoveryMode',recovery);return syncConfig()},
+    setCloudStrategyMode(mode,tf,rec){const explicit=String(mode||'REGULAR').toUpperCase();marketMode=['REGULAR','OTC','PRICE_ACTION'].includes(explicit)?explicit:'REGULAR';localStorage.setItem('nexusMarketMode',marketMode);timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();recovery=recovery==='G2'?'G1':(['NONE','G1'].includes(recovery)?recovery:'NONE');localStorage.setItem('nexusRecoveryMode',recovery);return syncConfig()},
     setPushEnabled(v,requestPermission=false){notifications=Boolean(v);syncConfig();if(notifications)void ensureWebPush(Boolean(requestPermission));else void disableWebPush()},startCloud:start,pauseCloud:pause,requestCloudSync:poll,
     notifySignal(title,body){try{if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
     connectIqOption(){},forgetIqOptionSession(){},
