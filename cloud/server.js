@@ -4874,44 +4874,42 @@ function runSignalSchedulerTick() {
 
   let candidate = null;
   let analysisDiagnostics = { monitored:pairs.length, assetsWithHistory:0, analyzed:0, rejectionCounts:{} };
-  if (tf === "M5") {
-    // M5 só considera 20 candles nativos confirmados do próprio ativo/mercado.
-    // A direção vem da tendência + inclinação + impulso + confirmação das velas,
-    // nunca de sorteio aleatório.
-    const firstPair = SignalScheduler.selectRotatingPair(state,pairs);
-    const firstIndex = Math.max(0,pairs.indexOf(firstPair));
-    const orderedPairs = [...pairs.slice(firstIndex),...pairs.slice(0,firstIndex)];
-    const analysisBoundary = Math.floor(t / (5 * M1)) * (5 * M1);
-    const evaluated = [];
-    for (const asset of orderedPairs) {
-      const rows = candlesM5[asset] || [];
-      const result = SignalScheduler.analyzeM5Candles(rows,analysisBoundary);
-      if (result.sample >= 20) analysisDiagnostics.assetsWithHistory++;
-      analysisDiagnostics.analyzed++;
-      if (result.candidate) evaluated.push({asset,...result.candidate,analysisScore:result.score,
-        analysisAlignment:result.alignment});
-      else analysisDiagnostics.rejectionCounts[result.reason || "no_candidate"] =
-        Number(analysisDiagnostics.rejectionCounts[result.reason || "no_candidate"] || 0) + 1;
+  // Ambos motores percorrem a lista a partir do próximo par da rotação e
+  // escolhem somente uma oportunidade validada pela análise nativa do timeframe.
+  const firstPair = SignalScheduler.selectRotatingPair(state,pairs);
+  const firstIndex = Math.max(0,pairs.indexOf(firstPair));
+  const orderedPairs = [...pairs.slice(firstIndex),...pairs.slice(0,firstIndex)];
+  const analysisBoundary = Math.floor(t / (tf === "M5" ? 5 * M1 : M1)) * (tf === "M5" ? 5 * M1 : M1);
+  const evaluated = [];
+  for (const asset of orderedPairs) {
+    const rows = (tf === "M5" ? candlesM5 : candles)[asset] || [];
+    const result = tf === "M5"
+      ? SignalScheduler.analyzeM5Candles(rows,analysisBoundary)
+      : SignalScheduler.analyzeM1Candles(rows,analysisBoundary);
+    const requiredSample = tf === "M5" ? 20 : 30;
+    if (result.sample >= requiredSample) analysisDiagnostics.assetsWithHistory++;
+    analysisDiagnostics.analyzed++;
+    if (result.candidate && Number(result.score) >= 85) {
+      evaluated.push({asset,...result.candidate,analysisScore:result.score,analysisAlignment:result.alignment});
+    } else {
+      const reason = result.reason || (Number(result.score) < 85 ? "score_below_85" : "no_candidate");
+      analysisDiagnostics.rejectionCounts[reason] = Number(analysisDiagnostics.rejectionCounts[reason] || 0) + 1;
     }
-    evaluated.sort((a,b)=>Number(b.analysisScore||0)-Number(a.analysisScore||0));
-    const best = evaluated[0];
-    if (best) candidate = { ...best, isOtc:mode === "OTC", payout:null,
-      timeframe:tf,schedulerGenerated:true };
-    if (!candidate) {
-      latestScan = {event:"scan",scannerId:"NEXUS-M5-PRICE-ACTION-20",timeframe:tf,generatedAt:t,
-        entryAt:target,monitored:pairs.length,assetsWithHistory:analysisDiagnostics.assetsWithHistory,
-        candidateCount:0,opportunities:[],best:null,signalAccepted:false,
-        rejectionCounts:analysisDiagnostics.rejectionCounts,
-        signalRejectedReason:analysisDiagnostics.assetsWithHistory ? "m5_analysis_no_valid_candidate" : "warming_m5_native_history",
-        protectionPauseActive:state.recoveryPublicationBlocked === true};
-      state.latestScan = latestScan;
-      return;
-    }
-  } else {
-    const asset = SignalScheduler.selectRotatingPair(state,pairs);
-    if (!asset) return;
-    candidate = {asset,direction:SignalScheduler.randomDirection(),isOtc:mode === "OTC",payout:null,
-      timeframe:tf,schedulerGenerated:true,trend:"—",momentum:"OK",confirm:"OK"};
+  }
+  evaluated.sort((a,b)=>Number(b.analysisScore||0)-Number(a.analysisScore||0));
+  const best = evaluated[0];
+  if (best) candidate = { ...best, isOtc:mode === "OTC", payout:null,
+    timeframe:tf,schedulerGenerated:true };
+  if (!candidate) {
+    latestScan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-PRICE-ACTION-20" : "NEXUS-M1-PRICE-ACTION-30",
+      timeframe:tf,generatedAt:t,entryAt:target,monitored:pairs.length,
+      assetsWithHistory:analysisDiagnostics.assetsWithHistory,candidateCount:0,opportunities:[],
+      best:null,signalAccepted:false,rejectionCounts:analysisDiagnostics.rejectionCounts,
+      signalRejectedReason:analysisDiagnostics.assetsWithHistory ? "analysis_no_valid_candidate_at_85" :
+        (tf === "M5" ? "warming_m5_native_history" : "warming_m1_native_history"),
+      protectionPauseActive:state.recoveryPublicationBlocked === true};
+    state.latestScan = latestScan;
+    return;
   }
   const scan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-PRICE-ACTION-20" : "NEXUS-SCHEDULER-V1",
     timeframe:tf,generatedAt:t,entryAt:target,opportunities:[],best:null};
