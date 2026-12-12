@@ -7113,6 +7113,7 @@ function userSnapshot(prefs,uid=null) {
     todayKey:saoPauloDateKey(),
     historyDays:listHistoryDays(),
     history:userRows.slice(0,SNAPSHOT_HISTORY_LIMIT),
+    hiddenIds:[...historyDeletionTombstones],
     historyMeta:{retainedToday:userRows.length,rollingRetention:history.length,retentionLimit:HISTORY_RETENTION,snapshotLimit:SNAPSHOT_HISTORY_LIMIT},
     stats:buildStats(userRows),
     statsByStrategy:buildStatsMatrix(userRows),
