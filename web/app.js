@@ -1191,14 +1191,18 @@ function filterStaleM5RegularHistory(rows,at=serverNow()){
 
 let historySwipeDeleteInstalled=false,historyDeleteBusy=false;
 function historyDeleteTarget(row){
-  const epoch=Number(row?.entryAt||row?.direct?.entryAt||row?.createdAt||row?.timestamp||0);
-  if(!epoch||!row?.id)return null;
-  const date=historyRowDateKey(row);
+  const raw=row?.entryAt||row?.direct?.entryAt||row?.g1?.entryAt||row?.g2?.entryAt||row?.createdAt||row?.finalizedAt||row?.timestamp||row?.time||row?.entryTime||0;
+  let epoch=Number(raw);
+  if(!Number.isFinite(epoch)||epoch<=0)epoch=typeof raw==='string'?Date.parse(raw):0;
+  if(!Number.isFinite(epoch)||epoch<=0||!row?.id)return null;
+  if(epoch<1e12)epoch*=1000;
+  const dateParts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(epoch));
+  const date=dateParts.filter(p=>['year','month','day'].includes(p.type)).map(p=>p.value).join('-');
   const time=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(epoch));
-  const asset=String(row.asset||row.direct?.asset||row.symbol||row.pair||'').trim();
+  const asset=String(row.asset||row.direct?.asset||row.g1?.asset||row.g2?.asset||row.symbol||row.pair||'').trim();
   const direction=String(row.direction||row.direct?.direction||'').trim().toUpperCase();
-  const timeframe=String(row.timeframe||row.direct?.timeframe||row.interval||'').trim().toUpperCase()||(Number(row?.direct?.durationMs||row?.durationMs||0)===300000?'M5':'M1');
-  const market=(row.isOtc===true||String(row.market||row.marketMode||'').toUpperCase()==='OTC'||asset.toUpperCase().endsWith('-OTC'))?'OTC':'REGULAR';
+  const timeframe=String(row.timeframe||row.direct?.timeframe||row.g1?.timeframe||row.g2?.timeframe||row.interval||row.profileKey||'').trim().toUpperCase()||(Number(row?.direct?.durationMs||row?.durationMs||0)===300000?'M5':'M1');
+  const market=(row.isOtc===true||row.direct?.isOtc===true||String(row.market||row.marketMode||row.direct?.market||'').toUpperCase().includes('OTC')||asset.toUpperCase().endsWith('-OTC'))?'OTC':'REGULAR';
   const result=String(row.result||row.finalResult||row.canonicalResult||row.status||'').trim().toUpperCase();
   const normalizedResult=['WIN','WIN_DIRECT'].includes(result)?'WIN_DIRECT':result;
   if(!date||!asset||!['CALL','PUT'].includes(direction)||!['M1','M5'].includes(timeframe)||!['OTC','REGULAR'].includes(market)||!['LOSS','WIN_DIRECT','WIN_G1','WIN_G2','DRAW','PENDING'].includes(normalizedResult))return null;
