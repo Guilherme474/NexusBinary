@@ -8425,18 +8425,22 @@ try {
     if (!fs.existsSync(HISTORY_DIR)) throw new Error("history_daily_directory_missing");
     if (fs.existsSync(NEXUS_CLEANUP_20261211_BACKUP)) throw new Error("backup_destination_already_exists");
     fs.cpSync(HISTORY_DIR,NEXUS_CLEANUP_20261211_BACKUP,{recursive:true,errorOnExist:true,force:false});
-    const sourceFiles = [];
-    const walkFiles = (dir,base=dir) => {
-      for (const entry of fs.readdirSync(dir,{withFileTypes:true})) {
-        const full=path.join(dir,entry.name);
-        if (entry.isDirectory()) walkFiles(full,base);
-        else if (entry.isFile()) sourceFiles.push(path.relative(base,full));
-      }
+    const listBackupFiles = root => {
+      const found=[];
+      const walk = dir => {
+        for (const entry of fs.readdirSync(dir,{withFileTypes:true})) {
+          const full=path.join(dir,entry.name);
+          if (entry.isDirectory()) walk(full);
+          else if (entry.isFile()) found.push(path.relative(root,full));
+        }
+      };
+      walk(root);
+      return found.sort();
     };
-    const backupFiles=[];
-    walkFiles(HISTORY_DIR);
-    walkFiles(NEXUS_CLEANUP_20261211_BACKUP);
-    if (sourceFiles.length !== backupFiles.length) throw new Error("backup_file_count_mismatch");
+    const sourceFiles=listBackupFiles(HISTORY_DIR);
+    const backupFiles=listBackupFiles(NEXUS_CLEANUP_20261211_BACKUP);
+    if (sourceFiles.length !== backupFiles.length ||
+        sourceFiles.some((rel,index)=>rel!==backupFiles[index])) throw new Error("backup_file_count_or_path_mismatch");
     for (const rel of sourceFiles) {
       const a=fs.readFileSync(path.join(HISTORY_DIR,rel));
       const b=fs.readFileSync(path.join(NEXUS_CLEANUP_20261211_BACKUP,rel));
