@@ -1229,12 +1229,49 @@ function persistGlobalHistoryClears(){
   return true;
 }
 
+const NEXUS_PERMANENT_HISTORY_RANGE_FROM = Date.parse("2026-12-10T03:00:00.000Z");
+const NEXUS_PERMANENT_HISTORY_RANGE_TO = Date.parse("2026-12-11T23:41:00.000Z");
+const NEXUS_PERMANENT_HISTORY_HIDDEN_IDS = new Set();
+let nexusRangeDiagnosticLogged = false;
+function nexusPermanentHistoryEpoch(row,dateKey="") {
+  const direct = historyRowEpoch(row);
+  if (direct > 0) return direct;
+  const dateRaw = row?.date || row?.dateKey || row?.day || row?.signalDate || row?.createdDate || row?.created_at_date || row?.entryDate || row?.direct?.date || row?.direct?.dateKey || row?.direct?.entryDate || dateKey || "";
+  const dateText = String(dateRaw).trim();
+  let parts = dateText.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!parts) { const br=dateText.match(/^(\d{2})[\/.-](\d{2})[\/.-](\d{4})$/); if(br)parts=[br[0],br[3],br[2],br[1]]; }
+  if (!parts) return 0;
+  const candidates = [["time",row?.time],["entryTime",row?.entryTime],["entry_time",row?.entry_time],["signalTime",row?.signalTime],["hour",row?.hour],["entryAt",row?.entryAt],["timestamp",row?.timestamp],["createdAt",row?.createdAt],["finalizedAt",row?.finalizedAt],["direct.time",row?.direct?.time],["direct.entryTime",row?.direct?.entryTime],["direct.entryAt",row?.direct?.entryAt],["direct.timestamp",row?.direct?.timestamp]];
+  for (const [,value] of candidates) {
+    const clock=String(value??"").trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/);
+    if (!clock) continue;
+    const [,hh,mm,ss="0",ms="0"]=clock;
+    const epoch=Date.parse(\`\${parts[1]}-\${parts[2]}-\${parts[3]}T\${String(hh).padStart(2,"0")}:\${mm}:\${ss.padStart(2,"0")}.\${ms.padEnd(3,"0")}-03:00\`);
+    if (Number.isFinite(epoch)) return epoch;
+  }
+  return 0;
+}
+function nexusPermanentHistoryRangeMatch(row,dateKey="") {
+  const epoch=nexusPermanentHistoryEpoch(row,dateKey);
+  return epoch>=NEXUS_PERMANENT_HISTORY_RANGE_FROM && epoch<NEXUS_PERMANENT_HISTORY_RANGE_TO;
+}
 function rowsForDate(dateKey) {
   const key = validDateKey(dateKey) || saoPauloDateKey();
   const map = new Map();
-  for (const row of readDailyHistory(key)) if (row?.id && historyRowEpoch(row) > 0 && historyRowDateKey(row) === key) map.set(String(row.id), row);
-  for (const row of history) if (row?.id && !isHistoryDeletionTombstoned(row) && historyRowEpoch(row) > 0 && historyRowDateKey(row) === key) map.set(String(row.id), row);
+  for (const row of readDailyHistory(key)) if (row?.id && (historyRowEpoch(row) > 0 || nexusPermanentHistoryEpoch(row,key) > 0) && (historyRowDateKey(row) === key || nexusPermanentHistoryEpoch(row,key) > 0)) map.set(String(row.id), row);
+  for (const row of history) if (row?.id && !isHistoryDeletionTombstoned(row) && (historyRowEpoch(row) > 0 || nexusPermanentHistoryEpoch(row,key) > 0) && (historyRowDateKey(row) === key || nexusPermanentHistoryEpoch(row,key) > 0)) map.set(String(row.id), row);
   for (const [id] of map) if (isHistoryDeletionTombstoned(id)) map.delete(id);
+  const rangeRemovedSamples=[];
+  for (const [id,row] of map) if (nexusPermanentHistoryRangeMatch(row,key)) {
+    NEXUS_PERMANENT_HISTORY_HIDDEN_IDS.add(String(id));
+    map.delete(id);
+    if(rangeRemovedSamples.length<3) {
+      const fields=["entryAt","direct.entryAt","g1.entryAt","g2.entryAt","createdAt","finalizedAt","timestamp","time","entryTime","entry_time","signalTime","hour","date","dateKey","day","signalDate"];
+      const raw={}; for(const field of fields){const value=field.split(".").reduce((v,k)=>v?.[k],row);if(value!==undefined)raw[field]=value;}
+      rangeRemovedSamples.push({id,rawFields:raw});
+    }
+  }
+  if(rangeRemovedSamples.length)console.log("NEXUS_PERMANENT_HISTORY_RANGE_DIAGNOSTIC",JSON.stringify({date:key,samples:rangeRemovedSamples,hiddenCount:NEXUS_PERMANENT_HISTORY_HIDDEN_IDS.size}));
 
   // Exclusão física e persistente dos 13 M5 Mercado EM ANDAMENTO informados
   // em 23/11/2026. Resultados finalizados nunca correspondem a este predicado.
@@ -7688,7 +7725,8 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     ...projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id)),
     ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket),
     ...(priceActionSnapshot?.hiddenIds||[]),
-    ...explicitlyPurgedM5Ids
+    ...explicitlyPurgedM5Ids,
+    ...NEXUS_PERMANENT_HISTORY_HIDDEN_IDS
   ])];
   res.set("Cache-Control","no-store").json({rows:visibleRows.slice(offset,offset+limit),offset,limit,total:visibleRows.length,
     hasMore:offset+limit<visibleRows.length,hiddenIds:offset===0?hiddenIds:[],stats:{...buildStats(visibleRows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode,m5RegularResetAt:M5_REGULAR_ENGINE_RESET_AT,m5RegularResetDate:M5_REGULAR_ENGINE_RESET_DATE});
@@ -7847,7 +7885,8 @@ async function serveMobileHistory(req,res){
     ...staleHistoryIds,
     ...projectedRows.filter(row=>row?.id&&!visibleIds.has(String(row.id))).map(row=>String(row.id)),
     ...consecutiveLossTombstoneIds(date,viewTf,viewMarket==="ALL"?null:viewMarket),
-    ...(priceActionSnapshot?.hiddenIds||[])
+    ...(priceActionSnapshot?.hiddenIds||[]),
+    ...NEXUS_PERMANENT_HISTORY_HIDDEN_IDS
   ])];
   res.set("Cache-Control","no-store").json({rows:rows.slice(offset,offset+limit),hiddenIds:offset===0?hiddenIds:[],offset,limit,total:rows.length,
     hasMore:offset+limit<rows.length,stats:{...buildStats(rows),asOf:now()},date,todayKey:saoPauloDateKey(),availableDays:listHistoryDays(),engineMode,m5RegularResetAt,m5RegularResetDate:M5_REGULAR_ENGINE_RESET_DATE});
