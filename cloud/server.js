@@ -7460,6 +7460,51 @@ function hideConsecutiveLossesInHistoryRows(rows,{timeframe="ALL",engineMode="AL
   return rows.filter(row=>!hidden.has(String(row?.id||"")));
 }
 
+function globalHistoryClearHiddenIds(dateValue,timeframeValue,marketModeValue) {
+  const date=validDateKey(dateValue);
+  const timeframe=String(timeframeValue||"M1").toUpperCase();
+  const marketMode=String(marketModeValue||"REGULAR").toUpperCase();
+  if(!date||!["M1","M5"].includes(timeframe)||!["REGULAR","OTC"].includes(marketMode))return [];
+  const clear=globalHistoryClears?.[date];
+  const records=[];
+  if(clear?.clears&&typeof clear.clears==="object") {
+    for(const record of Object.values(clear.clears))if(record&&Number(record.clearedAt)>0)records.push(record);
+  } else if(Number(clear?.clearedAt)>0) records.push(clear);
+  if(!records.length)return [];
+  const rowsById=new Map();
+  for(const row of readDailyHistory(date))if(row?.id)rowsById.set(String(row.id),row);
+  for(const row of history)if(row?.id&&historyRowDateKey(row)===date)rowsById.set(String(row.id),row);
+  const activeIds=new Set([
+    ...Object.values(engines).flatMap(e=>[e.operation?.id,e.queuedDirect?.id]),
+    operation?.id,queuedDirect?.id
+  ].filter(Boolean).map(String));
+  const hidden=[];
+  for(const [id,row] of rowsById) {
+    if(activeIds.has(id)||historyRowDateKey(row)!==date)continue;
+    const rowTf=String(row?.timeframe||row?.direct?.timeframe||"M1").toUpperCase();
+    if(rowTf!==timeframe)continue;
+    const asset=String(row?.asset||row?.direct?.asset||row?.g1?.asset||row?.g2?.asset||"").toUpperCase();
+    const rowMarket=row?.isOtc===true||String(row?.market||row?.marketMode||row?.direct?.market||"").toUpperCase()==="OTC"||asset.endsWith("-OTC")?"OTC":"REGULAR";
+    if(rowMarket!==marketMode)continue;
+    const rowEngine=String(row?.engine||row?.engineKey||"").toUpperCase();
+    const rowProfile=String(row?.profileKey||row?.profile||"").toUpperCase();
+    const isPriceAction=rowEngine.includes("PRICE_ACTION")||rowProfile.includes("PRICE_ACTION")||String(row?.marketMode||"").toUpperCase()==="PRICE_ACTION";
+    if(isPriceAction)continue;
+    const rowAt=normalizeEpochMs(historyRowEpoch(row));
+    const removedByClear=records.some(record=>{
+      const clearedTf=String(record?.timeframe||"ALL").toUpperCase();
+      const clearMode=String(record?.marketMode||"ALL").toUpperCase();
+      const appliesTf=clearedTf==="ALL"||clearedTf===rowTf;
+      const appliesMarket=clearMode==="ALL"||clearMode===rowMarket||(clearMode==="REGULAR"&&rowMarket==="REGULAR"&&!isPriceAction);
+      const preserved=new Set((Array.isArray(record?.preservedIds)?record.preservedIds:[]).map(String));
+      const cutoff=Number(record?.beforeEpoch||record?.clearedAt||0);
+      return appliesTf&&appliesMarket&&rowAt>0&&rowAt<=cutoff&&!preserved.has(id);
+    });
+    if(removedByClear)hidden.push(id);
+  }
+  return hidden;
+}
+
 app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
   const prefs=getUserPrefs(user.uid),date=validDateKey(req.query.date)||saoPauloDateKey();
@@ -7539,6 +7584,7 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
     } catch (err) { console.error("NEXUS_USDPLN_TOMBSTONES_RESPONSE_FAILED",err.message); }
   }
   const hiddenIds=[...new Set([
+    ...globalHistoryClearHiddenIds(date,viewTf,engineMode),
     ...explicitlyRemovedHistoryIds,
     ...explicitlyRemovedM5OtcIds,
     ...explicitlyRemovedUsdPlnIds,
