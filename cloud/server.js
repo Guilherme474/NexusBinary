@@ -8563,7 +8563,7 @@ function nexusRangeV2Epoch(row, dateKey="") {
   const d = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!clock || !d) return 0;
   const [,hh,mm,ss="0",ms="0"] = clock;
-  return Date.parse(\${d[1]}-\${d[2]}-\${d[3]}T\${String(hh).padStart(2,"0")}:\${mm}:\${ss.padStart(2,"0")}.\${ms.padEnd(3,"0")}-03:00);
+  return Date.parse(`${d[1]}-${d[2]}-${d[3]}T${String(hh).padStart(2,"0")}:${mm}:${ss.padStart(2,"0")}.${ms.padEnd(3,"0")}-03:00`);
 }
 try {
   if (!fs.existsSync(NEXUS_RANGE_V2_MARKER)) {
