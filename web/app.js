@@ -713,8 +713,17 @@ const REMOVED_CONSECUTIVE_MARKET_LOSSES_20261207 = [
 function isRemovedHistoryRow(x){
   const tf=String(x?.timeframe||x?.direct?.timeframe||'M1').toUpperCase();
   const isOtc=Boolean(x?.isOtc)||String(x?.market||'').toUpperCase()==='OTC'||String(x?.asset||'').toUpperCase().endsWith('-OTC');
-  const rawAt=Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||x?.finalizedAt||0);
-  const at=rawAt>0&&rawAt<10000000000?rawAt*1000:rawAt;
+  const rawTime=x?.entryAt||x?.direct?.entryAt||x?.g1?.entryAt||x?.g2?.entryAt||x?.createdAt||x?.finalizedAt||x?.timestamp||x?.time||x?.entryTime||x?.created_at||x?.finalized_at||x?.direct?.timestamp||x?.direct?.time||x?.g1?.timestamp||x?.g1?.time||x?.g2?.timestamp||x?.g2?.time||0;
+  const numericAt=Number(rawTime);
+  let at=Number.isFinite(numericAt)&&numericAt>0?(numericAt<10000000000?numericAt*1000:numericAt):0;
+  if(!at&&typeof rawTime==='string'){const parsed=Date.parse(rawTime);if(Number.isFinite(parsed))at=parsed;}
+  const rawDate=String(x?.date||x?.dateKey||x?.day||x?.signalDate||x?.createdDate||x?.created_at_date||'').trim();
+  const dateKey=/^\\d{4}-\\d{2}-\\d{2}$/.test(rawDate)?rawDate:/^\\d{2}\\/\\d{2}\\/\\d{4}$/.test(rawDate)?rawDate.split('/').reverse().join('-'):'';
+  if(!at&&dateKey){
+    const clock=String(x?.time||x?.entryTime||x?.hour||x?.entryHour||'').match(/^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?$/);
+    if(clock)at=Date.parse(dateKey+'T'+String(clock[1]).padStart(2,'0')+':'+clock[2]+':'+(clock[3]||'00')+'-03:00');
+  }
+  const date=at>0?saoPauloDateKey(at):dateKey;
   const id=String(x?.id||'');
   // Registros em operação permanecem visíveis; o restante obedece ao corte
   // solicitado, inclusive quando uma cópia antiga vem do localStorage/cache.
@@ -725,11 +734,8 @@ function isRemovedHistoryRow(x){
     ...Object.values(cloudLiveByTf||{}).map(state=>state?.operation?.id)
   ].filter(Boolean).map(String));
   if(id&&activeIds.has(id))return false;
-  if(at>0){
-    const date=saoPauloDateKey(at);
-    if(date==='2026-12-10')return true;
-    if(date==='2026-12-11'&&at<=Date.parse('2026-12-11T20:40:00-03:00'))return true;
-  }
+  if(date==='2026-12-10')return true;
+  if(date==='2026-12-11'&&at>0&&at<=Date.parse('2026-12-11T20:40:00-03:00'))return true;
 // Limpeza pontual: M5 OTC das 14:50.
   if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
 
