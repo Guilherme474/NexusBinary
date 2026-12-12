@@ -8550,6 +8550,63 @@ try {
     markerWritten:false
   }));
 }
+// One-shot v2: resolve clock-only rows using their daily filename and back up state.
+const NEXUS_RANGE_V2_MARKER = path.join(DATA_DIR,".done-limpeza-faixa-utc-v2-20261211");
+const NEXUS_RANGE_V2_HISTORY_BACKUP = path.join(DATA_DIR,"history-daily-backup-range-v2-20261211");
+const NEXUS_RANGE_V2_STATE_BACKUP = path.join(DATA_DIR,"nexus-state-backup-range-v2-20261211.json");
+function nexusRangeV2Epoch(row, dateKey="") {
+  const direct = historyRowEpoch(row);
+  if (direct > 0) return direct;
+  const rawTime = row?.time || row?.entryTime || row?.entry_time || row?.signalTime || row?.hour || row?.direct?.time || "";
+  const clock = String(rawTime).trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/);
+  const date = String(row?.date || row?.dateKey || row?.day || row?.signalDate || row?.createdDate || row?.entryDate || row?.direct?.date || row?.direct?.dateKey || dateKey || "").trim();
+  const d = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!clock || !d) return 0;
+  const [,hh,mm,ss="0",ms="0"] = clock;
+  return Date.parse(\${d[1]}-\${d[2]}-\${d[3]}T\${String(hh).padStart(2,"0")}:\${mm}:\${ss.padStart(2,"0")}.\${ms.padEnd(3,"0")}-03:00);
+}
+try {
+  if (!fs.existsSync(NEXUS_RANGE_V2_MARKER)) {
+    const from=Date.parse("2026-12-10T03:00:00.000Z"),to=Date.parse("2026-12-11T23:41:00.000Z");
+    if(!fs.existsSync(HISTORY_DIR))throw new Error("history_daily_directory_missing_v2");
+    if(!fs.existsSync(NEXUS_RANGE_V2_HISTORY_BACKUP))fs.cpSync(HISTORY_DIR,NEXUS_RANGE_V2_HISTORY_BACKUP,{recursive:true,errorOnExist:true,force:false});
+    const backupFiles=[];
+    const walk=dir=>{for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory())walk(p);else if(e.isFile())backupFiles.push(path.relative(NEXUS_RANGE_V2_HISTORY_BACKUP,p));}};
+    walk(NEXUS_RANGE_V2_HISTORY_BACKUP);
+    for(const rel of backupFiles){const src=path.join(HISTORY_DIR,rel),bak=path.join(NEXUS_RANGE_V2_HISTORY_BACKUP,rel);if(!fs.existsSync(src)||!fs.readFileSync(src).equals(fs.readFileSync(bak)))throw new Error("history_backup_v2_mismatch:"+rel);}
+    if(!fs.existsSync(NEXUS_RANGE_V2_STATE_BACKUP)){if(!fs.existsSync(STATE_FILE))throw new Error("state_file_missing_v2");fs.copyFileSync(STATE_FILE,NEXUS_RANGE_V2_STATE_BACKUP);}
+    if(!fs.readFileSync(STATE_FILE).equals(fs.readFileSync(NEXUS_RANGE_V2_STATE_BACKUP)))throw new Error("state_backup_v2_mismatch");
+    const perFile={};let dailyRemoved=0;const removedIds=[];
+    for(const name of fs.readdirSync(HISTORY_DIR).filter(n=>/^\d{4}-\d{2}-\d{2}\.json$/.test(n))){
+      const dateKey=name.slice(0,10),file=path.join(HISTORY_DIR,name),rows=JSON.parse(fs.readFileSync(file,"utf8"));
+      if(!Array.isArray(rows))throw new Error("daily_history_not_array_v2:"+name);
+      const kept=[];let removed=0;
+      for(const row of rows){const epoch=nexusRangeV2Epoch(row,dateKey);if(epoch>=from&&epoch<to){removed++;if(row?.id!=null)removedIds.push(String(row.id));}else kept.push(row);}
+      if(removed){if(kept.length)nexusCleanupAtomicWrite(file,JSON.stringify(kept));else fs.unlinkSync(file);perFile[name]=removed;dailyRemoved+=removed;}
+    }
+    const stateRaw=JSON.parse(fs.readFileSync(STATE_FILE,"utf8"));let stateRemoved=0;
+    if(Array.isArray(stateRaw.history)){
+      stateRaw.history=stateRaw.history.filter(row=>{const epoch=nexusRangeV2Epoch(row);if(epoch>=from&&epoch<to){stateRemoved++;if(row?.id!=null)removedIds.push(String(row.id));return false;}return true;});
+      nexusCleanupAtomicWrite(STATE_FILE,JSON.stringify(stateRaw));
+      history=history.filter(row=>{const epoch=nexusRangeV2Epoch(row);return !(epoch>=from&&epoch<to);});
+    }
+    for(const id of removedIds)historyDeletionTombstones.add(id);
+    if(removedIds.length)persistHistoryDeletionTombstones();
+    if(!saveState())throw new Error("state_save_after_v2_cleanup_failed");
+    const verifyFiles={};let remainingDaily=0;
+    for(const name of fs.readdirSync(HISTORY_DIR).filter(n=>/^\d{4}-\d{2}-\d{2}\.json$/.test(n))){
+      const dateKey=name.slice(0,10),rows=JSON.parse(fs.readFileSync(path.join(HISTORY_DIR,name),"utf8"));
+      const n=rows.filter(row=>{const t=nexusRangeV2Epoch(row,dateKey);return t>=from&&t<to;}).length;
+      if(n){verifyFiles[name]=n;remainingDaily+=n;}
+    }
+    const remainingState=(Array.isArray(stateRaw.history)?stateRaw.history:[]).filter(row=>{const t=nexusRangeV2Epoch(row);return t>=from&&t<to;}).length;
+    if(remainingDaily||remainingState)throw new Error("range_v2_readback_failed");
+    const report={fromUtc:new Date(from).toISOString(),toUtcExclusive:new Date(to).toISOString(),backup:NEXUS_RANGE_V2_HISTORY_BACKUP,stateBackup:NEXUS_RANGE_V2_STATE_BACKUP,dailyRemoved,dailyPerFile:perFile,stateRemoved,tombstonesAdded:removedIds.length,remainingDaily,remainingState,verified:true,at:now()};
+    fs.writeFileSync(NEXUS_RANGE_V2_MARKER,JSON.stringify(report,null,2),{flag:"wx",mode:0o600});
+    console.log("NEXUS_HISTORY_RANGE_V2_VERIFIED",JSON.stringify(report));console.log("limpeza concluída");
+  } else console.log("NEXUS_HISTORY_RANGE_V2_ALREADY_DONE");
+} catch(err) { console.error("NEXUS_HISTORY_RANGE_V2_FAILED",JSON.stringify({error:String(err?.message||err).slice(0,400),markerWritten:false})); }
+
 process.on("uncaughtException",err=>{
   console.error(JSON.stringify({level:"fatal",event:"uncaught_exception",at:Date.now(),message:String(err?.message||err).slice(0,500)}));
   setTimeout(()=>process.exit(1),50);
