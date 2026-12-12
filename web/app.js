@@ -2496,6 +2496,14 @@ window.NexusCloud={
       applyCloudSnapshot(payload);
     }catch(e){console.log('NEXUS Cloud UI:',e.message);}
   },
+  onSnapshotMismatch(info){
+    try{
+      if(!nexusCloudSessionAuthorized())return;
+      if(nexusBootAwaitCloud){nexusBootAwaitCloud=false;clearTimeout(nexusBootFallbackTimer);accessSetAuthPending(false);accessFinishBootVisual({hideGate:true});}
+      paintCloudSyncIssue('Ajustando sincronização do mercado…');
+      console.warn('[NEXUS Cloud] snapshot de outro mercado; acesso liberado, aguardando configuração válida',info||{});
+    }catch(e){}
+  },
   onHistoryCleared(payload){
     try{
       const btn=$('clearHistory');
