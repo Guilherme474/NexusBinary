@@ -1085,6 +1085,53 @@ function filterStaleM5RegularHistory(rows,at=serverNow()){
   return (Array.isArray(rows)?rows:[]).filter(row=>!isStaleM5RegularHistoryRow(row,at));
 }
 
+let historySwipeDeleteInstalled=false,historyDeleteBusy=false;
+function historyDeleteTarget(row){
+  const epoch=Number(row?.entryAt||row?.direct?.entryAt||row?.createdAt||row?.timestamp||0);
+  if(!epoch||!row?.id)return null;
+  const date=historyRowDateKey(row);
+  const time=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(epoch));
+  const asset=String(row.asset||row.direct?.asset||row.symbol||row.pair||'').trim();
+  const direction=String(row.direction||row.direct?.direction||'').trim().toUpperCase();
+  const timeframe=String(row.timeframe||row.direct?.timeframe||row.interval||'').trim().toUpperCase()||(Number(row?.direct?.durationMs||row?.durationMs||0)===300000?'M5':'M1');
+  const market=(row.isOtc===true||String(row.market||row.marketMode||'').toUpperCase()==='OTC'||asset.toUpperCase().endsWith('-OTC'))?'OTC':'REGULAR';
+  const result=String(row.result||row.finalResult||row.canonicalResult||row.status||'').trim().toUpperCase();
+  const normalizedResult=['WIN','WIN_DIRECT'].includes(result)?'WIN_DIRECT':result;
+  if(!date||!asset||!['CALL','PUT'].includes(direction)||!['M1','M5'].includes(timeframe)||!['OTC','REGULAR'].includes(market)||!['LOSS','WIN_DIRECT','WIN_G1','WIN_G2','DRAW','PENDING'].includes(normalizedResult))return null;
+  return {date,target:{id:String(row.id),time,asset,direction,timeframe,market,result:normalizedResult}};
+}
+function installHistorySwipeDelete(){
+  const list=$('historyList');if(!list||historySwipeDeleteInstalled)return;
+  historySwipeDeleteInstalled=true;
+  let startX=0,startY=0,active=null;
+  list.addEventListener('touchstart',e=>{const wrap=e.target.closest('.history-swipe');if(!wrap)return;startX=e.touches[0].clientX;startY=e.touches[0].clientY;active=wrap;},{passive:true});
+  list.addEventListener('touchend',e=>{if(!active)return;const dx=e.changedTouches[0].clientX-startX,dy=e.changedTouches[0].clientY-startY;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.25){if(dx<0)active.classList.add('revealed');else active.classList.remove('revealed');}active=null;},{passive:true});
+  list.addEventListener('click',async e=>{
+    const btn=e.target.closest('[data-history-delete]');if(!btn)return;e.preventDefault();e.stopPropagation();
+    if(historyDeleteBusy)return;
+    const wrap=btn.closest('.history-swipe'),id=decodeURIComponent(wrap?.dataset.historyId||'');
+    const row=mergedRealHistory().find(item=>String(item?.id||'')===id);
+    if(!row){toast('Sinal não encontrado na lista atual');return;}
+    const info=historyDeleteTarget(row);if(!info){toast('Não foi possível identificar todos os dados do sinal');return;}
+    if(!nexusHasAdminAccess()||String(nexusFirebaseAuth?.currentUser?.email||'').trim().toLowerCase()!=='guilhermeferreira2819@gmail.com'){toast('Exclusão exclusiva do proprietário');return;}
+    if(!confirm('Excluir definitivamente este sinal do histórico em todos os dispositivos?'))return;
+    historyDeleteBusy=true;btn.disabled=true;btn.textContent='...';
+    try{
+      const user=nexusFirebaseAuth?.currentUser;if(!user)throw new Error('Sessão Firebase indisponível');
+      const token=await user.getIdToken();
+      const headers={Authorization:'Bearer '+token,'Content-Type':'application/json','Cache-Control':'no-cache'};
+      const body={date:info.date,targets:[info.target],dryRun:true};
+      const previewResponse=await fetch('/web-api/admin/history/remove-rows',{method:'POST',headers,cache:'no-store',body:JSON.stringify(body)});
+      const preview=await previewResponse.json().catch(()=>null);
+      if(!previewResponse.ok||!preview?.ok||preview.status!=='planned'||!Array.isArray(preview.removedIds)||preview.removedIds.length!==1||String(preview.removedIds[0])!==id)throw new Error(preview?.reason||preview?.status||'O servidor não confirmou o alvo exato');
+      const applyResponse=await fetch('/web-api/admin/history/remove-rows',{method:'POST',headers,cache:'no-store',body:JSON.stringify({...body,dryRun:false,confirm:'REMOVE_HISTORY_ROWS'})});
+      const applied=await applyResponse.json().catch(()=>null);
+      if(!applyResponse.ok||!applied?.ok||applied.status!=='removed'||!applied.applied||!applied.tombstonesPersisted||applied.stateSaved!==true)throw new Error(applied?.reason||applied?.status||'O Cloud não confirmou a exclusão definitiva');
+      historyBackfillGeneration++;cloudHistoryViewCache.clear();saveRealHistory(getRealHistory().filter(item=>String(item?.id||'')!==id));cloudPagedHistory=cloudPagedHistory.filter(item=>String(item?.id||'')!==id);cloudStatsMatrix=null;cloudHistoryStats=null;resetHistoryPaging();renderHistory();requestMoreHistory(true);toast('Sinal excluído definitivamente do Nexus.');
+    }catch(err){console.error('[NEXUS history delete]',err);toast('Exclusão não concluída: '+String(err?.message||err).slice(0,100));btn.disabled=false;btn.textContent='EXCLUIR';}
+    finally{historyDeleteBusy=false;}
+  });
+}
 function renderHistory(){
   updateHistoryScoreCards();
   const all=(demoMode?getDemoHistory():mergedRealHistory())
@@ -1113,8 +1160,9 @@ function renderHistory(){
   const histLossVisible=$('histLossVisible');if(histLossVisible)histLossVisible.textContent=losses;
   const histScore=$('histScore');if(histScore)histScore.textContent=`${wins} x ${losses}`;$('todaySignals').textContent=resolved;$('todayWins').textContent=`${wins} WIN • ${losses} LOSS`;$('accuracy').textContent=resolved?`${(wins/resolved*100).toFixed(1)}%`:'--';
   const scored=settled.filter(x=>Number.isFinite(Number(x.confidence)));$('avgScore').textContent=scored.length?Math.round(scored.reduce((a,x)=>a+Number(x.confidence),0)/scored.length):'--';
-  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`;return `<div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
+  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`;return `<div class="history-swipe" data-history-id="${encodeURIComponent(String(x.id||''))}"><div class="history-swipe-action" aria-hidden="true">${nexusHasAdminAccess()&&String(nexusFirebaseAuth?.currentUser?.email||"").trim().toLowerCase()==="guilhermeferreira2819@gmail.com"?'<button type="button" class="history-delete-btn" data-history-delete="1">EXCLUIR</button>':""}</div><div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div></div>`;}).join(''):`<div class="connection-msg">Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.</div>`;
   if($('historyList').innerHTML!==historyHtml)$('historyList').innerHTML=historyHtml;
+  if(nexusHasAdminAccess())installHistorySwipeDelete();
   updateHistoryLoadUi(visible.length);
   refreshStrategyLabels();
 }
