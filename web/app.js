@@ -734,8 +734,8 @@ function isRemovedHistoryRow(x){
     ...Object.values(cloudLiveByTf||{}).map(state=>state?.operation?.id)
   ].filter(Boolean).map(String));
   if(id&&activeIds.has(id))return false;
-  if(date==='2026-12-10')return true;
-  if(date==='2026-12-11'&&at>0&&at<=Date.parse('2026-12-11T20:40:00-03:00'))return true;
+  // Janela UTC solicitada: início inclusivo e fim exclusivo; vale para todos os motores/mercados.
+  if(at>=Date.parse('2026-12-10T03:00:00.000Z')&&at<Date.parse('2026-12-11T23:41:00.000Z'))return true;
 // Limpeza pontual: M5 OTC das 14:50.
   if(tf==='M5'&&isOtc&&Math.floor(at/60000)===Math.floor(REMOVED_HISTORY_M5_OTC_1450/60000))return true;
 
@@ -2307,6 +2307,22 @@ function applyCloudSnapshot(s){
 
   const previousTodayKey=cloudTodayKey;
   cloudTodayKey=String(s.todayKey||cloudTodayKey||saoPauloDateKey());
+  // Novo marcador: limpa também cópias antigas do localStorage e dos caches paginados.
+  const rangePurgeMarker='nexusHistoryRangePurge20261211V1';
+  if(!localStorage.getItem(rangePurgeMarker)){
+    saveRealHistory(getRealHistory());
+    cloudPagedHistory=cloudPagedHistory.filter(row=>!isRemovedHistoryRow(row));
+    for(const cached of cloudHistoryViewCache.values()){
+      if(Array.isArray(cached?.rows))cached.rows=cached.rows.filter(row=>!isRemovedHistoryRow(row));
+    }
+    cloudHistoryViewCache.clear();
+    cloudHistoryPageOffset=0;
+    cloudHistoryPageTotal=0;
+    cloudHistoryHasMore=false;
+    cloudHistoryPageLoadedOnce=false;
+    cloudHistoryStats=null;
+    localStorage.setItem(rangePurgeMarker,'1');
+  }
   // One-time client cache purge matching the server's 2026-12-08 Mercado/OTC reset.
   // Old localStorage and paginated-view rows must not repopulate the cleared day.
   const historyResetKey=`nexusHistoryResetMercadoOtcV1:${cloudTodayKey}`;
