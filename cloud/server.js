@@ -900,11 +900,38 @@ function historyRowEpoch(row) {
     const parsed = Date.parse(raw);
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
+
+  // Legacy history rows can store the calendar date and clock time separately.
+  const dateValue = row?.date || row?.dateKey || row?.day || row?.signalDate ||
+    row?.createdDate || row?.created_at_date || row?.entryDate ||
+    row?.direct?.date || row?.direct?.dateKey || row?.direct?.entryDate || "";
+  const timeValue = row?.time || row?.entryTime || row?.entry_time || row?.signalTime ||
+    row?.hour || row?.direct?.time || row?.direct?.entryTime || "";
+  const dateText = String(dateValue).trim();
+  const timeText = String(timeValue).trim();
+  if (dateText && timeText) {
+    let dateParts = null;
+    let match = dateText.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+    if (match) dateParts = [match[1],match[2],match[3]];
+    else {
+      match = dateText.match(/^(\\d{2})[\\/.-](\\d{2})[\\/.-](\\d{4})$/);
+      if (match) dateParts = [match[3],match[2],match[1]];
+    }
+    const clock = timeText.match(/^(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:\\.(\\d{1,3}))?)?$/);
+    if (dateParts && clock) {
+      const [,year,month,day] = dateParts;
+      const [,hour,minute,second="0",fraction="0"] = clock;
+      const iso = `${year}-${month}-${day}T${String(hour).padStart(2,"0")}:${minute}:${second.padStart(2,"0")}.${fraction.padEnd(3,"0")}-03:00`;
+      const combined = Date.parse(iso);
+      if (Number.isFinite(combined) && combined > 0) return combined;
+    }
+  }
   return 0;
 }
 
 function historyRowDateKey(row) {
-  return saoPauloDateKey(historyRowEpoch(row) || Date.now());
+  const epoch = historyRowEpoch(row);
+  return epoch > 0 ? saoPauloDateKey(epoch) : "";
 }
 
 const EXPLICIT_M5_PENDING_REMOVALS_20261123 = [
@@ -6786,6 +6813,31 @@ try {
   }
 } catch (err) {
   console.error("NEXUS_REQUESTED_HISTORY_REVERIFY_20261210_FAILED",String(err?.message||err));
+}
+
+// One-shot durable repair: parse legacy split date/time fields, then clear the exact requested range.
+// Both dates use the same active-operation protection and persistent archive compaction.
+const REQUESTED_HISTORY_CLEANUP_SPLIT_FIELDS_20261210_11_MARKER = path.join(DATA_DIR,"nexus-history-cleanup-2026-12-10-full-2026-12-11-through-2040-split-fields-v2.done");
+try {
+  if (!fs.existsSync(REQUESTED_HISTORY_CLEANUP_SPLIT_FIELDS_20261210_11_MARKER)) {
+    const day10 = clearHistoryBeforeEpoch("2026-12-10",Date.parse("2026-12-10T23:59:59.999-03:00"));
+    const day11 = clearHistoryBeforeEpoch("2026-12-11",Date.parse("2026-12-11T20:40:00-03:00"));
+    if (!day10.ok || !day11.ok) throw new Error(day10.error || day11.error || "history_cutoff_failed");
+    const remaining10 = rowsForDate("2026-12-10");
+    const remaining11 = rowsForDate("2026-12-11");
+    const report = {
+      timezone:"America/Sao_Paulo",
+      day10:{date:"2026-12-10",removed:day10.removed,remaining:remaining10.length},
+      day11:{date:"2026-12-11",through:"20:40:00",inclusive:true,removed:day11.removed,remaining:remaining11.length},
+      activeOperationsPreserved:true,
+      archiveCompacted:day10.archiveCompacted && day11.archiveCompacted,
+      verifiedAt:now()
+    };
+    fs.writeFileSync(REQUESTED_HISTORY_CLEANUP_SPLIT_FIELDS_20261210_11_MARKER,JSON.stringify(report,null,2));
+    console.log("NEXUS_REQUESTED_HISTORY_CLEANUP_SPLIT_FIELDS_VERIFIED",JSON.stringify(report));
+  }
+} catch (err) {
+  console.error("NEXUS_REQUESTED_HISTORY_CLEANUP_SPLIT_FIELDS_FAILED",String(err?.message||err));
 }
 
 app.get("/api/stats", (req, res) => {
