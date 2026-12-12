@@ -865,7 +865,7 @@ html[data-theme="light"] .tm-journal{background:#fff}
 
 /* Admin-only swipe action for permanent cloud history deletion */
 .history-swipe{position:relative;overflow:hidden;touch-action:pan-y;}
-.history-swipe .history-item{position:relative;z-index:1;background:#000;transition:transform .2s ease;will-change:transform;}
+ .history-swipe .history-item{position:relative;z-index:1;background:var(--bg);transition:transform .2s ease;will-change:transform;}
 .history-swipe-action{position:absolute;inset:0 0 0 auto;width:88px;display:flex;align-items:center;justify-content:flex-end;padding-right:2px;background:rgba(255,77,125,.12);}
 .history-delete-btn{width:82px;height:calc(100% - 8px);min-height:48px;border:1px solid rgba(255,77,125,.45);border-radius:12px;background:#8f1738;color:#fff;font-size:10px;font-weight:900;letter-spacing:.5px;}
 .history-delete-btn:disabled{opacity:.6;}
