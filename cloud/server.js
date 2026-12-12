@@ -6727,6 +6727,49 @@ function clearHistoryBeforeEpoch(dateValue, beforeEpochValue) {
   return {ok:true, removed:removedIds.size, date, beforeEpoch, archiveCompacted, preservedIds:[...activeIds]};
 }
 
+app.post("/api/history/clear-before", async (req, res) => {
+  const admin = await requireAdminUser(req,res);
+  if (!admin) return;
+  if (String(req.body?.confirm || "") !== "CLEAR_HISTORY_BEFORE") {
+    return res.status(400).json({ok:false,error:"confirmation_required"});
+  }
+  const date = validDateKey(req.body?.date);
+  const clock = String(req.body?.through || "");
+  if (!date || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(clock)) {
+    return res.status(400).json({ok:false,error:"valid_date_and_hhmm_required"});
+  }
+  const cutoff = Date.parse(date + "T" + clock + ":00-03:00");
+  if (!Number.isFinite(cutoff) || saoPauloDateKey(cutoff) !== date) {
+    return res.status(400).json({ok:false,error:"invalid_cutoff"});
+  }
+  try {
+    const result = clearHistoryBeforeEpoch(date,cutoff);
+    if (!result.ok) throw new Error(result.error || "history_cutoff_failed");
+    const readBack = rowsForDate(date);
+    const stillBeforeCutoff = readBack.filter(row => historyRowEpoch(row) > 0 && historyRowEpoch(row) <= cutoff);
+    const report = {
+      ...result,
+      through:clock,
+      inclusive:true,
+      remainingBeforeCutoff:stillBeforeCutoff.length,
+      remainingBeforeCutoffIds:stillBeforeCutoff.map(row=>String(row.id)),
+      verifiedAt:now()
+    };
+    securityLog("global_signal_history_cutoff_cleared",req,{
+      date,through:clock,removed:result.removed,
+      remainingBeforeCutoff:stillBeforeCutoff.length,
+      preservedCount:result.preservedIds.length,
+      adminUidHash:crypto.createHash("sha256").update(String(admin.uid||"")).digest("hex").slice(0,12)
+    });
+    return res.set("Cache-Control","no-store").json(report);
+  } catch (err) {
+    securityLog("global_signal_history_cutoff_clear_failed",req,{
+      date,through:clock,reason:String(err?.message||err).slice(0,160)
+    });
+    return res.status(503).json({ok:false,error:"history_clear_persistence_failed"});
+  }
+});
+
 app.post("/api/history/clear", async (req, res) => {
   const admin = await requireAdminUser(req,res);
   if (!admin) return;
