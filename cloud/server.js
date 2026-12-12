@@ -5009,18 +5009,16 @@ function runSignalSchedulerTick() {
       analysisDiagnostics.rejectionCounts.payout_below_minimum=Number(analysisDiagnostics.rejectionCounts.payout_below_minimum||0)+1;
       continue;
     }
-    const confirmationRows=rows;
-    const relaxed=tf==="M5"&&Number(state.schedulerQualityWaitSince)>0&&
-      t-Number(state.schedulerQualityWaitSince)>=DIRECT_QUALITY_WAIT_MS;
-    const result=SignalScheduler.analyzePriceActionCandles(rows,analysisBoundary,260,{
-      timeframe:tf,isOtc:/-OTC$/i.test(asset),confirmationRows,relaxed
-    });
-    if(result.sample>=80)analysisDiagnostics.assetsWithHistory++;
+    const requiredCandles=tf==="M5"?20:30;
+    const result=SignalScheduler.analyzeSignalWindow(rows,analysisBoundary,{timeframe:tf,isOtc:/-OTC$/i.test(asset)});
+    if(result.sample>=requiredCandles)analysisDiagnostics.assetsWithHistory++;
     analysisDiagnostics.analyzed++;
-    if(result.candidate)evaluated.push({asset,...result.candidate,analysisScore:result.score,
-      analysisAlignment:result.candidate.trendAligned,payout});
-    else analysisDiagnostics.rejectionCounts[result.reason||"no_candidate"]=
-      Number(analysisDiagnostics.rejectionCounts[result.reason||"no_candidate"]||0)+1;
+    if(result.candidate&&Number(result.score)>=85)evaluated.push({asset,...result.candidate,analysisScore:result.score,
+      analysisAlignment:result.alignment,payout});
+    else {
+      const reason=result.reason||(Number(result.score)<85?"score_below_85":"no_candidate");
+      analysisDiagnostics.rejectionCounts[reason]=Number(analysisDiagnostics.rejectionCounts[reason]||0)+1;
+    }
   }
   evaluated.sort((a,b)=>Number(b.analysisScore||0)-Number(a.analysisScore||0));
   const best = evaluated[0];
@@ -5030,9 +5028,9 @@ function runSignalSchedulerTick() {
     if(!Number(state.schedulerQualityWaitSince))state.schedulerQualityWaitSince=t;
     latestScan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-HISTORICAL-ANALYSIS" : "NEXUS-M1-HISTORICAL-ANALYSIS",
       timeframe:tf,generatedAt:t,entryAt:target,monitored:pairs.length,
-      assetsWithHistory:analysisDiagnostics.assetsWithHistory,candidateCount:0,opportunities:[],best:null,
+      assetsWithHistory:analysisDiagnostics.assetsWithHistory,requiredCandles:tf==="M5"?20:30,candidateCount:0,opportunities:[],best:null,
       signalAccepted:false,rejectionCounts:analysisDiagnostics.rejectionCounts,
-      signalRejectedReason:analysisDiagnostics.assetsWithHistory ? "price_action_no_valid_candidate" : "warming_confirmed_candle_history",
+      signalRejectedReason:analysisDiagnostics.assetsWithHistory ? "analysis_no_valid_candidate_at_85" : "warming_confirmed_candle_history",
       protectionPauseActive:state.recoveryPublicationBlocked === true};
     state.latestScan = latestScan;
     return;

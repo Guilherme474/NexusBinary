@@ -253,6 +253,57 @@ function reversalGuard(rows,direction,{rsi,m5rsi,atr,e9,mh,prevMh},blockScore=5)
     reasons,stretchAtr:Number(stretch.toFixed(3)),streak,
     lastBias:lastBias===1?"BULL":lastBias===-1?"BEAR":"FLAT"};
 }
+function analyzeSignalWindow(rows,boundary=Infinity,options={}) {
+  const timeframe=String(options.timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
+  const required=timeframe==="M5"?20:30;
+  const candles=(Array.isArray(rows)?rows:[])
+    .filter(c=>c&&c.confirmed===true&&Number(c.to)<=Number(boundary)&&
+      [c.open,c.close,c.high,c.low].every(v=>Number.isFinite(Number(v)))&&
+      Number(c.high)>=Number(c.low)&&Number(c.high)>=Math.max(Number(c.open),Number(c.close))&&
+      Number(c.low)<=Math.min(Number(c.open),Number(c.close)))
+    .sort((a,b)=>Number(a.from)-Number(b.from)).slice(-required);
+  if(candles.length<required)return {candidate:null,reason:"insufficient_confirmed_candles",sample:candles.length};
+
+  const closes=candles.map(c=>Number(c.close));
+  const ranges=candles.map(c=>Math.max(Number(c.high)-Number(c.low),Math.abs(Number(c.close)-Number(c.open))));
+  const avgRange=ranges.reduce((sum,v)=>sum+v,0)/ranges.length;
+  if(!(avgRange>0))return {candidate:null,reason:"flat_market",sample:required};
+  const mean=values=>values.reduce((sum,v)=>sum+v,0)/values.length;
+  const fastPeriod=timeframe==="M5"?5:7;
+  const slowPeriod=timeframe==="M5"?12:18;
+  const fast=mean(closes.slice(-fastPeriod)),slow=mean(closes.slice(-slowPeriod));
+  const slope=(closes.at(-1)-closes[0])/(required-1);
+  const direction=fast>slow&&slope>0?"CALL":fast<slow&&slope<0?"PUT":null;
+  if(!direction)return {candidate:null,reason:"trend_conflict",sample:required};
+
+  const confirmCount=timeframe==="M5"?5:6;
+  const recent=candles.slice(-confirmCount);
+  const aligned=recent.filter(c=>direction==="CALL"?c.close>c.open:c.close<c.open).length;
+  const alignment=aligned/confirmCount;
+  const impulse=direction==="CALL"?closes.at(-1)-closes.at(-4):closes.at(-4)-closes.at(-1);
+  const trendStrength=Math.abs(fast-slow)/avgRange;
+  const slopeStrength=Math.abs(slope)/avgRange;
+  const last=candles.at(-1),lastRange=Math.max(last.high-last.low,1e-10);
+  const body=Math.abs(last.close-last.open)/lastRange;
+  const lastAligned=direction==="CALL"?last.close>last.open:last.close<last.open;
+  // Escala calibrada para produzir score comparável entre M1 e M5 sem
+  // tornar o corte 85 inalcançável em tendências consistentes, porém normais.
+  const trendScore=Math.min(15,trendStrength*12);
+  const slopeScore=Math.min(15,slopeStrength*30);
+  const alignmentScore=alignment*20;
+  const momentumScore=Math.min(10,Math.max(0,impulse/avgRange*5));
+  const confirmationScore=lastAligned?(body>=.45?10:body>=.25?6:3):0;
+  const score=Math.min(100,Math.round(45+trendScore+slopeScore+alignmentScore+momentumScore+confirmationScore));
+  if(alignment<(timeframe==="M5"?.6:4/6)||impulse/avgRange<.18||!lastAligned||score<85){
+    return {candidate:null,reason:score<85?"score_below_85":"weak_momentum_or_confirmation",
+      sample:required,score,alignment};
+  }
+  const edge=Math.min(45,Math.round(20+(trendStrength+slopeStrength)*10));
+  return {candidate:{direction,confidence:score,edge,trend:direction==="CALL"?"Alta":"Baixa",
+    momentum:"OK",confirm:"OK",sampleCandles:required,trendStrength:Number(trendStrength.toFixed(3))},
+    reason:null,sample:required,score,alignment};
+}
+
 function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options={}) {
   const relaxed=options.relaxed===true;
   const tf=String(options.timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
@@ -362,5 +413,5 @@ module.exports = Object.freeze({
   MINUTE, DAY, PROFILES, profileKey, saoPauloParts, marketWindow,
   cadenceStep, minimumPublicationLeadMs, hasMinimumPublicationLead,
   nextM1EntryAt, nextM5EntryAt, selectRotatingPair, randomDirection,
-  shouldPublish, recordAudit, applyRecoveryResult, analyzePriceActionCandles, analyzeM1Candles, analyzeM5Candles
+  shouldPublish, recordAudit, applyRecoveryResult, analyzeSignalWindow, analyzePriceActionCandles, analyzeM1Candles, analyzeM5Candles
 });

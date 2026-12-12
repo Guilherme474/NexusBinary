@@ -83,6 +83,17 @@ function trendCandles(direction,count=100,interval=300000){
   return out;
 }
 const rising=trendCandles("CALL"),falling=trendCandles("PUT");
+const m1Window= S.analyzeSignalWindow(rising,100*300000,{timeframe:"M1"});
+const m5Window= S.analyzeSignalWindow(rising,100*300000,{timeframe:"M5"});
+assert.equal(m1Window.candidate?.direction,"CALL");
+assert.equal(m5Window.candidate?.direction,"CALL");
+assert.equal(m1Window.sample,30);
+assert.equal(m5Window.sample,20);
+assert.ok(m1Window.score>=85&&m5Window.score>=85,"public M1/M5 candidates require score >=85");
+assert.equal(S.analyzeSignalWindow(rising.slice(0,29),100*300000,{timeframe:"M1"}).reason,"insufficient_confirmed_candles");
+assert.equal(S.analyzeSignalWindow(rising.slice(0,19),100*300000,{timeframe:"M5"}).reason,"insufficient_confirmed_candles");
+assert.equal(S.analyzeSignalWindow(falling,100*300000,{timeframe:"M1"}).candidate?.direction,"PUT");
+assert.equal(S.analyzeSignalWindow(falling,100*300000,{timeframe:"M5"}).candidate?.direction,"PUT");
 assert.equal(S.analyzeM1Candles(rising,100*300000,{confirmationRows:rising}).candidate?.direction,"CALL");
 assert.equal(S.analyzeM5Candles(rising,100*300000,{confirmationRows:rising}).candidate?.direction,"CALL");
 assert.equal(S.analyzeM5Candles(rising.slice(0,79),100*300000,{confirmationRows:rising}).reason,"insufficient_confirmed_candles");
@@ -109,4 +120,4 @@ const conflict=falling.map(c=>({...c,open:c.close-.1,close:c.open+.1,
   high:Math.max(c.close-.1,c.open+.1)+.1,low:Math.min(c.close-.1,c.open+.1)-.1}));
 assert.notEqual(S.analyzeM5Candles(conflict,100*300000,{confirmationRows:falling}).candidate?.direction,"CALL",
   "M5 counter-direction candles cannot override the M15 trend");
-console.log("PASS: scheduler cadence, historical three-WIN M1 recovery, M5 pair cooldown mode and 80-candle M1/M5 technical filters");
+console.log("PASS: scheduler cadence, recovery, M1 30-candle and M5 20-candle analysis with >=85 score gate");
