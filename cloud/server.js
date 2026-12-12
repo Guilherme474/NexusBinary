@@ -1256,8 +1256,34 @@ function nexusPermanentHistoryRangeMatch(row,dateKey="") {
   const epoch=nexusPermanentHistoryEpoch(row,dateKey);
   return epoch>=NEXUS_PERMANENT_HISTORY_RANGE_FROM && epoch<NEXUS_PERMANENT_HISTORY_RANGE_TO;
 }
+function collectPermanentHistoryRangeHiddenIds() {
+  const samples=[];
+  const sources=[
+    ["daily:2026-12-10",readDailyHistory("2026-12-10"),"2026-12-10"],
+    ["daily:2026-12-11",readDailyHistory("2026-12-11"),"2026-12-11"],
+    ["legacy-memory",history,""]
+  ];
+  let scanned=0,matched=0;
+  for(const [source,rows,dateKey] of sources) {
+    for(const row of Array.isArray(rows)?rows:[]) {
+      scanned++;
+      if(!nexusPermanentHistoryRangeMatch(row,dateKey))continue;
+      matched++;
+      const id=row?.id??row?.operationId??row?.operation_id??row?.signalId??row?.signal_id;
+      if(id!=null)NEXUS_PERMANENT_HISTORY_HIDDEN_IDS.add(String(id));
+      if(samples.length<3) {
+        const fields=["entryAt","createdAt","finalizedAt","timestamp","time","entryTime","entry_time","signalTime","hour","date","dateKey","day","signalDate","direct.entryAt","direct.timestamp","direct.time"];
+        const raw={};
+        for(const field of fields){const value=field.split(".").reduce((v,k)=>v?.[k],row);if(value!==undefined)raw[field]=value;}
+        samples.push({source,id:id??null,rawFields:raw});
+      }
+    }
+  }
+  console.log("NEXUS_PERMANENT_HISTORY_RANGE_SCAN",JSON.stringify({scanned,matched,hiddenIds:NEXUS_PERMANENT_HISTORY_HIDDEN_IDS.size,samples}));
+}
 function rowsForDate(dateKey) {
   const key = validDateKey(dateKey) || saoPauloDateKey();
+  collectPermanentHistoryRangeHiddenIds();
   const map = new Map();
   for (const row of readDailyHistory(key)) if (row?.id && (historyRowEpoch(row) > 0 || nexusPermanentHistoryEpoch(row,key) > 0) && (historyRowDateKey(row) === key || nexusPermanentHistoryEpoch(row,key) > 0)) map.set(String(row.id), row);
   for (const row of history) if (row?.id && !isHistoryDeletionTombstoned(row) && (historyRowEpoch(row) > 0 || nexusPermanentHistoryEpoch(row,key) > 0) && (historyRowDateKey(row) === key || nexusPermanentHistoryEpoch(row,key) > 0)) map.set(String(row.id), row);
