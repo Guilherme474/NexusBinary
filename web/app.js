@@ -1189,7 +1189,7 @@ function filterStaleM5RegularHistory(rows,at=serverNow()){
   return (Array.isArray(rows)?rows:[]).filter(row=>!isStaleM5RegularHistoryRow(row,at));
 }
 
-let historySwipeDeleteInstalled=false,historyDeleteBusy=false;
+
 function historyDeleteTarget(row){
   const raw=row?.entryAt||row?.direct?.entryAt||row?.g1?.entryAt||row?.g2?.entryAt||row?.createdAt||row?.finalizedAt||row?.timestamp||row?.time||row?.entryTime||0;
   let epoch=Number(raw);
@@ -1207,38 +1207,6 @@ function historyDeleteTarget(row){
   const normalizedResult=['WIN','WIN_DIRECT'].includes(result)?'WIN_DIRECT':result;
   if(!date||!asset||!['CALL','PUT'].includes(direction)||!['M1','M5'].includes(timeframe)||!['OTC','REGULAR'].includes(market)||!['LOSS','WIN_DIRECT','WIN_G1','WIN_G2','DRAW','PENDING'].includes(normalizedResult))return null;
   return {date,target:{id:String(row.id),time,asset,direction,timeframe,market,result:normalizedResult}};
-}
-function installHistorySwipeDelete(){
-  const list=$('historyList');if(!list||historySwipeDeleteInstalled)return;
-  historySwipeDeleteInstalled=true;
-  let startX=0,startY=0,active=null;
-  list.addEventListener('touchstart',e=>{const wrap=e.target.closest('.history-swipe');if(!wrap)return;startX=e.touches[0].clientX;startY=e.touches[0].clientY;active=wrap;},{passive:true});
-  list.addEventListener('touchend',e=>{if(!active)return;const dx=e.changedTouches[0].clientX-startX,dy=e.changedTouches[0].clientY-startY;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.25){if(dx<0)active.classList.add('revealed');else active.classList.remove('revealed');}active=null;},{passive:true});
-  list.addEventListener('click',async e=>{
-    const btn=e.target.closest('[data-history-delete]');if(!btn)return;e.preventDefault();e.stopPropagation();
-    if(historyDeleteBusy)return;
-    const wrap=btn.closest('.history-swipe'),id=decodeURIComponent(wrap?.dataset.historyId||'');
-    const row=mergedRealHistory().find(item=>String(item?.id||'')===id);
-    if(!row){toast('Sinal não encontrado na lista atual');return;}
-    const info=historyDeleteTarget(row);if(!info){toast('Não foi possível identificar todos os dados do sinal');return;}
-    if(String(nexusFirebaseAuth?.currentUser?.email||'').trim().toLowerCase()!=='guilhermeferreira2819@gmail.com'){toast('Exclusão exclusiva do proprietário');return;}
-    if(!confirm('Excluir definitivamente este sinal do histórico em todos os dispositivos?'))return;
-    historyDeleteBusy=true;btn.disabled=true;btn.textContent='...';
-    try{
-      const user=nexusFirebaseAuth?.currentUser;if(!user)throw new Error('Sessão Firebase indisponível');
-      const token=await user.getIdToken();
-      const headers={Authorization:'Bearer '+token,'Content-Type':'application/json','Cache-Control':'no-cache'};
-      const body={date:info.date,targets:[info.target],dryRun:true};
-      const previewResponse=await fetch('/web-api/admin/history/remove-rows',{method:'POST',headers,cache:'no-store',body:JSON.stringify(body)});
-      const preview=await previewResponse.json().catch(()=>null);
-      if(!previewResponse.ok||!preview?.ok||preview.status!=='planned'||!Array.isArray(preview.removedIds)||preview.removedIds.length!==1||String(preview.removedIds[0])!==id)throw new Error(preview?.reason||preview?.status||'O servidor não confirmou o alvo exato');
-      const applyResponse=await fetch('/web-api/admin/history/remove-rows',{method:'POST',headers,cache:'no-store',body:JSON.stringify({...body,dryRun:false,confirm:'REMOVE_HISTORY_ROWS'})});
-      const applied=await applyResponse.json().catch(()=>null);
-      if(!applyResponse.ok||!applied?.ok||applied.status!=='removed'||!applied.applied||!applied.tombstonesPersisted||applied.stateSaved!==true)throw new Error(applied?.reason||applied?.status||'O Cloud não confirmou a exclusão definitiva');
-      historyBackfillGeneration++;cloudHistoryViewCache.clear();saveRealHistory(getRealHistory().filter(item=>String(item?.id||'')!==id));cloudPagedHistory=cloudPagedHistory.filter(item=>String(item?.id||'')!==id);cloudStatsMatrix=null;cloudHistoryStats=null;resetHistoryPaging();renderHistory();requestMoreHistory(true);toast('Sinal excluído definitivamente do Nexus.');
-    }catch(err){console.error('[NEXUS history delete]',err);toast('Exclusão não concluída: '+String(err?.message||err).slice(0,100));btn.disabled=false;btn.textContent='EXCLUIR';}
-    finally{historyDeleteBusy=false;}
-  });
 }
 function renderHistory(){
   if(signalSource()!=='QUOTEX')updateHistoryScoreCards();
@@ -1268,10 +1236,8 @@ function renderHistory(){
   const histLossVisible=$('histLossVisible');if(histLossVisible)histLossVisible.textContent=losses;
   const histScore=$('histScore');if(histScore)histScore.textContent=`${wins} x ${losses}`;$('todaySignals').textContent=resolved;$('todayWins').textContent=`${wins} WIN • ${losses} LOSS`;$('accuracy').textContent=resolved?`${(wins/resolved*100).toFixed(1)}%`:'--';
   const scored=settled.filter(x=>Number.isFinite(Number(x.confidence)));$('avgScore').textContent=scored.length?Math.round(scored.reduce((a,x)=>a+Number(x.confidence),0)/scored.length):'--';
-  const historyDeleteEnabled=!demoMode&&signalSource()!=='QUOTEX'&&String(nexusFirebaseAuth?.currentUser?.email||'').trim().toLowerCase()==='guilhermeferreira2819@gmail.com';
-  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`;return `<div class="history-swipe" data-history-id="${encodeURIComponent(String(x.id||''))}"><div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div>${historyDeleteEnabled?'<button type="button" class="history-delete-btn" data-history-delete>EXCLUIR</button>':''}</div>`;}).join(''):`<div class="connection-msg">${signalSource()==='QUOTEX'?'Histórico próprio da Quotex aguardando conexão do feed.':`Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.`}</div>`;
+  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`;return `<div class="history-swipe" data-history-id="${encodeURIComponent(String(x.id||''))}"><div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">${signalSource()==='QUOTEX'?'Histórico próprio da Quotex aguardando conexão do feed.':`Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.`}</div>`;
   if($('historyList').innerHTML!==historyHtml)$('historyList').innerHTML=historyHtml;
-  if(historyDeleteEnabled)installHistorySwipeDelete();
   updateHistoryLoadUi(visible.length);
   refreshStrategyLabels();
 }
@@ -2886,7 +2852,7 @@ function accessPaintAccount(){
   if(planBox&&planLabel&&planDays&&planFill){const end=Number(t?.endsAt||0),start=Number(t?.startedAt||0),now=Date.now(),total=Math.max(1,end-start),remaining=end?Math.max(0,end-now):0;
     if(!isAdmin&&end>0){const days=Math.ceil(remaining/86400000),pct=Math.max(0,Math.min(100,remaining/total*100));planBox.hidden=false;planLabel.textContent=premium?'Plano Premium':'Período de teste';planDays.textContent=days===1?'1 dia restante':days+' dias restantes';planFill.style.width=pct.toFixed(1)+'%';planFill.style.background=days<=3?'#f59e0b':'var(--green)';}
     else if(isAdmin){planBox.hidden=false;planLabel.textContent='Acesso administrativo';planDays.textContent='Permanente';planFill.style.width='100%';}else planBox.hidden=true;}
-  const clearBtn=$('clearHistory');if(clearBtn){clearBtn.hidden=!isAdmin;if(!isAdmin)clearBtn.disabled=true;}
+  const clearBtn=$('clearHistory');if(clearBtn){clearBtn.hidden=true;clearBtn.disabled=true;}
   const adminAccountsRow=$('nexusAdminAccountsRow');if(adminAccountsRow)adminAccountsRow.hidden=!isAdmin;
   if(!isAdmin&&$('nexusAdminAccountsTotal'))$('nexusAdminAccountsTotal').textContent='—';
   if(isAdmin&&nexusAdminOverview&&$('nexusAdminAccountsTotal')){
