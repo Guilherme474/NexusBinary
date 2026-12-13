@@ -4834,7 +4834,10 @@ function requestPendingHistory(row) {
   if (!asset || !Number.isFinite(activeId) || !ws || ws.readyState !== WebSocket.OPEN) return false;
   const key = String(row.id);
   const state = m5PendingHistoryRequests.get(key) || {firstSeenAt:now(),lastRequestAt:0,attempts:0};
-  if (now() - state.lastRequestAt < 15000) {
+  // Recuperação normal a cada 15s; depois de 8 tentativas, reduz para 60s
+  // para evitar excesso de consultas sem abandonar um resultado pendente.
+  const retryInterval = Number(state.attempts || 0) >= M5_HISTORY_RECOVERY_MAX_ATTEMPTS ? 60000 : 15000;
+  if (now() - state.lastRequestAt < retryInterval) {
     m5PendingHistoryRequests.set(key,state);
     return false;
   }
@@ -4895,11 +4898,8 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     const rows = store[asset] || [];
     requestPendingHistory(row);
     const recovery = m5PendingHistoryRequests.get(String(row.id));
-    if (recovery && recovery.attempts >= M5_HISTORY_RECOVERY_MAX_ATTEMPTS &&
-        t - recovery.firstSeenAt >= M5_HISTORY_RECOVERY_WINDOW_MS) {
-      if (removeUnrecoverablePendingHistoryRow(row)) changed = true;
-      continue;
-    }
+    // Nunca apagar um resultado PENDING por falta de resposta da corretora.
+    // O registro permanece no histórico e a reconciliação continua em segundo plano.
     if (!asset || !rows.length) continue;
 
     const settleStage = (stage) => {
@@ -4969,9 +4969,9 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     }
   }
 
-  // Pending rows get a bounded broker-history recovery window. If the broker
-  // never returns the exact closed candles, the stale row is removed without
-  // inventing WIN, LOSS, or DRAW.
+  // Resultados sem candles confirmados permanecem PENDING no histórico.
+  // A recuperação continua com intervalo reduzido após as primeiras tentativas;
+  // ausência temporária de dados nunca apaga o registro nem inventa resultado.
 
   if (changed) saveState();
   return changed;
