@@ -3218,8 +3218,9 @@ function recentPendingRowsForActiveProfile() {
       !(activeEngineKey === "M5:REGULAR" && M5_REGULAR_ENGINE_RESET_AT > 0 &&
         Number(row.createdAt || row.direct?.generatedAt || row.direct?.entryAt || 0) <= M5_REGULAR_ENGINE_RESET_AT) &&
       String(row.result || "PENDING").toUpperCase() === "PENDING" &&
-      !["FINALIZED","CANCELLED"].includes(String(row.status || "").toUpperCase()) &&
-      Number(row.createdAt || row.direct?.generatedAt || row.direct?.entryAt || 0) >= cutoff &&      row.direct
+      SignalScheduler.isRestorableOperation(row) &&
+      Number(row.createdAt || row.direct?.generatedAt || row.direct?.entryAt || 0) >= cutoff &&
+      row.direct
     )
     .sort((a,b)=>Number(a.direct?.entryAt||a.createdAt||0)-Number(b.direct?.entryAt||b.createdAt||0));
 }
