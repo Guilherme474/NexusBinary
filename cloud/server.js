@@ -553,21 +553,26 @@ function registerRateAbuse(req,scope){
 }
 function rateLimit(scope, max, windowMs) {
   return (req,res,next) => {
-    const blocked=activeAbuseBlock(req,scope);
-    if(blocked){
-      const retry=Math.max(1,Math.ceil((Number(blocked.blockUntil)-Date.now())/1000));
-      res.set("Retry-After",String(retry));
-      securityLog("progressive_block",req,{scope,strikes:Number(blocked.strikes||0),retryAfter:retry});
-      return res.status(429).json({ok:false,error:"too_many_requests",retryAfter:retry});
+    // WebView sync can burst during startup/reconnect; never escalate a short
+    // web API quota exceedance into a multi-minute progressive lockout.
+    const isWebSyncScope=scope==="web_read"||scope==="web_write";
+    if(!isWebSyncScope){
+      const blocked=activeAbuseBlock(req,scope);
+      if(blocked){
+        const retry=Math.max(1,Math.ceil((Number(blocked.blockUntil)-Date.now())/1000));
+        res.set("Retry-After",String(retry));
+        securityLog("progressive_block",req,{scope,strikes:Number(blocked.strikes||0),retryAfter:retry});
+        return res.status(429).json({ok:false,error:"too_many_requests",retryAfter:retry});
+      }
     }
     const r = consumeRate(req,scope,max,windowMs);
     res.set("X-RateLimit-Limit",String(max));
     res.set("X-RateLimit-Remaining",String(r.remaining));
     if (!r.ok) {
-      const abuse=registerRateAbuse(req,scope);
-      const retry=Math.max(1,Math.ceil(((Number(abuse.blockUntil)||r.resetAt)-Date.now())/1000));
+      const abuse=isWebSyncScope?null:registerRateAbuse(req,scope);
+      const retry=Math.max(1,Math.ceil(((isWebSyncScope?r.resetAt:Number(abuse.blockUntil)||r.resetAt)-Date.now())/1000));
       res.set("Retry-After",String(retry));
-      securityLog("rate_limit",req,{scope,strikes:Number(abuse.strikes||0)});
+      securityLog("rate_limit",req,{scope,strikes:Number(abuse?.strikes||0),retryAfter:retry});
       return res.status(429).json({ok:false,error:"too_many_requests",retryAfter:retry});
     }
     next();
@@ -7223,7 +7228,8 @@ app.use("/web-api",(req,res,next)=>{
     securityLog("web_origin_blocked",req,{origin:origin.slice(0,160)});
     return res.status(403).json({ok:false,error:"origin_not_allowed"});
   }
-  const limit=req.method==="GET" ? 240 : 90;
+  // Per-session budget for normal multi-panel sync and reconnect bursts.
+  const limit=req.method==="GET" ? 600 : 180;
   return rateLimit(req.method==="GET"?"web_read":"web_write",limit,60000)(req,res,next);
 });
 const recentWebWriteRequests=new Map();
