@@ -65,20 +65,32 @@ function setCount(value){
   if(badge){badge.textContent=unreadCount>99?'99+':String(unreadCount);badge.hidden=unreadCount===0;}
   bell.setAttribute('aria-label',unreadCount?'Notificações, '+unreadCount+' avisos não lidos':'Notificações');
 }
-function authHeaders(){
+async function authHeaders(forceRefresh=false){
   if(!authUser)throw new Error('Faça login novamente para visualizar os avisos.');
-  return authUser.getIdToken().then(token=>({Authorization:'Bearer '+token,'Content-Type':'application/json'}));
+  const token=await authUser.getIdToken(forceRefresh);
+  return {Authorization:'Bearer '+token,'Content-Type':'application/json'};
 }
 async function api(path,method='GET',body){
-  const headers=await authHeaders();
-  if(!['GET','HEAD','OPTIONS'].includes(String(method||'GET').toUpperCase())){
-    const requestId=globalThis.crypto?.randomUUID?.()||('nx-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
-    headers['X-Request-ID']=requestId;
+  const requestMethod=String(method||'GET').toUpperCase();
+  let lastError=null;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const headers=await authHeaders(attempt>0&&lastError?.status===401);
+      if(!['GET','HEAD','OPTIONS'].includes(requestMethod)){
+        const requestId=globalThis.crypto?.randomUUID?.()||('nx-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
+        headers['X-Request-ID']=requestId;
+      }
+      const response=await fetch(path,{method:requestMethod,headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
+      let payload={};try{payload=await response.json();}catch(_){}
+      if(!response.ok){const error=new Error(payload.error||('HTTP '+response.status));error.status=response.status;throw error;}
+      return payload;
+    }catch(error){
+      lastError=error;
+      if(attempt===2||(error?.status&&error.status<500&&error.status!==401))throw error;
+      await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)));
+    }
   }
-  const response=await fetch(path,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
-  let payload={};try{payload=await response.json();}catch(_){}
-  if(!response.ok)throw new Error(payload.error||('HTTP '+response.status));
-  return payload;
+  throw lastError||new Error('Falha ao carregar comunicados.');
 }
 function formatDate(value){
   const timestamp=Number(value||0);
