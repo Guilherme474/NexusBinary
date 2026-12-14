@@ -3171,7 +3171,7 @@ function nexusStartCloudTokenRefresh(user){
   if(!user)return;
   nexusCloudTokenRefreshTimer=setInterval(async()=>{
     try{
-      const token=await user.getIdToken(true);
+      const token=await user.getIdToken();
       if(window.NexusAndroid&&typeof NexusAndroid.setCloudAuthToken==='function')NexusAndroid.setCloudAuthToken(token);
       setTimeout(()=>syncCloudStrategy(),120);
     }catch(e){}
