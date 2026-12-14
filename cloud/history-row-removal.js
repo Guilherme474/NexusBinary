@@ -46,6 +46,10 @@ function createHistoryRowRemoval({ dataDir, historyDir, rowEpoch, dateKeyOf, now
           row?.g1?.status, row?.g1?.stage, row?.g1?.state, row?.g1?.result, row?.g1?.finalResult, row?.g1?.canonicalResult,
           row?.g2?.status, row?.g2?.stage, row?.g2?.state, row?.g2?.result, row?.g2?.finalResult, row?.g2?.canonicalResult
         ].map(upper).filter(Boolean);
+        const terminalRowResult = [row?.result, row?.finalResult].map(upper).find(v =>
+          ["WIN", "WIN_DIRECT", "WIN_G1", "WIN_G2", "LOSS", "DRAW"].includes(v)
+        );
+        if (terminalRowResult) return terminalRowResult;
         const pending = new Set([
           "WAIT_G1", "WAITING_G1", "WAITING G1", "AGUARDANDO_G1",
           "AGUARDANDO G1", "MG1", "AWAITING_G1", "PENDING",
