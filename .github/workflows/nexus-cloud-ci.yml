@@ -59,4 +59,5 @@ jobs:
         run: |
           node --check web/app.js
           node --check web/admin-dashboard.js
+          node --check web/notice-center.js
           node web/test-history-sync.cjs
