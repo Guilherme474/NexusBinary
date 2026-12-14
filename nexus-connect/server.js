@@ -147,7 +147,7 @@ const app = http.createServer(async (req, res) => {
         if (!password || password.length > 256) return send(res, 400, { error: "Informe a senha de verificação em duas etapas." });
         if (!rateLimit(`password:${id}`, 5, 10 * 60_000)) return send(res, 429, { error: "Muitas tentativas. Aguarde antes de tentar novamente." });
         try {
-          await state.client.signInWithPassword({ apiId, apiHash }, { password });
+          await state.client.signInWithPassword({ apiId, apiHash }, { password: async () => password });
           const me = await state.client.getMe();
           connected.set(id, { client: state.client, phone: state.phone, name: me?.firstName || "Conta Telegram", connectedAt: Date.now() });
           pending.delete(id);
