@@ -255,6 +255,13 @@ const app = http.createServer(async (req, res) => {
         const selectedIds = Array.isArray(body.recipientIds)
           ? [...new Set(body.recipientIds.map(v => String(v || "").trim()).filter(Boolean))]
           : [];
+        const consentRegistry = optIns.get(id) || new Map();
+        if (!selectedIds.length) {
+          return send(res, 400, { error: "Selecione pessoas que enviaram QUERO CONVITE para esta conta." });
+        }
+        if (selectedIds.some(userId => !consentRegistry.has(userId))) {
+          return send(res, 403, { error: "A transferência aceita somente pessoas com consentimento ativo. Atualize a lista de interessados." });
+        }
         if (!sourceChat || !destinationChat || sourceChat.length > 256 || destinationChat.length > 256) {
           return send(res, 400, { error: "Informe o grupo de origem e o grupo de destino." });
         }
