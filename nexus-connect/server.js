@@ -255,13 +255,7 @@ const app = http.createServer(async (req, res) => {
         const selectedIds = Array.isArray(body.recipientIds)
           ? [...new Set(body.recipientIds.map(v => String(v || "").trim()).filter(Boolean))]
           : [];
-        const consentRegistry = optIns.get(id) || new Map();
-        if (!selectedIds.length) {
-          return send(res, 400, { error: "Selecione pessoas que enviaram QUERO CONVITE para esta conta." });
-        }
-        if (selectedIds.some(userId => !consentRegistry.has(userId))) {
-          return send(res, 403, { error: "A transferência aceita somente pessoas com consentimento ativo. Atualize a lista de interessados." });
-        }
+
         if (!sourceChat || !destinationChat || sourceChat.length > 256 || destinationChat.length > 256) {
           return send(res, 400, { error: "Informe o grupo de origem e o grupo de destino." });
         }
@@ -403,66 +397,4 @@ const app = http.createServer(async (req, res) => {
           }
           try {
             await account.client.sendMessage(recipient.entity, { message });
-            results.push({ id: recipient.id, name: recipient.name, status: "sent" });
-          } catch (error) {
-            const rawMsg = String(error?.errorMessage || error?.message || "");
-            const floodMatch = rawMsg.match(/FLOOD_WAIT_(\d+)/);
-            if (floodMatch) {
-              const waitSec = Number(floodMatch[1] || error?.seconds || 30);
-              results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: `Limite temporário do Telegram (FLOOD_WAIT ${waitSec}s). A operação foi interrompida; aguarde o prazo indicado pelo Telegram antes de tentar novamente.` });
-              break;
-            }
-            results.push({
-              id: recipient.id,
-              name: recipient.name,
-              status: "failed",
-              reason: /USER_PRIVACY_RESTRICTED/.test(rawMsg)
-                ? "As configurações de privacidade do Telegram impediram o envio."
-                : /USER_DEACTIVATED|INPUT_USER_DEACTIVATED/.test(rawMsg)
-                  ? "Esta conta Telegram está desativada."
-                  : /PEER_FLOOD|FLOOD_PREMIUM_WAIT/.test(rawMsg)
-                    ? "O Telegram aplicou uma restrição ant spam a esta conta. Pare os envios e aguarde a liberação."
-                    : /USER_BLOCKED|USER_IS_BLOCKED/.test(rawMsg)
-                      ? "A pessoa bloqueou esta conta."
-                      : /CHAT_WRITE_FORBIDDEN|USER_NOT_MUTUAL_CONTACT|USER_ID_INVALID|PEER_ID_INVALID/.test(rawMsg)
-                        ? "O Telegram não permite iniciar uma conversa com este destinatário."
-                        : /AUTH_KEY_UNREGISTERED|SESSION_REVOKED|SESSION_EXPIRED/.test(rawMsg)
-                          ? "A sessão desta conta expirou. Reconecte a conta Telegram."
-                          : rawMsg.slice(0, 180) || "O Telegram não permitiu concluir o envio."
-            });
-          }
-          if (results.length < recipients.length && results.at(-1)?.status !== "failed") {
-            await new Promise(resolve => setTimeout(resolve, 5000));
-          } else if (results.at(-1)?.reason?.includes("FLOOD_WAIT")) {
-            break;
-          } else if (results.length < recipients.length) {
-            await new Promise(resolve => setTimeout(resolve, 5000));
-          }
-        }
-        return send(res, 200, { ok: true, total: results.length, sent: results.filter(v => v.status === "sent").length, failed: results.filter(v => v.status === "failed").length, results });
-      }
-
-      if (action === "disconnect") {
-        const active = connected.get(id);
-        const waiting = pending.get(id);
-        if (active) await closeClient(active.client);
-        if (waiting) await closeClient(waiting.client);
-        connected.delete(id);
-        pending.delete(id);
-        optIns.delete(id);
-        return send(res, 200, { ok: true, status: "disconnected" });
-      }
-    }
-    if (req.method === "GET" && url.pathname === "/api/integrations/status") {
-      return send(res, 200, {
-        integrations: [...connected.entries()].map(([id, account]) => ({
-          id, connected: true, phone: account.phone, displayName: account.name
-        }))
-      });
-    }
-    return send(res, 404, { error: "Not found" });
-  }
-  return send(res, 404, { error: "Not found" });
-});
-app.listen(port, "0.0.0.0", () => console.log("Nexus Connect listening on " + port));
-          
+            results.push({ id: recipient.id, name: 
