@@ -381,7 +381,7 @@ const app = http.createServer(async (req, res) => {
         const account = connected.get(id);
         if (!account) return send(res, 409, { error: "Conecte a conta Telegram antes de iniciar os envios." });
         const selectedIds = Array.isArray(body.recipientIds) ? [...new Set(body.recipientIds.map(v => String(v || "").trim()))] : [];
-        if (!selectedIds.length || selectedIds.length > 10) return send(res, 400, { error: "Selecione de 1 a 10 pessoas que confirmaram interesse." });
+        if (!selectedIds.length || selectedIds.length > 100) return send(res, 400, { error: "Selecione de 1 a 100 pessoas que confirmaram interesse." });
         const registry = optIns.get(id) || new Map();
         const recipients = selectedIds.map(userId => registry.get(userId)).filter(Boolean);
         if (recipients.length !== selectedIds.length) return send(res, 400, { error: "A lista de interessados mudou. Atualize a lista e tente novamente." });
@@ -390,10 +390,42 @@ const app = http.createServer(async (req, res) => {
         if (!rateLimit(`campaign:${id}`, 1, 15 * 60_000)) return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra operação nesta conta." });
         const results = [];
         for (const recipient of recipients) {
-          if (!rateLimit(`daily:${id}`, 30, 24 * 60 * 60_000)) {
-            results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: "Limite diário de 30 destinatários atingido para esta conta." });
+          if (!rateLimit(`daily:${id}`, 500, 24 * 60 * 60_000)) {
+            results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: "Limite diário de 500 destinatários atingido para esta conta." });
             continue;
           }
           try {
             await account.client.sendMessage(recipient.entity, { message });
             results.push({ id: recipient.id, name: recip
+          } catch {
+            results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: "O Telegram não permitiu concluir o envio para este usuário." });
+          }
+          await new Promise(resolve => setTimeout(resolve, 5000));
+        }
+        return send(res, 200, { ok: true, total: results.length, sent: results.filter(v => v.status === "sent").length, failed: results.filter(v => v.status === "failed").length, results });
+      }
+
+      if (action === "disconnect") {
+        const active = connected.get(id);
+        const waiting = pending.get(id);
+        if (active) await closeClient(active.client);
+        if (waiting) await closeClient(waiting.client);
+        connected.delete(id);
+        pending.delete(id);
+        optIns.delete(id);
+        return send(res, 200, { ok: true, status: "disconnected" });
+      }
+    }
+    if (req.method === "GET" && url.pathname === "/api/integrations/status") {
+      return send(res, 200, {
+        integrations: [...connected.entries()].map(([id, account]) => ({
+          id, connected: true, phone: account.phone, displayName: account.name
+        }))
+      });
+    }
+    return send(res, 404, { error: "Not found" });
+  }
+  return send(res, 404, { error: "Not found" });
+});
+app.listen(port, "0.0.0.0", () => console.log("Nexus Connect listening on " + port));
+          
