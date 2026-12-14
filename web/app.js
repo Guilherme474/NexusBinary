@@ -1046,21 +1046,26 @@ const HISTORY_PREFETCH_INTERVAL_MS=15000;
 const HISTORY_PREFETCH_STALE_MS=25000;
 let historyPrefetchNextTf='M1';
 let historyPrefetchInitialQueue=[];
+let historyPrefetchTargetMode='';
 function runInitialHistoryPrefetchNext(){
   if(!historyPrefetchInitialQueue.length||historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode)return;
-  const tf=historyPrefetchInitialQueue.shift();
-  const started=prefetchHistoryView(tf);
+  const target=historyPrefetchInitialQueue.shift();
+  const tf=typeof target==='string'?target:target.tf;
+  const mode=typeof target==='string'?marketMode():target.mode;
+  const started=prefetchHistoryView(tf,mode);
   if(!started)setTimeout(runInitialHistoryPrefetchNext,0);
 }
 function startInitialHistoryPrefetch(){
-  historyPrefetchInitialQueue=['M1','M5'];
+  const modes=['REGULAR','OTC'];
+  const tfs=['M1','M5'];
+  historyPrefetchInitialQueue=modes.flatMap(mode=>tfs.map(tf=>({tf,mode})));
   historyPrefetchNextTf=selectedTimeframe==='M1'?'M5':'M1';
   runInitialHistoryPrefetchNext();
 }
-function historyPrefetchScope(tf){
+function historyPrefetchScope(tf,engineMode=marketMode()){
   const date=historySelectedDate||cloudTodayKey||saoPauloDateKey();
   if(date!==(cloudTodayKey||saoPauloDateKey()))return null;
-  return {tf,recovery:selectedRecovery,market:historyMarketFilter,date,engineMode:marketMode(),key:historyViewKey(tf,selectedRecovery,historyMarketFilter,date,marketMode())};
+  return {tf,recovery:selectedRecovery,market:'ALL',date,engineMode,key:historyViewKey(tf,selectedRecovery,'ALL',date,engineMode)};
 }
 function applyHistoryPrefetchPage(payload,scope){
   historyPrefetchBusy=false;historyPrefetchExpectedKey='';
@@ -1094,13 +1099,14 @@ function applyHistoryPrefetchPage(payload,scope){
     renderHistory();
   }
 }
-function prefetchHistoryView(tf){
+function prefetchHistoryView(tf,engineMode=marketMode()){
   if(historyPrefetchBusy||demoMode||document.hidden||!cloudTransportOnline||cloudHistoryPageLoading)return false;
   if(typeof nexusCloudSessionAuthorized==='function'&&!nexusCloudSessionAuthorized())return false;
-  const scope=historyPrefetchScope(tf);if(!scope)return false;
+  const scope=historyPrefetchScope(tf,engineMode);if(!scope)return false;
   const cached=cloudHistoryViewCache.get(scope.key);
   if(Date.now()-Number(cached?.refreshedAt||0)<HISTORY_PREFETCH_STALE_MS)return false;
-  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function')return false;
+  const modeRequest=window.NexusAndroid&&typeof NexusAndroid.requestCloudHistoryPageForMode==='function';
+  if(!modeRequest&&(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'||engineMode!==marketMode()))return false;
   historyPrefetchBusy=true;
   const callbackName='NexusHistoryPrefetch'+(++historyPrefetchSequence);
   window[callbackName]=payload=>{
@@ -1110,7 +1116,8 @@ function prefetchHistoryView(tf){
   };
   try{
     historyPrefetchExpectedKey=scope.key;
-    NexusAndroid.requestCloudHistoryPage(0,250,scope.tf,scope.recovery,scope.market,scope.date,callbackName);
+    if(modeRequest)NexusAndroid.requestCloudHistoryPageForMode(0,250,scope.tf,scope.recovery,scope.market,scope.date,scope.engineMode,callbackName);
+    else NexusAndroid.requestCloudHistoryPage(0,250,scope.tf,scope.recovery,scope.market,scope.date,callbackName);
     setTimeout(()=>{
       if(historyPrefetchBusy&&historyPrefetchExpectedKey===scope.key){
         historyPrefetchBusy=false;historyPrefetchExpectedKey='';
@@ -2394,7 +2401,7 @@ function applyCloudSnapshot(s){
     cloudStatsScope={timeframe:String(s.config?.timeframe||'').toUpperCase(),market:String(s.config?.marketMode||'').toUpperCase(),date:cloudTodayKey};
     if(historySelectedDate===cloudTodayKey&&cloudStatsScope.timeframe===selectedTimeframe&&cloudStatsScope.market===marketMode())cloudHistoryStats=null;
   }
-  if(signalSource()!=='QUOTEX'&&!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
+  if(signalSource()!=='QUOTEX'&&!cloudHistoryPageLoadedOnce&&!cloudHistoryPageLoading&&!historyPrefetchBusy&&!historyPrefetchInitialQueue.length&&Date.now()>=cloudHistoryRetryAt)requestMoreHistory();
 
   paintPriceActionStats(s);
   applyCloudLiveView(s);
