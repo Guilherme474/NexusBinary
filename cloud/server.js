@@ -4909,9 +4909,16 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
       const expiryAt=Number(stage.expiryAt||(entryAt+duration));
       return entryAt>0&&t>=expiryAt+M5_HISTORY_RECOVERY_WINDOW_MS;
     });
+    // Se o DIRECT já foi LOSS e a operação foi abandonada antes de criar o
+    // estágio G1, a linha WAIT_G1 também tem prazo; não fica órfã para sempre.
+    const waitingForG1WithoutStage=String(row.recoveryMode||'').toUpperCase()==='G1'
+      &&String(row.direct?.result||'').toUpperCase()==='LOSS'&&!row.g1;
+    const directExpiry=Number(row.direct?.expiryAt||(Number(row.direct?.entryAt||0)+duration));
+    const abandonedG1Expired=waitingForG1WithoutStage&&directExpiry>0
+      &&t>=directExpiry+M5_HISTORY_RECOVERY_WINDOW_MS;
     // Sem candle confirmado após a janela de recuperação, retirar somente a
     // linha ainda PENDING da visão/histórico persistido. Nunca contar WIN/LOSS.
-    if(recoveryWindowExpired){removeUnrecoverablePendingHistoryRow(row);changed=true;continue;}
+    if(recoveryWindowExpired||abandonedG1Expired){removeUnrecoverablePendingHistoryRow(row);changed=true;continue;}
     if (!asset || !rows.length) continue;
 
     const settleStage = (stage) => {
