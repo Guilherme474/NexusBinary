@@ -273,7 +273,7 @@ const app = http.createServer(async (req, res) => {
             results.push({ id: recipient.id, name: recipient.name, status: "sent" });
           } catch (error) {
             const rawMsg = String(error?.errorMessage || error?.message || "");
-            const floodMatch = rawMsg.match(/FLOOD_WAIT_(\\d+)/);
+            const floodMatch = rawMsg.match(/FLOOD_WAIT_(\d+)/);
             if (floodMatch) {
               const waitSec = Number(floodMatch[1] || error?.seconds || 30);
               results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: `Limite temporário do Telegram (FLOOD_WAIT ${waitSec}s). A operação foi interrompida; aguarde o prazo indicado pelo Telegram antes de tentar novamente.` });
