@@ -40,6 +40,15 @@ function setup(rows, mem = []) {
 }
 let n = 0; const ok = (name, fn) => { fn(); n++; };
 
+ok('explicit DRAW is not masked by MG1 status and PENDING remains pending', () => {
+  const { svc } = setup([
+    { ...row('draw', D, '00:10', 'EUR/USD-OTC', 'CALL', 'DRAW'), status: 'MG1' },
+    { ...row('pending', D, '00:11', 'EUR/GBP-OTC', 'PUT', 'PENDING'), status: 'DIRECT' }
+  ]);
+  assert.equal(svc.describe({ ...row('draw', D, '00:10', 'EUR/USD-OTC', 'CALL', 'DRAW'), status: 'MG1' }).result, 'DRAW');
+  assert.equal(svc.describe({ ...row('pending', D, '00:11', 'EUR/GBP-OTC', 'PUT', 'PENDING'), status: 'DIRECT' }).result, 'PENDING');
+});
+
 ok('dry run matches exactly three, changes nothing', () => {
   const { svc, file } = setup(baseRows());
   const before = fs.readFileSync(file);
