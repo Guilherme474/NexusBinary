@@ -1,14 +1,70 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#070b09"><title>Nexus Connect</title>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#070b09">
+<title>Nexus Connect</title>
 <style>
-:root{color-scheme:dark;--bg:#070b09;--panel:#101713;--line:#1d3025;--green:#4dff91;--muted:#8fa398;--white:#f2fff6}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#123321 0,transparent 42%),var(--bg);color:var(--white);font:15px Inter,system-ui,Arial}
-main{max-width:1180px;margin:auto;padding:28px 22px}.top{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0 24px}.brand{display:flex;gap:12px;align-items:center;font-weight:800;font-size:21px;letter-spacing:.4px}.logo{width:40px;height:40px;border:1px solid #48f78c;border-radius:14px;display:grid;place-items:center;color:var(--green);box-shadow:0 0 24px #4dff9122}.pill{border:1px solid var(--line);border-radius:99px;padding:8px 12px;color:var(--muted);font-size:12px}.hero{padding:56px 0 32px}.eyebrow{color:var(--green);font-size:12px;letter-spacing:2px;font-weight:800}.hero h1{font-size:clamp(34px,6vw,58px);line-height:1.02;max-width:720px;margin:14px 0}.hero p{color:var(--muted);font-size:17px;max-width:640px;line-height:1.7}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:26px}.card{background:linear-gradient(145deg,#121c16,#0d130f);border:1px solid var(--line);border-radius:18px;padding:22px;min-height:150px}.card strong{display:block;font-size:16px;margin:12px 0 8px}.card p{color:var(--muted);line-height:1.55;margin:0;font-size:14px}.dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 14px var(--green)}.status{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13px;margin-top:24px}.foot{border-top:1px solid var(--line);margin-top:50px;padding-top:20px;color:#71857a;font-size:12px}
-@media(max-width:760px){.grid{grid-template-columns:1fr}.hero{padding-top:40px}.top{align-items:flex-start;gap:12px;flex-direction:column}}
-</style></head><body><main>
-<header class="top"><div class="brand"><div class="logo">N</div>NEXUS CONNECT</div><div class="pill">PLATAFORMA INDEPENDENTE</div></header>
-<section class="hero"><div class="eyebrow">COMMUNITY GROWTH PLATFORM</div><h1>Conecte sua comunidade.<br><span style="color:var(--green)">Cresça com inteligência.</span></h1><p>Central de relacionamento, captação voluntária e gestão de campanhas para comunidades Telegram. Uma operação organizada, rastreável e construída com consentimento.</p><div class="status"><span class="dot"></span><span id="state">Verificando serviços...</span></div></section>
-<section class="grid"><article class="card"><div class="eyebrow">01 / CAPTAÇÃO</div><strong>Entrada voluntária</strong><p>Inscrições iniciadas pelo próprio participante, sem coleta de telefones ou inclusão automática em grupos.</p></article><article class="card"><div class="eyebrow">02 / TELEGRAM</div><strong>Integração oficial</strong><p>Webhook protegido para receber eventos do bot e responder ao comando de entrada.</p></article><article class="card"><div class="eyebrow">03 / GESTÃO</div><strong>CRM e campanhas</strong><p>Base preparada para leads, origem de campanhas, acompanhamento e métricas com armazenamento isolado.</p></article></section>
-<footer class="foot">Nexus Connect · Ambiente independente · Proteção de dados e adesão voluntária</footer></main>
-<script>fetch('/api/status').then(r=>r.json()).then(s=>{document.getElementById('state').textContent=s.telegramConfigured?'API online · Telegram configurado':'API online · aguardando configuração do Telegram'}).catch(()=>{document.getElementById('state').textContent='Verifique a conexão com o serviço'});</script>
-</body></html>
+:root{color-scheme:dark;--bg:#070b09;--panel:#101713;--panel2:#0c120e;--line:#203429;--green:#4dff91;--green2:#1b9b58;--white:#effff4;--muted:#91a69a;--red:#ff7373}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 10% -10%,#143b27 0,transparent 38%),var(--bg);color:var(--white);font:14px Inter,system-ui,Arial}
+button,input,textarea{font:inherit}button{cursor:pointer}main{max-width:1220px;margin:auto;padding:22px}
+header{display:flex;justify-content:space-between;align-items:center;gap:15px;padding:8px 0 20px;border-bottom:1px solid var(--line)}.brand{display:flex;align-items:center;gap:11px;font-weight:900;letter-spacing:1px}.logo{width:40px;height:40px;border:1px solid var(--green);border-radius:13px;display:grid;place-items:center;color:var(--green);font-size:20px;box-shadow:0 0 24px #4dff9122}.topright{color:var(--muted);font-size:12px}
+.hero{padding:34px 0 24px}.eyebrow{color:var(--green);font-size:10px;font-weight:900;letter-spacing:1.8px}.hero h1{font-size:clamp(28px,4vw,42px);margin:9px 0}.hero p{color:var(--muted);line-height:1.6;max-width:720px;margin:0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0 28px}.stat,.panel,.integration{background:linear-gradient(145deg,#121c16,#0c120e);border:1px solid var(--line);border-radius:15px}.stat{padding:16px}.stat small{color:var(--muted)}.stat strong{display:block;font-size:26px;margin-top:8px}
+.sectionhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:25px 0 13px}.sectionhead h2{font-size:18px;margin:0}.btn{border:1px solid #28633f;background:#123522;color:var(--green);padding:10px 14px;border-radius:10px;font-weight:750}.btn:hover{background:#19482e}.btn.secondary{background:#101a14;border-color:var(--line);color:var(--white)}.btn.danger{color:#ff9292;border-color:#603333;background:#241414}.integration{padding:18px;margin:12px 0}.inthead{display:flex;align-items:center;justify-content:space-between;gap:12px}.inttitle{display:flex;align-items:center;gap:10px}.inttitle h3{margin:0;font-size:16px}.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:5px 9px}.tag.wait{color:#ffd27a}.tag.ok{color:var(--green)}.intmeta{color:var(--muted);font-size:12px;margin:8px 0 15px}.intgrid{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:12px}.subpanel{background:#0a100c;border:1px solid #1b2b21;border-radius:12px;padding:14px;min-width:0}.subpanel h4{margin:0 0 10px;font-size:12px;color:var(--green);letter-spacing:.8px;text-transform:uppercase}.muted{color:var(--muted)}.group{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #1b2a20}.group:last-child{border-bottom:0}.group b{font-size:13px}.group small{display:block;color:var(--muted);margin-top:3px}.empty{color:#7d9083;font-size:12px;padding:8px 0}.field{width:100%;border:1px solid var(--line);background:#080e0a;color:var(--white);padding:10px 11px;border-radius:9px;outline:none}.field:focus{border-color:var(--green2)}textarea.field{min-height:90px;resize:vertical}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}.notice{border:1px solid #314533;background:#111c14;color:#a9c4b1;border-radius:11px;padding:12px;font-size:12px;line-height:1.5;margin-top:20px}.foot{border-top:1px solid var(--line);margin-top:30px;padding:18px 0;color:#71857a;font-size:11px}
+dialog{border:1px solid var(--line);background:#0e1711;color:var(--white);border-radius:16px;width:min(440px,calc(100% - 28px));padding:20px}dialog::backdrop{background:#000b}.modalhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}.modalhead h3{margin:0}.close{background:none;border:0;color:var(--muted);font-size:22px}
+@media(max-width:850px){.intgrid{grid-template-columns:1fr 1fr}.intgrid .subpanel:first-child{grid-column:1/-1}}@media(max-width:600px){main{padding:15px}.stats{grid-template-columns:1fr 1fr}.intgrid{grid-template-columns:1fr}.intgrid .subpanel:first-child{grid-column:auto}.inthead{align-items:flex-start;flex-direction:column}.topright{display:none}}
+</style>
+</head>
+<body><main>
+<header><div class="brand"><div class="logo">N</div><span>NEXUS CONNECT</span></div><div class="topright">PAINEL DE INTEGRAÇÕES · TELEGRAM</div></header>
+<section class="hero"><div class="eyebrow">CENTRAL DE COMUNIDADES</div><h1>Gerencie suas integrações.</h1><p>Organize contas Telegram, grupos de origem e o grupo principal em um único painel. Cada integração mantém sua própria estrutura e seus próprios dados.</p></section>
+<section class="stats">
+<div class="stat"><small>Integrações criadas</small><strong id="statIntegrations">0</strong></div>
+<div class="stat"><small>Contas conectadas</small><strong id="statConnected">0</strong></div>
+<div class="stat"><small>Grupos cadastrados</small><strong id="statGroups">0</strong></div>
+<div class="stat"><small>Entradas registradas</small><strong id="statEntries">0</strong></div>
+</section>
+<div class="sectionhead"><h2>Minhas integrações</h2><button class="btn" id="addIntegration">＋ Nova integração</button></div>
+<div id="integrations"></div>
+<div class="notice"><b>Estado desta versão:</b> a estrutura do painel e o cadastro organizacional estão funcionais no navegador. A conexão real de contas Telegram, leitura de grupos e sincronização de métricas ainda não foram ativadas. Nenhuma conta aparece como conectada sem autenticação real. Os registros desta prévia ficam salvos neste navegador.</div>
+<footer class="foot">Nexus Connect · Serviço independente · Integrações isoladas por conta</footer>
+</main>
+<dialog id="integrationDialog"><div class="modalhead"><h3 id="dialogTitle">Nova integração</h3><button class="close" id="closeDialog" aria-label="Fechar">×</button></div><label class="muted" for="integrationName">Nome da integração</label><input class="field" id="integrationName" placeholder="Ex.: Integração 1" maxlength="50"><div class="actions"><button class="btn" id="saveIntegration">Criar integração</button></div></dialog>
+<script>
+const KEY='nexus_connect_integrations_v1';
+const $=id=>document.getElementById(id);
+let items=[];
+try{items=JSON.parse(localStorage.getItem(KEY)||'[]');if(!Array.isArray(items))items=[];}catch{items=[];}
+const save=()=>localStorage.setItem(KEY,JSON.stringify(items));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function render(){
+ $('statIntegrations').textContent=items.length;
+ $('statConnected').textContent=items.filter(x=>x.connected===true).length;
+ $('statGroups').textContent=items.reduce((n,x)=>n+(x.groups||[]).length,0);
+ $('statEntries').textContent=items.reduce((n,x)=>n+(x.entries||0),0);
+ $('integrations').innerHTML=items.length?items.map((x,i)=>`
+ <article class="integration" data-id="${esc(x.id)}">
+ <div class="inthead"><div class="inttitle"><span class="eyebrow">0${i+1}</span><h3>${esc(x.name)}</h3><span class="tag ${x.connected?'ok':'wait'}">${x.connected?'Conectada':'Aguardando conexão'}</span></div><button class="btn secondary remove" data-id="${esc(x.id)}">Remover</button></div>
+ <div class="intmeta">${x.connected?'Conta Telegram autenticada':'Conta ainda não autenticada'} · ${(x.groups||[]).length} grupo(s) de origem</div>
+ <div class="intgrid">
+ <section class="subpanel"><h4>Conta Telegram</h4><p class="muted">${x.phone?esc(x.phone):'Nenhuma conta vinculada'}</p><p class="muted">Status: ${x.connected?'Sessão ativa':'Sem sessão'}</p><div class="actions"><button class="btn secondary connect" data-id="${esc(x.id)}" disabled title="A autenticação Telegram será ativada na próxima etapa">Conexão em preparação</button></div></section>
+ <section class="subpanel"><h4>Grupos de origem</h4>${(x.groups||[]).length?x.groups.map(g=>`<div class="group"><div><b>${esc(g.name)}</b><small>${Number(g.members)||0} membros · ${Number(g.entries)||0} entradas</small></div></div>`).join(''):'<div class="empty">Nenhum grupo cadastrado.</div>'}<div class="actions"><button class="btn secondary addGroup" data-id="${esc(x.id)}">＋ Adicionar grupo</button></div></section>
+ <section class="subpanel"><h4>Grupo principal</h4><p><b>${x.destination?esc(x.destination):'Destino não definido'}</b></p><p class="muted">Entradas registradas: ${Number(x.entries)||0}</p><button class="btn secondary setDestination" data-id="${esc(x.id)}">Configurar destino</button></section>
+ </div>
+ <section class="subpanel" style="margin-top:12px"><h4>Aviso para compartilhar</h4><textarea class="field message" data-id="${esc(x.id)}">${esc(x.message||'📢 Pessoal, vamos centralizar as novidades no nosso grupo principal! Acesse pelo link: {link}')}</textarea><div class="actions"><button class="btn secondary copyMessage" data-id="${esc(x.id)}">Copiar aviso</button></div></section>
+ </article>`).join(''):'<div class="panel" style="padding:24px;color:var(--muted)">Nenhuma integração criada. Clique em “Nova integração” para começar.</div>';
+}
+function find(id){return items.find(x=>x.id===id)}
+$('addIntegration').onclick=()=>{$('integrationName').value='';$('integrationDialog').showModal();$('integrationName').focus()};
+$('closeDialog').onclick=()=> $('integrationDialog').close();
+$('saveIntegration').onclick=()=>{const name=$('integrationName').value.trim()||'Integração '+(items.length+1);items.push({id:crypto.randomUUID(),name,connected:false,phone:'',groups:[],destination:'',entries:0,message:'📢 Pessoal, vamos centralizar as novidades no nosso grupo principal! Acesse pelo link: {link}'});save();render();$('integrationDialog').close()};
+$('integrations').addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b)return;const x=find(b.dataset.id);if(!x)return;
+ if(b.classList.contains('remove')){if(confirm('Remover '+x.name+' deste navegador?')){items=items.filter(v=>v.id!==x.id);save();render();}}
+ if(b.classList.contains('addGroup')){const name=prompt('Nome do grupo de origem:');if(!name?.trim())return;const members=Number(prompt('Quantidade de membros (opcional):','0')||0);x.groups.push({name:name.trim(),members:Number.isFinite(members)?Math.max(0,members):0,entries:0});save();render();}
+ if(b.classList.contains('setDestination')){const name=prompt('Nome ou identificação do grupo principal:',x.destination||'');if(name===null)return;x.destination=name.trim();save();render();}
+ if(b.classList.contains('copyMessage')){const field=document.querySelector('.message[data-id="'+CSS.escape(x.id)+'"]');try{await navigator.clipboard.writeText(field.value);b.textContent='Aviso copiado';setTimeout(()=>b.textContent='Copiar aviso',1600);}catch{field.select();document.execCommand('copy');b.textContent='Aviso copiado';}}
+});
+$('integrations').addEventListener('input',e=>{if(e.target.matches('.message')){const x=find(e.target.dataset.id);if(x){x.message=e.target.value;save();}}});
+render();
+</script></body></html>
