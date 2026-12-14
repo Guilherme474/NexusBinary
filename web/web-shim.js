@@ -168,10 +168,10 @@
     }catch(e){}
     webPushToken='';
   }
-  async function history(offset,limit,tf,rec,market,date,callback){
+  async function history(offset,limit,tf,rec,market,date,callback,engineModeOverride){
     const o=Math.max(0,Number(offset)||0),l=Math.min(500,Math.max(1,Number(limit)||250));
     const t=String(tf||timeframe||'M1').toUpperCase(),r=String(rec||recovery||'NONE').toUpperCase(),m=String(market||'ALL').toUpperCase();
-    const engineMode=String(localStorage.getItem('nexusMarketMode')||marketMode||'REGULAR').toUpperCase();
+    const engineMode=String(engineModeOverride||localStorage.getItem('nexusMarketMode')||marketMode||'REGULAR').toUpperCase();
     const priceActionMarket=String(localStorage.getItem('nexusPriceActionMarket')||'REGULAR').toUpperCase();
     const viewKey=[String(date||''),t,r,m,engineMode,priceActionMarket].join('|');
     const sequence=callback?0:++historySequence;
@@ -265,6 +265,7 @@
     notifySignal(title,body){try{if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
     connectIqOption(){},forgetIqOptionSession(){},
     requestCloudHistoryPage(offset,limit,tf,rec,market,date,callback){return history(offset,limit,tf,rec,market,date,callback)},
+    requestCloudHistoryPageForMode(offset,limit,tf,rec,market,date,engineMode,callback){return history(offset,limit,tf,rec,market,date,callback,engineMode)},
     requestHistoryBackfill(offset,date,callback){
       // Backfill must reconcile every timeframe/recovery combination, not only
       // whichever filter happens to be selected when the page boots.
