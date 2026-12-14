@@ -396,7 +396,7 @@ const app = http.createServer(async (req, res) => {
           }
           try {
             await account.client.sendMessage(recipient.entity, { message });
-            results.push({ id: recipient.id, name: recip
+            results.push({ id: recipient.id, name: recipient.name, status: "sent" });
           } catch {
             results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: "O Telegram não permitiu concluir o envio para este usuário." });
           }
