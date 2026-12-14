@@ -52,7 +52,8 @@ function render(){
  <section class="subpanel"><h4>Grupo principal · destino</h4><p><b>${x.primaryGroup?.name?esc(x.primaryGroup.name):'Grupo principal não definido'}</b></p><p class="muted">${x.primaryGroup?.link?esc(x.primaryGroup.link):'Link do grupo não informado'}</p><button class="btn secondary setPrimaryGroup" data-id="${esc(x.id)}">Configurar grupo principal</button></section>
 
  </div>
- <section class="subpanel" style="margin-top:12px"><h4>Aviso para compartilhar</h4><textarea class="field message" data-id="${esc(x.id)}">${esc(x.message||'📢 Pessoal, vamos centralizar as novidades no nosso grupo principal! Acesse pelo link: {link}')}</textarea><div class="actions"><button class="btn secondary copyMessage" data-id="${esc(x.id)}">Copiar aviso</button></div></section>
+ <section class="subpanel" style="margin-top:12px"><h4>Mensagem do convite</h4><textarea class="field message" data-id="${esc(x.id)}">${esc(x.message||'📢 Pessoal, vamos centralizar as novidades no nosso grupo principal! Acesse pelo link: {link}')}</textarea><div class="actions"><button class="btn secondary copyMessage" data-id="${esc(x.id)}">Copiar aviso</button></div></section>
+ <section class="subpanel" style="margin-top:12px"><h4>Destinatários autorizados</h4><p class="muted">Informe os @usernames, um por linha. Cadastre somente pessoas que aceitaram receber o convite. O Telegram pode impedir mensagens para usuários que não permitem contato.</p><textarea class="field recipientList" data-id="${esc(x.id)}" placeholder="@usuario1&#10;@usuario2">${esc((x.recipients||[]).join('\n'))}</textarea><label style="display:flex;gap:9px;align-items:flex-start;margin-top:12px;color:var(--muted);font-size:12px"><input type="checkbox" class="consentCheck" data-id="${esc(x.id)}" style="margin-top:2px"> Confirmo que todos os destinatários autorizaram receber esta mensagem.</label><div class="actions"><button class="btn sendInvites" data-id="${esc(x.id)}">Enviar convite pela conta conectada</button></div><div class="muted campaignResults" data-id="${esc(x.id)}" style="margin-top:10px;font-size:12px">${esc(x.lastCampaign||'Nenhuma operação executada.')}</div></section>
  </article>`).join(''):'<div class="panel" style="padding:24px;color:var(--muted)">Nenhuma integração criada. Clique em “Nova integração” para começar.</div>';
 }
 function find(id){return items.find(x=>x.id===id)}
@@ -89,8 +90,33 @@ $('integrations').addEventListener('click',async e=>{
  if(b.classList.contains('addGroup')){const name=prompt('Nome do grupo de origem:');if(!name?.trim())return;const link=prompt('Link do grupo (ex.: https://t.me/nome ou https://t.me/+convite):');if(!link?.trim())return;const cleanLink=link.trim();if(!/^(https?:\/\/)?(www\.)?(t\.me|telegram\.me)\//i.test(cleanLink)&&!/^@[a-zA-Z0-9_]{5,32}$/.test(cleanLink)){alert('Informe um link t.me válido ou @username do grupo.');return;}const members=Number(prompt('Quantidade de membros (opcional):','0')||0);x.groups.push({name:name.trim(),link:cleanLink,members:Number.isFinite(members)?Math.max(0,members):0,entries:0});save();render();}
  if(b.classList.contains('setPrimaryGroup')){const name=prompt('Nome do grupo principal de origem:',x.primaryGroup?.name||'');if(name===null||!name.trim())return;const link=prompt('Link do grupo principal (t.me ou @username):',x.primaryGroup?.link||'');if(link===null||!link.trim())return;const clean=link.trim();if(!/^(https?:\\/\\/)?(www\\.)?(t\\.me|telegram\\.me)\\//i.test(clean)&&!/^@[a-zA-Z0-9_]{5,32}$/.test(clean)){alert('Informe um link t.me válido ou @username.');return;}x.primaryGroup={name:name.trim(),link:clean};x.destinationName=name.trim();x.destinationLink=clean;x.destination=name.trim();save();render();}
  if(b.classList.contains('setDestination')){const name=prompt('Nome do seu grupo de destino:',x.destinationName||x.destination||'');if(name===null||!name.trim())return;const link=prompt('Link do seu grupo de destino (t.me ou @username):',x.destinationLink||'');if(link===null||!link.trim())return;const clean=link.trim();if(!/^(https?:\\/\\/)?(www\\.)?(t\\.me|telegram\\.me)\\//i.test(clean)&&!/^@[a-zA-Z0-9_]{5,32}$/.test(clean)){alert('Informe um link t.me válido ou @username.');return;}x.destinationName=name.trim();x.destinationLink=clean;x.destination=x.destinationName;x.primaryGroup={name:name.trim(),link:clean};save();render();}
+ if(b.classList.contains('sendInvites')){
+  const list=document.querySelector('.recipientList[data-id="'+CSS.escape(x.id)+'"]');
+  const consent=document.querySelector('.consentCheck[data-id="'+CSS.escape(x.id)+'"]');
+  const messageField=document.querySelector('.message[data-id="'+CSS.escape(x.id)+'"]');
+  const recipients=[...new Set(list.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean))];
+  if(!consent.checked){alert('Confirme a autorização de todos os destinatários.');return;}
+  if(!recipients.length||recipients.length>10){alert('Informe de 1 a 10 @usernames por operação.');return;}
+  let link=x.primaryGroup?.link||'';
+  if(/^@[a-zA-Z0-9_]{5,32}$/.test(link))link='https://t.me/'+link.slice(1);
+  if(!/^https?:\/\/(t\.me|telegram\.me)\//i.test(link)){alert('Configure primeiro o link válido do grupo principal.');return;}
+  const message=messageField.value.replaceAll('{link}',link).trim();
+  if(!message.includes(link)){alert('A mensagem precisa conter {link} para inserir o convite do grupo principal.');return;}
+  if(!confirm('Enviar a mensagem para '+recipients.length+' destinatário(s) que autorizaram o contato?'))return;
+  b.disabled=true;b.textContent='Enviando...';
+  const result=await telegramAction(x.id,'send-invites',{recipients,message,consentConfirmed:true});
+  b.disabled=false;b.textContent='Enviar convite pela conta conectada';
+  if(!result)return;
+  x.recipients=recipients;
+  x.lastCampaign='Concluído: '+result.sent+' enviado(s), '+result.failed+' falha(s), de '+result.total+'.';
+  save();render();
+  const details=(result.results||[]).map(v=>v.username+': '+(v.status==='sent'?'enviado':'falha')).join('\n');
+  alert(x.lastCampaign+'\n\n'+details);
+  return;
+ }
  if(b.classList.contains('copyMessage')){const field=document.querySelector('.message[data-id="'+CSS.escape(x.id)+'"]');try{await navigator.clipboard.writeText(field.value);b.textContent='Aviso copiado';setTimeout(()=>b.textContent='Copiar aviso',1600);}catch{field.select();document.execCommand('copy');b.textContent='Aviso copiado';}}
 });
 $('integrations').addEventListener('input',e=>{if(e.target.matches('.message')){const x=find(e.target.dataset.id);if(x){x.message=e.target.value;save();}}});
+$('integrations').addEventListener('input',e=>{if(e.target.matches('.recipientList')){const x=find(e.target.dataset.id);if(x){x.recipients=e.target.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);save();}}});
 render();
 </script></body></html>
