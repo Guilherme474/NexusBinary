@@ -2152,15 +2152,42 @@ function cacheCloudTimeframes(s){
       if(incoming){
         cloudLiveByTf[tf].operation=incoming;
       }else if(previous){
-        const previousId=String(previous.id||'');
+        // O snapshot pode trazer operations[tf]=null antes de a linha final
+        // entrar no recorte curto de s.history. Consulte também o histórico
+        // já carregado/paginado para não ressuscitar um sinal com contador zero.
+        const rows=[...(Array.isArray(s.history)?s.history:[]),...cloudPagedHistory,...getRealHistory()];
+        const ids=[previous.id,previous.operationId,previous.signalId,previous.direct?.id,
+          previous.g1?.id,previous.g2?.id].filter(v=>v!=null).map(String);
         const previousEntry=Number(previous.direct?.entryAt||previous.entryAt||0);
         const previousAsset=String(previous.asset||previous.direct?.asset||'').toUpperCase();
-        const finalized=(Array.isArray(s.history)?s.history:[]).some(row=>{
-          const sameId=previousId&&String(row?.id||'')===previousId;
-          const sameEntry=previousEntry>0&&Number(row?.direct?.entryAt||row?.entryAt||0)===previousEntry&&String(row?.asset||row?.direct?.asset||'').toUpperCase()===previousAsset;
-          return (sameId||sameEntry)&&!['PENDING',''].includes(String(row?.result||'').toUpperCase());
+        const finalized=rows.some(row=>{
+          const rowIds=[row?.id,row?.operationId,row?.operation_id,row?.signalId,row?.signal_id,
+            row?.direct?.id,row?.g1?.id,row?.g2?.id].filter(v=>v!=null).map(String);
+          const sameId=ids.some(id=>rowIds.includes(id));
+          const rowEntry=Number(row?.direct?.entryAt||row?.entryAt||0);
+          const rowAsset=String(row?.asset||row?.direct?.asset||'').toUpperCase();
+          const rowTf=String(row?.timeframe||row?.direct?.timeframe||tf).toUpperCase();
+          const sameEntry=previousEntry>0&&rowEntry===previousEntry&&rowAsset===previousAsset&&rowTf===tf;
+          const terminal=[row?.result,row?.finalResult,row?.direct?.result,row?.g1?.result,row?.g2?.result]
+            .some(value=>['WIN','WIN_DIRECT','WIN_G1','WIN_G2','LOSS','DRAW'].includes(String(value||'').toUpperCase()));
+          return terminal&&(sameId||sameEntry);
         });
-        if(finalized)cloudLiveByTf[tf].operation=null;
+        if(finalized){
+          cloudLiveByTf[tf].operation=null;
+          const radar=cloudLiveByTf[tf].radar;
+          if(radar){
+            const matches=row=>{
+              const rowIds=[row?.id,row?.signalId,row?.signal_id].filter(v=>v!=null).map(String);
+              const sameId=ids.some(id=>rowIds.includes(id));
+              const rowEntry=Number(row?.entryAt||row?.direct?.entryAt||0);
+              const rowAsset=String(row?.asset||row?.direct?.asset||'').toUpperCase();
+              return sameId||(previousEntry>0&&rowEntry===previousEntry&&rowAsset===previousAsset);
+            };
+            const opportunities=(Array.isArray(radar.opportunities)?radar.opportunities:[]).filter(row=>!matches(row));
+            const best=matches(radar.best)?(opportunities[0]||null):radar.best;
+            cloudLiveByTf[tf].radar={...radar,opportunities,best,candidateCount:opportunities.length};
+          }
+        }
       }
     }
     if(s.radars&&Object.prototype.hasOwnProperty.call(s.radars,tf)){
