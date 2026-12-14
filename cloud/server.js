@@ -7472,10 +7472,38 @@ app.patch("/web-api/admin/subscriptions/:uid",async(req,res)=>{
     res.status(503).json({ok:false,error:"subscription_update_failed"});
   }
 });
+let nexusAdminAuditIdentityCache=null,nexusAdminAuditIdentityCacheAt=0,nexusAdminAuditIdentityPending=null;
+async function nexusAdminAuditIdentityMaps(){
+  if(nexusAdminAuditIdentityCache&&Date.now()-nexusAdminAuditIdentityCacheAt<60000)return nexusAdminAuditIdentityCache;
+  if(nexusAdminAuditIdentityPending)return nexusAdminAuditIdentityPending;
+  const request=firebaseAdminListUsers().then(users=>{
+    const byUid=new Map(),byHash=new Map();
+    for(const user of users){
+      byUid.set(String(user.uid),user);
+      const uidHash=crypto.createHash("sha256").update(String(user.uid)).digest("hex").slice(0,12);
+      byHash.set(uidHash,user);
+    }
+    const maps={byUid,byHash};
+    nexusAdminAuditIdentityCache=maps;nexusAdminAuditIdentityCacheAt=Date.now();
+    return maps;
+  }).finally(()=>{if(nexusAdminAuditIdentityPending===request)nexusAdminAuditIdentityPending=null;});
+  nexusAdminAuditIdentityPending=request;
+  return request;
+}
 app.get("/web-api/admin/audit",async(req,res)=>{
   const admin=await requireAdminUser(req,res);if(!admin)return;
   const limit=Math.max(1,Math.min(200,Number(req.query?.limit)||100));
-  res.set("Cache-Control","no-store").json({ok:true,items:nexusAdminAudit.slice(0,limit)});
+  let identities=null;
+  try{identities=await nexusAdminAuditIdentityMaps();}
+  catch(err){securityLog("admin_audit_identity_enrichment_failed",req,{reason:String(err?.message||err).slice(0,120)});}
+  const items=nexusAdminAudit.slice(0,limit).map(item=>{
+    const targetUid=String(item.target||"");
+    const target=identities?.byUid.get(targetUid)||null;
+    const actor=identities?.byHash.get(String(item.adminUidHash||""))||null;
+    const account=user=>user?{uid:String(user.uid||""),name:String(user.name||""),email:String(user.email||"")}:null;
+    return {...item,targetAccount:account(target),adminAccount:account(actor)};
+  });
+  res.set("Cache-Control","no-store").json({ok:true,items,identitiesAvailable:Boolean(identities)});
 });
 
 app.get("/web-api/admin/overview",async(req,res)=>{
