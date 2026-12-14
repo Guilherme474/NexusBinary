@@ -246,134 +246,8 @@ const app = http.createServer(async (req, res) => {
       }
 
       if (action === "transfer-consented") {
-        const account = connected.get(id);
-        if (!account) return send(res, 409, { error: "Conecte a conta Telegram antes de iniciar a transferência." });
-        const sourceChat = String(body.sourceChat || "").trim();
-        const destinationChat = String(body.destinationChat || "").trim();
-        const maxPerBatch = 100;
-        const dailyLimit = 500;
-        const selectedIds = Array.isArray(body.recipientIds)
-          ? [...new Set(body.recipientIds.map(v => String(v || "").trim()).filter(Boolean))]
-          : [];
-        if (!sourceChat || !destinationChat || sourceChat.length > 256 || destinationChat.length > 256) {
-          return send(res, 400, { error: "Informe o grupo de origem e o grupo de destino." });
-        }
-        if (sourceChat === destinationChat) {
-          return send(res, 400, { error: "Origem e destino precisam ser diferentes." });
-        }
-        if (selectedIds.length > maxPerBatch) {
-          return send(res, 400, { error: `Selecione no máximo ${maxPerBatch} participantes por operação.` });
-        }
-        if (!rateLimit(`transfer:${id}`, 1, 15 * 60_000)) {
-          return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra transferência nesta conta." });
-        }
-
-        const alreadyAddedSet = getAddedSet(id, destinationChat);
-        let sourceEntity, destinationEntity, eligibleMembers;
-        try {
-          sourceEntity = await account.client.getInputEntity(sourceChat);
-          destinationEntity = await account.client.getInputEntity(destinationChat);
-          const sourceParticipants = await account.client.getParticipants(sourceEntity, { limit: 10000 });
-          eligibleMembers = sourceParticipants.filter(user => user && !user.bot && user.id && !alreadyAddedSet.has(String(user.id)));
-        } catch {
-          return send(res, 400, { error: "Não foi possível consultar os participantes do grupo de origem ou acessar o destino. Confira se a conta participa dos grupos." });
-        }
-
-        let targets;
-        if (selectedIds.length > 0) {
-          const filteredIds = selectedIds.filter(userId => !alreadyAddedSet.has(userId));
-          const byId = new Map(eligibleMembers.map(user => [String(user.id), user]));
-          targets = filteredIds.map(userId => byId.get(userId)).filter(Boolean);
-        } else {
-          targets = eligibleMembers.slice(0, maxPerBatch);
-        }
-
-        if (!targets.length) {
-          return send(res, 400, { error: "Nenhum participante novo/elegível encontrado no grupo de origem (os já adicionados são ignorados automaticamente)." });
-        }
-
-        const jobId = `${id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        const job = {
-          id: jobId,
-          integrationId: id,
-          status: "running",
-          total: targets.length,
-          processed: 0,
-          added: 0,
-          failed: 0,
-          results: [],
-          createdAt: Date.now()
-        };
-        transferJobs.set(jobId, job);
-
-        (async () => {
-          for (const user of targets) {
-            const userId = String(user.id);
-            const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username || `Usuário ${userId}`;
-
-            if (alreadyAddedSet.has(userId)) {
-              job.failed++;
-              job.results.push({ id: userId, name, status: "failed", reason: "Já adicionado anteriormente nesta integração/destino." });
-            } else if (!rateLimit(`daily-transfer:${id}`, dailyLimit, 24 * 60 * 60_000)) {
-              job.failed++;
-              job.results.push({ id: userId, name, status: "failed", reason: `Limite diário de ${dailyLimit} convites atingido para esta conta.` });
-            } else {
-              try {
-                const recipientInput = await account.client.getInputEntity(user);
-                await account.client.invoke(
-                  new Api.channels.InviteToChannel({
-                    channel: destinationEntity,
-                    users: [recipientInput]
-                  })
-                );
-                await markUserAsAdded(id, destinationChat, userId);
-                job.added++;
-                job.results.push({ id: userId, name, status: "added" });
-              } catch (error) {
-                const rawMsg = String(error?.errorMessage || error?.message || "");
-                const floodMatch = rawMsg.match(/FLOOD_WAIT_(\d+)/);
-                if (floodMatch) {
-                  const waitSec = Number(floodMatch[1] || error?.seconds || 30);
-                  job.failed++;
-                  job.results.push({ id: userId, name, status: "failed", reason: `Limite temporário do Telegram (FLOOD_WAIT ${waitSec}s).` });
-                  await new Promise(resolve => setTimeout(resolve, Math.min(waitSec, 120) * 1000));
-                } else {
-                  if (/USER_ALREADY_PARTICIPANT/.test(rawMsg)) {
-                    await markUserAsAdded(id, destinationChat, userId);
-                  }
-                  job.failed++;
-                  job.results.push({
-                    id: userId,
-                    name,
-                    status: "failed",
-                    reason: /USER_ALREADY_PARTICIPANT/.test(rawMsg)
-                      ? "A pessoa já está no grupo de destino."
-                      : /USER_PRIVACY_RESTRICTED/.test(rawMsg)
-                        ? "As configurações de privacidade do Telegram impediram a inclusão."
-                        : "O Telegram não permitiu concluir a inclusão."
-                  });
-                }
-              }
-            }
-
-            job.processed++;
-            if (job.processed < job.total) {
-              await new Promise(resolve => setTimeout(resolve, 6000));
-            }
-          }
-          job.status = "completed";
-          job.completedAt = Date.now();
-        })().catch(() => {
-          job.status = "failed";
-          job.completedAt = Date.now();
-        });
-
-        return send(res, 202, {
-          ok: true,
-          jobId,
-          status: "running",
-          total: targets.length,
-          message: "Transferência automática iniciada para até 100 novos participantes do grupo de origem."
+        return send(res, 410, {
+          error: "A inclusão direta foi desativada. Para receber o convite, cada pessoa precisa enviar QUERO CONVITE à conta Telegram conectada. Depois, atualize a lista e use Enviar convite por mensagem."
         });
       }
 
@@ -381,7 +255,7 @@ const app = http.createServer(async (req, res) => {
         const account = connected.get(id);
         if (!account) return send(res, 409, { error: "Conecte a conta Telegram antes de iniciar os envios." });
         const selectedIds = Array.isArray(body.recipientIds) ? [...new Set(body.recipientIds.map(v => String(v || "").trim()))] : [];
-        if (!selectedIds.length || selectedIds.length > 100) return send(res, 400, { error: "Selecione de 1 a 100 pessoas que confirmaram interesse." });
+        if (!selectedIds.length || selectedIds.length > 10) return send(res, 400, { error: "Selecione de 1 a 10 pessoas que confirmaram interesse." });
         const registry = optIns.get(id) || new Map();
         const recipients = selectedIds.map(userId => registry.get(userId)).filter(Boolean);
         if (recipients.length !== selectedIds.length) return send(res, 400, { error: "A lista de interessados mudou. Atualize a lista e tente novamente." });
@@ -397,10 +271,32 @@ const app = http.createServer(async (req, res) => {
           try {
             await account.client.sendMessage(recipient.entity, { message });
             results.push({ id: recipient.id, name: recipient.name, status: "sent" });
-          } catch {
-            results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: "O Telegram não permitiu concluir o envio para este usuário." });
+          } catch (error) {
+            const rawMsg = String(error?.errorMessage || error?.message || "");
+            const floodMatch = rawMsg.match(/FLOOD_WAIT_(\\d+)/);
+            if (floodMatch) {
+              const waitSec = Number(floodMatch[1] || error?.seconds || 30);
+              results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: `Limite temporário do Telegram (FLOOD_WAIT ${waitSec}s). A operação foi interrompida; aguarde o prazo indicado pelo Telegram antes de tentar novamente.` });
+              break;
+            }
+            results.push({
+              id: recipient.id,
+              name: recipient.name,
+              status: "failed",
+              reason: /USER_PRIVACY_RESTRICTED/.test(rawMsg)
+                ? "As configurações de privacidade do Telegram impediram o envio."
+                : /USER_DEACTIVATED|INPUT_USER_DEACTIVATED/.test(rawMsg)
+                  ? "Esta conta Telegram está desativada."
+                  : "O Telegram não permitiu concluir o envio."
+            });
           }
-          await new Promise(resolve => setTimeout(resolve, 5000));
+          if (results.length < recipients.length && results.at(-1)?.status !== "failed") {
+            await new Promise(resolve => setTimeout(resolve, 5000));
+          } else if (results.at(-1)?.reason?.includes("FLOOD_WAIT")) {
+            break;
+          } else if (results.length < recipients.length) {
+            await new Promise(resolve => setTimeout(resolve, 5000));
+          }
         }
         return send(res, 200, { ok: true, total: results.length, sent: results.filter(v => v.status === "sent").length, failed: results.filter(v => v.status === "failed").length, results });
       }
