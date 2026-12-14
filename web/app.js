@@ -1045,6 +1045,18 @@ let historyPrefetchExpectedKey='';
 const HISTORY_PREFETCH_INTERVAL_MS=15000;
 const HISTORY_PREFETCH_STALE_MS=25000;
 let historyPrefetchNextTf='M1';
+let historyPrefetchInitialQueue=[];
+function runInitialHistoryPrefetchNext(){
+  if(!historyPrefetchInitialQueue.length||historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode)return;
+  const tf=historyPrefetchInitialQueue.shift();
+  const started=prefetchHistoryView(tf);
+  if(!started)setTimeout(runInitialHistoryPrefetchNext,0);
+}
+function startInitialHistoryPrefetch(){
+  historyPrefetchInitialQueue=['M1','M5'];
+  historyPrefetchNextTf=selectedTimeframe==='M1'?'M5':'M1';
+  runInitialHistoryPrefetchNext();
+}
 function historyPrefetchScope(tf){
   const date=historySelectedDate||cloudTodayKey||saoPauloDateKey();
   if(date!==(cloudTodayKey||saoPauloDateKey()))return null;
@@ -1083,17 +1095,18 @@ function applyHistoryPrefetchPage(payload,scope){
   }
 }
 function prefetchHistoryView(tf){
-  if(historyPrefetchBusy||demoMode||document.hidden||!cloudTransportOnline||cloudHistoryPageLoading)return;
-  if(typeof nexusCloudSessionAuthorized==='function'&&!nexusCloudSessionAuthorized())return;
-  const scope=historyPrefetchScope(tf);if(!scope)return;
+  if(historyPrefetchBusy||demoMode||document.hidden||!cloudTransportOnline||cloudHistoryPageLoading)return false;
+  if(typeof nexusCloudSessionAuthorized==='function'&&!nexusCloudSessionAuthorized())return false;
+  const scope=historyPrefetchScope(tf);if(!scope)return false;
   const cached=cloudHistoryViewCache.get(scope.key);
-  if(Date.now()-Number(cached?.refreshedAt||0)<HISTORY_PREFETCH_STALE_MS)return;
-  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function')return;
+  if(Date.now()-Number(cached?.refreshedAt||0)<HISTORY_PREFETCH_STALE_MS)return false;
+  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function')return false;
   historyPrefetchBusy=true;
   const callbackName='NexusHistoryPrefetch'+(++historyPrefetchSequence);
   window[callbackName]=payload=>{
     try{delete window[callbackName]}catch(e){}
     applyHistoryPrefetchPage(payload,scope);
+    if(historyPrefetchInitialQueue.length)setTimeout(runInitialHistoryPrefetchNext,0);
   };
   try{
     historyPrefetchExpectedKey=scope.key;
@@ -1102,11 +1115,19 @@ function prefetchHistoryView(tf){
       if(historyPrefetchBusy&&historyPrefetchExpectedKey===scope.key){
         historyPrefetchBusy=false;historyPrefetchExpectedKey='';
         try{delete window[callbackName]}catch(e){}
+        if(historyPrefetchInitialQueue.length)setTimeout(runInitialHistoryPrefetchNext,0);
       }
     },15000);
-  }catch(e){try{delete window[callbackName]}catch(_){}historyPrefetchBusy=false;historyPrefetchExpectedKey='';}
+    return true;
+  }catch(e){
+    try{delete window[callbackName]}catch(_){}
+    historyPrefetchBusy=false;historyPrefetchExpectedKey='';
+    if(historyPrefetchInitialQueue.length)setTimeout(runInitialHistoryPrefetchNext,0);
+    return false;
+  }
 }
 function runHistoryPrefetch(){
+  if(historyPrefetchInitialQueue.length){runInitialHistoryPrefetchNext();return;}
   if(historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode)return;
   // Alterna M1/M5 continuamente. A consulta usa parâmetros explícitos e nunca
   // troca selectedTimeframe, mercado ou estado visual do Radar.
@@ -2243,7 +2264,7 @@ function paintEngineStatuses(status){
 function applyCloudSnapshot(s){
   if(!s||s.nexus!=='online')return;
   const reconnected=!cloudLastSnapshotAt||Date.now()-cloudLastSnapshotAt>=7000;
-  if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();historyPrefetchNextTf=selectedTimeframe;setTimeout(runHistoryPrefetch,0);}
+  if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();startInitialHistoryPrefetch();}
   // Tombstones do Cloud precisam ser aplicados antes de mesclar o snapshot com o localStorage.
   if(signalSource()!=='QUOTEX')rememberH1M1OtcHiddenIds(s.hiddenIds);
   const hiddenIds=new Set((signalSource()==='QUOTEX'?[]:(Array.isArray(s.hiddenIds)?s.hiddenIds:[])).map(id=>String(id||'')).filter(Boolean));
