@@ -90,7 +90,7 @@ const app = http.createServer(async (req, res) => {
     if (!authorized(req)) return send(res, 401, { error: "Acesso administrativo necessário." });
     if (!apiId || !apiHash) return send(res, 503, { error: "Credenciais Telegram não configuradas na Railway." });
 
-    const match = url.pathname.match(/^\/api\/integrations\/([^/]+)\/telegram\/(send-code|verify-code|verify-password|disconnect)$/);
+    const match = url.pathname.match(/^\/api\/integrations\/([^/]+)\/telegram\/(send-code|verify-code|verify-password|disconnect|send-invites)$/);
     if (match) {
       const [, id, action] = match;
       if (!validId(id)) return send(res, 400, { error: "Identificador de integração inválido." });
@@ -155,6 +155,37 @@ const app = http.createServer(async (req, res) => {
         } catch (error) {
           return send(res, 400, { error: safeError(error) });
         }
+      }
+
+      if (action === "send-invites") {
+        const account = connected.get(id);
+        if (!account) return send(res, 409, { error: "Conecte a conta Telegram antes de iniciar os envios." });
+        if (body.consentConfirmed !== true) return send(res, 400, { error: "Confirme que todos os destinatários autorizaram receber o convite." });
+        const recipients = Array.isArray(body.recipients) ? [...new Set(body.recipients.map(v => String(v || "").trim().toLowerCase()))] : [];
+        if (!recipients.length || recipients.length > 10) return send(res, 400, { error: "Selecione de 1 a 10 destinatários por operação." });
+        if (recipients.some(v => !/^@[a-zA-Z0-9_]{5,32}$/.test(v))) return send(res, 400, { error: "Use @username válido para cada destinatário." });
+        const message = String(body.message || "").trim();
+        if (!message || message.length > 1000 || !/https?:\/\/(t\.me|telegram\.me)\//i.test(message)) return send(res, 400, { error: "A mensagem deve ter até 1.000 caracteres e incluir o link t.me do grupo." });
+        if (!rateLimit(`campaign:${id}`, 1, 15 * 60_000)) return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra operação nesta conta." });
+        if (!rateLimit(`daily:${id}`, 30, 24 * 60 * 60_000)) return send(res, 429, { error: "Limite diário de 30 destinatários atingido para esta conta." });
+        const results = [];
+        for (const username of recipients) {
+          try {
+            const entity = await account.client.getEntity(username);
+            await account.client.sendMessage(entity, { message });
+            results.push({ username, status: "sent" });
+          } catch {
+            results.push({ username, status: "failed", reason: "O Telegram não permitiu concluir o envio para este usuário." });
+          }
+          await new Promise(resolve => setTimeout(resolve, 5000));
+        }
+        return send(res, 200, {
+          ok: true,
+          total: results.length,
+          sent: results.filter(v => v.status === "sent").length,
+          failed: results.filter(v => v.status === "failed").length,
+          results
+        });
       }
 
       if (action === "disconnect") {
