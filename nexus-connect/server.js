@@ -16,6 +16,7 @@ const pending = new Map();
 const connected = new Map();
 const optIns = new Map();
 const attempts = new Map();
+const transferJobs = new Map();
 
 const send = (res, status, body, type = "application/json; charset=utf-8") => {
   res.writeHead(status, {
@@ -114,6 +115,14 @@ const app = http.createServer(async (req, res) => {
     if (!authorized(req)) return send(res, 401, { error: "Acesso administrativo necessário." });
     if (!apiId || !apiHash) return send(res, 503, { error: "Credenciais Telegram não configuradas na Railway." });
 
+    const transferStatusMatch = url.pathname.match(/^\/api\/integrations\/([^/]+)\/telegram\/transfer-status\/([a-zA-Z0-9_-]+)$/);
+    if (req.method === "GET" && transferStatusMatch) {
+      const [, integrationId, jobId] = transferStatusMatch;
+      if (!validId(integrationId)) return send(res, 400, { error: "Identificador de integração inválido." });
+      const job = transferJobs.get(jobId);
+      if (!job || job.integrationId !== integrationId) return send(res, 404, { error: "Operação não encontrada." });
+      return send(res, 200, { job });
+    }
     const optInMatch = url.pathname.match(/^\/api\/integrations\/([^/]+)\/telegram\/opt-ins$/);
     if (req.method === "GET" && optInMatch) {
       const id = optInMatch[1];
@@ -122,7 +131,7 @@ const app = http.createServer(async (req, res) => {
       const entries = [...(optIns.get(id)?.values() || [])].map(({ id, username, name, optedAt }) => ({ id, username, name, optedAt }));
       return send(res, 200, { optIns: entries });
     }
-    const match = url.pathname.match(/^\/api\/integrations\/([^/]+)\/telegram\/(send-code|verify-code|verify-password|disconnect|send-invites)$/);
+    const match = url.pathname.match(/^\/api\/integrations\/([^/]+)\/telegram\/(send-code|verify-code|verify-password|disconnect|send-invites|transfer-consented)$/);
     if (match) {
       const [, id, action] = match;
       if (!validId(id)) return send(res, 400, { error: "Identificador de integração inválido." });
@@ -189,6 +198,54 @@ const app = http.createServer(async (req, res) => {
         } catch (error) {
           return send(res, 400, { error: safeError(error) });
         }
+      }
+
+      if (action === "transfer-consented") {
+        const account = connected.get(id);
+        if (!account) return send(res, 409, { error: "Conecte a conta Telegram antes de iniciar a transferência." });
+        const sourceChat = String(body.sourceChat || "").trim();
+        const destinationChat = String(body.destinationChat || "").trim();
+        const selectedIds = Array.isArray(body.recipientIds) ? [...new Set(body.recipientIds.map(v => String(v || "").trim()))] : [];
+        if (!sourceChat || !destinationChat || sourceChat.length > 256 || destinationChat.length > 256) return send(res, 400, { error: "Informe o grupo de origem e o grupo de destino." });
+        if (sourceChat === destinationChat) return send(res, 400, { error: "Origem e destino precisam ser diferentes." });
+        if (!selectedIds.length || selectedIds.length > 10) return send(res, 400, { error: "Selecione de 1 a 10 participantes com consentimento confirmado." });
+        const registry = optIns.get(id) || new Map();
+        const recipients = selectedIds.map(userId => registry.get(userId)).filter(Boolean);
+        if (recipients.length !== selectedIds.length) return send(res, 400, { error: "Um ou mais participantes não possuem consentimento ativo. Atualize a lista." });
+        if (!rateLimit(`transfer:${id}`, 1, 15 * 60_000)) return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra transferência nesta conta." });
+        let sourceEntity, destinationEntity;
+        try {
+          sourceEntity = await account.client.getEntity(sourceChat);
+          destinationEntity = await account.client.getEntity(destinationChat);
+        } catch {
+          return send(res, 400, { error: "Não foi possível acessar um dos grupos com esta conta. Confira os links e as permissões." });
+        }
+        const jobId = `${id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const job = { id: jobId, integrationId: id, status: "running", total: recipients.length, processed: 0, added: 0, failed: 0, results: [], createdAt: Date.now() };
+        transferJobs.set(jobId, job);
+        (async () => {
+          for (const recipient of recipients) {
+            if (!rateLimit(`daily-transfer:${id}`, 30, 24 * 60 * 60_000)) {
+              job.failed++;
+              job.results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: "Limite diário de 30 convites atingido para esta conta." });
+            } else {
+              try {
+                await account.client.invoke(new Api.channels.InviteToChannel({ channel: destinationEntity, users: [recipient.entity] }));
+                job.added++;
+                job.results.push({ id: recipient.id, name: recipient.name, status: "added" });
+              } catch (error) {
+                const reason = String(error?.errorMessage || error?.message || "");
+                job.failed++;
+                job.results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: /USER_ALREADY_PARTICIPANT/.test(reason) ? "A pessoa já está no grupo de destino." : /USER_PRIVACY_RESTRICTED/.test(reason) ? "As configurações de privacidade do Telegram impediram a inclusão." : "O Telegram não permitiu concluir a inclusão." });
+              }
+            }
+            job.processed++;
+            if (job.processed < job.total) await new Promise(resolve => setTimeout(resolve, 6000));
+          }
+          job.status = "completed";
+          job.completedAt = Date.now();
+        })().catch(() => { job.status = "failed"; job.completedAt = Date.now(); });
+        return send(res, 202, { ok: true, jobId, status: "running", total: recipients.length, message: "Transferência iniciada somente para participantes com consentimento registrado." });
       }
 
       if (action === "send-invites") {
