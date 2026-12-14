@@ -1076,7 +1076,7 @@ function applyHistoryPrefetchPage(payload,scope){
   };
   cloudHistoryViewCache.delete(scope.key);cloudHistoryViewCache.set(scope.key,cache);
   while(cloudHistoryViewCache.size>24)cloudHistoryViewCache.delete(cloudHistoryViewCache.keys().next().value);
-  if(historyViewKey()===scope.key&&$('history')?.classList.contains('active')){
+  if(historyViewKey()===scope.key){
     cloudPagedHistory=rows.slice();cloudHistoryPageOffset=cache.offset;cloudHistoryPageTotal=cache.total;
     cloudHistoryHasMore=cache.hasMore;cloudHistoryPageLoadedOnce=true;cloudHistoryStats=cache.stats?{...cache.stats}:null;
     renderHistory();
@@ -1107,7 +1107,7 @@ function prefetchHistoryView(tf){
   }catch(e){try{delete window[callbackName]}catch(_){}historyPrefetchBusy=false;historyPrefetchExpectedKey='';}
 }
 function runHistoryPrefetch(){
-  if(historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode||!$('history')?.classList.contains('active'))return;
+  if(historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode)return;
   // Alterna M1/M5 continuamente. A consulta usa parâmetros explícitos e nunca
   // troca selectedTimeframe, mercado ou estado visual do Radar.
   const tf=historyPrefetchNextTf;
@@ -2243,7 +2243,7 @@ function paintEngineStatuses(status){
 function applyCloudSnapshot(s){
   if(!s||s.nexus!=='online')return;
   const reconnected=!cloudLastSnapshotAt||Date.now()-cloudLastSnapshotAt>=7000;
-  if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();}
+  if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();historyPrefetchNextTf=selectedTimeframe;setTimeout(runHistoryPrefetch,0);}
   // Tombstones do Cloud precisam ser aplicados antes de mesclar o snapshot com o localStorage.
   if(signalSource()!=='QUOTEX')rememberH1M1OtcHiddenIds(s.hiddenIds);
   const hiddenIds=new Set((signalSource()==='QUOTEX'?[]:(Array.isArray(s.hiddenIds)?s.hiddenIds:[])).map(id=>String(id||'')).filter(Boolean));
