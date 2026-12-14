@@ -205,55 +205,124 @@ const app = http.createServer(async (req, res) => {
         if (!account) return send(res, 409, { error: "Conecte a conta Telegram antes de iniciar a transferência." });
         const sourceChat = String(body.sourceChat || "").trim();
         const destinationChat = String(body.destinationChat || "").trim();
-        const selectedIds = Array.isArray(body.recipientIds) ? [...new Set(body.recipientIds.map(v => String(v || "").trim()))] : [];
-        if (!sourceChat || !destinationChat || sourceChat.length > 256 || destinationChat.length > 256) return send(res, 400, { error: "Informe o grupo de origem e o grupo de destino." });
-        if (sourceChat === destinationChat) return send(res, 400, { error: "Origem e destino precisam ser diferentes." });
-        if (!selectedIds.length || selectedIds.length > 10) return send(res, 400, { error: "Selecione de 1 a 10 participantes com consentimento confirmado." });
-        const registry = optIns.get(id) || new Map();
-        const recipients = selectedIds.map(userId => registry.get(userId)).filter(Boolean);
-        if (recipients.length !== selectedIds.length) return send(res, 400, { error: "Um ou mais participantes não possuem consentimento ativo. Atualize a lista." });
-        if (!rateLimit(`transfer:${id}`, 1, 15 * 60_000)) return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra transferência nesta conta." });
-        let sourceEntity, destinationEntity, sourceIds;
+        const selectedIds = Array.isArray(body.recipientIds)
+          ? [...new Set(body.recipientIds.map(v => String(v || "").trim()).filter(Boolean))]
+          : [];
+        if (!sourceChat || !destinationChat || sourceChat.length > 256 || destinationChat.length > 256) {
+          return send(res, 400, { error: "Informe o grupo de origem e o grupo de destino." });
+        }
+        if (sourceChat === destinationChat) {
+          return send(res, 400, { error: "Origem e destino precisam ser diferentes." });
+        }
+        if (selectedIds.length > 10) {
+          return send(res, 400, { error: "Selecione no máximo 10 participantes por operação." });
+        }
+        if (!rateLimit(`transfer:${id}`, 1, 15 * 60_000)) {
+          return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra transferência nesta conta." });
+        }
+
+        let sourceEntity, destinationEntity, eligibleMembers;
         try {
           sourceEntity = await account.client.getInputEntity(sourceChat);
           destinationEntity = await account.client.getInputEntity(destinationChat);
           const sourceParticipants = await account.client.getParticipants(sourceEntity, { limit: 10000 });
-          sourceIds = new Set(sourceParticipants.map(user => String(user.id)));
+          eligibleMembers = sourceParticipants.filter(user => user && !user.bot && user.id);
         } catch {
           return send(res, 400, { error: "Não foi possível consultar os participantes do grupo de origem ou acessar o destino. Confira se a conta participa dos grupos." });
         }
-        const sourceRecipients = recipients.filter(recipient => sourceIds.has(recipient.id));
-        if (sourceRecipients.length !== recipients.length) {
-          const missing = recipients.length - sourceRecipients.length;
-          return send(res, 400, { error: `${missing} participante(s) selecionado(s) não foram encontrados no grupo de origem. Atualize a lista e selecione apenas participantes desse grupo que autorizaram o convite.` });
+
+        let targets;
+        if (selectedIds.length > 0) {
+          const byId = new Map(eligibleMembers.map(user => [String(user.id), user]));
+          targets = selectedIds.map(userId => byId.get(userId)).filter(Boolean);
+          if (targets.length !== selectedIds.length) {
+            const missing = selectedIds.length - targets.length;
+            return send(res, 400, { error: `${missing} participante(s) selecionado(s) não foram encontrados (ou são bots) no grupo de origem.` });
+          }
+        } else {
+          targets = eligibleMembers.slice(0, 10);
         }
+
+        if (!targets.length) {
+          return send(res, 400, { error: "Nenhum participante elegível encontrado no grupo de origem." });
+        }
+
         const jobId = `${id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        const job = { id: jobId, integrationId: id, status: "running", total: recipients.length, processed: 0, added: 0, failed: 0, results: [], createdAt: Date.now() };
+        const job = {
+          id: jobId,
+          integrationId: id,
+          status: "running",
+          total: targets.length,
+          processed: 0,
+          added: 0,
+          failed: 0,
+          results: [],
+          createdAt: Date.now()
+        };
         transferJobs.set(jobId, job);
+
         (async () => {
-          for (const recipient of recipients) {
+          for (const user of targets) {
+            const userId = String(user.id);
+            const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username || `Usuário ${userId}`;
+
             if (!rateLimit(`daily-transfer:${id}`, 30, 24 * 60 * 60_000)) {
               job.failed++;
-              job.results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: "Limite diário de 30 convites atingido para esta conta." });
+              job.results.push({ id: userId, name, status: "failed", reason: "Limite diário de 30 convites atingido para esta conta." });
             } else {
               try {
-                const recipientInput = await account.client.getInputEntity(recipient.entity);
-                await account.client.invoke(new Api.channels.InviteToChannel({ channel: destinationEntity, users: [recipientInput] }));
+                const recipientInput = await account.client.getInputEntity(user);
+                await account.client.invoke(
+                  new Api.channels.InviteToChannel({
+                    channel: destinationEntity,
+                    users: [recipientInput]
+                  })
+                );
                 job.added++;
-                job.results.push({ id: recipient.id, name: recipient.name, status: "added" });
+                job.results.push({ id: userId, name, status: "added" });
               } catch (error) {
-                const reason = String(error?.errorMessage || error?.message || "");
-                job.failed++;
-                job.results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: /USER_ALREADY_PARTICIPANT/.test(reason) ? "A pessoa já está no grupo de destino." : /USER_PRIVACY_RESTRICTED/.test(reason) ? "As configurações de privacidade do Telegram impediram a inclusão." : "O Telegram não permitiu concluir a inclusão." });
+                const rawMsg = String(error?.errorMessage || error?.message || "");
+                const floodMatch = rawMsg.match(/FLOOD_WAIT_(\d+)/);
+                if (floodMatch) {
+                  const waitSec = Number(floodMatch[1] || error?.seconds || 30);
+                  job.failed++;
+                  job.results.push({ id: userId, name, status: "failed", reason: `Limite temporário do Telegram (FLOOD_WAIT ${waitSec}s).` });
+                  await new Promise(resolve => setTimeout(resolve, Math.min(waitSec, 120) * 1000));
+                } else {
+                  job.failed++;
+                  job.results.push({
+                    id: userId,
+                    name,
+                    status: "failed",
+                    reason: /USER_ALREADY_PARTICIPANT/.test(rawMsg)
+                      ? "A pessoa já está no grupo de destino."
+                      : /USER_PRIVACY_RESTRICTED/.test(rawMsg)
+                        ? "As configurações de privacidade do Telegram impediram a inclusão."
+                        : "O Telegram não permitiu concluir a inclusão."
+                  });
+                }
               }
             }
+
             job.processed++;
-            if (job.processed < job.total) await new Promise(resolve => setTimeout(resolve, 6000));
+            if (job.processed < job.total) {
+              await new Promise(resolve => setTimeout(resolve, 6000));
+            }
           }
           job.status = "completed";
           job.completedAt = Date.now();
-        })().catch(() => { job.status = "failed"; job.completedAt = Date.now(); });
-        return send(res, 202, { ok: true, jobId, status: "running", total: recipients.length, message: "Transferência iniciada somente para participantes com consentimento registrado." });
+        })().catch(() => {
+          job.status = "failed";
+          job.completedAt = Date.now();
+        });
+
+        return send(res, 202, {
+          ok: true,
+          jobId,
+          status: "running",
+          total: targets.length,
+          message: "Transferência iniciada a partir dos participantes do grupo de origem."
+        });
       }
 
       if (action === "send-invites") {
@@ -307,3 +376,4 @@ const app = http.createServer(async (req, res) => {
   return send(res, 404, { error: "Not found" });
 });
 app.listen(port, "0.0.0.0", () => console.log("Nexus Connect listening on " + port));
+          
