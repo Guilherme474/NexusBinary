@@ -2,7 +2,7 @@ name: NEXUS Web CI
 
 on:
   push:
-    branches: [main, nexus-web]
+    branches: [main, nexus-web, codex/admin-ui-performance]
     paths:
       - 'web/**'
       - '.github/workflows/nexus-web-ci.yml'
