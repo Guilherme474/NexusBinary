@@ -1044,14 +1044,17 @@ function requestMoreHistory(refresh=false){
 let historyPrefetchBusy=false;
 let historyPrefetchSequence=0;
 let historyPrefetchExpectedKey='';
-// Mantém M1 e M5 aquecidos em paralelo lógico, sem alterar o timeframe do Radar.
+let historyPrefetchPending=0;
+let historyPrefetchBatch=0;
+// Atualização periódica mantém M1/M5 aquecidos sem alterar o timeframe do Radar.
 const HISTORY_PREFETCH_INTERVAL_MS=15000;
 const HISTORY_PREFETCH_STALE_MS=25000;
+const HISTORY_PREFETCH_BOOT_TIMEOUT_MS=3000;
 let historyPrefetchNextTf='M1';
 let historyPrefetchInitialQueue=[];
 let historyPrefetchTargetMode='';
-function finishNexusBootAfterHistoryPrefetch(){
-  if(!nexusBootAwaitCloud||historyPrefetchBusy||historyPrefetchInitialQueue.length)return false;
+function finishNexusBootAfterHistoryPrefetch(force=false){
+  if(!nexusBootAwaitCloud||(!force&&(historyPrefetchBusy||historyPrefetchInitialQueue.length)))return false;
   nexusBootAwaitCloud=false;clearTimeout(nexusBootFallbackTimer);
   accessSetAuthPending(false);accessFinishBootVisual({hideGate:true});
   const txt=$('accessAuthLoading')?.querySelector('.access-auth-text');if(txt)txt.textContent='Verificando acesso…';
@@ -1060,12 +1063,17 @@ function finishNexusBootAfterHistoryPrefetch(){
 }
 function runInitialHistoryPrefetchNext(){
   if(!historyPrefetchInitialQueue.length){finishNexusBootAfterHistoryPrefetch();return;}
-  if(historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode)return;
-  const target=historyPrefetchInitialQueue.shift();
-  const tf=typeof target==='string'?target:target.tf;
-  const mode=typeof target==='string'?marketMode():target.mode;
-  const started=prefetchHistoryView(tf,mode);
-  if(!started)setTimeout(runInitialHistoryPrefetchNext,0);
+  if(document.hidden||!cloudTransportOnline||demoMode)return;
+  const batch=++historyPrefetchBatch;
+  const targets=historyPrefetchInitialQueue.splice(0);
+  historyPrefetchPending=targets.length;
+  historyPrefetchBusy=true;
+  targets.forEach(target=>prefetchHistoryView(target.tf,target.mode,batch));
+  setTimeout(()=>{
+    if(batch!==historyPrefetchBatch||!historyPrefetchBusy)return;
+    historyPrefetchPending=0;historyPrefetchBusy=false;historyPrefetchExpectedKey='';
+    finishNexusBootAfterHistoryPrefetch(true);
+  },HISTORY_PREFETCH_BOOT_TIMEOUT_MS);
 }
 function startInitialHistoryPrefetch(){
   const selectedMode=marketMode();
@@ -1112,42 +1120,38 @@ function applyHistoryPrefetchPage(payload,scope){
     renderHistory();
   }
 }
-function prefetchHistoryView(tf,engineMode=marketMode()){
-  if(historyPrefetchBusy||demoMode||document.hidden||!cloudTransportOnline||cloudHistoryPageLoading)return false;
+function prefetchHistoryView(tf,engineMode=marketMode(),batchId=historyPrefetchBatch){
+  if(demoMode||document.hidden||!cloudTransportOnline||cloudHistoryPageLoading)return false;
   if(typeof nexusCloudSessionAuthorized==='function'&&!nexusCloudSessionAuthorized())return false;
   const scope=historyPrefetchScope(tf,engineMode);if(!scope)return false;
   const cached=cloudHistoryViewCache.get(scope.key);
-  if(Date.now()-Number(cached?.refreshedAt||0)<HISTORY_PREFETCH_STALE_MS)return false;
+  if(Date.now()-Number(cached?.refreshedAt||0)<HISTORY_PREFETCH_STALE_MS){
+    if(batchId===historyPrefetchBatch&&historyPrefetchBusy){historyPrefetchPending=Math.max(0,historyPrefetchPending-1);if(!historyPrefetchPending){historyPrefetchBusy=false;finishNexusBootAfterHistoryPrefetch();}}
+    return false;
+  }
   const modeRequest=window.NexusAndroid&&typeof NexusAndroid.requestCloudHistoryPageForMode==='function';
-  if(!modeRequest&&(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'||engineMode!==marketMode()))return false;
-  historyPrefetchBusy=true;
+  if(!modeRequest&&(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'||engineMode!==marketMode())){
+    if(batchId===historyPrefetchBatch&&historyPrefetchBusy){historyPrefetchPending=Math.max(0,historyPrefetchPending-1);if(!historyPrefetchPending){historyPrefetchBusy=false;finishNexusBootAfterHistoryPrefetch();}}
+    return false;
+  }
   const callbackName='NexusHistoryPrefetch'+(++historyPrefetchSequence);
-  window[callbackName]=payload=>{
+  let settled=false;
+  const settle=payload=>{
+    if(settled)return;settled=true;
     try{delete window[callbackName]}catch(e){}
     applyHistoryPrefetchPage(payload,scope);
-    if(historyPrefetchInitialQueue.length)setTimeout(runInitialHistoryPrefetchNext,0);
-    else finishNexusBootAfterHistoryPrefetch();
+    if(batchId===historyPrefetchBatch&&historyPrefetchBusy){
+      historyPrefetchPending=Math.max(0,historyPrefetchPending-1);
+      if(!historyPrefetchPending){historyPrefetchBusy=false;historyPrefetchExpectedKey='';finishNexusBootAfterHistoryPrefetch();}
+    }
   };
+  window[callbackName]=settle;
   try{
     historyPrefetchExpectedKey=scope.key;
     if(modeRequest)NexusAndroid.requestCloudHistoryPageForMode(0,250,scope.tf,scope.recovery,scope.market,scope.date,scope.engineMode,callbackName);
     else NexusAndroid.requestCloudHistoryPage(0,250,scope.tf,scope.recovery,scope.market,scope.date,callbackName);
-    setTimeout(()=>{
-      if(historyPrefetchBusy&&historyPrefetchExpectedKey===scope.key){
-        historyPrefetchBusy=false;historyPrefetchExpectedKey='';
-        try{delete window[callbackName]}catch(e){}
-        if(historyPrefetchInitialQueue.length)setTimeout(runInitialHistoryPrefetchNext,0);
-        else finishNexusBootAfterHistoryPrefetch();
-      }
-    },15000);
     return true;
-  }catch(e){
-    try{delete window[callbackName]}catch(_){}
-    historyPrefetchBusy=false;historyPrefetchExpectedKey='';
-    if(historyPrefetchInitialQueue.length)setTimeout(runInitialHistoryPrefetchNext,0);
-    else finishNexusBootAfterHistoryPrefetch();
-    return false;
-  }
+  }catch(e){settle({error:'request_failed',rows:[]});return false;}
 }
 function runHistoryPrefetch(){
   if(historyPrefetchInitialQueue.length){runInitialHistoryPrefetchNext();return;}
@@ -2758,7 +2762,7 @@ function accessUnlock({silent=false}={}){
     nexusBootAwaitCloud=false;accessSetAuthPending(false);
     accessFinishBootVisual({hideGate:true});
     if(txt)txt.textContent='Verificando acesso…';
-  },15000);
+  },HISTORY_PREFETCH_BOOT_TIMEOUT_MS);
   setTimeout(()=>{try{drawChart();window.dispatchEvent(new Event('resize'));}catch(e){}},120);
   if(!silent)toast('Acesso liberado • Bem-vindo ao NEXUS');
 }
