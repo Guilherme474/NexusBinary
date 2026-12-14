@@ -2146,6 +2146,9 @@ function paintCloudDisconnected(message='Reconectando ao NEXUS Cloud…'){
 function cacheCloudTimeframes(s){
   if(!s)return;
   for(const tf of ['M1','M5']){
+    if(s.radars&&Object.prototype.hasOwnProperty.call(s.radars,tf)){
+      cloudLiveByTf[tf].radar=s.radars[tf]||null;
+    }
     if(s.operations&&Object.prototype.hasOwnProperty.call(s.operations,tf)){
       const incoming=s.operations[tf]||null;
       const previous=cloudLiveByTf[tf].operation;
@@ -2189,9 +2192,6 @@ function cacheCloudTimeframes(s){
           }
         }
       }
-    }
-    if(s.radars&&Object.prototype.hasOwnProperty.call(s.radars,tf)){
-      cloudLiveByTf[tf].radar=s.radars[tf]||null;
     }
     if(s.charts&&Object.prototype.hasOwnProperty.call(s.charts,tf)){
       cloudLiveByTf[tf].chart=s.charts[tf]||null;
