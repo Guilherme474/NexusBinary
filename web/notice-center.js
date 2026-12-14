@@ -7,14 +7,22 @@ const date=v=>{const n=typeof v==='number'?v:(/^\\d+$/.test(String(v||''))?Numbe
 function user(){try{return window.firebase?.auth?.()?.currentUser||null}catch(_){return null}}
 async function request(path,method='GET'){
  const u=user();if(!u)throw Error('Faça login no Nexus para consultar os avisos.');
- const token=await u.getIdToken(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
- try{
-  const r=await fetch(path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Request-Id':(crypto.randomUUID&&crypto.randomUUID())||String(Date.now())},cache:'no-store',signal:controller.signal});
-  let data={};try{data=await r.json()}catch(_){}
-  if(!r.ok)throw Error(data.error||('Falha ao carregar avisos ('+r.status+')'));
-  return data;
- }catch(e){if(e.name==='AbortError')throw Error('A conexão demorou para responder. Toque para tentar novamente.');throw e}
- finally{clearTimeout(timer)}
+ let lastError=null;
+ for(let attempt=0;attempt<3;attempt++){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+   const token=await u.getIdToken(attempt>0&&lastError?.status===401);
+   const r=await fetch(path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Request-Id':(crypto.randomUUID&&crypto.randomUUID())||String(Date.now())},cache:'no-store',signal:controller.signal});
+   let data={};try{data=await r.json()}catch(_){}
+   if(!r.ok){const error=Error(data.error||('Falha ao carregar avisos ('+r.status+')'));error.status=r.status;throw error}
+   return data;
+  }catch(e){
+   lastError=e.name==='AbortError'?Error('A conexão demorou para responder.'):e;
+   if(attempt===2||(e?.status&&e.status<500&&e.status!==401))throw lastError;
+   await new Promise(resolve=>setTimeout(resolve,400*(attempt+1)));
+  }finally{clearTimeout(timer)}
+ }
+ throw lastError||Error('Falha ao carregar avisos.');
 }
 function style(){
  if(document.getElementById('nexusNoticeCenterStyle'))return;
@@ -45,6 +53,7 @@ function style(){
  #nexusResultToast button{border:0;background:transparent;color:#fff;opacity:.75;font-size:18px;line-height:1;padding:0 0 5px 8px}
  @media(prefers-reduced-motion:reduce){#nexusResultToast{transition:none}}
  #bellBtn{position:relative}
+ #bellBtn .dot{display:none!important}
  #bellBtn .nexus-notice-count{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:#f0445e;color:#fff;border:2px solid var(--bg,#000);font:800 9px/13px system-ui;text-align:center;display:none}
  #bellBtn .nexus-notice-count.show{display:block}
  `;
