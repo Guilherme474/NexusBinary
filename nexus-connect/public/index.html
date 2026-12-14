@@ -53,7 +53,7 @@ function render(){
 
  </div>
  <section class="subpanel" style="margin-top:12px"><h4>Mensagem do convite</h4><textarea class="field message" data-id="${esc(x.id)}">${esc(x.message||'📢 Pessoal, vamos centralizar as novidades no nosso grupo principal! Acesse pelo link: {link}')}</textarea><div class="actions"><button class="btn secondary copyMessage" data-id="${esc(x.id)}">Copiar aviso</button></div></section>
- <section class="subpanel" style="margin-top:12px"><h4>Pessoas que pediram o convite</h4><p class="muted">Peça para os interessados enviarem <b>QUERO CONVITE</b> em uma conversa privada com a conta Telegram conectada. Eles aparecerão aqui automaticamente. Para cancelar, basta enviarem <b>CANCELAR CONVITE</b>.</p><div class="actions"><button class="btn secondary refreshOptIns" data-id="${esc(x.id)}">Atualizar lista de interessados</button></div><div class="optInList" data-id="${esc(x.id)}" style="margin-top:10px">${(x.optIns||[]).length?(x.optIns||[]).map(p=>`<label class="group" style="justify-content:flex-start"><input type="checkbox" class="optInCheck" data-id="${esc(x.id)}" value="${esc(p.id)}" ${(x.selectedOptIns||[]).includes(p.id)?'checked':''}><span><b>${esc(p.name)}</b><small>${p.username?'@'+esc(p.username):'Usuário Telegram'} · interesse confirmado</small></span></label>`).join(''):'<div class="empty">Nenhum interessado registrado ainda. Atualize após receber as mensagens.</div>'}</div><div class="muted" style="font-size:12px;margin-top:8px">${(x.optIns||[]).length} interessado(s) registrado(s)</div><div class="actions"><button class="btn sendInvites" data-id="${esc(x.id)}">Enviar para selecionados</button></div><div class="muted campaignResults" data-id="${esc(x.id)}" style="margin-top:10px;font-size:12px">${esc(x.lastCampaign||'Nenhuma operação executada.')}</div></section>
+ <section class="subpanel" style="margin-top:12px"><h4>Pessoas que pediram o convite</h4><p class="muted">Peça para os interessados enviarem <b>QUERO CONVITE</b> em uma conversa privada com a conta Telegram conectada. Eles aparecerão aqui automaticamente. Para cancelar, basta enviarem <b>CANCELAR CONVITE</b>.</p><div class="actions"><button class="btn secondary refreshOptIns" data-id="${esc(x.id)}">Atualizar lista de interessados</button></div><div class="optInList" data-id="${esc(x.id)}" style="margin-top:10px">${(x.optIns||[]).length?(x.optIns||[]).map(p=>`<label class="group" style="justify-content:flex-start"><input type="checkbox" class="optInCheck" data-id="${esc(x.id)}" value="${esc(p.id)}" ${(x.selectedOptIns||[]).includes(p.id)?'checked':''}><span><b>${esc(p.name)}</b><small>${p.username?'@'+esc(p.username):'Usuário Telegram'} · interesse confirmado</small></span></label>`).join(''):'<div class="empty">Nenhum interessado registrado ainda. Atualize após receber as mensagens.</div>'}</div><div class="muted" style="font-size:12px;margin-top:8px">${(x.optIns||[]).length} interessado(s) registrado(s)</div><div class="actions"><button class="btn sendInvites" data-id="${esc(x.id)}">Enviar convite por mensagem</button><button class="btn transferConsented" data-id="${esc(x.id)}">Transferir autorizados</button></div><div class="muted campaignResults" data-id="${esc(x.id)}" style="margin-top:10px;font-size:12px">${esc(x.lastCampaign||'Nenhuma operação executada.')}</div></section>
  </article>`).join(''):'<div class="panel" style="padding:24px;color:var(--muted)">Nenhuma integração criada. Clique em “Nova integração” para começar.</div>';
 }
 function find(id){return items.find(x=>x.id===id)}
@@ -108,6 +108,36 @@ $('integrations').addEventListener('click',async e=>{
   const valid=new Set(x.optIns.map(p=>p.id));
   x.selectedOptIns=(x.selectedOptIns||[]).filter(id=>valid.has(id));
   save();render();return;
+ }
+ if(b.classList.contains('transferConsented')){
+  const recipientIds=[...document.querySelectorAll('.optInCheck[data-id="'+CSS.escape(x.id)+'"]:checked')].map(el=>el.value);
+  if(!recipientIds.length){alert('Atualize a lista e selecione participantes com consentimento confirmado.');return;}
+  if(recipientIds.length>10){alert('Selecione no máximo 10 pessoas por operação.');return;}
+  const sourceGroup=prompt('Informe o link ou @username do grupo de origem em que esta conta está presente:');
+  if(!sourceGroup?.trim())return;
+  let destination=x.primaryGroup?.link||'';
+  if(!destination){alert('Configure primeiro o grupo principal de destino.');return;}
+  const normalizeChat=value=>/^@[a-zA-Z0-9_]{5,32}$/.test(value.trim())?value.trim():value.trim().replace(/^(https?:\\/\\/)?(www\\.)?(t\\.me|telegram\\.me)\\//i,'');
+  const sourceChat=normalizeChat(sourceGroup),destinationChat=normalizeChat(destination);
+  if(!confirm('Iniciar transferência direta de '+recipientIds.length+' participante(s) que autorizaram receber o convite? Será respeitado um intervalo de 6 segundos entre tentativas.'))return;
+  b.disabled=true;b.textContent='Iniciando...';
+  const started=await telegramAction(x.id,'transfer-consented',{sourceChat,destinationChat,recipientIds});
+  if(!started){b.disabled=false;b.textContent='Transferir autorizados';return;}
+  b.textContent='Transferindo...';
+  let status=null;
+  for(let attempt=0;attempt<180;attempt++){
+   await new Promise(resolve=>setTimeout(resolve,1000));
+   const data=await telegramGet(x.id,'transfer-status/'+encodeURIComponent(started.jobId));
+   if(!data)break;
+   status=data.job;
+   if(status.status==='completed'||status.status==='failed')break;
+  }
+  b.disabled=false;b.textContent='Transferir autorizados';
+  if(!status){alert('A operação foi iniciada. Não foi possível consultar o status agora.');return;}
+  x.lastCampaign='Transferência '+status.status+': '+status.added+' incluído(s), '+status.failed+' falha(s), de '+status.total+'.';
+  save();render();
+  alert(x.lastCampaign+'\\n\\n'+(status.results||[]).map(v=>v.name+': '+(v.status==='added'?'incluído':v.reason||'falha')).join('\\n'));
+  return;
  }
  if(b.classList.contains('sendInvites')){
   const recipientIds=[...document.querySelectorAll('.optInCheck[data-id="'+CSS.escape(x.id)+'"]:checked')].map(el=>el.value);
