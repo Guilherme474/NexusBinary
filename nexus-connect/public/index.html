@@ -187,4 +187,65 @@ $('integrations').addEventListener('click',async e=>{
   return;
  }
  if(b.classList.contains('sendInvites')){
-  const recipientIds=[...document.querySelectorAll('.optInCheck[data-id="
+  const recipientIds=[...document.querySelectorAll('.optInCheck[data-id="'+CSS.escape(x.id)+'"]:checked')].map(el=>el.value);
+  if(!recipientIds.length){alert('Atualize a lista e selecione as pessoas que pediram o convite.');return;}
+  if(recipientIds.length>100){alert('Selecione no máximo 100 pessoas por envio.');return;}
+  let link=x.primaryGroup?.link||'';
+  if(/^@[a-zA-Z0-9_]{5,32}$/.test(link))link='https://t.me/'+link.slice(1);
+  if(!/^(https?:\/\/)?(www\.)?(t\.me|telegram\.me)\//i.test(link)){alert('Configure primeiro o link válido do grupo principal.');return;}
+  const message=document.querySelector('.message[data-id="'+CSS.escape(x.id)+'"]').value.replaceAll('{link}',link).trim();
+  if(!message.includes(link)){alert('A mensagem precisa conter {link} para inserir o convite do grupo principal.');return;}
+  if(!confirm('Enviar a mensagem para '+recipientIds.length+' pessoa(s) que solicitaram o convite?'))return;
+  b.disabled=true;b.textContent='Enviando...';
+  const result=await telegramAction(x.id,'send-invites',{recipientIds,message});
+  b.disabled=false;b.textContent='Enviar convite por mensagem';
+  if(!result)return;
+  x.lastCampaign='Concluído: '+result.sent+' enviado(s), '+result.failed+' falha(s), de '+result.total+'.';
+  save();render();
+  const details=(result.results||[]).map(v=>v.name+': '+(v.status==='sent'?'enviado':'falha — '+(v.reason||'motivo não informado'))).join('\n');
+  alert(x.lastCampaign+'\n\n'+details);
+  return;
+ }
+});
+render();
+async function syncConnectionStatuses(){
+ const key=sessionStorage.getItem('nexus_connect_admin_key');
+ if(!key){
+  let changed=false;
+  for(const item of items){if(item.connected){item.connected=false;changed=true;}}
+  if(changed){save();render();}
+  return;
+ }
+ try{
+  const response=await fetch('/api/integrations/status',{headers:{'authorization':'Bearer '+key},cache:'no-store'});
+  if(response.status===401){
+   sessionStorage.removeItem('nexus_connect_admin_key');
+   let changed=false;
+   for(const item of items){if(item.connected){item.connected=false;changed=true;}}
+   if(changed){save();render();}
+   return;
+  }
+  if(!response.ok)return;
+  const data=await response.json();
+  const active=new Map((data.integrations||[]).map(account=>[account.id,account]));
+  let changed=false;
+  for(const item of items){
+   const account=active.get(item.id);
+   const connected=Boolean(account&&account.connected);
+   const phone=connected?(account.phone||item.phone||''):'';
+   if(item.connected!==connected||item.phone!==phone){
+    item.connected=connected;
+    item.phone=phone;
+    changed=true;
+   }
+  }
+  if(changed){save();render();}
+ }catch(error){
+  console.warn('Não foi possível atualizar o estado das contas Telegram.',error);
+ }
+}
+syncConnectionStatuses();
+window.addEventListener('focus',syncConnectionStatuses);
+</script>
+</body>
+</html>
