@@ -1034,6 +1034,9 @@ function resetHistoryPaging(){
 }
 function requestMoreHistory(refresh=false){
   if(signalSource()==='QUOTEX'||demoMode||cloudHistoryPageLoading)return;
+  // A carga inicial em segundo plano tem prioridade; evita duas consultas
+  // disputarem o mesmo estado de paginação quando o usuário abre Histórico.
+  if(historyPrefetchBusy||historyPrefetchInitialQueue.length)return;
   if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
   try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
@@ -1056,8 +1059,9 @@ function runInitialHistoryPrefetchNext(){
   if(!started)setTimeout(runInitialHistoryPrefetchNext,0);
 }
 function startInitialHistoryPrefetch(){
-  const modes=['REGULAR','OTC'];
-  const tfs=['M1','M5'];
+  const selectedMode=marketMode();
+  const modes=[selectedMode,selectedMode==='REGULAR'?'OTC':'REGULAR'];
+  const tfs=[selectedTimeframe,selectedTimeframe==='M1'?'M5':'M1'];
   historyPrefetchInitialQueue=modes.flatMap(mode=>tfs.map(tf=>({tf,mode})));
   historyPrefetchNextTf=selectedTimeframe==='M1'?'M5':'M1';
   runInitialHistoryPrefetchNext();
@@ -2271,7 +2275,7 @@ function paintEngineStatuses(status){
 function applyCloudSnapshot(s){
   if(!s||s.nexus!=='online')return;
   const reconnected=!cloudLastSnapshotAt||Date.now()-cloudLastSnapshotAt>=7000;
-  if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();startInitialHistoryPrefetch();}
+  if(reconnected){historyBackfillNeeded=true;historyNotificationCutoff=Number(s.time)||Date.now();}
   // Tombstones do Cloud precisam ser aplicados antes de mesclar o snapshot com o localStorage.
   if(signalSource()!=='QUOTEX')rememberH1M1OtcHiddenIds(s.hiddenIds);
   const hiddenIds=new Set((signalSource()==='QUOTEX'?[]:(Array.isArray(s.hiddenIds)?s.hiddenIds:[])).map(id=>String(id||'')).filter(Boolean));
@@ -2311,6 +2315,9 @@ function applyCloudSnapshot(s){
     window.__nexusRadarToastSeenIds=new Set(recentIds);
   }
   cloudSetOnline(signalSource()==='QUOTEX'?Boolean(s.connected):true,signalSource()==='QUOTEX'?false:Boolean(s.connected));
+  // Só iniciar depois de marcar o transporte online: antes disso a fila
+  // retornava sem enviar a primeira consulta e ficava aguardando o timer.
+  if(reconnected)startInitialHistoryPrefetch();
   if(signalSource()==='QUOTEX'&&$('signalSourceStatus')){
     const count=Number(s.marketDiagnostics?.instruments||0);
     $('signalSourceStatus').textContent=!s.connected?'Quotex offline • reconectando':!s.authenticated?'Socket conectado • aguardando autorização da sessão Quotex':`Quotex conectada • ${count} ativos recebidos`;
