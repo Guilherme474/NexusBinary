@@ -1046,11 +1046,10 @@ let historyPrefetchSequence=0;
 let historyPrefetchExpectedKey='';
 let historyPrefetchPending=0;
 let historyPrefetchBatch=0;
-// Atualização periódica mantém M1/M5 aquecidos sem alterar o timeframe do Radar.
+// Mantém as quatro visões (M1/M5 × Mercado/OTC) aquecidas em segundo plano.
 const HISTORY_PREFETCH_INTERVAL_MS=15000;
-const HISTORY_PREFETCH_STALE_MS=25000;
-const HISTORY_PREFETCH_BOOT_TIMEOUT_MS=3000;
-let historyPrefetchNextTf='M1';
+const HISTORY_PREFETCH_STALE_MS=12000;
+const HISTORY_PREFETCH_BOOT_TIMEOUT_MS=15000;
 let historyPrefetchInitialQueue=[];
 let historyPrefetchTargetMode='';
 function finishNexusBootAfterHistoryPrefetch(force=false){
@@ -1084,8 +1083,9 @@ function startInitialHistoryPrefetch(){
   runInitialHistoryPrefetchNext();
 }
 function historyPrefetchScope(tf,engineMode=marketMode()){
-  const date=historySelectedDate||cloudTodayKey||saoPauloDateKey();
-  if(date!==(cloudTodayKey||saoPauloDateKey()))return null;
+  // A sincronização de fundo sempre consulta o dia atual, mesmo quando o
+  // usuário está visualizando outra data no Histórico.
+  const date=cloudTodayKey||saoPauloDateKey();
   return {tf,recovery:selectedRecovery,market:'ALL',date,engineMode,key:historyViewKey(tf,selectedRecovery,'ALL',date,engineMode)};
 }
 function applyHistoryPrefetchPage(payload,scope){
@@ -1120,7 +1120,7 @@ function applyHistoryPrefetchPage(payload,scope){
   }
 }
 function prefetchHistoryView(tf,engineMode=marketMode(),batchId=historyPrefetchBatch){
-  if(demoMode||document.hidden||!cloudTransportOnline||cloudHistoryPageLoading)return false;
+  if(demoMode||document.hidden||!cloudTransportOnline)return false;
   if(typeof nexusCloudSessionAuthorized==='function'&&!nexusCloudSessionAuthorized())return false;
   const scope=historyPrefetchScope(tf,engineMode);if(!scope)return false;
   const cached=cloudHistoryViewCache.get(scope.key);
@@ -1155,11 +1155,20 @@ function prefetchHistoryView(tf,engineMode=marketMode(),batchId=historyPrefetchB
 function runHistoryPrefetch(){
   if(historyPrefetchInitialQueue.length){runInitialHistoryPrefetchNext();return;}
   if(historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode)return;
-  // Alterna M1/M5 continuamente. A consulta usa parâmetros explícitos e nunca
-  // troca selectedTimeframe, mercado ou estado visual do Radar.
-  const tf=historyPrefetchNextTf;
-  historyPrefetchNextTf=tf==='M1'?'M5':'M1';
-  prefetchHistoryView(tf);
+  // Atualiza as quatro combinações em paralelo, independentemente da aba
+  // aberta. Cada resposta alimenta seu próprio cache sem trocar o Radar.
+  const mode=marketMode();
+  const modes=[mode,mode==='REGULAR'?'OTC':'REGULAR'];
+  const targets=modes.flatMap(engineMode=>['M1','M5'].map(tf=>({tf,mode:engineMode})));
+  const batch=++historyPrefetchBatch;
+  historyPrefetchPending=targets.length;
+  historyPrefetchBusy=true;
+  targets.forEach(target=>prefetchHistoryView(target.tf,target.mode,batch));
+  // Protege contra callback perdido; respostas tardias ainda atualizam seus caches.
+  setTimeout(()=>{
+    if(batch!==historyPrefetchBatch||!historyPrefetchBusy)return;
+    historyPrefetchPending=0;historyPrefetchBusy=false;historyPrefetchExpectedKey='';
+  },15000);
 }
 setInterval(runHistoryPrefetch,HISTORY_PREFETCH_INTERVAL_MS);
 document.addEventListener('visibilitychange',()=>{
