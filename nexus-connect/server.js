@@ -215,8 +215,8 @@ const app = http.createServer(async (req, res) => {
         if (!rateLimit(`transfer:${id}`, 1, 15 * 60_000)) return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra transferência nesta conta." });
         let sourceEntity, destinationEntity, sourceIds;
         try {
-          sourceEntity = await account.client.getEntity(sourceChat);
-          destinationEntity = await account.client.getEntity(destinationChat);
+          sourceEntity = await account.client.getInputEntity(sourceChat);
+          destinationEntity = await account.client.getInputEntity(destinationChat);
           const sourceParticipants = await account.client.getParticipants(sourceEntity, { limit: 10000 });
           sourceIds = new Set(sourceParticipants.map(user => String(user.id)));
         } catch {
@@ -237,7 +237,8 @@ const app = http.createServer(async (req, res) => {
               job.results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: "Limite diário de 30 convites atingido para esta conta." });
             } else {
               try {
-                await account.client.invoke(new Api.channels.InviteToChannel({ channel: destinationEntity, users: [recipient.entity] }));
+                const recipientInput = await account.client.getInputEntity(recipient.entity);
+                await account.client.invoke(new Api.channels.InviteToChannel({ channel: destinationEntity, users: [recipientInput] }));
                 job.added++;
                 job.results.push({ id: recipient.id, name: recipient.name, status: "added" });
               } catch (error) {
