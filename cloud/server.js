@@ -7361,7 +7361,7 @@ app.post("/web-api/device/challenge",rateLimit("device_challenge",12,600000),web
 app.post("/web-api/access/trial/activate",rateLimit("trial_activate",6,3600000),webTrialActivate);
 app.get("/web-api/access/status",webAccessStatus);
 // IP antifraud throttle: temporary hourly ceiling only; device ownership remains the actual account restriction.
-app.post("/web-api/account/device/bind",rateLimit("device_bind_ip",15,3600000),rateLimit("device_bind",12,3600000),webAccountBind);
+app.post("/web-api/account/device/bind",rateLimit("device_bind",12,3600000),webAccountBind);
 
 app.post("/web-api/session/end",async(req,res)=>{
   const user=await requireFirebaseUser(req,res);if(!user)return;
