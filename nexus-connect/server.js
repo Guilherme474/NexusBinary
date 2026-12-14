@@ -167,9 +167,12 @@ const app = http.createServer(async (req, res) => {
         const message = String(body.message || "").trim();
         if (!message || message.length > 1000 || !/https?:\/\/(t\.me|telegram\.me)\//i.test(message)) return send(res, 400, { error: "A mensagem deve ter até 1.000 caracteres e incluir o link t.me do grupo." });
         if (!rateLimit(`campaign:${id}`, 1, 15 * 60_000)) return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra operação nesta conta." });
-        if (!rateLimit(`daily:${id}`, 30, 24 * 60 * 60_000)) return send(res, 429, { error: "Limite diário de 30 destinatários atingido para esta conta." });
         const results = [];
         for (const username of recipients) {
+          if (!rateLimit(`daily:${id}`, 30, 24 * 60 * 60_000)) {
+            results.push({ username, status: "failed", reason: "Limite diário de 30 destinatários atingido para esta conta." });
+            continue;
+          }
           try {
             const entity = await account.client.getEntity(username);
             await account.client.sendMessage(entity, { message });
