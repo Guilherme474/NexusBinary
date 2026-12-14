@@ -7,11 +7,14 @@ const date=v=>{const n=typeof v==='number'?v:(/^\\d+$/.test(String(v||''))?Numbe
 function user(){try{return window.firebase?.auth?.()?.currentUser||null}catch(_){return null}}
 async function request(path,method='GET'){
  const u=user();if(!u)throw Error('Faça login no Nexus para consultar os avisos.');
- const token=await u.getIdToken();
- const r=await fetch(path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Request-Id':(crypto.randomUUID&&crypto.randomUUID())||String(Date.now())},cache:'no-store'});
- let data={};try{data=await r.json()}catch(_){}
- if(!r.ok)throw Error(data.error||('Falha ao carregar avisos ('+r.status+')'));
- return data;
+ const token=await u.getIdToken(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+ try{
+  const r=await fetch(path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Request-Id':(crypto.randomUUID&&crypto.randomUUID())||String(Date.now())},cache:'no-store',signal:controller.signal});
+  let data={};try{data=await r.json()}catch(_){}
+  if(!r.ok)throw Error(data.error||('Falha ao carregar avisos ('+r.status+')'));
+  return data;
+ }catch(e){if(e.name==='AbortError')throw Error('A conexão demorou para responder. Toque para tentar novamente.');throw e}
+ finally{clearTimeout(timer)}
 }
 function style(){
  if(document.getElementById('nexusNoticeCenterStyle'))return;
@@ -64,7 +67,7 @@ function badge(count){
 }
 function render(error){
  const list=overlay?.querySelector('#nexusNoticeList');if(!list)return;
- if(error){list.innerHTML='<div class="nexus-notice-error">'+esc(error)+'</div>';return}
+ if(error){list.innerHTML='<div class="nexus-notice-error">'+esc(error)+'<br><button type="button" class="nexus-notice-close" data-notice-retry>TENTAR NOVAMENTE</button></div>';list.querySelector('[data-notice-retry]')?.addEventListener('click',()=>void refresh());return}
  if(!items.length){list.innerHTML='<div class="nexus-notice-empty">Nenhum aviso publicado no momento.</div>';return}
  list.innerHTML=items.map(item=>{
   const unread=!readIds.has(String(item.id));
@@ -82,7 +85,7 @@ async function refresh(){
  catch(e){badge(0);if(overlay?.classList.contains('open'))render(e.message)}
  finally{busy=false}
 }
-function open(){ensure();overlay.classList.add('open');render();void refresh();if(pollTimer)clearInterval(pollTimer);pollTimer=setInterval(()=>{if(overlay?.classList.contains('open'))void refresh()},30000)}
+function open(){ensure();overlay.classList.add('open');if(items.length)render();else overlay.querySelector('#nexusNoticeList').innerHTML='<div class="nexus-notice-empty">Carregando avisos…</div>';void refresh();if(pollTimer)clearInterval(pollTimer);pollTimer=setInterval(()=>{if(overlay?.classList.contains('open'))void refresh()},45000)}
 function close(){if(overlay)overlay.classList.remove('open');if(pollTimer){clearInterval(pollTimer);pollTimer=null}}
 let resultToastTimer=null;
 function showResultToast(title,body,data={}){
