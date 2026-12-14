@@ -7412,9 +7412,14 @@ async function firebaseAdminListUsers(){
     disabled:Boolean(u.disabled),createdAt:Number(u.createdAt||u.created_at||0),lastLoginAt:Number(u.lastLoginAt||u.last_login_at||0)
   })).filter(u=>u.uid);
 }
+let nexusAdminDashboardCache=null,nexusAdminDashboardCacheAt=0,nexusAdminDashboardPending=null;
 app.get("/web-api/admin/dashboard",async(req,res)=>{
   const admin=await requireAdminUser(req,res);if(!admin)return;
-  try{
+  const now=Date.now();
+  if(nexusAdminDashboardCache&&now-nexusAdminDashboardCacheAt<15000){
+    return res.set("Cache-Control","no-store").json(nexusAdminDashboardCache);
+  }
+  const request=nexusAdminDashboardPending||(nexusAdminDashboardPending=(async()=>{
     const [users,subs]=await Promise.all([firebaseAdminListUsers(),firestoreListAdminCollection("subscriptions")]);
     const subMap=new Map(subs.map(x=>[x.id,x]));
     const rows=users.map(u=>{
@@ -7429,10 +7434,21 @@ app.get("/web-api/admin/dashboard",async(req,res)=>{
     });
     const devices=Object.values(accountBindings||{}).map(x=>({uid:String(x.uid||""),fingerprint:String(x.deviceFingerprint||""),firstBoundAt:Number(x.firstBoundAt||0),lastSeenAt:Number(x.lastSeenAt||0)})).filter(x=>x.uid);
     const counts={total:rows.length,active:rows.filter(x=>x.status==="ACTIVE").length,expired:rows.filter(x=>x.status==="EXPIRED").length,blocked:rows.filter(x=>x.status==="BLOCKED").length,trial:rows.filter(x=>x.status==="NONE").length};
-    res.set("Cache-Control","no-store").json({ok:true,users:rows,devices,counts});
+    const data={ok:true,users:rows,devices,counts};
+    nexusAdminDashboardCache=data;nexusAdminDashboardCacheAt=Date.now();
+    return data;
+  })());
+  try{
+    const data=await request;
+    return res.set("Cache-Control","no-store").json(data);
   }catch(err){
     securityLog("admin_dashboard_failed",req,{reason:String(err?.message||err).slice(0,120)});
-    res.status(503).set("Cache-Control","no-store").json({ok:false,error:"admin_dashboard_unavailable"});
+    if(nexusAdminDashboardCache&&Date.now()-nexusAdminDashboardCacheAt<120000){
+      return res.set("Cache-Control","no-store").json({...nexusAdminDashboardCache,stale:true});
+    }
+    return res.status(503).set("Cache-Control","no-store").json({ok:false,error:"admin_dashboard_unavailable"});
+  }finally{
+    if(nexusAdminDashboardPending===request)nexusAdminDashboardPending=null;
   }
 });
 app.patch("/web-api/admin/subscriptions/:uid",async(req,res)=>{
@@ -7447,6 +7463,7 @@ app.patch("/web-api/admin/subscriptions/:uid",async(req,res)=>{
     const values={active,status:active?"active":"suspended",plan,updatedAt:now(),endsAt};
     if(active)values.startedAt=now();
     await firestorePatchAdminDocument("subscriptions",uid,values);
+    nexusAdminDashboardCache=null;nexusAdminDashboardCacheAt=0;
     commercialAccessCache.delete(uid);
     recordNexusAdminAudit(active?"subscription_granted":"subscription_suspended",uid,{plan,endsAt},admin);
     res.set("Cache-Control","no-store").json({ok:true,uid,active,plan,endsAt});
