@@ -255,7 +255,7 @@ const app = http.createServer(async (req, res) => {
         const account = connected.get(id);
         if (!account) return send(res, 409, { error: "Conecte a conta Telegram antes de iniciar os envios." });
         const selectedIds = Array.isArray(body.recipientIds) ? [...new Set(body.recipientIds.map(v => String(v || "").trim()))] : [];
-        if (!selectedIds.length || selectedIds.length > 10) return send(res, 400, { error: "Selecione de 1 a 10 pessoas que confirmaram interesse." });
+        if (!selectedIds.length || selectedIds.length > 100) return send(res, 400, { error: "Selecione de 1 a 100 pessoas que confirmaram interesse." });
         const registry = optIns.get(id) || new Map();
         const recipients = selectedIds.map(userId => registry.get(userId)).filter(Boolean);
         if (recipients.length !== selectedIds.length) return send(res, 400, { error: "A lista de interessados mudou. Atualize a lista e tente novamente." });
@@ -287,7 +287,15 @@ const app = http.createServer(async (req, res) => {
                 ? "As configurações de privacidade do Telegram impediram o envio."
                 : /USER_DEACTIVATED|INPUT_USER_DEACTIVATED/.test(rawMsg)
                   ? "Esta conta Telegram está desativada."
-                  : "O Telegram não permitiu concluir o envio."
+                  : /PEER_FLOOD|FLOOD_PREMIUM_WAIT/.test(rawMsg)
+                    ? "O Telegram aplicou uma restrição ant spam a esta conta. Pare os envios e aguarde a liberação."
+                    : /USER_BLOCKED|USER_IS_BLOCKED/.test(rawMsg)
+                      ? "A pessoa bloqueou esta conta."
+                      : /CHAT_WRITE_FORBIDDEN|USER_NOT_MUTUAL_CONTACT|USER_ID_INVALID|PEER_ID_INVALID/.test(rawMsg)
+                        ? "O Telegram não permite iniciar uma conversa com este destinatário."
+                        : /AUTH_KEY_UNREGISTERED|SESSION_REVOKED|SESSION_EXPIRED/.test(rawMsg)
+                          ? "A sessão desta conta expirou. Reconecte a conta Telegram."
+                          : rawMsg.slice(0, 180) || "O Telegram não permitiu concluir o envio."
             });
           }
           if (results.length < recipients.length && results.at(-1)?.status !== "failed") {
