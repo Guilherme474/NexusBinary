@@ -1089,7 +1089,6 @@ function historyPrefetchScope(tf,engineMode=marketMode()){
   return {tf,recovery:selectedRecovery,market:'ALL',date,engineMode,key:historyViewKey(tf,selectedRecovery,'ALL',date,engineMode)};
 }
 function applyHistoryPrefetchPage(payload,scope){
-  historyPrefetchBusy=false;historyPrefetchExpectedKey='';
   if(!payload||payload.error||!Array.isArray(payload.rows))return;
   if(String(payload.date||scope.date)!==scope.date)return;
   rememberH1M1OtcHiddenIds(payload.hiddenIds);
