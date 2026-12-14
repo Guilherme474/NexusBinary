@@ -673,6 +673,9 @@ function paintSignalState(s,{real=true,restored=false}={}){
 function paintWaitingG1(op){
   const gale=String(op?.status||'').toUpperCase()==='WAIT_G2'?'G2':'G1';
   $('assetName').classList.remove('idle-name');
+  $('radarEntryLabel').textContent=`ENTRADA DO SINAL (${gale})`;
+  $('radarEntryTime').textContent=op?.direct?.entryAt?timeShort(op.direct.entryAt):'--:--';
+  $('radarEntryMeta').textContent='Aguardando confirmação da etapa '+gale;
   activeSignal=null;entryState='WAIT';entryPulseDone=true;
   if(op?.asset){assetIndex=ensureAsset(String(op.asset).toUpperCase(),op.direct?.price);refreshAssetHeader();rebuildRealChart();}
   const card=$('signalCard'),badge=$('directionBadge'),ring=$('scoreRing');
@@ -1011,7 +1014,7 @@ function reconcileHistoryPagePresence(payload,rows){
 }
 let lastPendingHistoryRefreshAt=0;
 function refreshPendingHistory(){
-  if(document.hidden||cloudHistoryPageLoading||Date.now()-lastPendingHistoryRefreshAt<15000)return;
+  if(document.hidden||cloudHistoryPageLoading||Date.now()-lastPendingHistoryRefreshAt<1500)return;
   if(historySelectedDate!==cloudTodayKey)return;
   if(![...cloudPagedHistory,...getRealHistory()].some(row=>row.result==='PENDING'&&historyMatchesStrategy(row)&&historyMatchesEngineProfile(row)))return;
   lastPendingHistoryRefreshAt=Date.now();
@@ -2104,8 +2107,14 @@ function cloudSetOnline(cloudOnline,iqConnected=cloudIqConnected){
 }
 
 function paintCloudDisconnected(message='Reconectando ao NEXUS Cloud…'){
-  // O Cloud é a fonte de verdade. Ao perder transporte, não reaproveitamos
-  // um sinal salvo/local como se ainda estivesse ao vivo.
+  // Falha de transporte não finaliza uma operação publicada. Preserve o card
+  // ativo (inclusive durante a espera de G1) até o resultado confirmado.
+  if(activeSignal || (nexusOperation && !['FINAL','FINALIZED'].includes(String(nexusOperation.status||'').toUpperCase()))){
+    $('scannerSubtitle').textContent='Sinal preservado • '+String(message||'Reconectando ao NEXUS Cloud');
+    $('signalTime').textContent='Aguardando confirmação do resultado';
+    return;
+  }
+  // Sem operação publicada, exibe o estado normal de reconexão.
   activeSignal=null;
   lastCloudSignalPaintKey='';
   resetSignalVisual();
@@ -2138,7 +2147,21 @@ function cacheCloudTimeframes(s){
   if(!s)return;
   for(const tf of ['M1','M5']){
     if(s.operations&&Object.prototype.hasOwnProperty.call(s.operations,tf)){
-      cloudLiveByTf[tf].operation=s.operations[tf]||null;
+      const incoming=s.operations[tf]||null;
+      const previous=cloudLiveByTf[tf].operation;
+      if(incoming){
+        cloudLiveByTf[tf].operation=incoming;
+      }else if(previous){
+        const previousId=String(previous.id||'');
+        const previousEntry=Number(previous.direct?.entryAt||previous.entryAt||0);
+        const previousAsset=String(previous.asset||previous.direct?.asset||'').toUpperCase();
+        const finalized=(Array.isArray(s.history)?s.history:[]).some(row=>{
+          const sameId=previousId&&String(row?.id||'')===previousId;
+          const sameEntry=previousEntry>0&&Number(row?.direct?.entryAt||row?.entryAt||0)===previousEntry&&String(row?.asset||row?.direct?.asset||'').toUpperCase()===previousAsset;
+          return (sameId||sameEntry)&&!['PENDING',''].includes(String(row?.result||'').toUpperCase());
+        });
+        if(finalized)cloudLiveByTf[tf].operation=null;
+      }
     }
     if(s.radars&&Object.prototype.hasOwnProperty.call(s.radars,tf)){
       cloudLiveByTf[tf].radar=s.radars[tf]||null;
@@ -2236,6 +2259,8 @@ function applyCloudLiveView(s,strictTf=false){
     if(op.status==='WAIT_G1'||op.status==='WAIT_G2'){
       activeSignal=null;
       lastCloudSignalPaintKey='';
+      upsertReal(operationHistoryRecord(op));
+      renderHistory();
       paintWaitingG1(op);
     }else if(stage&&['DIRECT','MG1','MG2'].includes(op.status)){
       const paintKey=`${stage.id||op.id}|${stage.stage}|${stage.asset}|${stage.direction}|${stage.entryAt}`;
@@ -2445,8 +2470,14 @@ function applyCloudSnapshot(s){
 }
 
 function paintCloudSyncIssue(message='NEXUS Cloud online • sincronizando dados'){
-  // O transporte do Cloud está vivo, mas sem snapshot recente não exibimos
-  // um sinal antigo como se ainda estivesse em andamento.
+  // Resposta vazia/atrasada não é resultado. Preserve o sinal e sinalize
+  // apenas a reconexão enquanto o Cloud recupera o snapshot.
+  if(activeSignal || (nexusOperation && !['FINAL','FINALIZED'].includes(String(nexusOperation.status||'').toUpperCase()))){
+    $('scannerSubtitle').textContent='Sinal preservado • '+String(message||'Sincronizando dados');
+    $('signalTime').textContent='Aguardando confirmação do resultado';
+    return;
+  }
+  // Sem operação publicada, exibe o estado normal de sincronização.
   activeSignal=null;
   lastCloudSignalPaintKey='';
   resetSignalVisual();
@@ -2765,12 +2796,14 @@ function accessUnlock({silent=false}={}){
   const txt=$('accessAuthLoading')?.querySelector('.access-auth-text');if(txt)txt.textContent='Sincronizando NEXUS…';
   accessPaintAccount();accessStartCloud();
   clearTimeout(nexusBootFallbackTimer);
+  // O acesso já foi validado: abre com o último snapshot salvo e sincroniza
+  // Radar/históricos em segundo plano, sem aguardar o prefetch inicial.
   nexusBootFallbackTimer=setTimeout(()=>{
     if(!nexusBootAwaitCloud)return;
     nexusBootAwaitCloud=false;accessSetAuthPending(false);
     accessFinishBootVisual({hideGate:true});
-    if(txt)txt.textContent='Verificando acesso…';
-  },HISTORY_PREFETCH_BOOT_TIMEOUT_MS);
+    if(txt)txt.textContent='Atualizando dados…';
+  },1800);
   setTimeout(()=>{try{drawChart();window.dispatchEvent(new Event('resize'));}catch(e){}},120);
   if(!silent)toast('Acesso liberado • Bem-vindo ao NEXUS');
 }
