@@ -123,17 +123,9 @@
 
   async function ensureWebPush(requestPermission=false){
     try{
-      if(!notifications||!('serviceWorker'in navigator)||!window.firebase?.messaging)return false;
-      if(Notification.permission==='denied')return false;
-      if(Notification.permission==='default'){
-        if(!requestPermission)return false;
-        const p=await Notification.requestPermission();
-        if(p!=='granted')return false;
-      }
-      const cfg=await request('/web-api/push-config');
-      if(!cfg?.enabled)return false;
-      const reg=await navigator.serviceWorker.ready;
+      if(!('serviceWorker'in navigator)||!window.firebase?.messaging)return false;
       messaging=messaging||firebase.messaging();
+      // O evento visual do Radar deve funcionar mesmo sem permissão de push.
       if(!messaging.__nexusForegroundBound){
         messaging.__nexusForegroundBound=true;
         messaging.onMessage(payload=>{
@@ -152,6 +144,16 @@
           }catch(e){}
         });
       }
+      if(!notifications||Notification.permission==='denied')return false;
+      if(Notification.permission==='default'){
+        if(!requestPermission)return false;
+        const p=await Notification.requestPermission();
+        if(p!=='granted')return false;
+      }
+      const cfg=await request('/web-api/push-config');
+      if(!cfg?.enabled)return false;
+      const reg=await navigator.serviceWorker.ready;
+      messaging=messaging||firebase.messaging();
       const options={serviceWorkerRegistration:reg};
       if(cfg.vapidKey)options.vapidKey=String(cfg.vapidKey);
       const tokenValue=await messaging.getToken(options);
