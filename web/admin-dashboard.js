@@ -4,6 +4,7 @@ const API='/web-api/admin',OWNERS=['guilhermeferreira2819@gmail.com','eguedesdel
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=v=>{const n=Number(v||0);return n?new Date(n).toLocaleString('pt-BR'):'—'};
 let authUser=null,root=null,active='overview',cache=null,dashboardCacheAt=0,notices=[],pendingHistory=[],historyCache={},authUid='',showSeq=0,dashboardRequest=null,dashboardEpoch=0,tabCache={monitoring:null,notifications:null,audit:null},tabCacheAt={};
+let adminPreloadPromise=null,adminPreloadUid='',adminDataRefreshPromise=null,adminDataRefreshUid='',adminRefreshTimer=null;
 async function req(path,method='GET',body){
  if(!authUser)throw Error('Faça login novamente.');
  const token=await authUser.getIdToken(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
@@ -25,32 +26,75 @@ function mount(){
  if(!launch){const cardEl=document.querySelector('.nexus-account-card');if(!cardEl)return;launch=document.createElement('button');launch.id='nxAdminLaunch';launch.type='button';launch.hidden=true;launch.style.cssText='width:100%;min-height:56px;text-align:left;display:flex;justify-content:space-between;align-items:center;border:1px solid rgba(0,230,118,.4);border-radius:13px;padding:12px;background:var(--panel2);color:var(--text);font-weight:800;margin:10px 0';launch.innerHTML='<span>PAINEL ADMINISTRATIVO<small style="display:block;color:var(--muted);font-weight:400">Usuários, assinaturas, dispositivos e avisos</small></span><b style="color:var(--green)">ABRIR →</b>';const logout=cardEl.querySelector('#nexusLogoutBtn');if(logout)cardEl.insertBefore(launch,logout);else cardEl.appendChild(launch);}launch.onclick=open;
  if(!root){root=document.createElement('div');root.id='nxAdminOverlay';root.className='nx-admin-overlay';root.innerHTML='<div class="nx-admin-shell"><header class="nx-admin-top"><div><h2>NEXUS • ADMIN</h2><div class="nx-admin-muted" id="nxAdminSubtitle">Verificando acesso…</div></div><button class="nx-admin-close" id="nxAdminClose">FECHAR ✕</button></header><nav class="nx-admin-tabs"><button data-tab="overview">Visão geral</button><button data-tab="users">Usuários</button><button data-tab="subscriptions">Assinaturas</button><button data-tab="devices">Dispositivos</button><button data-tab="monitoring">Monitoramento</button><button data-tab="notifications">Comunicados</button><button data-tab="audit">Auditoria</button><button data-tab="history">Histórico</button></nav><main id="nxAdminContent"></main></div>';document.body.appendChild(root);root.setAttribute('aria-hidden','true');root.querySelector('#nxAdminClose').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();close()});root.addEventListener('click',e=>{if(e.target?.closest?.('#nxAdminClose')){e.preventDefault();e.stopPropagation();close()}});root.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));}
 }
-function clearAdminCache(){cache=null;dashboardCacheAt=0;notices=[];pendingHistory=[];historyCache={};tabCache={monitoring:null,notifications:null,audit:null};tabCacheAt={};dashboardEpoch++;dashboardRequest=null;showSeq++}
+function clearAdminCache(){cache=null;dashboardCacheAt=0;notices=[];pendingHistory=[];historyCache={};tabCache={monitoring:null,notifications:null,audit:null};tabCacheAt={};dashboardEpoch++;dashboardRequest=null;adminPreloadPromise=null;adminPreloadUid='';adminDataRefreshPromise=null;adminDataRefreshUid='';if(adminRefreshTimer){clearInterval(adminRefreshTimer);adminRefreshTimer=null}showSeq++}
 function invalidateDashboard(){cache=null;dashboardCacheAt=0;dashboardEpoch++;dashboardRequest=null}
 function close(){if(!root)return;root.classList.remove('open');root.setAttribute('aria-hidden','true');root.querySelector('#nxAdminClose')?.blur()}
 function hide(){const l=document.getElementById('nxAdminLaunch');if(l)l.hidden=true;clearAdminCache();close()}
-async function sync(u){const current=u||window.firebase?.auth?.()?.currentUser||null;const cached=(()=>{try{return JSON.parse(localStorage.getItem('nexusAccessFirebaseAccountV1')||'null')}catch(_){return null}})();const nextUid=String(current?.uid||'');if(nextUid!==authUid||!current)clearAdminCache();authUid=nextUid;authUser=current;mount();const l=document.getElementById('nxAdminLaunch');const email=String(current?.email||cached?.email||'').trim().toLowerCase();if(!OWNERS.includes(email)){hide();return}if(l)l.hidden=false;if(!current){if(root)root.querySelector('#nxAdminSubtitle').textContent='Sessão Firebase aguardando autenticação';return}try{await req('/overview');root.querySelector('#nxAdminSubtitle').textContent='Acesso administrativo autorizado';void preloadAdminData(authUid)}catch(e){root.querySelector('#nxAdminSubtitle').textContent='Acesso não validado pelo servidor'}}
-async function preloadAdminData(uid){
- if(!authUser||!uid||uid!==authUid)return;
- const key=localDateKey();
- const jobs=[
-  req('/dashboard').then(v=>{if(uid===authUid){cache=v;dashboardCacheAt=Date.now()}}),
-  fetch('/health',{cache:'no-store'}).then(async r=>{const v=await r.json();if(!r.ok)throw Error('Falha ao consultar Cloud');if(uid===authUid){tabCache.monitoring=v;tabCacheAt.monitoring=Date.now()}}),
-  req('/notifications').then(v=>{if(uid===authUid){notices=v.items||[];tabCache.notifications=notices;tabCacheAt.notifications=Date.now()}}),
-  req('/audit?limit=100').then(v=>{if(uid===authUid){tabCache.audit=v.items||[];tabCache.auditIdentitiesAvailable=v.identitiesAvailable!==false;tabCacheAt.audit=Date.now()}}),
-  req('/history?date='+encodeURIComponent(key)).then(v=>{if(uid===authUid)historyCache[key]=v.items||[]})
- ];
- await Promise.allSettled(jobs);
- if(uid===authUid&&root?.classList.contains('open'))renderTab(active,false);
+async function retryRead(work){try{return await work()}catch(first){await new Promise(resolve=>setTimeout(resolve,450));return await work()}}
+function startAdminRefresh(uid){
+ if(adminRefreshTimer)clearInterval(adminRefreshTimer);
+ adminRefreshTimer=setInterval(()=>{if(uid===authUid&&authUser&&!document.hidden)void preloadAdminData(uid)},30000);
 }
-async function open(){const current=window.firebase?.auth?.()?.currentUser||authUser||null;if(current){if(String(current.uid||'')!==authUid)clearAdminCache();authUid=String(current.uid||'');authUser=current}mount();if(!root)return;root.classList.add('open');root.setAttribute('aria-hidden','false');try{if(!authUser)throw Error('Sessão não carregada. Saia e entre novamente na conta administradora.');if(!OWNERS.includes(String(authUser.email||'').trim().toLowerCase()))throw Error('Acesso restrito à conta administradora.');root.querySelector('#nxAdminSubtitle').textContent='Acesso administrativo autorizado';const preloadUid=authUid;void req('/history?date='+encodeURIComponent(localDateKey())).then(p=>{if(authUid===preloadUid)historyCache[localDateKey()]=p.items||[]}).catch(()=>{});await show('overview')}catch(e){root.querySelector('#nxAdminContent').innerHTML='<section class="nx-admin-panel"><h3>Não foi possível abrir o painel</h3><div class="nx-admin-error">'+esc(e.message)+'</div><button class="nx-admin-btn" id="nxAdminRetryOpen">TENTAR NOVAMENTE</button></section>';root.querySelector('#nxAdminRetryOpen')?.addEventListener('click',()=>void open())}}
+async function sync(u){
+ const current=u||window.firebase?.auth?.()?.currentUser||null;
+ const cached=(()=>{try{return JSON.parse(localStorage.getItem('nexusAccessFirebaseAccountV1')||'null')}catch(_){return null}})();
+ const nextUid=String(current?.uid||'');
+ if(nextUid!==authUid||!current)clearAdminCache();
+ authUid=nextUid;authUser=current;mount();
+ const launch=document.getElementById('nxAdminLaunch');
+ const email=String(current?.email||cached?.email||'').trim().toLowerCase();
+ if(!OWNERS.includes(email)){hide();return}
+ if(launch)launch.hidden=true;
+ if(!current){if(root)root.querySelector('#nxAdminSubtitle').textContent='Sessão Firebase aguardando autenticação';return}
+ if(adminPreloadPromise&&adminPreloadUid===authUid)return adminPreloadPromise;
+ const uid=authUid;adminPreloadUid=uid;
+ adminPreloadPromise=(async()=>{
+  try{
+   await retryRead(()=>req('/overview'));
+   if(uid!==authUid)return;
+   if(root)root.querySelector('#nxAdminSubtitle').textContent='Preparando painel administrativo…';
+   await preloadAdminData(uid);
+   if(uid!==authUid)return;
+   if(launch)launch.hidden=false;
+   if(root)root.querySelector('#nxAdminSubtitle').textContent='Acesso administrativo autorizado';
+   startAdminRefresh(uid);
+  }catch(e){
+   if(uid!==authUid)return;
+   if(root)root.querySelector('#nxAdminSubtitle').textContent='Reconectando painel administrativo…';
+   setTimeout(()=>{if(uid===authUid){adminPreloadPromise=null;void sync(authUser)}},2500);
+  }
+ })();
+ return adminPreloadPromise;
+}
+async function preloadAdminData(uid){
+ if(!authUser||!uid||uid!==authUid)return [];
+ if(adminDataRefreshPromise&&adminDataRefreshUid===uid)return adminDataRefreshPromise;
+ const key=localDateKey();
+ const task=(async()=>{
+  const jobs=[
+   retryRead(()=>req('/dashboard')).then(v=>{if(uid===authUid){cache=v;dashboardCacheAt=Date.now()}}),
+   retryRead(async()=>{const r=await fetch('/health',{cache:'no-store'});const v=await r.json();if(!r.ok)throw Error('Falha ao consultar Cloud');return v}).then(v=>{if(uid===authUid){tabCache.monitoring=v;tabCacheAt.monitoring=Date.now()}}),
+   retryRead(()=>req('/notifications')).then(v=>{if(uid===authUid){notices=v.items||[];tabCache.notifications=notices;tabCacheAt.notifications=Date.now()}}),
+   retryRead(()=>req('/audit?limit=100')).then(v=>{if(uid===authUid){tabCache.audit=v.items||[];tabCache.auditIdentitiesAvailable=v.identitiesAvailable!==false;tabCacheAt.audit=Date.now()}}),
+   retryRead(()=>req('/history?date='+encodeURIComponent(key))).then(v=>{if(uid===authUid)historyCache[key]=v.items||[]})
+  ];
+  const results=await Promise.allSettled(jobs);
+  if(uid===authUid&&root?.classList.contains('open'))renderTab(active,false);
+  return results;
+ })();
+ adminDataRefreshUid=uid;
+ adminDataRefreshPromise=task.finally(()=>{if(adminDataRefreshPromise===wrapped){adminDataRefreshPromise=null;adminDataRefreshUid=''}});
+ const wrapped=adminDataRefreshPromise;
+ return wrapped;
+}
+async function open(){const current=window.firebase?.auth?.()?.currentUser||authUser||null;if(current){if(String(current.uid||'')!==authUid)clearAdminCache();authUid=String(current.uid||'');authUser=current}mount();if(!root)return;root.classList.add('open');root.setAttribute('aria-hidden','false');try{if(!authUser)throw Error('Sessão não carregada. Saia e entre novamente na conta administradora.');if(!OWNERS.includes(String(authUser.email||'').trim().toLowerCase()))throw Error('Acesso restrito à conta administradora.');root.querySelector('#nxAdminSubtitle').textContent='Acesso administrativo autorizado';await show('overview')}catch(e){root.querySelector('#nxAdminContent').innerHTML='<section class="nx-admin-panel"><h3>Não foi possível abrir o painel</h3><div class="nx-admin-error">'+esc(e.message)+'</div><button class="nx-admin-btn" id="nxAdminRetryOpen">TENTAR NOVAMENTE</button></section>';root.querySelector('#nxAdminRetryOpen')?.addEventListener('click',()=>void open())}}
 function card(label,value){return '<div class="nx-admin-card"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>'}
-async function refreshDashboard(force=false){if(!force&&cache&&Date.now()-dashboardCacheAt<20000)return cache;if(dashboardRequest)return dashboardRequest;const epoch=dashboardEpoch;const request=req('/dashboard').then(data=>{if(epoch===dashboardEpoch){cache=data;dashboardCacheAt=Date.now()}return data}).finally(()=>{if(dashboardRequest===request)dashboardRequest=null});dashboardRequest=request;return request}
+async function refreshDashboard(force=false){if(!force&&cache&&Date.now()-dashboardCacheAt<45000)return cache;if(dashboardRequest)return dashboardRequest;const epoch=dashboardEpoch;const request=req('/dashboard').then(data=>{if(epoch===dashboardEpoch){cache=data;dashboardCacheAt=Date.now()}return data}).finally(()=>{if(dashboardRequest===request)dashboardRequest=null});dashboardRequest=request;return request}
 function tabMarkup(tab){if(['overview','users','subscriptions','devices'].includes(tab)){if(!cache)return '';return tab==='overview'?overview(cache):tab==='users'?users(cache):tab==='subscriptions'?subscriptions(cache):devices(cache)}if(tab==='monitoring')return tabCache.monitoring?monitor(tabCache.monitoring):'';if(tab==='notifications')return tabCache.notifications?noticeView():'';if(tab==='audit')return tabCache.audit?auditView():'';return ''}
 function captureFields(el){return Array.from(el.querySelectorAll('input,textarea,select')).map((n,i)=>({key:n.id?'#'+n.id:n.name?'[name="'+n.name+'"]':n.tagName+':'+i,value:n.value,checked:n.checked,active:n===document.activeElement,start:n.selectionStart,end:n.selectionEnd}))}
 function restoreFields(el,saved){for(const x of saved){let n;try{n=el.querySelector(x.key)}catch(_){}if(!n)continue;if(n.type==='checkbox'||n.type==='radio')n.checked=x.checked;else n.value=x.value;if(x.active){n.focus({preventScroll:true});try{n.setSelectionRange(x.start,x.end)}catch(_){}}if(n.matches('#nxUserSearch,#nxSubSearch,#nxDeviceSearch'))n.dispatchEvent(new Event('input',{bubbles:true}))}}
 function renderTab(tab,preserve=true){if(active!==tab||!root?.classList.contains('open'))return;const el=root.querySelector('#nxAdminContent');const saved=preserve?captureFields(el):[];const html=tabMarkup(tab);if(!html)return;el.innerHTML=html;bind(el);if(saved.length)restoreFields(el,saved)}
-async function refreshTab(tab,seq=showSeq,force=false){const requestUid=authUid;try{if(['overview','users','subscriptions','devices'].includes(tab)){await refreshDashboard(force)}else if(tab==='monitoring'){if(force||!tabCache.monitoring||Date.now()-(tabCacheAt.monitoring||0)>20000){const r=await fetch('/health',{cache:'no-store'});const m=await r.json();if(!r.ok)throw Error('Falha ao consultar Cloud');if(requestUid!==authUid)return;tabCache.monitoring=m;tabCacheAt.monitoring=Date.now()}}else if(tab==='notifications'){if(force||!tabCache.notifications||Date.now()-(tabCacheAt.notifications||0)>20000){const p=await req('/notifications');if(requestUid!==authUid)return;notices=p.items||[];tabCache.notifications=notices;tabCacheAt.notifications=Date.now()}}else if(tab==='audit'){if(force||!tabCache.audit||Date.now()-(tabCacheAt.audit||0)>20000){const p=await req('/audit?limit=100');if(requestUid!==authUid)return;tabCache.audit=p.items||[];tabCache.auditIdentitiesAvailable=p.identitiesAvailable!==false;tabCacheAt.audit=Date.now()}}if(active===tab&&seq===showSeq){renderTab(tab,true);root.querySelector('#nxAdminSubtitle').textContent='Dados atualizados';setTimeout(()=>{if(active===tab&&seq===showSeq)root.querySelector('#nxAdminSubtitle').textContent='Acesso administrativo autorizado'},1200)}}catch(e){if(active===tab&&seq===showSeq){root.querySelector('#nxAdminSubtitle').textContent='Falha ao atualizar';const el=root.querySelector('#nxAdminContent');if(!tabMarkup(tab))el.innerHTML='<section class="nx-admin-panel"><div class="nx-admin-error">'+esc(e.message)+'</div><button class="nx-admin-btn" data-retry>TENTAR NOVAMENTE</button></section>';el.querySelector('[data-retry]')?.addEventListener('click',()=>void refreshTab(tab,showSeq,true))}}}
+async function refreshTab(tab,seq=showSeq,force=false){const requestUid=authUid;try{if(['overview','users','subscriptions','devices'].includes(tab)){await refreshDashboard(force)}else if(tab==='monitoring'){if(force||!tabCache.monitoring||Date.now()-(tabCacheAt.monitoring||0)>45000){const r=await fetch('/health',{cache:'no-store'});const m=await r.json();if(!r.ok)throw Error('Falha ao consultar Cloud');if(requestUid!==authUid)return;tabCache.monitoring=m;tabCacheAt.monitoring=Date.now()}}else if(tab==='notifications'){if(force||!tabCache.notifications||Date.now()-(tabCacheAt.notifications||0)>45000){const p=await req('/notifications');if(requestUid!==authUid)return;notices=p.items||[];tabCache.notifications=notices;tabCacheAt.notifications=Date.now()}}else if(tab==='audit'){if(force||!tabCache.audit||Date.now()-(tabCacheAt.audit||0)>45000){const p=await req('/audit?limit=100');if(requestUid!==authUid)return;tabCache.audit=p.items||[];tabCache.auditIdentitiesAvailable=p.identitiesAvailable!==false;tabCacheAt.audit=Date.now()}}if(active===tab&&seq===showSeq){renderTab(tab,true);root.querySelector('#nxAdminSubtitle').textContent='Dados atualizados';setTimeout(()=>{if(active===tab&&seq===showSeq)root.querySelector('#nxAdminSubtitle').textContent='Acesso administrativo autorizado'},1200)}}catch(e){if(active===tab&&seq===showSeq){root.querySelector('#nxAdminSubtitle').textContent='Falha ao atualizar';const el=root.querySelector('#nxAdminContent');if(!tabMarkup(tab))el.innerHTML='<section class="nx-admin-panel"><div class="nx-admin-error">'+esc(e.message)+'</div><button class="nx-admin-btn" data-retry>TENTAR NOVAMENTE</button></section>';el.querySelector('[data-retry]')?.addEventListener('click',()=>void refreshTab(tab,showSeq,true))}}}
 async function show(tab){active=tab;const seq=++showSeq;root.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));const el=root.querySelector('#nxAdminContent');if(tab==='history'){el.innerHTML='<div class="nx-admin-empty">Carregando histórico…</div>';root.querySelector('#nxAdminSubtitle').textContent='Carregando histórico…';try{const html=await historyView();if(active!==tab||seq!==showSeq)return;el.innerHTML=html;bind(el);root.querySelector('#nxAdminSubtitle').textContent='Histórico atualizado';setTimeout(()=>{if(active===tab&&seq===showSeq)root.querySelector('#nxAdminSubtitle').textContent='Acesso administrativo autorizado'},1200)}catch(e){if(active===tab&&seq===showSeq){root.querySelector('#nxAdminSubtitle').textContent='Falha ao atualizar';el.innerHTML='<section class="nx-admin-panel"><div class="nx-admin-error">'+esc(e.message)+'</div><button class="nx-admin-btn" data-retry>TENTAR NOVAMENTE</button></section>'}el.querySelector('[data-retry]')?.addEventListener('click',()=>void show(tab))}return}renderTab(tab,false);if(!tabMarkup(tab))el.innerHTML='<div class="nx-admin-empty">Carregando dados…</div>';root.querySelector('#nxAdminSubtitle').textContent=tabMarkup(tab)?'Atualizando dados em segundo plano…':'Carregando dados…';void refreshTab(tab,seq,!tabMarkup(tab))}
 function auditView(){const accountHtml=(u,fallback)=>u?'<b>'+esc(u.name||u.email||'Conta sem nome')+'</b><small>'+esc(u.email||'E-mail não informado')+'<br>UID: '+esc(u.uid)+'</small>': '<span>'+esc(fallback)+'</span>';const actionLabel=a=>({subscription_granted:'Plano concedido',subscription_suspended:'Plano suspenso'}[String(a||'')]||String(a||'Ação não identificada'));const details=x=>{const d=x.detail||{};if(d.plan||d.endsAt)return '<b>'+esc(d.plan||'Plano não informado')+'</b><small>Validade: '+date(d.endsAt)+'</small>';return '<small>'+esc(JSON.stringify(d))+'</small>'};const rows=(tabCache.audit||[]).map(x=>'<tr><td>'+date(x.at)+'</td><td>'+esc(actionLabel(x.action))+'</td><td>'+accountHtml(x.targetAccount,x.target?'Conta não localizada · UID '+String(x.target).slice(0,10)+'…':'Conta não identificada')+'</td><td>'+accountHtml(x.adminAccount,'Administrador não identificado')+'</td><td>'+details(x)+'</td></tr>').join('');const note=tabCache.auditIdentitiesAvailable===false?'<p class="nx-admin-note">Não foi possível consultar os dados de identidade agora. As ações continuam disponíveis e podem ser atualizadas novamente.</p>':'';return '<section class="nx-admin-panel"><h3>Auditoria administrativa</h3><p class="nx-admin-note">Cada registro identifica a conta afetada e o administrador responsável.</p>'+note+'<div class="nx-admin-table-wrap"><table class="nx-admin-table"><thead><tr><th>Data</th><th>Ação</th><th>Conta afetada</th><th>Administrador</th><th>Plano e validade</th></tr></thead><tbody>'+rows+'</tbody></table></div><button class="nx-admin-btn" data-refresh>ATUALIZAR</button></section>'}
 function overview(d){const c=d.counts||{},dev=d.devices||[];return '<div class="nx-admin-grid">'+card('Contas cadastradas',c.total||0)+card('Planos ativos',c.active||0)+card('Em teste / sem plano',c.trial||0)+card('Expirados',c.expired||0)+card('Bloqueados',c.blocked||0)+card('Dispositivos',dev.length)+'</div><section class="nx-admin-panel"><h3>Resumo do NEXUS</h3><div class="nx-admin-row"><span>Dispositivos vinculados</span><b>'+dev.length+'</b></div><p class="nx-admin-note">Dados comerciais do Firebase e Cloud. Este painel não altera motores, sinais ou histórico.</p><div class="nx-admin-actions"><button class="nx-admin-btn good" data-go="monitoring">VER MONITORAMENTO</button><button class="nx-admin-btn" data-go="users">GERENCIAR USUÁRIOS</button></div></section>'}
@@ -90,6 +134,7 @@ function bind(el){
 }
 function start(){try{const a=window.firebase?.auth?.();if(!a?.onAuthStateChanged)return false;a.onAuthStateChanged(u=>{void sync(u)});return true}catch(_){return false}}
 function init(){mount();if(!start()){let n=0;const t=setInterval(()=>{if(start()||++n>40)clearInterval(t)},500)}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&authUid&&authUser)void preloadAdminData(authUid)});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
 window.NEXUS_ADMIN_OPEN=open;
