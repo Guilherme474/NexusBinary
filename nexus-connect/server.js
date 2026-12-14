@@ -114,7 +114,7 @@ const app = http.createServer(async (req, res) => {
     if (!authorized(req)) return send(res, 401, { error: "Acesso administrativo necessário." });
     if (!apiId || !apiHash) return send(res, 503, { error: "Credenciais Telegram não configuradas na Railway." });
 
-    const optInMatch = url.pathname.match(/^\\/api\\/integrations\\/([^/]+)\\/telegram\\/opt-ins$/);
+    const optInMatch = url.pathname.match(/^\/api\/integrations\/([^/]+)\/telegram\/opt-ins$/);
     if (req.method === "GET" && optInMatch) {
       const id = optInMatch[1];
       if (!validId(id)) return send(res, 400, { error: "Identificador de integração inválido." });
@@ -200,7 +200,7 @@ const app = http.createServer(async (req, res) => {
         const recipients = selectedIds.map(userId => registry.get(userId)).filter(Boolean);
         if (recipients.length !== selectedIds.length) return send(res, 400, { error: "A lista de interessados mudou. Atualize a lista e tente novamente." });
         const message = String(body.message || "").trim();
-        if (!message || message.length > 1000 || !/https?:\\/\\/(t\\.me|telegram\\.me)\\//i.test(message)) return send(res, 400, { error: "A mensagem deve ter até 1.000 caracteres e incluir o link t.me do grupo." });
+        if (!message || message.length > 1000 || !/https?:\/\/(t\.me|telegram\.me)\//i.test(message)) return send(res, 400, { error: "A mensagem deve ter até 1.000 caracteres e incluir o link t.me do grupo." });
         if (!rateLimit(`campaign:${id}`, 1, 15 * 60_000)) return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra operação nesta conta." });
         const results = [];
         for (const recipient of recipients) {
