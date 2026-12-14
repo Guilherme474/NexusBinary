@@ -213,12 +213,19 @@ const app = http.createServer(async (req, res) => {
         const recipients = selectedIds.map(userId => registry.get(userId)).filter(Boolean);
         if (recipients.length !== selectedIds.length) return send(res, 400, { error: "Um ou mais participantes não possuem consentimento ativo. Atualize a lista." });
         if (!rateLimit(`transfer:${id}`, 1, 15 * 60_000)) return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra transferência nesta conta." });
-        let sourceEntity, destinationEntity;
+        let sourceEntity, destinationEntity, sourceIds;
         try {
           sourceEntity = await account.client.getEntity(sourceChat);
           destinationEntity = await account.client.getEntity(destinationChat);
+          const sourceParticipants = await account.client.getParticipants(sourceEntity, { limit: 10000 });
+          sourceIds = new Set(sourceParticipants.map(user => String(user.id)));
         } catch {
-          return send(res, 400, { error: "Não foi possível acessar um dos grupos com esta conta. Confira os links e as permissões." });
+          return send(res, 400, { error: "Não foi possível consultar os participantes do grupo de origem ou acessar o destino. Confira se a conta participa dos grupos." });
+        }
+        const sourceRecipients = recipients.filter(recipient => sourceIds.has(recipient.id));
+        if (sourceRecipients.length !== recipients.length) {
+          const missing = recipients.length - sourceRecipients.length;
+          return send(res, 400, { error: `${missing} participante(s) selecionado(s) não foram encontrados no grupo de origem. Atualize a lista e selecione apenas participantes desse grupo que autorizaram o convite.` });
         }
         const jobId = `${id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const job = { id: jobId, integrationId: id, status: "running", total: recipients.length, processed: 0, added: 0, failed: 0, results: [], createdAt: Date.now() };
