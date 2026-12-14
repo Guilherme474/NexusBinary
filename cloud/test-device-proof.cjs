@@ -93,5 +93,11 @@ try {
  const c=a.createChallenge(uid,'admin-device-0003',publicKey,{exemptDeviceLimit:true});
  assert.throws(()=>a.activate(uid,'admin-device-0003',publicKey,c.challenge,sign(pair.privateKey,c.challenge)),e=>e.code==='account_device_limit_reached');
  assert.throws(()=>a.createChallenge('another-uid','admin-device-0002',publicKey,{exemptDeviceLimit:true}),e=>e.code==='secondary_account_not_allowed');
- console.log('PASS: admin exemption, ordinary user limit, activation recheck and ownership');
+ const singleUid='uid-single-device';
+ const singlePolicy={exemptDeviceLimit:false,maxDevices:1};
+ const first=a.createChallenge(singleUid,'single-device-0001',publicKey,singlePolicy);
+ assert.strictEqual(first.maxDevices,1);
+ a.activate(singleUid,'single-device-0001',publicKey,first.challenge,sign(pair.privateKey,first.challenge),singlePolicy);
+ assert.throws(()=>a.createChallenge(singleUid,'single-device-0002',publicKey,singlePolicy),e=>e.code==='account_device_limit_reached'&&e.maxDevices===1);
+ console.log('PASS: admin exemption, ordinary user limit, account-specific one-device override, activation recheck and ownership');
 }finally{fs.rmSync(limitDir,{recursive:true,force:true});}
