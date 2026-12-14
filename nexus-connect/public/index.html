@@ -53,7 +53,7 @@ function render(){
 
  </div>
  <section class="subpanel" style="margin-top:12px"><h4>Mensagem do convite</h4><textarea class="field message" data-id="${esc(x.id)}">${esc(x.message||'📢 Pessoal, vamos centralizar as novidades no nosso grupo principal! Acesse pelo link: {link}')}</textarea><div class="actions"><button class="btn secondary copyMessage" data-id="${esc(x.id)}">Copiar aviso</button></div></section>
- <section class="subpanel" style="margin-top:12px"><h4>Convites voluntários</h4><p class="muted">Somente pessoas que iniciarem uma conversa com a conta conectada e enviarem <b>QUERO CONVITE</b> aparecerão nesta lista. Elas podem cancelar enviando <b>CANCELAR CONVITE</b>. O Nexus não adiciona membros diretamente.</p><div class="actions"><button class="btn secondary refreshOptIns" data-id="${esc(x.id)}">Atualizar lista de interessados</button></div><div class="optInList" data-id="${esc(x.id)}" style="margin-top:10px">${(x.optIns||[]).length?(x.optIns||[]).map(p=>`<label class="group" style="justify-content:flex-start"><input type="checkbox" class="optInCheck" data-id="${esc(x.id)}" value="${esc(p.id)}" ${(x.selectedOptIns||[]).includes(p.id)?'checked':''}><span><b>${esc(p.name)}</b><small>${p.username?'@'+esc(p.username):'Usuário Telegram'} · consentimento confirmado</small></span></label>`).join(''):'<div class="empty">Nenhuma pessoa confirmou interesse ainda. Cada pessoa precisa enviar QUERO CONVITE à conta Telegram conectada.</div>'}</div><div class="muted" style="font-size:12px;margin-top:8px">${(x.optIns||[]).length} interessado(s) registrado(s) · <span class="selectionCount" data-id="${esc(x.id)}">${(x.selectedOptIns||[]).length}</span>/100 selecionados</div><div class="actions"><button class="btn sendInvites" data-id="${esc(x.id)}">Enviar convite por mensagem</button></div><div class="muted campaignResults" data-id="${esc(x.id)}" style="margin-top:10px;font-size:12px">${esc(x.lastCampaign||'Nenhuma operação executada.')}</div></section>
+ <section class="subpanel" style="margin-top:12px"><h4>Convites voluntários</h4><p class="muted">Somente pessoas que iniciarem uma conversa com a conta conectada e enviarem <b>QUERO CONVITE</b> aparecerão nesta lista. Elas podem cancelar enviando <b>CANCELAR CONVITE</b>. O Nexus não adiciona membros diretamente.</p><div class="actions"><button class="btn secondary refreshOptIns" data-id="${esc(x.id)}">Atualizar lista de interessados</button></div><div class="optInList" data-id="${esc(x.id)}" style="margin-top:10px">${(x.optIns||[]).length?(x.optIns||[]).map(p=>`<label class="group" style="justify-content:flex-start"><input type="checkbox" class="optInCheck" data-id="${esc(x.id)}" value="${esc(p.id)}" ${(x.selectedOptIns||[]).includes(p.id)?'checked':''}><span><b>${esc(p.name)}</b><small>${p.username?'@'+esc(p.username):'Usuário Telegram'} · consentimento confirmado</small></span></label>`).join(''):'<div class="empty">Nenhuma pessoa confirmou interesse ainda. Cada pessoa precisa enviar QUERO CONVITE à conta Telegram conectada.</div>'}</div><div class="muted" style="font-size:12px;margin-top:8px">${(x.optIns||[]).length} interessado(s) registrado(s) · <span class="selectionCount" data-id="${esc(x.id)}">${(x.selectedOptIns||[]).length}</span>/100 selecionados</div><div class="actions"><button class="btn sendInvites" data-id="${esc(x.id)}">Enviar convite por mensagem</button><button class="btn transferConsented" data-id="${esc(x.id)}">Transferir selecionados autorizados</button></div><div class="muted campaignResults" data-id="${esc(x.id)}" style="margin-top:10px;font-size:12px">${esc(x.lastCampaign||'Nenhuma operação executada.')}</div></section>
  </article>`).join(''):'<div class="panel" style="padding:24px;color:var(--muted)">Nenhuma integração criada. Clique em “Nova integração” para começar.</div>';
 }
 function find(id){return items.find(x=>x.id===id)}
@@ -116,6 +116,22 @@ $('integrations').addEventListener('click',async e=>{
   const valid=new Set(x.optIns.map(p=>p.id));
   x.selectedOptIns=(x.selectedOptIns||[]).filter(id=>valid.has(id));
   save();render();return;
+ }
+ if(b.classList.contains('transferConsented')){
+  const recipientIds=[...document.querySelectorAll('.optInCheck[data-id="'+CSS.escape(x.id)+'"]:checked')].map(el=>el.value);
+  if(!recipientIds.length){alert('Atualize a lista e selecione pessoas que autorizaram a transferência.');return;}
+  const sourceChat=x.groups?.[0]?.link||'';
+  const destinationChat=x.primaryGroup?.link||'';
+  if(!sourceChat||!destinationChat){alert('Configure ao menos um grupo de origem e o grupo principal de destino.');return;}
+  if(!confirm('Transferir '+recipientIds.length+' participante(s) que autorizaram a inclusão?'))return;
+  b.disabled=true;b.textContent='Iniciando transferência...';
+  const result=await telegramAction(x.id,'transfer-consented',{sourceChat,destinationChat,recipientIds});
+  b.disabled=false;b.textContent='Transferir selecionados autorizados';
+  if(!result)return;
+  x.lastCampaign='Transferência iniciada: '+result.total+' participante(s). Acompanhe o processamento no servidor.';
+  save();render();
+  alert(x.lastCampaign);
+  return;
  }
  if(b.classList.contains('sendInvites')){
   const recipientIds=[...document.querySelectorAll('.optInCheck[data-id="'+CSS.escape(x.id)+'"]:checked')].map(el=>el.value);
