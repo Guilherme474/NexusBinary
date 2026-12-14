@@ -243,8 +243,9 @@ class DeviceProofAuthority {
     this._assertOwnership(uid, fingerprint, publicKey, keyId);
 
     const known = this._knownFingerprintsForUid(uid);
-    if (policy.exemptDeviceLimit !== true && !known.has(fingerprint) && known.size >= this.maxDevices) {
-      throw proofError("account_device_limit_reached", 409, { maxDevices: this.maxDevices });
+    const maxDevices = Math.max(1, Math.min(this.maxDevices, Number(policy.maxDevices) || this.maxDevices));
+    if (policy.exemptDeviceLimit !== true && !known.has(fingerprint) && known.size >= maxDevices) {
+      throw proofError("account_device_limit_reached", 409, { maxDevices });
     }
 
     const now = Date.now();
@@ -262,7 +263,7 @@ class DeviceProofAuthority {
       deviceFingerprint: fingerprint,
       serverTime: now,
       expiresInMs: this.challengeTtlMs,
-      maxDevices: this.maxDevices
+      maxDevices
     };
   }
 
@@ -287,8 +288,9 @@ class DeviceProofAuthority {
 
     this._assertOwnership(uid, fingerprint, publicKey, keyId);
     const known = this._knownFingerprintsForUid(uid);
-    if (policy.exemptDeviceLimit !== true && !known.has(fingerprint) && known.size >= this.maxDevices) {
-      throw proofError("account_device_limit_reached", 409, { maxDevices: this.maxDevices });
+    const maxDevices = Math.max(1, Math.min(this.maxDevices, Number(policy.maxDevices) || this.maxDevices));
+    if (policy.exemptDeviceLimit !== true && !known.has(fingerprint) && known.size >= maxDevices) {
+      throw proofError("account_device_limit_reached", 409, { maxDevices });
     }
 
     const existing = this.devices[fingerprint];
@@ -306,7 +308,7 @@ class DeviceProofAuthority {
     };
     this.challenges.delete(pendingKey);
     this._persist();
-    return { ok: true, keyId, deviceFingerprint: fingerprint, serverTime: now, maxDevices: this.maxDevices };
+    return { ok: true, keyId, deviceFingerprint: fingerprint, serverTime: now, maxDevices };
   }
 
   _recordByKeyId(keyId) {
