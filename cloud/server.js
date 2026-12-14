@@ -1916,7 +1916,12 @@ async function commercialAccessStatus(user){
 }
 async function adminDevicePolicy(user){
   const access=await commercialAccessStatus(user);
-  return {exemptDeviceLimit:access?.allowed===true && access?.type==='ADMIN' && !access?.degraded};
+  const email=String(user?.decoded?.email||"").trim().toLowerCase();
+  const singleDeviceAccount=email==="eguedesdelatorre@gmail.com";
+  return {
+    exemptDeviceLimit:!singleDeviceAccount && access?.allowed===true && access?.type==='ADMIN' && !access?.degraded,
+    ...(singleDeviceAccount?{maxDevices:1}:{})
+  };
 }
 async function requireCommercialAccess(req,res,next){
   const user=await requireFirebaseUser(req,res);if(!user)return;
@@ -7901,16 +7906,17 @@ async function webAccountBind(req,res){
   }
   const otherDevices=Object.values(accountBindings).filter(x=>x?.uid===user.uid&&String(x?.deviceFingerprint||"")!==fp);
   const policy=await adminDevicePolicy(user);
-  if(!policy.exemptDeviceLimit&&!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT){
-    securityLog("account_device_limit",req,{count:otherDevices.length,max:MAX_DEVICES_PER_ACCOUNT});
-    return res.status(409).json({ok:false,error:"account_device_limit_reached",maxDevices:MAX_DEVICES_PER_ACCOUNT});
+  const maxDevices=Math.max(1,Math.min(MAX_DEVICES_PER_ACCOUNT,Number(policy.maxDevices)||MAX_DEVICES_PER_ACCOUNT));
+  if(!policy.exemptDeviceLimit&&!existing&&otherDevices.length>=maxDevices){
+    securityLog("account_device_limit",req,{count:otherDevices.length,max:maxDevices});
+    return res.status(409).json({ok:false,error:"account_device_limit_reached",maxDevices});
   }
   const rec={uid:user.uid,deviceFingerprint:fp,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
     firstBoundAt:Number(existing?.firstBoundAt||now()),lastSeenAt:now()};
   try{
     const next={...accountBindings,[fp]:rec},tmp=ACCOUNT_LEDGER_FILE+".tmp";
     fs.writeFileSync(tmp,JSON.stringify(next,null,2));fs.renameSync(tmp,ACCOUNT_LEDGER_FILE);accountBindings=next;
-    res.json({ok:true,deviceFingerprint:fp,maxDevices:MAX_DEVICES_PER_ACCOUNT});
+    res.json({ok:true,deviceFingerprint:fp,maxDevices});
   }catch(e){res.status(500).json({ok:false,error:"device_bind_failed"});}
 }
 app.post("/web-api/device/challenge",rateLimit("device_challenge",12,600000),webDeviceChallenge);
@@ -8348,7 +8354,8 @@ function persistAccountDeviceBinding(uidValue,deviceIdValue,publicKeyValue,polic
   const fp=deviceHash(deviceId),existing=accountBindings[fp];
   if(existing?.uid&&existing.uid!==uid)throw deviceProofError("secondary_account_not_allowed",409);
   const otherDevices=Object.values(accountBindings).filter(x=>x?.uid===uid&&String(x?.deviceFingerprint||"")!==fp);
-  if(!policy.exemptDeviceLimit&&!existing&&otherDevices.length>=MAX_DEVICES_PER_ACCOUNT)throw deviceProofError("account_device_limit_reached",409,{maxDevices:MAX_DEVICES_PER_ACCOUNT});
+  const maxDevices=Math.max(1,Math.min(MAX_DEVICES_PER_ACCOUNT,Number(policy.maxDevices)||MAX_DEVICES_PER_ACCOUNT));
+  if(!policy.exemptDeviceLimit&&!existing&&otherDevices.length>=maxDevices)throw deviceProofError("account_device_limit_reached",409,{maxDevices});
   const rec={uid,deviceFingerprint:fp,publicKeyHash:crypto.createHash("sha256").update(publicKey).digest("hex"),
     firstBoundAt:Number(existing?.firstBoundAt||now()),lastSeenAt:now()};
   const next={...accountBindings,[fp]:rec},tmp=ACCOUNT_LEDGER_FILE+".tmp";
