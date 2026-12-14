@@ -2836,7 +2836,7 @@ async function nexusRefreshAdmin(user){
   if(!user){accessPaintAccount();return false}
   // A Cloud confirma o único proprietário do painel; não aceitar admins legados no cliente.
   try{
-    const token=await user.getIdToken(true);
+    const token=await user.getIdToken();
     const response=await fetch('/web-api/admin/overview',{headers:{Authorization:'Bearer '+token,'Cache-Control':'no-store'},cache:'no-store'});
     if(!response.ok){accessPaintAccount();return false}
     const overview=await response.json();
@@ -3106,8 +3106,10 @@ function accessInitFirebase(){
             setTimeout(()=>syncCloudStrategy(),120);
             nexusStartCloudTokenRefresh(user);
           }catch(e){}
-          const isAdmin=await nexusRefreshAdmin(user);
-          if(!isAdmin)await nexusRefreshCommercialEntitlement(user);
+          const [isAdmin]=await Promise.all([
+            nexusRefreshAdmin(user),
+            nexusRefreshCommercialEntitlement(user)
+          ]);
           const t=accessTrial();
           if(isAdmin){accessUnlock({silent:true});return}
           try{if(window.NexusAndroid&&typeof NexusAndroid.checkTrialSecure==='function')NexusAndroid.checkTrialSecure();}catch(e){}
