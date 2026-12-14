@@ -205,6 +205,8 @@ const app = http.createServer(async (req, res) => {
         if (!account) return send(res, 409, { error: "Conecte a conta Telegram antes de iniciar a transferência." });
         const sourceChat = String(body.sourceChat || "").trim();
         const destinationChat = String(body.destinationChat || "").trim();
+        const maxPerBatch = 100;
+        const dailyLimit = 500;
         const selectedIds = Array.isArray(body.recipientIds)
           ? [...new Set(body.recipientIds.map(v => String(v || "").trim()).filter(Boolean))]
           : [];
@@ -214,8 +216,8 @@ const app = http.createServer(async (req, res) => {
         if (sourceChat === destinationChat) {
           return send(res, 400, { error: "Origem e destino precisam ser diferentes." });
         }
-        if (selectedIds.length > 10) {
-          return send(res, 400, { error: "Selecione no máximo 10 participantes por operação." });
+        if (selectedIds.length > maxPerBatch) {
+          return send(res, 400, { error: `Selecione no máximo ${maxPerBatch} participantes por operação.` });
         }
         if (!rateLimit(`transfer:${id}`, 1, 15 * 60_000)) {
           return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra transferência nesta conta." });
@@ -240,7 +242,7 @@ const app = http.createServer(async (req, res) => {
             return send(res, 400, { error: `${missing} participante(s) selecionado(s) não foram encontrados (ou são bots) no grupo de origem.` });
           }
         } else {
-          targets = eligibleMembers.slice(0, 10);
+          targets = eligibleMembers.slice(0, maxPerBatch);
         }
 
         if (!targets.length) {
@@ -266,9 +268,9 @@ const app = http.createServer(async (req, res) => {
             const userId = String(user.id);
             const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username || `Usuário ${userId}`;
 
-            if (!rateLimit(`daily-transfer:${id}`, 30, 24 * 60 * 60_000)) {
+            if (!rateLimit(`daily-transfer:${id}`, dailyLimit, 24 * 60 * 60_000)) {
               job.failed++;
-              job.results.push({ id: userId, name, status: "failed", reason: "Limite diário de 30 convites atingido para esta conta." });
+              job.results.push({ id: userId, name, status: "failed", reason: `Limite diário de ${dailyLimit} convites atingido para esta conta.` });
             } else {
               try {
                 const recipientInput = await account.client.getInputEntity(user);
@@ -376,4 +378,15 @@ const app = http.createServer(async (req, res) => {
   return send(res, 404, { error: "Not found" });
 });
 app.listen(port, "0.0.0.0", () => console.log("Nexus Connect listening on " + port));
-          
+```[cite: 2]
+
+### `public/index.html` completo (até 100 por operação e espera de até 900s)
+
+```html
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#070b09">
+<title>Nexus Connect</title>
+<style>
+:root{color-scheme:dark;--bg:
