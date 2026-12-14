@@ -3,7 +3,7 @@
 const API='/web-api/admin',OWNERS=['guilhermeferreira2819@gmail.com','eguedesdelatorre@gmail.com'];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=v=>{const n=Number(v||0);return n?new Date(n).toLocaleString('pt-BR'):'—'};
-let authUser=null,root=null,active='overview',cache=null,dashboardCacheAt=0,notices=[],pendingHistory=[],historyCache={};
+let authUser=null,root=null,active='overview',cache=null,dashboardCacheAt=0,notices=[],pendingHistory=[],historyCache={},authUid='',showSeq=0,dashboardRequest=null,tabCache={monitoring:null,notifications:null,audit:null},tabCacheAt={};
 async function req(path,method='GET',body){
  if(!authUser)throw Error('Faça login novamente.');
  const token=await authUser.getIdToken();
