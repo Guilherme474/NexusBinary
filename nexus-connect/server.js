@@ -1,5 +1,5 @@
 import http from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { TelegramClient } from "telegram";
@@ -12,11 +12,56 @@ const port = Number(process.env.PORT || 8080);
 const adminKey = process.env.NEXUS_CONNECT_ADMIN_KEY || "";
 const apiId = Number(process.env.TELEGRAM_API_ID || 0);
 const apiHash = process.env.TELEGRAM_API_HASH || "";
+const dataDir = process.env.DATA_DIR || here;
+const addedStoreFile = path.join(dataDir, "nexus-added-users.json");
+
 const pending = new Map();
 const connected = new Map();
 const optIns = new Map();
 const attempts = new Map();
 const transferJobs = new Map();
+const addedHistory = new Map();
+
+const loadAddedHistory = async () => {
+  try {
+    const raw = await readFile(addedStoreFile, "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      for (const [key, ids] of Object.entries(parsed)) {
+        if (Array.isArray(ids)) {
+          addedHistory.set(key, new Set(ids.map(String)));
+        }
+      }
+    }
+  } catch {}
+};
+
+const persistAddedHistory = async () => {
+  try {
+    await mkdir(dataDir, { recursive: true });
+    const obj = {};
+    for (const [key, set] of addedHistory.entries()) {
+      obj[key] = [...set];
+    }
+    await writeFile(addedStoreFile, JSON.stringify(obj, null, 2), "utf8");
+  } catch {}
+};
+
+const getAddedSet = (integrationId, destinationChat) => {
+  const key = `${integrationId}::${destinationChat}`;
+  if (!addedHistory.has(key)) {
+    addedHistory.set(key, new Set());
+  }
+  return addedHistory.get(key);
+};
+
+const markUserAsAdded = async (integrationId, destinationChat, userId) => {
+  const set = getAddedSet(integrationId, destinationChat);
+  set.add(String(userId));
+  await persistAddedHistory();
+};
+
+await loadAddedHistory();
 
 const send = (res, status, body, type = "application/json; charset=utf-8") => {
   res.writeHead(status, {
@@ -223,30 +268,28 @@ const app = http.createServer(async (req, res) => {
           return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra transferência nesta conta." });
         }
 
+        const alreadyAddedSet = getAddedSet(id, destinationChat);
         let sourceEntity, destinationEntity, eligibleMembers;
         try {
           sourceEntity = await account.client.getInputEntity(sourceChat);
           destinationEntity = await account.client.getInputEntity(destinationChat);
           const sourceParticipants = await account.client.getParticipants(sourceEntity, { limit: 10000 });
-          eligibleMembers = sourceParticipants.filter(user => user && !user.bot && user.id);
+          eligibleMembers = sourceParticipants.filter(user => user && !user.bot && user.id && !alreadyAddedSet.has(String(user.id)));
         } catch {
           return send(res, 400, { error: "Não foi possível consultar os participantes do grupo de origem ou acessar o destino. Confira se a conta participa dos grupos." });
         }
 
         let targets;
         if (selectedIds.length > 0) {
+          const filteredIds = selectedIds.filter(userId => !alreadyAddedSet.has(userId));
           const byId = new Map(eligibleMembers.map(user => [String(user.id), user]));
-          targets = selectedIds.map(userId => byId.get(userId)).filter(Boolean);
-          if (targets.length !== selectedIds.length) {
-            const missing = selectedIds.length - targets.length;
-            return send(res, 400, { error: `${missing} participante(s) selecionado(s) não foram encontrados (ou são bots) no grupo de origem.` });
-          }
+          targets = filteredIds.map(userId => byId.get(userId)).filter(Boolean);
         } else {
           targets = eligibleMembers.slice(0, maxPerBatch);
         }
 
         if (!targets.length) {
-          return send(res, 400, { error: "Nenhum participante elegível encontrado no grupo de origem." });
+          return send(res, 400, { error: "Nenhum participante novo/elegível encontrado no grupo de origem (os já adicionados são ignorados automaticamente)." });
         }
 
         const jobId = `${id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -268,7 +311,10 @@ const app = http.createServer(async (req, res) => {
             const userId = String(user.id);
             const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username || `Usuário ${userId}`;
 
-            if (!rateLimit(`daily-transfer:${id}`, dailyLimit, 24 * 60 * 60_000)) {
+            if (alreadyAddedSet.has(userId)) {
+              job.failed++;
+              job.results.push({ id: userId, name, status: "failed", reason: "Já adicionado anteriormente nesta integração/destino." });
+            } else if (!rateLimit(`daily-transfer:${id}`, dailyLimit, 24 * 60 * 60_000)) {
               job.failed++;
               job.results.push({ id: userId, name, status: "failed", reason: `Limite diário de ${dailyLimit} convites atingido para esta conta.` });
             } else {
@@ -280,6 +326,7 @@ const app = http.createServer(async (req, res) => {
                     users: [recipientInput]
                   })
                 );
+                await markUserAsAdded(id, destinationChat, userId);
                 job.added++;
                 job.results.push({ id: userId, name, status: "added" });
               } catch (error) {
@@ -291,6 +338,9 @@ const app = http.createServer(async (req, res) => {
                   job.results.push({ id: userId, name, status: "failed", reason: `Limite temporário do Telegram (FLOOD_WAIT ${waitSec}s).` });
                   await new Promise(resolve => setTimeout(resolve, Math.min(waitSec, 120) * 1000));
                 } else {
+                  if (/USER_ALREADY_PARTICIPANT/.test(rawMsg)) {
+                    await markUserAsAdded(id, destinationChat, userId);
+                  }
                   job.failed++;
                   job.results.push({
                     id: userId,
@@ -323,7 +373,7 @@ const app = http.createServer(async (req, res) => {
           jobId,
           status: "running",
           total: targets.length,
-          message: "Transferência iniciada a partir dos participantes do grupo de origem."
+          message: "Transferência automática iniciada para até 100 novos participantes do grupo de origem."
         });
       }
 
@@ -346,47 +396,4 @@ const app = http.createServer(async (req, res) => {
           }
           try {
             await account.client.sendMessage(recipient.entity, { message });
-            results.push({ id: recipient.id, name: recipient.name, status: "sent" });
-          } catch {
-            results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: "O Telegram não permitiu concluir o envio para este usuário." });
-          }
-          await new Promise(resolve => setTimeout(resolve, 5000));
-        }
-        return send(res, 200, { ok: true, total: results.length, sent: results.filter(v => v.status === "sent").length, failed: results.filter(v => v.status === "failed").length, results });
-      }
-
-      if (action === "disconnect") {
-        const active = connected.get(id);
-        const waiting = pending.get(id);
-        if (active) await closeClient(active.client);
-        if (waiting) await closeClient(waiting.client);
-        connected.delete(id);
-        pending.delete(id);
-        optIns.delete(id);
-        return send(res, 200, { ok: true, status: "disconnected" });
-      }
-    }
-    if (req.method === "GET" && url.pathname === "/api/integrations/status") {
-      return send(res, 200, {
-        integrations: [...connected.entries()].map(([id, account]) => ({
-          id, connected: true, phone: account.phone, displayName: account.name
-        }))
-      });
-    }
-    return send(res, 404, { error: "Not found" });
-  }
-  return send(res, 404, { error: "Not found" });
-});
-app.listen(port, "0.0.0.0", () => console.log("Nexus Connect listening on " + port));
-```[cite: 2]
-
-### `public/index.html` completo (até 100 por operação e espera de até 900s)
-
-```html
-<!doctype html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#070b09">
-<title>Nexus Connect</title>
-<style>
-:root{color-scheme:dark;--bg:
+            results.push({ id: recipient.id, name: recip
