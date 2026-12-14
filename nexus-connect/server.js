@@ -270,27 +270,29 @@ const app = http.createServer(async (req, res) => {
         }
 
         const alreadyAddedSet = getAddedSet(id, destinationChat);
-        let sourceEntity, destinationEntity, eligibleMembers;
+        const consentRegistry = optIns.get(id) || new Map();
+        if (!selectedIds.length) {
+          return send(res, 400, { error: "Selecione pessoas que enviaram QUERO CONVITE no privado desta conta." });
+        }
+        const notConsented = selectedIds.filter(userId => !consentRegistry.has(userId));
+        if (notConsented.length) {
+          return send(res, 400, { error: "A operação contém pessoas sem consentimento registrado. Atualize a lista de interessados e selecione somente quem enviou QUERO CONVITE." });
+        }
+        let destinationEntity;
         try {
-          sourceEntity = await account.client.getInputEntity(sourceChat);
           destinationEntity = await account.client.getInputEntity(destinationChat);
-          const sourceParticipants = await account.client.getParticipants(sourceEntity, { limit: 10000 });
-          eligibleMembers = sourceParticipants.filter(user => user && !user.bot && user.id && !alreadyAddedSet.has(String(user.id)));
-        } catch {
-          return send(res, 400, { error: "Não foi possível consultar os participantes do grupo de origem ou acessar o destino. Confira se a conta participa dos grupos." });
+        } catch (error) {
+          const rawMsg = String(error?.errorMessage || error?.message || "UNKNOWN");
+          return send(res, 400, { error: `Não foi possível acessar o grupo de destino (${rawMsg.slice(0, 160)}).` });
         }
 
-        let targets;
-        if (selectedIds.length > 0) {
-          const filteredIds = selectedIds.filter(userId => !alreadyAddedSet.has(userId));
-          const byId = new Map(eligibleMembers.map(user => [String(user.id), user]));
-          targets = filteredIds.map(userId => byId.get(userId)).filter(Boolean);
-        } else {
-          targets = eligibleMembers.slice(0, maxPerBatch);
-        }
+        const targets = selectedIds
+          .filter(userId => !alreadyAddedSet.has(userId))
+          .map(userId => consentRegistry.get(userId))
+          .filter(Boolean);
 
         if (!targets.length) {
-          return send(res, 400, { error: "Nenhum participante novo/elegível encontrado no grupo de origem (os já adicionados são ignorados automaticamente)." });
+          return send(res, 400, { error: "Nenhum interessado novo selecionado; os já processados são ignorados." });
         }
 
         const jobId = `${id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -313,8 +315,7 @@ const app = http.createServer(async (req, res) => {
             const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username || `Usuário ${userId}`;
 
             if (alreadyAddedSet.has(userId)) {
-              job.failed++;
-              job.results.push({ id: userId, name, status: "failed", reason: "Já adicionado anteriormente nesta integração/destino." });
+              job.results.push({ id: userId, name, status: "already_present", reason: "Já adicionado anteriormente nesta integração/destino." });
             } else if (!rateLimit(`daily-transfer:${id}`, dailyLimit, 24 * 60 * 60_000)) {
               job.failed++;
               job.results.push({ id: userId, name, status: "failed", reason: `Limite diário de ${dailyLimit} convites atingido para esta conta.` });
@@ -332,27 +333,28 @@ const app = http.createServer(async (req, res) => {
                 job.results.push({ id: userId, name, status: "added" });
               } catch (error) {
                 const rawMsg = String(error?.errorMessage || error?.message || "");
-                const floodMatch = rawMsg.match(/FLOOD_WAIT_(\d+)/);
-                if (floodMatch) {
-                  const waitSec = Number(floodMatch[1] || error?.seconds || 30);
-                  job.failed++;
-                  job.results.push({ id: userId, name, status: "failed", reason: `Limite temporário do Telegram (FLOOD_WAIT ${waitSec}s).` });
-                  await new Promise(resolve => setTimeout(resolve, Math.min(waitSec, 120) * 1000));
+                const floodMatch = rawMsg.match(/FLOOD_WAIT_(\\d+)/);
+                const alreadyThere = /USER_ALREADY_PARTICIPANT/.test(rawMsg);
+                const stopPattern = /FLOOD_WAIT|PEER_FLOOD|USER_RESTRICTED|CHAT_WRITE_FORBIDDEN|CHAT_ADMIN_REQUIRED|CHANNELS_TOO_MUCH|USER_BANNED_IN_CHANNEL|CHAT_RESTRICTED/.test(rawMsg);
+                if (alreadyThere) {
+                  await markUserAsAdded(id, destinationChat, userId);
+                  job.results.push({ id: userId, name, status: "already_present", reason: "A pessoa já está no grupo de destino." });
                 } else {
-                  if (/USER_ALREADY_PARTICIPANT/.test(rawMsg)) {
-                    await markUserAsAdded(id, destinationChat, userId);
-                  }
                   job.failed++;
-                  job.results.push({
-                    id: userId,
-                    name,
-                    status: "failed",
-                    reason: /USER_ALREADY_PARTICIPANT/.test(rawMsg)
-                      ? "A pessoa já está no grupo de destino."
-                      : /USER_PRIVACY_RESTRICTED/.test(rawMsg)
-                        ? "As configurações de privacidade do Telegram impediram a inclusão."
-                        : "O Telegram não permitiu concluir a inclusão."
-                  });
+                  const reason = floodMatch
+                    ? `Telegram aplicou limite temporário (FLOOD_WAIT_${floodMatch[1]}). Operação interrompida.`
+                    : /PEER_FLOOD/.test(rawMsg) ? "Telegram restringiu temporariamente esta conta (PEER_FLOOD). Operação interrompida."
+                    : /USER_RESTRICTED/.test(rawMsg) ? "Esta conta está restrita pelo Telegram. Operação interrompida."
+                    : /CHAT_WRITE_FORBIDDEN|CHAT_ADMIN_REQUIRED/.test(rawMsg) ? "A conta não tem permissão para convidar pessoas no grupo de destino. Operação interrompida."
+                    : /USER_PRIVACY_RESTRICTED/.test(rawMsg) ? "As configurações de privacidade da pessoa impedem o convite."
+                    : rawMsg.slice(0, 180) || "Erro não identificado do Telegram.";
+                  job.results.push({ id: userId, name, status: "failed", reason, telegramError: rawMsg.slice(0, 180) || "UNKNOWN" });
+                }
+                if (stopPattern) {
+                  job.status = "interrupted";
+                  job.stopReason = job.results.at(-1)?.reason || "Restrição do Telegram.";
+                  job.completedAt = Date.now();
+                  break;
                 }
               }
             }
@@ -362,8 +364,8 @@ const app = http.createServer(async (req, res) => {
               await new Promise(resolve => setTimeout(resolve, 6000));
             }
           }
-          job.status = "completed";
-          job.completedAt = Date.now();
+          if (job.status === "running") job.status = "completed";
+          job.completedAt = job.completedAt || Date.now();
         })().catch(() => {
           job.status = "failed";
           job.completedAt = Date.now();
