@@ -1,9 +1,12 @@
 {
   "name": "nexus-connect",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.js"
+  },
+  "dependencies": {
+    "telegram": "^2.26.22"
   }
 }
