@@ -4479,7 +4479,9 @@ function requestOperationHistory(asset) {
         active_id: activeId,
         size: isM5 ? 300 : 60,
         to: nowSec,
-        count: isM5 ? 100 : 160
+        // A liquidação precisa somente do candle de referência e do candle
+        // final. Buscar uma janela curta reduz payload e latência da confirmação.
+        count: 5
       }
     },
     request_id: `${isM5 ? "hist5" : "hist"}-${activeId}-operation-recovery-${now()}`
