@@ -738,7 +738,7 @@ const M5_OTC_LOSS_COOLDOWN_MS = 5 * 60 * 1000;
 const DIRECT_QUALITY_WAIT_MS = 15 * M1;
 
 const COOLDOWN_MS = 0; // v3.11: sem cooldown global; a cadência continua fixa por tempo.
-const RESULT_SETTLE_DELAY_MS = 4000;
+const RESULT_SETTLE_DELAY_MS = 1000;
 const SIGNAL_INTERVAL_MS = 4 * M1;
 // Autonomia: M5 Mercado e M5 OTC têm ciclos independentes; novo DIRECT
 // somente 5 minutos após o resultado FINAL da sequência (WIN, WIN G1 ou LOSS).
@@ -752,8 +752,8 @@ const HISTORY_PAGE_MAX = 500;
 const SCAN_WATCHDOG_INTERVAL_MS = 2000;
 const FEED_STALE_MS = 75000;
 const FEED_RECONNECT_COOLDOWN_MS = 30000;
-const OPERATION_HISTORY_RETRY_AFTER_MS = 4000;
-const OPERATION_HISTORY_RETRY_INTERVAL_MS = 4000;
+const OPERATION_HISTORY_RETRY_AFTER_MS = 1000;
+const OPERATION_HISTORY_RETRY_INTERVAL_MS = 1500;
 const OPERATION_DATA_TIMEOUT_MS = 30000;
 const STALE_OPERATION_RELEASE_M1_MS = 3 * M1;
 const STALE_OPERATION_RELEASE_M5_MS = 10 * M1;
@@ -4830,7 +4830,7 @@ function scanEngineTick() {
 // quando o motor já seguiu para outras operações.
 let lastHistoryReconcileAt = 0;
 const m5PendingHistoryRequests = new Map();
-const M5_HISTORY_RECOVERY_MAX_ATTEMPTS = 8;
+const M5_HISTORY_RECOVERY_MAX_ATTEMPTS = 40;
 const M5_HISTORY_RECOVERY_WINDOW_MS = 120000;
 function requestPendingHistory(row) {
   if (!row || !row.id) return false;
@@ -4839,9 +4839,9 @@ function requestPendingHistory(row) {
   if (!asset || !Number.isFinite(activeId) || !ws || ws.readyState !== WebSocket.OPEN) return false;
   const key = String(row.id);
   const state = m5PendingHistoryRequests.get(key) || {firstSeenAt:now(),lastRequestAt:0,attempts:0};
-  // Recuperação normal a cada 15s; depois de 8 tentativas, reduz para 60s
-  // para evitar excesso de consultas sem abandonar um resultado pendente.
-  const retryInterval = Number(state.attempts || 0) >= M5_HISTORY_RECOVERY_MAX_ATTEMPTS ? 60000 : 15000;
+  // Busca novamente o candle ausente rapidamente; após 40 tentativas,
+  // reduz a frequência até completar a janela segura de recuperação.
+  const retryInterval = Number(state.attempts || 0) >= M5_HISTORY_RECOVERY_MAX_ATTEMPTS ? 10000 : 1500;
   if (now() - state.lastRequestAt < retryInterval) {
     m5PendingHistoryRequests.set(key,state);
     return false;
@@ -4903,8 +4903,15 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     const rows = store[asset] || [];
     requestPendingHistory(row);
     const recovery = m5PendingHistoryRequests.get(String(row.id));
-    // Nunca apagar um resultado PENDING por falta de resposta da corretora.
-    // O registro permanece no histórico e a reconciliação continua em segundo plano.
+    const unresolvedStages=[row.direct,row.g1].filter(stage=>stage&&String(stage.result||'PENDING').toUpperCase()==='PENDING');
+    const recoveryWindowExpired=unresolvedStages.length>0&&unresolvedStages.every(stage=>{
+      const entryAt=Number(stage.entryAt||0);
+      const expiryAt=Number(stage.expiryAt||(entryAt+duration));
+      return entryAt>0&&t>=expiryAt+M5_HISTORY_RECOVERY_WINDOW_MS;
+    });
+    // Sem candle confirmado após a janela de recuperação, retirar somente a
+    // linha ainda PENDING da visão/histórico persistido. Nunca contar WIN/LOSS.
+    if(recoveryWindowExpired){removeUnrecoverablePendingHistoryRow(row);changed=true;continue;}
     if (!asset || !rows.length) continue;
 
     const settleStage = (stage) => {
@@ -5208,7 +5215,8 @@ function tickConfirmedSettlement() {
       const resolved = m5FreshResolveOperation();
       if (!resolved && operation) recoverStuckOperation();
     } else {
-      resolveOperation();
+      const resolved=resolveOperation();
+      if(!resolved&&operation)recoverStuckOperation();
     }
   });
 }
