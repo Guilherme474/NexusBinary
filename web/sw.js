@@ -11,7 +11,7 @@ firebase.initializeApp({
 });
 try{firebase.messaging()}catch(e){}
 
-const CACHE='nexus-web-fast-navigation-20261212-auth-fix';
+const CACHE='nexus-web-fast-navigation-20261214-market-cache';
 const SHELL=['/','/index.html','/styles.css','/app.js','/web-shim.js','/firebase-config.js','/manifest.webmanifest','/icon.svg'];
 self.addEventListener('install',event=>{self.skipWaiting();event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).catch(()=>{}));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
@@ -29,6 +29,12 @@ self.addEventListener('fetch',event=>{
   if(url.origin!==self.location.origin)return;
   if(req.mode==='navigate'){
     event.respondWith(fetch(req,{cache:'no-store'}).then(res=>{const copy=res.clone();caches.open(CACHE).then(c=>c.put('/index.html',copy));return res;}).catch(()=>caches.match('/index.html')));return;
+  }
+  if(/\.(?:js|css|svg|webmanifest)$/.test(url.pathname)&&url.pathname!=='/index.html'){
+    const update=fetch(req,{cache:'no-store'}).then(res=>{if(res.ok){const copy=res.clone();return caches.open(CACHE).then(c=>c.put(req,copy)).then(()=>res)}return res});
+    event.waitUntil(update.then(()=>undefined).catch(()=>{}));
+    event.respondWith(caches.match(req).then(cached=>cached||update.catch(()=>caches.match(req))));
+    return;
   }
   event.respondWith(fetch(req,{cache:'no-store'}).then(res=>{if(res.ok){const copy=res.clone();caches.open(CACHE).then(c=>c.put(req,copy));}return res;}).catch(()=>caches.match(req)));
 });

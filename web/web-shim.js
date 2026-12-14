@@ -86,7 +86,7 @@
       // Abrir/navegar no site deve ser somente leitura. O Cloud já mantém os
       // engines M1/M5 vivos em background; um navegador não pode disparar scan
       // nem alterar a sequência operacional apenas por estar aberto.
-      const p=releaseStaleLiveOperation(raw);failures=0;lastGoodSnapshot=p;try{localStorage.setItem('nexusLastCloudSnapshotV1',JSON.stringify({uid:requestedUser,savedAt:Date.now(),snapshot:p}))}catch(e){};
+      const p=releaseStaleLiveOperation(raw);failures=0;lastGoodSnapshot=p;try{const saved={uid:requestedUser,savedAt:Date.now(),snapshot:p};localStorage.setItem('nexusLastCloudSnapshotV1',JSON.stringify(saved));localStorage.setItem('nexusLastCloudSnapshotV1:'+requestedMode,JSON.stringify(saved))}catch(e){};
       window.NexusCloud?.onStatus?.({online:true,iq:source==='IQ_OPTION'&&!!p.connected,snapshotReady:true,http:200,message:source==='QUOTEX'?'Feed Quotex sincronizado':'NEXUS Cloud sincronizado'});
       window.NexusCloud?.onSnapshot?.(p);
     }catch(e){
@@ -99,7 +99,7 @@
       failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'});
     }finally{polling=false}
   }
-  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&String(cached?.snapshot?.source||'IQ_OPTION').toUpperCase()===String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,1500)}
+  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1:'+marketMode)||localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&String(cached?.snapshot?.source||'IQ_OPTION').toUpperCase()===String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,1500)}
   // Timers are throttled/suspended by Android while the PWA is in background.
   // Force an immediate fresh snapshot when the user returns instead of waiting
   // for the old 500 ms interval to wake up on the browser's schedule.
@@ -197,6 +197,18 @@
       else if(sequence===historySequence&&userId===window.firebase?.auth?.().currentUser?.uid)window.NexusCloud?.onHistoryPage?.({error:'network',rows:[],viewKey});
     }
   }
+  function restoreCachedMarketSnapshot(){
+    try{
+      const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1:'+marketMode)||'null');
+      const uid=window.firebase?.auth?.().currentUser?.uid;
+      const source=String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase();
+      if(cached?.uid!==uid||cached?.snapshot?.config?.marketMode!==marketMode||String(cached?.snapshot?.source||'IQ_OPTION').toUpperCase()!==source||Date.now()-Number(cached.savedAt||0)>=7000)return false;
+      lastGoodSnapshot=cached.snapshot;
+      window.NexusCloud?.onSnapshot?.(cached.snapshot);
+      window.NexusCloud?.onStatus?.({online:true,iq:source==='IQ_OPTION'&&!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'});
+      return true;
+    }catch(e){return false}
+  }
   function refreshExplicitMode(){const saved=String(localStorage.getItem('nexusMarketMode')||'').toUpperCase();if(saved==='BOTH'){marketMode='REGULAR';localStorage.setItem('nexusMarketMode','REGULAR');return;}if(['REGULAR','OTC','PRICE_ACTION'].includes(saved))marketMode=saved;}
   const DEVICE_ID_KEY='nexusWebDeviceIdV1';
   const SECURITY_DB='nexus-security-v1';
@@ -248,7 +260,7 @@
     setCloudAuthToken(v){authToken=String(v||'').trim();if(!authToken)pause()},
     setCloudConfig(otc,mg1){refreshExplicitMode();const saved=String(localStorage.getItem('nexusRecoveryMode')||'').toUpperCase();recovery=saved==='G2'?'G1':(['NONE','G1'].includes(saved)?saved:(mg1?'G1':'NONE'));localStorage.setItem('nexusRecoveryMode',recovery);syncConfig()},
     setCloudStrategy(otc,tf,rec){refreshExplicitMode();timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();recovery=recovery==='G2'?'G1':(['NONE','G1'].includes(recovery)?recovery:'NONE');localStorage.setItem('nexusRecoveryMode',recovery);return syncConfig()},
-    setCloudStrategyMode(mode,tf,rec){const explicit=String(mode||'REGULAR').toUpperCase();marketMode=['REGULAR','OTC','PRICE_ACTION'].includes(explicit)?explicit:'REGULAR';localStorage.setItem('nexusMarketMode',marketMode);timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();recovery=recovery==='G2'?'G1':(['NONE','G1'].includes(recovery)?recovery:'NONE');localStorage.setItem('nexusRecoveryMode',recovery);return syncConfig()},
+    setCloudStrategyMode(mode,tf,rec){const previousMode=marketMode,explicit=String(mode||'REGULAR').toUpperCase();marketMode=['REGULAR','OTC','PRICE_ACTION'].includes(explicit)?explicit:'REGULAR';localStorage.setItem('nexusMarketMode',marketMode);timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();recovery=recovery==='G2'?'G1':(['NONE','G1'].includes(recovery)?recovery:'NONE');localStorage.setItem('nexusRecoveryMode',recovery);if(previousMode!==marketMode)restoreCachedMarketSnapshot();return syncConfig()},
     setPushEnabled(v,requestPermission=false){notifications=Boolean(v);syncConfig();if(notifications)void ensureWebPush(Boolean(requestPermission));else void disableWebPush()},startCloud:start,pauseCloud:pause,requestCloudSync:poll,
     notifySignal(title,body){try{if(Notification.permission==='granted')new Notification(title,{body})}catch(e){}},
     connectIqOption(){},forgetIqOptionSession(){},
