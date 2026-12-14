@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const API='/web-api/notifications';
-let overlay=null,items=[],readIds=new Set(),busy=false,pollTimer=null;
+let overlay=null,items=[],readIds=new Set(),busy=false,pollTimer=null,lastRefreshAt=0,authUid='';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=v=>{const n=typeof v==='number'?v:(/^\\d+$/.test(String(v||''))?Number(v):Date.parse(String(v||'')));return Number.isFinite(n)&&n>0?new Date(n).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Agora'};
 function user(){try{return window.firebase?.auth?.()?.currentUser||null}catch(_){return null}}
@@ -75,18 +75,31 @@ function render(error){
  }).join('');
  list.querySelectorAll('[data-mark-read]').forEach(btn=>btn.addEventListener('click',async e=>{
   e.preventDefault();e.stopPropagation();const id=btn.getAttribute('data-mark-read');if(readIds.has(id))return;btn.disabled=true;
-  try{const result=await request(API+'/'+encodeURIComponent(id)+'/read','POST');readIds.add(id);badge(result.unreadCount??items.filter(x=>!readIds.has(String(x.id))).length);render()}
+  try{const result=await request(API+'/'+encodeURIComponent(id)+'/read','POST');readIds.add(id);lastRefreshAt=Date.now();badge(result.unreadCount??items.filter(x=>!readIds.has(String(x.id))).length);render()}
   catch(e){btn.disabled=false;render(e.message)}
  }));
 }
 async function refresh(){
- if(busy)return;busy=true;
- try{const data=await request(API);items=Array.isArray(data.items)?data.items:[];readIds=new Set(Array.isArray(data.readIds)?data.readIds.map(String):[]);badge(data.unreadCount??items.filter(x=>!readIds.has(String(x.id))).length);render()}
- catch(e){badge(0);if(overlay?.classList.contains('open'))render(e.message)}
+ if(busy)return;const current=user();if(!current)return;busy=true;const requestUid=String(current.uid||'');
+ try{
+  const data=await request(API);
+  if(String(user()?.uid||'')!==requestUid)return;
+  items=Array.isArray(data.items)?data.items:[];readIds=new Set(Array.isArray(data.readIds)?data.readIds.map(String):[]);
+  badge(data.unreadCount??items.filter(x=>!readIds.has(String(x.id))).length);lastRefreshAt=Date.now();render();
+ }catch(e){if(overlay?.classList.contains('open')&&!items.length)render(e.message)}
  finally{busy=false}
 }
-function open(){ensure();overlay.classList.add('open');if(items.length)render();else overlay.querySelector('#nexusNoticeList').innerHTML='<div class="nexus-notice-empty">Carregando avisos…</div>';void refresh();if(pollTimer)clearInterval(pollTimer);pollTimer=setInterval(()=>{if(overlay?.classList.contains('open'))void refresh()},45000)}
-function close(){if(overlay)overlay.classList.remove('open');if(pollTimer){clearInterval(pollTimer);pollTimer=null}}
+function startPolling(){
+ if(pollTimer)return;
+ pollTimer=setInterval(()=>{if(!document.hidden&&user())void refresh()},45000);
+}
+function open(){
+ ensure();overlay.classList.add('open');
+ if(items.length)render();else overlay.querySelector('#nexusNoticeList').innerHTML='<div class="nexus-notice-empty">Carregando avisos…</div>';
+ if(!lastRefreshAt||Date.now()-lastRefreshAt>45000)void refresh();
+ startPolling();
+}
+function close(){if(overlay)overlay.classList.remove('open')}
 let resultToastTimer=null;
 function showResultToast(title,body,data={}){
  if(typeof window.NexusBinaryShowResultToast==='function'){
@@ -111,9 +124,16 @@ window.addEventListener('nexus:radar-result',event=>{
 });
 function init(){
  ensure();const bell=document.getElementById('bellBtn');if(bell)bell.onclick=e=>{e.preventDefault();open()};
- const auth=window.firebase?.auth?.();if(auth?.onAuthStateChanged)auth.onAuthStateChanged(u=>{if(u)void refresh();else badge(0)});
- if(user())void refresh();
+ const auth=window.firebase?.auth?.();
+ if(auth?.onAuthStateChanged)auth.onAuthStateChanged(u=>{
+  const nextUid=String(u?.uid||'');
+  if(nextUid!==authUid){authUid=nextUid;items=[];readIds=new Set();lastRefreshAt=0;}
+  if(u){void refresh();startPolling()}else{items=[];readIds=new Set();lastRefreshAt=0;badge(0)}
+ });
+ if(user()){authUid=String(user().uid||'');void refresh();startPolling()}
 }
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&user())void refresh()});
+
 window.NexusNoticeCenter={open,close,refresh,showResultToast};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
