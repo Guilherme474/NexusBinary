@@ -60,7 +60,7 @@ function find(id){return items.find(x=>x.id===id)}
 async function telegramGet(id,path){
  let key=sessionStorage.getItem('nexus_connect_admin_key');
  if(!key){key=prompt('Chave administrativa do Nexus Connect:');if(!key)return null;sessionStorage.setItem('nexus_connect_admin_key',key);}
- const r=await fetch('/api/integrations/'+encodeURIComponent(id)+'/telegram/'+path,{headers:{'authorization':'Bearer '+key}});
+ let r;try{r=await fetch('/api/integrations/'+encodeURIComponent(id)+'/telegram/'+path,{headers:{'authorization':'Bearer '+key}});}catch{alert('Não foi possível alcançar o servidor Nexus Connect. Verifique a conexão e tente novamente.');return null;}
  const data=await r.json().catch(()=>({error:'Resposta inválida do servidor.'}));
  if(r.status===401){sessionStorage.removeItem('nexus_connect_admin_key');alert('Chave administrativa incorreta.');return null;}
  if(!r.ok){alert(data.error||'Falha ao carregar interessados.');return null;}
@@ -69,7 +69,7 @@ async function telegramGet(id,path){
 async function telegramAction(id,action,payload){
  let key=sessionStorage.getItem('nexus_connect_admin_key');
  if(!key){key=prompt('Chave administrativa do Nexus Connect:');if(!key)return null;sessionStorage.setItem('nexus_connect_admin_key',key);}
- const r=await fetch('/api/integrations/'+encodeURIComponent(id)+'/telegram/'+action,{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+key},body:JSON.stringify(payload||{})});
+ let r;try{r=await fetch('/api/integrations/'+encodeURIComponent(id)+'/telegram/'+action,{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+key},body:JSON.stringify(payload||{})});}catch{alert('Não foi possível alcançar o servidor Nexus Connect. Verifique a conexão e tente novamente.');return null;}
  const data=await r.json().catch(()=>({error:'Resposta inválida do servidor.'}));
  if(r.status===401){sessionStorage.removeItem('nexus_connect_admin_key');alert('Chave administrativa incorreta.');return null;}
  if(!r.ok){alert(data.error||'Falha na conexão.');return null;}
@@ -170,6 +170,44 @@ $('integrations').addEventListener('click',async e=>{
  }
 });
 render();
+async function syncConnectionStatuses(){
+ const key=sessionStorage.getItem('nexus_connect_admin_key');
+ if(!key){
+  let changed=false;
+  for(const item of items){if(item.connected){item.connected=false;changed=true;}}
+  if(changed){save();render();}
+  return;
+ }
+ try{
+  const response=await fetch('/api/integrations/status',{headers:{'authorization':'Bearer '+key},cache:'no-store'});
+  if(response.status===401){
+   sessionStorage.removeItem('nexus_connect_admin_key');
+   let changed=false;
+   for(const item of items){if(item.connected){item.connected=false;changed=true;}}
+   if(changed){save();render();}
+   return;
+  }
+  if(!response.ok)return;
+  const data=await response.json();
+  const active=new Map((data.integrations||[]).map(account=>[account.id,account]));
+  let changed=false;
+  for(const item of items){
+   const account=active.get(item.id);
+   const connected=Boolean(account&&account.connected);
+   const phone=connected?(account.phone||item.phone||''):'';
+   if(item.connected!==connected||item.phone!==phone){
+    item.connected=connected;
+    item.phone=phone;
+    changed=true;
+   }
+  }
+  if(changed){save();render();}
+ }catch(error){
+  console.warn('Não foi possível atualizar o estado das contas Telegram.',error);
+ }
+}
+syncConnectionStatuses();
+window.addEventListener('focus',syncConnectionStatuses);
 </script>
 </body>
 </html>
