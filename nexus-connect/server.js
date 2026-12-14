@@ -5,6 +5,7 @@ import path from "node:path";
 import { TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions/index.js";
 import { Api } from "telegram/tl/index.js";
+import { NewMessage } from "telegram/events/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 8080);
@@ -13,6 +14,7 @@ const apiId = Number(process.env.TELEGRAM_API_ID || 0);
 const apiHash = process.env.TELEGRAM_API_HASH || "";
 const pending = new Map();
 const connected = new Map();
+const optIns = new Map();
 const attempts = new Map();
 
 const send = (res, status, body, type = "application/json; charset=utf-8") => {
@@ -59,6 +61,28 @@ const rateLimit = (key, max = 5, windowMs = 10 * 60_000) => {
 const closeClient = async client => {
   try { await client.disconnect(); } catch {}
 };
+const attachOptInListener = (integrationId, client) => {
+  const entries = new Map();
+  optIns.set(integrationId, entries);
+  client.addEventHandler(async event => {
+    try {
+      const message = event.message;
+      if (!message?.isPrivate) return;
+      const text = String(message.message || "").trim();
+      const sender = await message.getSender();
+      if (!sender || sender.bot || !sender.id) return;
+      const userId = String(sender.id);
+      if (/^CANCELAR CONVITE$/i.test(text)) {
+        entries.delete(userId);
+        await client.sendMessage(sender, { message: "Seu interesse foi removido. Você não receberá convites pelo Nexus Connect." });
+        return;
+      }
+      if (!/^QUERO CONVITE$/i.test(text)) return;
+      entries.set(userId, { id: userId, username: sender.username || "", name: [sender.firstName, sender.lastName].filter(Boolean).join(" ") || "Usuário Telegram", entity: sender, optedAt: Date.now() });
+      await client.sendMessage(sender, { message: "Interesse registrado. Você autorizou receber o convite do grupo. Para cancelar, envie CANCELAR CONVITE." });
+    } catch {}
+  }, new NewMessage({ incoming: true }));
+};
 const app = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", "http://localhost");
   if (req.method === "GET" && url.pathname === "/health") {
@@ -90,6 +114,14 @@ const app = http.createServer(async (req, res) => {
     if (!authorized(req)) return send(res, 401, { error: "Acesso administrativo necessário." });
     if (!apiId || !apiHash) return send(res, 503, { error: "Credenciais Telegram não configuradas na Railway." });
 
+    const optInMatch = url.pathname.match(/^\\/api\\/integrations\\/([^/]+)\\/telegram\\/opt-ins$/);
+    if (req.method === "GET" && optInMatch) {
+      const id = optInMatch[1];
+      if (!validId(id)) return send(res, 400, { error: "Identificador de integração inválido." });
+      if (!connected.has(id)) return send(res, 409, { error: "Conecte a conta Telegram primeiro." });
+      const entries = [...(optIns.get(id)?.values() || [])].map(({ id, username, name, optedAt }) => ({ id, username, name, optedAt }));
+      return send(res, 200, { optIns: entries });
+    }
     const match = url.pathname.match(/^\/api\/integrations\/([^/]+)\/telegram\/(send-code|verify-code|verify-password|disconnect|send-invites)$/);
     if (match) {
       const [, id, action] = match;
@@ -130,6 +162,7 @@ const app = http.createServer(async (req, res) => {
           }));
           const me = await state.client.getMe();
           connected.set(id, { client: state.client, phone: state.phone, name: me?.firstName || "Conta Telegram", connectedAt: Date.now() });
+          attachOptInListener(id, state.client);
           pending.delete(id);
           return send(res, 200, { ok: true, status: "connected", phone: state.phone, displayName: me?.firstName || "Conta Telegram" });
         } catch (error) {
@@ -150,6 +183,7 @@ const app = http.createServer(async (req, res) => {
           await state.client.signInWithPassword({ apiId, apiHash }, { password: async () => password });
           const me = await state.client.getMe();
           connected.set(id, { client: state.client, phone: state.phone, name: me?.firstName || "Conta Telegram", connectedAt: Date.now() });
+          attachOptInListener(id, state.client);
           pending.delete(id);
           return send(res, 200, { ok: true, status: "connected", phone: state.phone, displayName: me?.firstName || "Conta Telegram" });
         } catch (error) {
@@ -160,35 +194,29 @@ const app = http.createServer(async (req, res) => {
       if (action === "send-invites") {
         const account = connected.get(id);
         if (!account) return send(res, 409, { error: "Conecte a conta Telegram antes de iniciar os envios." });
-        if (body.consentConfirmed !== true) return send(res, 400, { error: "Confirme que todos os destinatários autorizaram receber o convite." });
-        const recipients = Array.isArray(body.recipients) ? [...new Set(body.recipients.map(v => String(v || "").trim().toLowerCase()))] : [];
-        if (!recipients.length || recipients.length > 10) return send(res, 400, { error: "Selecione de 1 a 10 destinatários por operação." });
-        if (recipients.some(v => !/^@[a-zA-Z0-9_]{5,32}$/.test(v))) return send(res, 400, { error: "Use @username válido para cada destinatário." });
+        const selectedIds = Array.isArray(body.recipientIds) ? [...new Set(body.recipientIds.map(v => String(v || "").trim()))] : [];
+        if (!selectedIds.length || selectedIds.length > 10) return send(res, 400, { error: "Selecione de 1 a 10 pessoas que confirmaram interesse." });
+        const registry = optIns.get(id) || new Map();
+        const recipients = selectedIds.map(userId => registry.get(userId)).filter(Boolean);
+        if (recipients.length !== selectedIds.length) return send(res, 400, { error: "A lista de interessados mudou. Atualize a lista e tente novamente." });
         const message = String(body.message || "").trim();
-        if (!message || message.length > 1000 || !/https?:\/\/(t\.me|telegram\.me)\//i.test(message)) return send(res, 400, { error: "A mensagem deve ter até 1.000 caracteres e incluir o link t.me do grupo." });
+        if (!message || message.length > 1000 || !/https?:\\/\\/(t\\.me|telegram\\.me)\\//i.test(message)) return send(res, 400, { error: "A mensagem deve ter até 1.000 caracteres e incluir o link t.me do grupo." });
         if (!rateLimit(`campaign:${id}`, 1, 15 * 60_000)) return send(res, 429, { error: "Aguarde 15 minutos antes de iniciar outra operação nesta conta." });
         const results = [];
-        for (const username of recipients) {
+        for (const recipient of recipients) {
           if (!rateLimit(`daily:${id}`, 30, 24 * 60 * 60_000)) {
-            results.push({ username, status: "failed", reason: "Limite diário de 30 destinatários atingido para esta conta." });
+            results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: "Limite diário de 30 destinatários atingido para esta conta." });
             continue;
           }
           try {
-            const entity = await account.client.getEntity(username);
-            await account.client.sendMessage(entity, { message });
-            results.push({ username, status: "sent" });
+            await account.client.sendMessage(recipient.entity, { message });
+            results.push({ id: recipient.id, name: recipient.name, status: "sent" });
           } catch {
-            results.push({ username, status: "failed", reason: "O Telegram não permitiu concluir o envio para este usuário." });
+            results.push({ id: recipient.id, name: recipient.name, status: "failed", reason: "O Telegram não permitiu concluir o envio para este usuário." });
           }
           await new Promise(resolve => setTimeout(resolve, 5000));
         }
-        return send(res, 200, {
-          ok: true,
-          total: results.length,
-          sent: results.filter(v => v.status === "sent").length,
-          failed: results.filter(v => v.status === "failed").length,
-          results
-        });
+        return send(res, 200, { ok: true, total: results.length, sent: results.filter(v => v.status === "sent").length, failed: results.filter(v => v.status === "failed").length, results });
       }
 
       if (action === "disconnect") {
@@ -198,6 +226,7 @@ const app = http.createServer(async (req, res) => {
         if (waiting) await closeClient(waiting.client);
         connected.delete(id);
         pending.delete(id);
+        optIns.delete(id);
         return send(res, 200, { ok: true, status: "disconnected" });
       }
     }
