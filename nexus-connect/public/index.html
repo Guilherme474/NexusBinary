@@ -117,7 +117,7 @@ $('integrations').addEventListener('click',async e=>{
   if(!sourceGroup?.trim())return;
   let destination=x.primaryGroup?.link||'';
   if(!destination){alert('Configure primeiro o grupo principal de destino.');return;}
-  const normalizeChat=value=>/^@[a-zA-Z0-9_]{5,32}$/.test(value.trim())?value.trim():value.trim().replace(/^(https?:\\/\\/)?(www\\.)?(t\\.me|telegram\\.me)\\//i,'');
+  const normalizeChat=value=>/^@[a-zA-Z0-9_]{5,32}$/.test(value.trim())?value.trim():value.trim().replace(/^(https?:\/\/)?(www\.)?(t\.me|telegram\.me)\//i,'');
   const sourceChat=normalizeChat(sourceGroup),destinationChat=normalizeChat(destination);
   if(!confirm('Iniciar transferência direta de '+recipientIds.length+' participante(s) que autorizaram receber o convite? Será respeitado um intervalo de 6 segundos entre tentativas.'))return;
   b.disabled=true;b.textContent='Iniciando...';
