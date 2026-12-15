@@ -304,6 +304,7 @@ run(`{
   assert.equal(applyUserHistoryClear(history,'alice',date,'M1').some(x=>x.id==='shared-m1'),false,'alice M1 hidden');
   assert.equal(applyUserHistoryClear(history,'bob',date,'M1').some(x=>x.id==='shared-m1'),true,'bob still sees M1');
   assert.equal(applyUserHistoryClear(history,'alice',date,'M5').some(x=>x.id==='shared-m5'),true,'alice M5 untouched');
+  assert.equal(applyUserHistoryClear(history,'alice',date,'M1','OTC',true).some(x=>x.id==='shared-m1'),true,'admin bypasses stale per-user history clear');
 }`);
 
 // Legacy BOTH and specific market records for the same slot must collapse to one signal.
