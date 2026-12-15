@@ -1,4 +1,4 @@
-const { defineConfig } = require('@playwright/test');
+const { defineConfig, devices } = require('@playwright/test');
 
 module.exports = defineConfig({
   testDir: './e2e',
@@ -15,6 +15,10 @@ module.exports = defineConfig({
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure'
   },
+  projects: [
+    { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'android-pixel7-chromium', use: { ...devices['Pixel 7'] } }
+  ],
   webServer: {
     command: 'node server.cjs',
     url: 'http://127.0.0.1:8080/ready',
