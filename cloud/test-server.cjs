@@ -630,6 +630,12 @@ run(`{
   assert.equal(migrated.days,2);
   assert.equal(readDailyHistory('2026-09-15').filter(x=>String(x.id).startsWith('startup-batch-')).length,2);
   assert.equal(readDailyHistory('2026-09-16').filter(x=>String(x.id).startsWith('startup-batch-')).length,1);
+  writeDailyHistory('2026-09-17',[{id:'daily-cache-before',entryAt:Date.parse('2026-09-17T12:00:00-03:00'),result:'WIN_DIRECT'}]);
+  assert.equal(readDailyHistory('2026-09-17').some(x=>x.id==='daily-cache-before'),true,'daily history cache reads newly written archive');
+  writeDailyHistory('2026-09-17',[{id:'daily-cache-after',entryAt:Date.parse('2026-09-17T12:01:00-03:00'),result:'LOSS'}]);
+  const refreshedDailyCache=readDailyHistory('2026-09-17');
+  assert.equal(refreshedDailyCache.some(x=>x.id==='daily-cache-before'),false,'daily history cache invalidates after archive write');
+  assert.equal(refreshedDailyCache.some(x=>x.id==='daily-cache-after'),true,'daily history cache returns updated archive');
 }`);
 assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecord(row)'), 'startup must not archive history one record at a time');
 
