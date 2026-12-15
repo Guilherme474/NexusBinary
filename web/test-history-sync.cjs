@@ -12,7 +12,7 @@ const ctx={assert,console,Date,document:{hidden:false},serverNow:()=>2000000,
  cloudPagedHistory:[],rows:[],getRealHistory:()=>ctx.rows,saveRealHistory:r=>ctx.rows=r,
  cloudHistoryPageLoading:false,historySelectedDate:'today',cloudTodayKey:'today',calls:0,requestMoreHistory:()=>ctx.calls++};
 vm.createContext(ctx);
-vm.runInContext(segment('function pendingHistoryLabel','function recoveryLabel')+segment('function preferHistoryRow','function resetHistoryPaging'),ctx);
+vm.runInContext(segment('function pendingHistoryLabel','function recoveryLabel')+segment('function historyProgressRank','function resetHistoryPaging'),ctx);
 vm.runInContext(segment('const M1_REGULAR_PENDING_GRACE_MS','function renderHistory'),ctx);
 
 vm.runInContext(`{
@@ -20,6 +20,9 @@ vm.runInContext(`{
  const win={...pending,result:'WIN_DIRECT',direct:{...pending.direct,result:'WIN',resultTimestamp:160000},updatedAt:200000};
  assert(preferHistoryRow(win,{...pending,updatedAt:300000}));
  assert(!preferHistoryRow({...pending,updatedAt:300000},win));
+ const waitingG1={...pending,phase:'WAIT_G1',direct:{...pending.direct,result:'LOSS'},updatedAt:190000};
+ const plainLoss={...pending,phase:'',direct:{...pending.direct,result:'LOSS'},updatedAt:200000};
+ assert(preferHistoryRow(waitingG1,plainLoss),'WAIT_G1 must outrank a stale PENDING projection even when its timestamp is older');
  assert.equal(resultLabel({...pending,releasedAt:170000}),'AGUARDANDO DADOS');
  assert.equal(resultLabel({...pending,reason:'recovery_not_executed'}),'SEQUÊNCIA INTERROMPIDA');
  assert.equal(resultLabel(win),'WIN DIRETO');
