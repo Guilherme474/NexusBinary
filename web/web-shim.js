@@ -18,25 +18,27 @@
     window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Sessão expirada. Entre novamente.'});
     return true;
   }
-  async function request(path,method='GET',body=null,signal=null){
-    let t=await token();
+  async function request(path,method='GET',body=null,signal=null,timeoutMs=12000){
     const controller=new AbortController();
     const abort=()=>controller.abort();
     if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
-    const timeout=setTimeout(abort,12000);
+    let rejectDeadline;
+    const deadline=new Promise((_,reject)=>{rejectDeadline=reject});
+    const timeout=setTimeout(()=>{abort();rejectDeadline(new Error('request_timeout'))},Math.max(1000,Number(timeoutMs)||12000));
+    try{
+    let t=await Promise.race([token(),deadline]);
     const opt={method,signal:controller.signal,headers:{Authorization:'Bearer '+t,Accept:'application/json','X-Request-Id':crypto.randomUUID?.()||String(Date.now())},cache:'no-store'};
     if(body!==null){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
-    try{
-    let r=await fetch(CLOUD+path,opt);
+    let r=await Promise.race([fetch(CLOUD+path,opt),deadline]);
     // Um token vencido pode ser renovado sem derrubar a sessão. Tenta uma
     // única renovação forçada antes de classificar a sessão como inválida.
     if(r.status===401){
       try{
-        const fresh=await token(true);
-        if(fresh&&fresh!==t){t=fresh;opt.headers.Authorization='Bearer '+fresh;r=await fetch(CLOUD+path,opt);}
+        const fresh=await Promise.race([token(true),deadline]);
+        if(fresh&&fresh!==t){t=fresh;opt.headers.Authorization='Bearer '+fresh;r=await Promise.race([fetch(CLOUD+path,opt),deadline]);}
       }catch(_){}
     }
-    let payload=null;try{payload=await r.json()}catch(e){}
+    let payload=null;try{payload=await Promise.race([r.json(),deadline])}catch(e){}
     if(!r.ok){const err=new Error(String(payload?.error||('HTTP '+r.status)));err.status=r.status;err.payload=payload||{ok:false,error:'http_'+r.status};throw err}
     return payload;
     }finally{clearTimeout(timeout);signal?.removeEventListener('abort',abort);}
@@ -95,7 +97,7 @@
       const query=source==='QUOTEX'
         ?('?timeframe='+encodeURIComponent(requestedTf)+'&marketMode='+encodeURIComponent(requestedMode))
         :('?t='+requestStartedAt+'&timeframe='+encodeURIComponent(requestedTf)+'&marketMode='+encodeURIComponent(requestedMode)+'&recovery='+encodeURIComponent(recovery));
-      const raw=await request(endpoint+query);
+      const raw=await request(endpoint+query,'GET',null,null,5000);
       if(!running||requestedUser!==window.firebase?.auth?.().currentUser?.uid||requestedMode!==marketMode||requestedTf!==timeframe)return;
       if(raw?.config?.marketMode!==marketMode){window.NexusCloud?.onSnapshotMismatch?.({requestedMode:marketMode,snapshotMode:String(raw?.config?.marketMode||'').toUpperCase()});return;}
       if(raw&&typeof raw==='object')raw.__requestStartedAt=requestStartedAt;
