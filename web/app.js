@@ -836,7 +836,7 @@ function pendingHistoryLabel(x){
   if(x.awaitingData||x.releasedAt)return 'AGUARDANDO DADOS';
   return null;
 }
-function resultLabel(x){const r=String(x.result||'').toUpperCase();if(r==='WIN_DIRECT')return'WIN DIRETO';if(r==='WIN_G1')return'WIN G1';if(r==='WIN_G2')return'WIN G2';if(r==='WIN')return'WIN';if(r==='LOSS')return'LOSS';if(r==='DRAW')return'EMPATE';if(r==='PENDING'){const pending=pendingHistoryLabel(x);if(pending)return pending;if(x.phase==='WAIT_G1'||x.phase==='MG1')return'AGUARDANDO G1';if(x.phase==='WAIT_G2'||x.phase==='MG2')return'AGUARDANDO G2';const d=x.direct||x;const now=serverNow();if(now<Number(d.entryAt||0))return'PREPARAR';return'EM ANDAMENTO';}return r;}
+function resultLabel(x){const r=String(x.result||'').toUpperCase();if(r==='WIN_DIRECT')return'WIN DIRETO';if(r==='WIN_G1')return'WIN G1';if(r==='WIN_G2')return'WIN G2';if(r==='WIN')return'WIN';if(r==='LOSS')return'LOSS';if(r==='DRAW')return'EMPATE';if(r==='PENDING'){const pending=pendingHistoryLabel(x);if(pending)return pending;if(x.phase==='WAIT_G1')return'AGUARDANDO G1';if(x.phase==='MG1')return'G1 EM ANDAMENTO';if(x.phase==='WAIT_G2'||x.phase==='MG2')return'AGUARDANDO G2';const d=x.direct||x;const now=serverNow();if(now<Number(d.entryAt||0))return'PREPARAR';return'EM ANDAMENTO';}return r;}
 function recoveryLabel(mode){
   const m=String(mode||'NONE').toUpperCase();
   return m==='G1'?'G1':'SEM GALE';
@@ -2438,6 +2438,44 @@ function applyCloudLiveView(s,strictTf=false){
   }
 }
 
+// A confirmação G1 do Cloud é um evento de estado, não uma notificação visual.
+// Projeta imediatamente a etapa confirmada no Radar/Histórico; o próximo snapshot
+// continua sendo a fonte final e reconcilia todos os campos.
+window.addEventListener('nexus:radar-g1',event=>{
+  const d=event?.detail?.data||{};
+  const tf=String(d.timeframe||'M1').toUpperCase()==='M5'?'M5':'M1';
+  const entryAt=Number(d.entryAt||0);
+  const op=nexusOperation;
+  if(!op||!op.direct||!entryAt||!['DIRECT','WAIT_G1','MG1'].includes(String(op.status||'').toUpperCase()))return;
+  if(String(op.asset||op.direct.asset||'').toUpperCase()!==String(d.asset||'').toUpperCase())return;
+  if(String(op.direct.direction||op.direction||'').toUpperCase()!==String(d.direction||'').toUpperCase())return;
+  if(op.profileKey&&d.profileKey&&String(op.profileKey)!==String(d.profileKey))return;
+  const expectedEntry=Number(op.direct.expiryAt||op.waitG1Since||0);
+  if(expectedEntry&&Math.abs(expectedEntry-entryAt)>2000)return;
+  const direct={...op.direct,result:'LOSS',resultTimestamp:entryAt};
+  const g1={
+    ...direct,
+    id:`${op.id}-G1`,
+    stage:'MG1',
+    timeframe:tf,
+    generatedAt:Number(d.sent_at||Date.now()),
+    entryAt,
+    expiryAt:entryAt+tfMs(tf),
+    entryPrice:null,
+    exitPrice:null,
+    result:'PENDING',
+    resultTimestamp:null
+  };
+  nexusOperation={...op,status:'MG1',direct,g1,waitG1Since:entryAt};
+  saveOperation(nexusOperation);
+  activeSignal={...g1,originalEntryAt:Number(op.direct.entryAt||entryAt)};
+  persistActiveSignal(activeSignal);
+  upsertReal(operationHistoryRecord(nexusOperation));
+  paintSignalState(activeSignal,{real:false,restored:true});
+  lastCloudSignalPaintKey=`${g1.id}|${g1.stage}|${g1.asset}|${g1.direction}|${g1.entryAt}`;
+  renderHistory();
+});
+ 
 function paintEngineStatuses(status){
   for(const tf of ['M1','M5']){
     const el=$('engineStatus'+tf);if(!el)continue;
