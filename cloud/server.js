@@ -3050,10 +3050,14 @@ function confirmedStagePrices(stage) {
     Number(c.to) === expiryAt &&
     c.confirmed === true
   );
-  const entry = finite(result?.open);
-  const exit = finite(result?.close);
+  // A chegada ao horário de expiração, sozinha, não prova que a IQ fechou
+  // a vela. Exigir a vela seguinte no feed antes de congelar o CLOSE anterior.
+  const nextCandle = rows.find(c => Number(c.from) === expiryAt);
+  if (!result || !nextCandle) return null;
+  const entry = finite(result.open);
+  const exit = finite(result.close);
   if (entry === null || exit === null || !["CALL","PUT"].includes(String(stage.direction).toUpperCase())) return null;
-  return {entry,exit,resultFrom};
+  return {entry,exit,resultFrom,nextFrom:Number(nextCandle.from)};
 }
 function timeoutSchedulerOperation(stage) {
   if (!operation || !stage || operation.schedulerGenerated !== true) return false;
@@ -3690,6 +3694,12 @@ function resolveOperation() {
   stage.resultCandleTo = expiryAt;
 
   const r = tradeResult(stage.direction, entry, exit);
+  console.log("NEXUS SETTLEMENT VERIFIED",JSON.stringify({
+    operationId:operation.id,profileKey:operation.profileKey,asset:stage.asset,
+    timeframe:String(stage.timeframe||strategyTimeframe()).toUpperCase(),direction:stage.direction,
+    entryAt,expiryAt,entryPrice:entry,exitPrice:exit,result:r,
+    resultCandleFrom:confirmed.resultFrom,nextCandleFrom:confirmed.nextFrom
+  }));
   stage.entryPrice = entry;
   stage.exitPrice = exit;
   stage.result = r;
@@ -4635,6 +4645,12 @@ function m5FreshResolveOperation() {
   operation.awaitingData = false;
 
   const r = tradeResult(stage.direction, entry, exit);
+  console.log("NEXUS SETTLEMENT VERIFIED",JSON.stringify({
+    operationId:operation.id,profileKey:operation.profileKey,asset:stage.asset,
+    timeframe:"M5",direction:stage.direction,entryAt,expiryAt,
+    entryPrice:entry,exitPrice:exit,result:r,
+    resultCandleFrom:confirmed.resultFrom,nextCandleFrom:confirmed.nextFrom
+  }));
   stage.entryPrice = entry;
   stage.exitPrice = exit;
   stage.referencePrice = entry;
