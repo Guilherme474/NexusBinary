@@ -3200,14 +3200,14 @@ function confirmedStagePrices(stage) {
     Number(c.to) === expiryAt &&
     c.confirmed === true
   );
-  // A chegada ao horário de expiração, sozinha, não prova que a IQ fechou
-  // a vela. Exigir a vela seguinte no feed antes de congelar o CLOSE anterior.
-  const nextCandle = rows.find(c => Number(c.from) === expiryAt);
-  if (!result || !nextCandle) return null;
+  // O candle vem diretamente do feed/histórico da IQ Option. Quando a
+  // corretora o entrega como confirmado e seu intervalo terminou, o CLOSE
+  // desse candle já é a fonte final; não esperar o candle seguinte nem o Radar.
+  if (!result) return null;
   const entry = finite(result.open);
   const exit = finite(result.close);
   if (entry === null || exit === null || !["CALL","PUT"].includes(String(stage.direction).toUpperCase())) return null;
-  return {entry,exit,resultFrom,nextFrom:Number(nextCandle.from)};
+  return {entry,exit,resultFrom,source:String(result.source||"IQ_OPTION_CANDLE")};
 }
 function timeoutSchedulerOperation(stage) {
   if (!operation || !stage || operation.schedulerGenerated !== true) return false;
@@ -3848,7 +3848,7 @@ function resolveOperation() {
     operationId:operation.id,profileKey:operation.profileKey,asset:stage.asset,
     timeframe:String(stage.timeframe||strategyTimeframe()).toUpperCase(),direction:stage.direction,
     entryAt,expiryAt,entryPrice:entry,exitPrice:exit,result:r,
-    resultCandleFrom:confirmed.resultFrom,nextCandleFrom:confirmed.nextFrom
+    resultCandleFrom:confirmed.resultFrom,source:confirmed.source
   }));
   stage.entryPrice = entry;
   stage.exitPrice = exit;
@@ -5089,9 +5089,8 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
       const entryAt = Number(stage.entryAt || 0);
       const expiryAt = Number(stage.expiryAt || (entryAt + duration));
       if (!entryAt || t < expiryAt + RESULT_SETTLE_DELAY_MS) return false;
-      const ref = rows.find(c => Number(c.from) === entryAt - duration);
       const out = rows.find(c => Number(c.from) === entryAt);
-      if (!ref || !out) return false;
+      if (!out) return false;
       stage.timeframe = tf;
       stage.settlementDurationMs = duration;
       stage.expiryAt = expiryAt;
@@ -5105,7 +5104,7 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
       stage.priceDelta = exit - entry;
       stage.result = tradeResult(stage.direction, entry, exit);
       stage.resultTimestamp = expiryAt;
-      stage.resultRule = `${tf}_CLOUD_HISTORY_RECONCILER`;
+      stage.resultRule = `${tf}_IQ_NATIVE_ENTRY_OPEN_VS_CONFIRMED_EXPIRY_CLOSE`;
       return true;
     };
 
@@ -6039,6 +6038,7 @@ function handleHistory(root) {
     const c = normalizeCandle(asset, row, isM5History ? M5 : M1);
     if (!c) continue;
     c.confirmed = c.to <= now();
+    c.source = "IQ_HISTORY";
     if (isM5History) upsertM5Candle(asset, c);
     else upsertCandle(asset, c);
 
@@ -6084,6 +6084,7 @@ function handleLiveCandle(msg) {
   feedRecovery[tf][marketType].attempts = 0;
   lastLiveCandleAt = now();
   c.confirmed = c.to <= now();
+  c.source = "IQ_LIVE_FEED";
 
   if (isM5Candle) upsertM5Candle(asset, c);
   else upsertCandle(asset, c);
