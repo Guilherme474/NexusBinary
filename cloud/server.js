@@ -7778,11 +7778,24 @@ function recordNexusAdminAudit(action,target,detail,user){
 async function firebaseAdminListUsers(){
   const sa=readFirebaseServiceAccount(),token=await getIdentityToolkitAccessToken();
   if(!sa?.project_id||!token)throw new Error("firebase_admin_unavailable");
-  const result=await httpsJson("https://identitytoolkit.googleapis.com/v1/projects/"+encodeURIComponent(sa.project_id)+"/accounts:query",{
-    method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"}
-  },JSON.stringify({returnUserInfo:true,maxResults:1000}));
-  return (result.users||result.userInfo||[]).map(u=>({
+  const users=[];
+  let nextPageToken="";
+  const seenPageTokens=new Set();
+  do{
+    const payload={returnUserInfo:true,maxResults:1000};
+    if(nextPageToken)payload.nextPageToken=nextPageToken;
+    const result=await httpsJson("https://identitytoolkit.googleapis.com/v1/projects/"+encodeURIComponent(sa.project_id)+"/accounts:query",{
+      method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"}
+    },JSON.stringify(payload));
+    users.push(...(result.users||result.userInfo||[]));
+    const next=String(result.nextPageToken||"");
+    if(!next||seenPageTokens.has(next))break;
+    seenPageTokens.add(next);
+    nextPageToken=next;
+  }while(nextPageToken);
+  return users.map(u=>({
     uid:String(u.localId||u.local_id||""),email:String(u.email||""),name:String(u.displayName||u.display_name||""),
+    customAttributes:String(u.customAttributes||u.custom_attributes||""),
     disabled:Boolean(u.disabled),createdAt:Number(u.createdAt||u.created_at||0),lastLoginAt:Number(u.lastLoginAt||u.last_login_at||0)
   })).filter(u=>u.uid);
 }
@@ -7794,8 +7807,13 @@ app.get("/web-api/admin/dashboard",async(req,res)=>{
     return res.set("Cache-Control","no-store").json(nexusAdminDashboardCache);
   }
   const request=nexusAdminDashboardPending||(nexusAdminDashboardPending=(async()=>{
-    const [users,subs]=await Promise.all([firebaseAdminListUsers(),firestoreListAdminCollection("subscriptions")]);
+    const [users,subs,admins]=await Promise.all([
+      firebaseAdminListUsers(),
+      firestoreListAdminCollection("subscriptions"),
+      firestoreListAdminCollection("admins")
+    ]);
     const subMap=new Map(subs.map(x=>[x.id,x]));
+    const adminMap=new Map(admins.filter(x=>x.active===true&&String(x.role||"").toLowerCase()==="admin").map(x=>[x.id,x]));
     const rows=users.map(u=>{
       const sub=subMap.get(u.uid)||{},subEndsAt=subscriptionEndAt(sub);
       const linkedFingerprint=Object.keys(accountBindings||{}).find(fp=>String(accountBindings[fp]?.uid||"")===u.uid)||"";
@@ -7803,11 +7821,15 @@ app.get("/web-api/admin/dashboard",async(req,res)=>{
       const trialEndsAt=Number(trial.endsAt||0);
       const hasSubscription=sub.active===true||["active","trialing"].includes(String(sub.status||"").toLowerCase());
       const endsAt=hasSubscription?subEndsAt:trialEndsAt;
-      const status=u.disabled?"BLOCKED":hasSubscription?(endsAt&&endsAt<Date.now()?"EXPIRED":"ACTIVE"):trialEndsAt>Date.now()?"TRIAL":(trial.trialConsumedAt||trial.startedAt)?"EXPIRED":"NONE";
-      return {...u,plan:String(sub.plan||sub.product||(status==="TRIAL"?"TESTE":"")),endsAt,status,subscriptionActive:hasSubscription};
+      let claims={};
+      try{claims=JSON.parse(String(u.customAttributes||"{}"))||{};}catch(_){}
+      const email=String(u.email||"").trim().toLowerCase();
+      const isAdmin=adminMap.has(u.uid)||ENV_ADMIN_UIDS.has(u.uid)||ENV_ADMIN_EMAILS.has(email)||claims.admin===true||String(claims.role||"").toLowerCase()==="admin";
+      const status=u.disabled?"BLOCKED":isAdmin?"ADMIN":hasSubscription?(endsAt&&endsAt<Date.now()?"EXPIRED":"ACTIVE"):trialEndsAt>Date.now()?"TRIAL":(trial.trialConsumedAt||trial.startedAt)?"EXPIRED":"NONE";
+      return {...u,plan:String(isAdmin?"ADMIN":sub.plan||sub.product||(status==="TRIAL"?"TESTE":"")),endsAt,status,subscriptionActive:hasSubscription};
     });
     const devices=Object.values(accountBindings||{}).map(x=>({uid:String(x.uid||""),fingerprint:String(x.deviceFingerprint||""),firstBoundAt:Number(x.firstBoundAt||0),lastSeenAt:Number(x.lastSeenAt||0)})).filter(x=>x.uid);
-    const counts={total:rows.length,active:rows.filter(x=>x.status==="ACTIVE").length,expired:rows.filter(x=>x.status==="EXPIRED").length,blocked:rows.filter(x=>x.status==="BLOCKED").length,trial:rows.filter(x=>x.status==="NONE").length};
+    const counts={total:rows.length,active:rows.filter(x=>x.status==="ACTIVE").length,admins:rows.filter(x=>x.status==="ADMIN").length,expired:rows.filter(x=>x.status==="EXPIRED").length,blocked:rows.filter(x=>x.status==="BLOCKED").length,trial:rows.filter(x=>x.status==="NONE").length};
     const data={ok:true,users:rows,devices,counts};
     nexusAdminDashboardCache=data;nexusAdminDashboardCacheAt=Date.now();
     return data;
