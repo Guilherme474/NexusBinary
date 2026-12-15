@@ -756,6 +756,8 @@ run(`{
   const m5PendingExpiry=testTime+20*M1,m5PendingNow=m5PendingExpiry+OPERATION_DATA_TIMEOUT_MS+1000;
   now=()=>m5PendingNow;
   m5FreshResolveOperation=()=>false;
+  engines['M5:REGULAR'].recoveryPublicationBlocked=true;
+  engines['M5:REGULAR'].postLossValidationPending=true;
   let m5HistoryRequests=0;
   requestOperationHistory=()=>{m5HistoryRequests++;return true;};
   lastOperationHistoryRequestAt=m5PendingNow-2000;
