@@ -2404,6 +2404,8 @@ const FEED_STALE_M1_MS = 120000;
 const FEED_STALE_M5_MS = 7 * M1;
 let lastForcedReconnectAt = 0;
 let lastOperationHistoryRequestAt = 0;
+// Evita empilhar get-candles idênticos enquanto a IQ ainda processa a resposta.
+const operationHistoryRequests = new Map();
 
 function now() {
   return Date.now();
@@ -4650,7 +4652,17 @@ function requestOperationHistory(asset) {
   const isM5 = String(stage?.timeframe || "").toUpperCase() === "M5" ||
     Number(stage?.settlementDurationMs || 0) >= M5 || strategyTimeframe() === "M5";
   const duration = isM5 ? M5 : M1;
-  const nowSec = Math.floor(Math.min(now(), Number(stage?.expiryAt || now()) + duration) / 1000);
+  const requestKey = `${activeId}:${duration}`;
+  const requestedAt = now();
+  const pending = operationHistoryRequests.get(requestKey);
+  // Uma resposta da IQ pode levar alguns segundos. Não enviar outra consulta
+  // para o mesmo ativo/timeframe enquanto a anterior ainda está em trânsito.
+  // Se a corretora não responder, liberar nova tentativa após 6 segundos.
+  if (pending && requestedAt - pending.sentAt < 6000) return false;
+
+  const requestId = `${isM5 ? "hist5" : "hist"}-${activeId}-operation-recovery-${requestedAt}`;
+  operationHistoryRequests.set(requestKey, {requestId, sentAt: requestedAt});
+  const nowSec = Math.floor(Math.min(requestedAt, Number(stage?.expiryAt || requestedAt) + duration) / 1000);
   send({
     name: "sendMessage",
     msg: {
@@ -4665,7 +4677,7 @@ function requestOperationHistory(asset) {
         count: 5
       }
     },
-    request_id: `${isM5 ? "hist5" : "hist"}-${activeId}-operation-recovery-${now()}`
+    request_id: requestId
   });
   return true;
 }
@@ -6070,6 +6082,12 @@ function handleHistory(root) {
   if (!asset) return;
 
   const isM5History = Boolean(m5Match) || chartMatch?.[1] === "5";
+  if (requestId.includes("-operation-recovery-")) {
+    const requestKey = `${activeId}:${isM5History ? M5 : M1}`;
+    if (operationHistoryRequests.get(requestKey)?.requestId === requestId) {
+      operationHistoryRequests.delete(requestKey);
+    }
+  }
   const rows = Array.isArray(root.msg?.candles)
     ? root.msg.candles
     : Array.isArray(root.msg?.data)
