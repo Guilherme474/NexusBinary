@@ -3640,25 +3640,6 @@ function resolveOperation() {
 
   const entryAt = Number(stage.entryAt);
   const expiryAt = Number(stage.expiryAt);
-  const stageTf = String(stage.timeframe || strategyTimeframe()).toUpperCase();
-  const rows = stageTf === "M5" ? (candlesM5[stage.asset] || []) : (candles[stage.asset] || []);
-
-  // REGRA DE RESULTADO DO NEXUS:
-  // 1) preço de referência = fechamento da vela que TERMINOU no horário da entrada;
-  // 2) preço final = fechamento da vela seguinte, que TERMINOU no expiryAt;
-  // 3) CALL ganha se final > referência; PUT ganha se final < referência; igual = DRAW.
-  //
-  // Ex.: entrada 15:11 no M1:
-  // referência = close da vela 15:10 -> 15:11
-  // final      = close da vela 15:11 -> 15:12
-
-  // REGRA EXATA PELO HORÁRIO DE ABERTURA:
-  // entrada 16:21:
-  // referência = CLOSE do candle 16:20 (from = 16:20)
-  // resultado   = CLOSE do candle 16:21 (from = 16:21)
-  //
-  // Isso elimina qualquer ambiguidade do campo "to" do websocket.
-  const candleInterval = stageTf === "M5" ? M5 : M1;
   if (now() < expiryAt) return false;
   const confirmed = confirmedStagePrices(stage);
   if (!confirmed) {
@@ -3669,8 +3650,7 @@ function resolveOperation() {
     return false;
   }
 
-  // Para decidir WIN/LOSS, lê novamente os closes dos candles corretos.
-  // Não reutiliza referência antiga/salva se o histórico foi atualizado.
+  // Usa somente OPEN/CLOSE do candle nativo confirmado pela IQ Option.
   const {entry,exit} = confirmed;
 
   if (entry === null || exit === null) return false;
