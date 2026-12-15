@@ -62,14 +62,18 @@ const draw = { recoveryPublicationBlocked:true, postLossValidationPending:true, 
 assert.deepEqual(S.applyRecoveryResult(draw,"DRAW"),{released:false,streak:0,requiredWins:3});
 assert.equal(draw.recoveryPublicationBlocked,true);
 
-const m5Recovery = { prefs:{timeframe:"M5"}, recoveryPublicationBlocked:true, postLossValidationPending:true };
-assert.deepEqual(S.applyRecoveryResult(m5Recovery,"WIN"),{released:true,streak:0,requiredWins:0,mode:"PAIR_COOLDOWN"});
-assert.equal(m5Recovery.recoveryPublicationBlocked,false);
-assert.equal(m5Recovery.postLossValidationPending,false);
-assert.equal(m5Recovery.internalWinStreak,0);
-const m5Loss = { prefs:{timeframe:"M5"}, recoveryPublicationBlocked:true, postLossValidationPending:true, internalWinStreak:0 };
-assert.deepEqual(S.applyRecoveryResult(m5Loss,"LOSS"),{released:true,streak:0,requiredWins:0,mode:"PAIR_COOLDOWN"});
-assert.equal(m5Loss.recoveryPublicationBlocked,false);
+for (const marketMode of ["REGULAR","OTC"]) {
+  const m5Recovery = { prefs:{timeframe:"M5",marketMode}, recoveryPublicationBlocked:true, postLossValidationPending:true };
+  assert.deepEqual(S.applyRecoveryResult(m5Recovery,"WIN"),{released:true,streak:1,requiredWins:1},
+    "M5 "+marketMode+" releases after exactly one confirmed internal WIN");
+  assert.equal(m5Recovery.recoveryPublicationBlocked,false);
+  assert.equal(m5Recovery.postLossValidationPending,false);
+  assert.equal(m5Recovery.internalWinStreak,0);
+  const m5Loss = { prefs:{timeframe:"M5",marketMode}, recoveryPublicationBlocked:true, postLossValidationPending:true, internalWinStreak:0 };
+  assert.deepEqual(S.applyRecoveryResult(m5Loss,"LOSS"),{released:false,streak:0,requiredWins:1},
+    "M5 "+marketMode+" remains blocked after an internal LOSS");
+  assert.equal(m5Loss.recoveryPublicationBlocked,true);
+}
 
 function trendCandles(direction,count=100,interval=300000){
   const out=[];let price=150;
@@ -109,4 +113,4 @@ const conflict=falling.map(c=>({...c,open:c.close-.1,close:c.open+.1,
   high:Math.max(c.close-.1,c.open+.1)+.1,low:Math.min(c.close-.1,c.open+.1)-.1}));
 assert.notEqual(S.analyzeM5Candles(conflict,100*300000,{confirmationRows:falling}).candidate?.direction,"CALL",
   "M5 counter-direction candles cannot override the M15 trend");
-console.log("PASS: scheduler cadence, historical three-WIN M1 recovery, M5 pair cooldown mode and 80-candle M1/M5 technical filters");
+console.log("PASS: scheduler cadence, historical three-WIN M1 recovery, one-WIN M5 recovery mode and 80-candle M1/M5 technical filters");
