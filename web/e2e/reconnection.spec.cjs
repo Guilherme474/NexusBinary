@@ -47,6 +47,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
   await backgroundTab.goto('about:blank');
   for(let i=0;i<5;i++){
     const before=requests;
+    await backgroundTab.bringToFront();
     await page.bringToFront();
     await expect.poll(()=>requests,{timeout:4000}).toBeGreaterThan(before);
     await page.waitForTimeout(250);
