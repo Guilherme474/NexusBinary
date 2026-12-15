@@ -67,6 +67,7 @@ let cloudHistoryPageOffset=0;
 let cloudHistoryPageTotal=0;
 let cloudHistoryHasMore=false;
 let cloudHistoryPageLoading=false;
+let historyResultRefreshPending=false;
 let cloudHistoryPageLoadedOnce=false;
 let cloudHistoryRetryAt=0;
 let cloudTodayKey='';
@@ -2378,8 +2379,12 @@ function applyCloudSnapshot(s){
     radarToastSeenIds.add(resultId);
     if(!radarToastBaselineReady||alreadySeen)continue;
     const resultAt=Number(radarResult?.resultTimestamp||radarResult?.createdAt||radarResult?.timestamp||0);
-    if(resultAt>0&&serverNow()-resultAt>=0&&serverNow()-resultAt<=90000)
+    if(resultAt>0&&serverNow()-resultAt>=0&&serverNow()-resultAt<=90000){
       showNexusResultToast(radarResult);
+      // O resultado do Radar confirma que a sequência terminou; recarrega
+      // o histórico autoritativo do Cloud para não deixar WAIT_G1/MG1 em cache.
+      historyResultRefreshPending=true;
+    }
   }
   window.__nexusRadarToastBaselineReady=true;
   if(radarToastSeenIds.size>500){
@@ -2682,6 +2687,10 @@ window.NexusCloud={
       saveHistoryViewCache();
       const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
       renderHistory();
+      if(historyResultRefreshPending){
+        historyResultRefreshPending=false;
+        requestMoreHistory(true);
+      }
     }catch(e){cloudHistoryPageLoading=false;}
   },
   onStatus(payload){
