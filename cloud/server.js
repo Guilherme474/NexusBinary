@@ -6156,7 +6156,7 @@ function handleLiveCandle(msg) {
     const stageTf = String(stage?.timeframe || strategyTimeframe()).toUpperCase();
     const eventTf = isM5Candle ? "M5" : "M1";
     if (stage && operation.asset === asset && stageTf === eventTf) {
-      if (Number(c.from) === Number(stage.entryAt) && Number(c.to) === Number(stage.expiryAt)) {
+      if (c.confirmed === true && Number(c.from) === Number(stage.entryAt) && Number(c.to) === Number(stage.expiryAt)) {
         console.log("NEXUS RESULT_CANDLE_EVENT",JSON.stringify({
           operationId:operation.id,profileKey:operation.profileKey,asset,timeframe:eventTf,
           expiryAt:Number(stage.expiryAt),receivedAt:now(),
