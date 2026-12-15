@@ -894,7 +894,21 @@ function saoPauloDateKey(ts=Date.now()){
     const m={};parts.forEach(x=>m[x.type]=x.value);return `${m.year}-${m.month}-${m.day}`;
   }catch(e){return new Date(Number(ts)||Date.now()).toISOString().slice(0,10);}
 }
-function historyRowDateKey(x){return saoPauloDateKey(Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||x?.finalizedAt||0)||Date.now());}
+function historyRowEpoch(x){
+  const raw=x?.entryAt||x?.direct?.entryAt||x?.g1?.entryAt||x?.g2?.entryAt||
+    x?.createdAt||x?.finalizedAt||x?.timestamp||x?.time||x?.entryTime||
+    x?.created_at||x?.finalized_at||x?.direct?.timestamp||x?.direct?.time||
+    x?.g1?.timestamp||x?.g1?.time||x?.g2?.timestamp||x?.g2?.time||0;
+  const numeric=Number(raw);
+  if(Number.isFinite(numeric)&&numeric>0)return numeric<1e12?numeric*1000:numeric;
+  if(typeof raw==='string'){const parsed=Date.parse(raw);if(Number.isFinite(parsed))return parsed;}
+  return 0;
+}
+function historyRowDateKey(x){return saoPauloDateKey(historyRowEpoch(x)||Date.now());}
+function historyTimeLabel(ts){
+  const epoch=Number(ts);if(!Number.isFinite(epoch)||epoch<=0)return'';
+  return new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(epoch));
+}
 function formatHistoryDateLabel(key){
   if(!key)return 'Hoje';
   if(key===cloudTodayKey)return 'Hoje';
@@ -1327,7 +1341,7 @@ function renderHistory(){
   const histLossVisible=$('histLossVisible');if(histLossVisible)histLossVisible.textContent=losses;
   const histScore=$('histScore');if(histScore)histScore.textContent=`${wins} x ${losses}`;$('todaySignals').textContent=resolved;$('todayWins').textContent=`${wins} WIN • ${losses} LOSS`;$('accuracy').textContent=resolved?`${(wins/resolved*100).toFixed(1)}%`:'--';
   const scored=settled.filter(x=>Number.isFinite(Number(x.confidence)));$('avgScore').textContent=scored.length?Math.round(scored.reduce((a,x)=>a+Number(x.confidence),0)/scored.length):'--';
-  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`;return `<div class="history-swipe" data-history-id="${encodeURIComponent(String(x.id||''))}"><div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">${signalSource()==='QUOTEX'?'Histórico próprio da Quotex aguardando conexão do feed.':`Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.`}</div>`;
+  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?historyTimeLabel(x.entryAt):'--'}`;return `<div class="history-swipe" data-history-id="${encodeURIComponent(String(x.id||''))}"><div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">${signalSource()==='QUOTEX'?'Histórico próprio da Quotex aguardando conexão do feed.':`Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.`}</div>`;
   if($('historyList').innerHTML!==historyHtml)$('historyList').innerHTML=historyHtml;
   updateHistoryLoadUi(visible.length);
   refreshStrategyLabels();
@@ -1987,8 +2001,10 @@ setTimeframe(selectedTimeframe,true);
 function cloudHistoryRow(x){
   const d=x?.direct||{},g=x?.g1||null,g2=x?.g2||null;
   let result=String(x?.result||'PENDING').toUpperCase();
+  const entryAt=historyRowEpoch(x);
 
   // O resultado final vindo do Cloud é canônico. Nenhum aparelho o recalcula.
+  // O mesmo entryAt normalizado alimenta data, ordenação e horário da linha.
 
   return {
     ...x,
@@ -1997,12 +2013,12 @@ function cloudHistoryRow(x){
     timeframe:String(x?.timeframe||d?.timeframe||'M1').toUpperCase(),
     confidence:Number.isFinite(Number(x?.confidence))?Number(x.confidence):Number(d?.confidence),
     generatedAt:Number(x?.generatedAt||d?.generatedAt||x?.createdAt||0),
-    entryAt:Number(x?.entryAt||d?.entryAt||0),
+    entryAt,
     expiryAt:Number(g2?.expiryAt||g?.expiryAt||d?.expiryAt||0),
     phase:String(x?.phase||x?.status||''),
     finalResult:result,
     recoveryMode:String(x?.recoveryMode||x?.strategyRecovery||'NONE').toUpperCase(),
-    when:x?.entryAt||d?.entryAt?timeNow(Number(x?.entryAt||d?.entryAt)): ''
+    when:entryAt?historyTimeLabel(entryAt):''
   };
 }
 
