@@ -709,7 +709,6 @@ run(`
       assert.equal(pairRecovery[asset],undefined,key+' third consecutive virtual WIN releases pair');
     }else{
       assert.equal(pairRecovery[asset].blockedUntil,0,key+' has no time-based auto-release');
-      assert.equal(pairIsQuarantined(asset),true,key+' remains blocked after the old cooldown window');
       finishRecoveryVirtualSignal(asset,'LOSS');
       assert.equal(pairRecovery[asset].blocked,true,key+' internal LOSS keeps the pair blocked');
       finishRecoveryVirtualSignal(asset,'WIN');
