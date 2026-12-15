@@ -100,11 +100,12 @@ function restoreHistoryViewCache(){
 }
 function switchHistoryViewInstant(load=true){
   cloudHistoryStats=null;resetHistoryPaging();
+  const key=historyViewKey(),cached=cloudHistoryViewCache.get(key);
   const restored=restoreHistoryViewCache();
-  // Reutiliza o último estado recebido por evento; consulta somente se ainda
-  // não existir cache para esta combinação de data, timeframe e mercado.
+  // Mostra o cache imediatamente, mas não mantém uma visão antiga indefinidamente.
   renderHistory();
-  if(load&&!restored)requestMoreHistory(true);
+  const stale=!cached||Date.now()-Number(cached.refreshedAt||0)>=HISTORY_PREFETCH_STALE_MS;
+  if(load&&stale)requestMoreHistory(true);
 }
 let nexusOperation=null;
 const CLOUD_SOURCE_OF_TRUTH=true;
@@ -1161,9 +1162,12 @@ function runHistoryPrefetch(){
     historyPrefetchPending=0;historyPrefetchBusy=false;historyPrefetchExpectedKey='';
   },15000);
 }
-// Sem polling: o prefetch inicial aquece o cache uma vez; depois, snapshots/eventos do Cloud atualizam o histórico.
-// Não consulta o histórico ao alternar abas nem ao voltar para o aplicativo.
-// O cache é mantido pelos snapshots/eventos recebidos do Cloud.
+// Atualização leve: no máximo uma rodada por minuto, somente com o app visível.
+// Ao voltar ao app, antecipa a rodada se o cache estiver vencido.
+setInterval(runHistoryPrefetch,HISTORY_PREFETCH_INTERVAL_MS);
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)setTimeout(runHistoryPrefetch,250);
+});
 
 function updateHistoryLoadUi(loadedCount){
   const b=$('loadMoreHistory'),m=$('historyLoadMeta');if(!b||!m)return;
