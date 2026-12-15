@@ -2171,7 +2171,7 @@ function cacheCloudTimeframes(s){
         // O snapshot pode trazer operations[tf]=null antes de a linha final
         // entrar no recorte curto de s.history. Consulte também o histórico
         // já carregado/paginado para não ressuscitar um sinal com contador zero.
-        const rows=[...(Array.isArray(s.history)?s.history:[]),...cloudPagedHistory,...getRealHistory()];
+        const rows=[...(Array.isArray(s.history)?s.history:[]),...(Array.isArray(s.historiesByTimeframe?.[tf])?s.historiesByTimeframe[tf]:[]),...cloudPagedHistory,...getRealHistory()];
         const ids=[previous.id,previous.operationId,previous.signalId,previous.direct?.id,
           previous.g1?.id,previous.g2?.id].filter(v=>v!=null).map(String);
         const previousEntry=Number(previous.direct?.entryAt||previous.entryAt||0);
