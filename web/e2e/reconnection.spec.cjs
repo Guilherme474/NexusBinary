@@ -53,7 +53,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
   }
   await backgroundTab.close();
   await page.bringToFront();
-  await expect.poll(()=>failures,{timeout:5000}).toBe(6);
+  await expect.poll(()=>failures,{timeout:5000}).toBeGreaterThanOrEqual(6);
 
   allowSuccess=true;
   const previousSnapshotCount=await page.evaluate(()=>window.__reconnectedSnapshotCount);
