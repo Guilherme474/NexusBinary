@@ -4,6 +4,7 @@ assert(source.includes('const HISTORY_PAGE_SIZE=50;'),'history sync must use a s
 assert(source.includes('requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,HISTORY_PAGE_SIZE,'),'manual history pagination must use the bounded page size');
 assert(source.includes('requestCloudHistoryPageForMode(0,HISTORY_PAGE_SIZE,'),'background history prefetch must use the same bounded page size');
 assert(source.includes('const hiddenIds=new Set((Array.isArray(payload?.hiddenIds)?payload.hiddenIds:[]).map(String));'),'Cloud hidden IDs must purge stale local cache rows');
+assert(source.includes('const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=10000;'),'visible history must poll Cloud on a bounded 10s interval');
 
 const segment=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
 const ctx={assert,console,Date,document:{hidden:false},serverNow:()=>2000000,
@@ -36,7 +37,6 @@ vm.runInContext(`{
  assert(!rows[0].cloudRecordMissing,'later pages cannot declare earlier rows missing');
  reconcileHistoryPagePresence({offset:0,date:'today',rows:[],hasMore:true},[]);
  assert(!rows[0].cloudRecordMissing,'empty partial response cannot mark missing');
- assert(source.includes('const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=10000;'),'visible history must poll Cloud on a bounded 10s interval');
 }` ,ctx);
 
 vm.runInContext(`{
