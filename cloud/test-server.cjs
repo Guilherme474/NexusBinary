@@ -798,6 +798,7 @@ run(`
  // Finalization regression: the same public history row changes from PENDING
  // to its exact result, and the matching Radar result feed is published.
  run(`
+   testTime=Date.now();now=()=>testTime;
    setUserPrefs('history-result-sync',{timeframe:'M1',marketMode:'REGULAR',recovery:'G1'});
    const syncCases=[
      ['WIN_DIRECT','WIN_DIRECT'],
