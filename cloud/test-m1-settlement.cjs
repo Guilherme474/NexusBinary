@@ -21,7 +21,7 @@ for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(co
  const expiry=clock,entry=expiry-M1;
  operation=buildDirectOperation({generatedAt:entry-M1,entryAt:entry},{asset,isOtc:mode==='OTC',direction,payout:85,confidence:99,edge:40});
  const close=(direction==='CALL')===win?1.1:0.9;
- candles[asset]=[{from:entry-M1,to:entry,close:1,confirmed:true},{from:entry,to:expiry,close,confirmed:false}];
+ candles[asset]=[{from:entry-M1,to:entry,open:0.5,close:0.5,confirmed:true},{from:entry,to:expiry,open:1,close,confirmed:false}];
  lastOperationHistoryRequestAt=0;
  assert.equal(resolveOperation(),false,'unconfirmed candle must remain pending');
  assert.equal(resolveOperation(),false,'repeated pending check must not settle');
