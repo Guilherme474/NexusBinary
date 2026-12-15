@@ -116,7 +116,7 @@
       failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Cloud temporariamente indisponível'});
     }finally{polling=false}
   }
-  function start(){if(authRejected)return;if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1:'+marketMode)||localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&String(cached?.snapshot?.source||'IQ_OPTION').toUpperCase()===String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,10000)}
+  function start(){if(authRejected)return;if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1:'+marketMode)||localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&String(cached?.snapshot?.source||'IQ_OPTION').toUpperCase()===String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,2000)}
   // Timers are throttled/suspended by Android while the PWA is in background.
   // Force an immediate fresh snapshot when the user returns instead of waiting
   // for the old 500 ms interval to wake up on the browser's schedule.
@@ -154,6 +154,9 @@
             const body=String(n.body||d.body||'');
             if(String(d.kind||'').toUpperCase()==='RADAR_RESULT' && String(d.source||'')==='NEXUS_BINARY_RADAR'){
               window.dispatchEvent(new CustomEvent('nexus:radar-result',{detail:{title,body,data:d}}));
+              // Push é o caminho imediato; a consulta de snapshot confirma e
+              // atualiza os dados mesmo se o evento visual chegar antes do estado.
+              void poll();
               return;
             }
             // Broker execution results are not Binary Radar results and must
