@@ -10,3 +10,5 @@ test('NEXUS Web abre a tela de acesso sem depender do Cloud de produção', asyn
   await expect(page.locator('#accessLoginPassword')).toBeVisible();
   await expect(page.locator('#accessLoginBtn')).toBeVisible();
 });
+
+// A regressão Cloud completa também é executada no mesmo pipeline de CI.
