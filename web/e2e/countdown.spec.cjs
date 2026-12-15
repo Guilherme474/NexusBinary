@@ -21,9 +21,9 @@ test('contador do sinal atualiza em ritmo estável e se recupera ao voltar ao ap
     updateClock();
 
     const node = document.querySelector('#countdown');
-    window.__countdownMutationCount = 0;
-    window.__countdownObserver = new MutationObserver(records => {
-      window.__countdownMutationCount += records.length;
+    window.__countdownMutationValues = [];
+    window.__countdownObserver = new MutationObserver(() => {
+      window.__countdownMutationValues.push(node.textContent);
     });
     window.__countdownObserver.observe(node, { childList: true, characterData: true, subtree: true });
     return { value: node.textContent, label: document.querySelector('#countdownLabel').textContent };
@@ -37,11 +37,16 @@ test('contador do sinal atualiza em ritmo estável e se recupera ao voltar ao ap
   const firstTick = await page.locator('#countdown').textContent();
   expect(Number(firstTick.split(':').pop())).toBeLessThan(Number(initial.value.split(':').pop()));
   await page.waitForTimeout(1100);
-  const mutations = await page.evaluate(() => {
+  const mutationValues = await page.evaluate(() => {
     window.__countdownObserver.disconnect();
-    return window.__countdownMutationCount;
+    return window.__countdownMutationValues;
   });
-  expect(mutations).toBeLessThanOrEqual(2);
+  // O timer pode cruzar 2 ou 3 limites de segundo dependendo do instante
+  // em que o navegador inicia a medição; o importante é não repetir nem saltar.
+  const mutationSeconds = mutationValues.map(value => Number(value.split(':').pop()));
+  for (let i = 1; i < mutationSeconds.length; i++) {
+    expect(mutationSeconds[i]).toBe(mutationSeconds[i - 1] - 1);
+  }
 
   // Se o navegador suspendeu os timers em segundo plano, o retorno ao primeiro plano
   // força uma leitura do relógio absoluto e corrige o contador imediatamente.
