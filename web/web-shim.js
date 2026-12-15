@@ -7,13 +7,19 @@
   }
   const CLOUD=location.origin;
   const WEB_VERSION='6.9.15';
-  let running=false,timer=null,authToken='',polling=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=(()=>{const r=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();return r==='G2'?'G1':(['NONE','G1'].includes(r)?r:'NONE')})();
+  let running=false,timer=null,authToken='',polling=false,authRejected=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=(()=>{const r=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();return r==='G2'?'G1':(['NONE','G1'].includes(r)?r:'NONE')})();
   let historySequence=0,historyController=null,configPromise=null,pendingConfig=null;
   let lastRescanAt=0,rescanBusy=false;
   let notifications=localStorage.getItem('nexusNotif')!=='0',messaging=null,webPushToken='';
-  const token=async()=>{const u=window.firebase?.auth?.().currentUser;if(!u)throw new Error('login_required');return u.getIdToken();};
+  const token=async(forceRefresh=false)=>{const u=window.firebase?.auth?.().currentUser;if(!u)throw new Error('login_required');return u.getIdToken(Boolean(forceRefresh));};
+  function stopOnAuthFailure(err){
+    if(Number(err?.status)!==401)return false;
+    authRejected=true;pause();
+    window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Sessão expirada. Entre novamente.'});
+    return true;
+  }
   async function request(path,method='GET',body=null,signal=null){
-    const t=await token();
+    let t=await token();
     const controller=new AbortController();
     const abort=()=>controller.abort();
     if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
@@ -21,7 +27,15 @@
     const opt={method,signal:controller.signal,headers:{Authorization:'Bearer '+t,Accept:'application/json','X-Request-Id':crypto.randomUUID?.()||String(Date.now())},cache:'no-store'};
     if(body!==null){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
     try{
-    const r=await fetch(CLOUD+path,opt);
+    let r=await fetch(CLOUD+path,opt);
+    // Um token vencido pode ser renovado sem derrubar a sessão. Tenta uma
+    // única renovação forçada antes de classificar a sessão como inválida.
+    if(r.status===401){
+      try{
+        const fresh=await token(true);
+        if(fresh&&fresh!==t){t=fresh;opt.headers.Authorization='Bearer '+fresh;r=await fetch(CLOUD+path,opt);}
+      }catch(_){}
+    }
     let payload=null;try{payload=await r.json()}catch(e){}
     if(!r.ok){const err=new Error(String(payload?.error||('HTTP '+r.status)));err.status=r.status;err.payload=payload||{ok:false,error:'http_'+r.status};throw err}
     return payload;
@@ -72,7 +86,7 @@
     return out;
   }
   async function poll(){
-    if(!running||polling)return;polling=true;
+    if(!running||polling||authRejected)return;polling=true;
     try{
       const requestStartedAt=Date.now();
       const requestedMode=marketMode,requestedTf=timeframe,requestedUser=window.firebase?.auth?.().currentUser?.uid;
@@ -90,6 +104,7 @@
       window.NexusCloud?.onStatus?.({online:true,iq:source==='IQ_OPTION'&&!!p.connected,snapshotReady:true,http:200,message:source==='QUOTEX'?'Feed Quotex sincronizado':'NEXUS Cloud sincronizado'});
       window.NexusCloud?.onSnapshot?.(p);
     }catch(e){
+      if(stopOnAuthFailure(e))return;
       if(e?.payload?.error==='access_required'){
         failures=0;pause();
         const a=e.payload.access||{};
@@ -99,7 +114,7 @@
       failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'});
     }finally{polling=false}
   }
-  function start(){if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1:'+marketMode)||localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&String(cached?.snapshot?.source||'IQ_OPTION').toUpperCase()===String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,1500)}
+  function start(){if(authRejected)return;if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1:'+marketMode)||localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&String(cached?.snapshot?.source||'IQ_OPTION').toUpperCase()===String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,1500)}
   // Timers are throttled/suspended by Android while the PWA is in background.
   // Force an immediate fresh snapshot when the user returns instead of waiting
   // for the old 500 ms interval to wake up on the browser's schedule.
@@ -114,7 +129,10 @@
     configPromise=(async()=>{
       while(pendingConfig){
         const config=pendingConfig;pendingConfig=null;
-        try{await request('/web-api/config','POST',config);}catch(e){pendingConfig=pendingConfig||config;setTimeout(()=>{if(pendingConfig)void syncConfig()},5000);break;}
+        try{await request('/web-api/config','POST',config);}catch(e){
+          if(stopOnAuthFailure(e)){pendingConfig=null;break;}
+          pendingConfig=pendingConfig||config;setTimeout(()=>{if(pendingConfig&&!authRejected)void syncConfig()},5000);break;
+        }
       }
       void poll();
     })().finally(()=>{configPromise=null;});
@@ -259,7 +277,7 @@
     try{if(typeof window[name]==='function')window[name](JSON.stringify(payload||{ok:false,error:'unknown'}))}catch(e){}
   }
   window.NexusAndroid={
-    setCloudAuthToken(v){authToken=String(v||'').trim();if(!authToken)pause()},
+    setCloudAuthToken(v){authToken=String(v||'').trim();if(!authToken)pause();else authRejected=false},
     setCloudConfig(otc,mg1){refreshExplicitMode();const saved=String(localStorage.getItem('nexusRecoveryMode')||'').toUpperCase();recovery=saved==='G2'?'G1':(['NONE','G1'].includes(saved)?saved:(mg1?'G1':'NONE'));localStorage.setItem('nexusRecoveryMode',recovery);syncConfig()},
     setCloudStrategy(otc,tf,rec){refreshExplicitMode();timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();recovery=recovery==='G2'?'G1':(['NONE','G1'].includes(recovery)?recovery:'NONE');localStorage.setItem('nexusRecoveryMode',recovery);return syncConfig()},
     setCloudStrategyMode(mode,tf,rec){const previousMode=marketMode,explicit=String(mode||'REGULAR').toUpperCase();marketMode=['REGULAR','OTC','PRICE_ACTION'].includes(explicit)?explicit:'REGULAR';localStorage.setItem('nexusMarketMode',marketMode);timeframe=String(tf||timeframe).toUpperCase();recovery=String(rec||recovery).toUpperCase();recovery=recovery==='G2'?'G1':(['NONE','G1'].includes(recovery)?recovery:'NONE');localStorage.setItem('nexusRecoveryMode',recovery);if(previousMode!==marketMode)restoreCachedMarketSnapshot();return syncConfig()},
