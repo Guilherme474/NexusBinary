@@ -1202,7 +1202,7 @@ setInterval(runHistoryPrefetch,HISTORY_PREFETCH_INTERVAL_MS);
 // A visão aberta precisa de atualização própria: o prefetch de 60s alimenta
 // caches, mas não garante que a linha visível acompanhe uma transição do Radar.
 // Consulta somente enquanto Histórico está aberto; nunca sobrepõe uma página em voo.
-const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=10000;
+const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=2000;
 setInterval(()=>{
   const historyView=$('history');
   if(document.hidden||!cloudTransportOnline||demoMode||!historyView?.classList.contains('active'))return;
