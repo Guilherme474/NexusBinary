@@ -224,6 +224,15 @@ for(const tf of ['M1','M5']){
   }
 }
 
+// Startup history cleanup treats a confirmed-absent row as completed, but never masks ambiguity.
+run(`{
+  assert.equal(historyCleanupAlreadyAbsent({status:'already_removed'}),true);
+  assert.equal(historyCleanupAlreadyAbsent({status:'not_found',targets:[{status:'absent',count:0}]}),true);
+  assert.equal(historyCleanupAlreadyAbsent({status:'not_found',targets:[]}),false);
+  assert.equal(historyCleanupAlreadyAbsent({status:'ambiguous',targets:[{status:'ambiguous',count:2}]}),false);
+  assert.equal(historyCleanupAlreadyAbsent({status:'mismatch',targets:[{status:'mismatch',count:1}]}),false);
+}`);
+
 // M5 Mercado user History and Admin must resolve the same canonical row ID and entry timestamp.
 run(`{
   const row={id:'m5-regular-admin-parity',timeframe:'M5',profileKey:'M5:REGULAR',
