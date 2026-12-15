@@ -13,7 +13,7 @@ vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'server.js'),'utf8'),context);
 vm.runInContext(`
 let clock=1800000000000;now=()=>clock;connected=true;
-requestOperationHistory=()=>false;
+const resultHistoryRequests=[];requestOperationHistory=(asset)=>{resultHistoryRequests.push({asset,at:clock});return true;};
 sendNexusPush=async()=>false;sendNexusWebPush=async()=>false;
 for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(const win of [true,false]){
  const asset=mode==='OTC'?'EUR/USD-OTC':'EUR/USD';
@@ -24,6 +24,10 @@ for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(co
  candles[asset]=[{from:entry-M1,to:entry,open:0.5,close:0.5,confirmed:true},{from:entry,to:expiry,open:1,close,confirmed:false}];
  lastOperationHistoryRequestAt=0;
  assert.equal(resolveOperation(),false,'unconfirmed candle must remain pending');
+ assert.equal(resultHistoryRequests.length,1,'request the exact result candle immediately after expiry');
+ clock+=500;
+ assert.equal(resolveOperation(),false,'still pending until the broker confirms the candle');
+ assert.equal(resultHistoryRequests.length,2,'retry exact candle history after 500ms');
  assert.equal(resolveOperation(),false,'repeated pending check must not settle');
  assert.equal(operation.direct.result,'PENDING','never use unconfirmed close');
  candles[asset][1].confirmed=true;
