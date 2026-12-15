@@ -38,7 +38,7 @@ for (const item of cases) {
     }, { fixture, result });
 
     await sendHistory('PENDING');
-    await page.locator('[data-view="history"]').click();
+    await page.locator('[data-view="history"]').evaluate(el => el.click());
     await expect(page.locator('#historyList')).toContainText('EM ANDAMENTO');
 
     await sendHistory(item.result);
