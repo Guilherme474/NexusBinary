@@ -3013,14 +3013,22 @@ function confirmedStagePrices(stage) {
   const duration = Number(stage.settlementDurationMs) || candleInterval;
   const entryAt = finite(stage.entryAt), expiryAt = finite(stage.expiryAt);
   if (!entryAt || expiryAt !== entryAt + duration || now() < expiryAt) return null;
+
+  // Fonte de liquidação: candle nativo recebido da IQ Option.
+  // O preço de entrada é o OPEN do candle que começa exatamente em entryAt;
+  // o preço final é o CLOSE desse mesmo candle, após o fechamento confirmado.
+  // Não usar o fechamento do candle anterior nem dados calculados pelo gráfico do Radar.
   const rows = (tf === "M5" ? candlesM5 : candles)[stage.asset] || [];
-  const referenceFrom = entryAt - candleInterval;
-  const resultFrom = expiryAt - candleInterval;
-  const reference = rows.find(c=>Number(c.from)===referenceFrom && Number(c.to)===entryAt && c.confirmed===true);
-  const result = rows.find(c=>Number(c.from)===resultFrom && Number(c.to)===expiryAt && c.confirmed===true);
-  const entry = finite(reference?.close), exit = finite(result?.close);
+  const resultFrom = entryAt;
+  const result = rows.find(c =>
+    Number(c.from) === resultFrom &&
+    Number(c.to) === expiryAt &&
+    c.confirmed === true
+  );
+  const entry = finite(result?.open);
+  const exit = finite(result?.close);
   if (entry === null || exit === null || !["CALL","PUT"].includes(String(stage.direction).toUpperCase())) return null;
-  return {entry,exit,referenceFrom,resultFrom};
+  return {entry,exit,resultFrom};
 }
 function timeoutSchedulerOperation(stage) {
   if (!operation || !stage || operation.schedulerGenerated !== true) return false;
@@ -3651,23 +3659,6 @@ function resolveOperation() {
   //
   // Isso elimina qualquer ambiguidade do campo "to" do websocket.
   const candleInterval = stageTf === "M5" ? M5 : M1;
-  const settlementDuration = Number(stage.settlementDurationMs) || candleInterval;
-  const referenceFrom = entryAt - candleInterval;
-  const resultFrom = expiryAt - candleInterval;
-
-  const referenceCandle = rows.find(c => Number(c.from) === referenceFrom) || null;
-  const resultCandle = rows.find(c => Number(c.from) === resultFrom) || null;
-
-  if (referenceCandle) {
-    const referenceClose = finite(referenceCandle.close);
-    if (referenceClose !== null && finite(stage.entryPrice) !== referenceClose) {
-      stage.entryPrice = referenceClose;
-      stage.referenceCandleFrom = referenceFrom;
-      stage.referenceCandleTo = entryAt;
-      recordOperation();
-    }
-  }
-
   if (now() < expiryAt) return false;
   const confirmed = confirmedStagePrices(stage);
   if (!confirmed) {
@@ -3689,10 +3680,8 @@ function resolveOperation() {
   stage.referencePrice = entry;
   stage.finalPrice = exit;
   stage.priceDelta = exit - entry;
-  stage.resultRule = `${String(stage.timeframe||strategyTimeframe()).toUpperCase()}_FROM_PREVIOUS_CLOSE_VS_ENTRY_CANDLE_CLOSE`;
-  stage.referenceCandleFrom = referenceFrom;
-  stage.referenceCandleTo = entryAt;
-  stage.resultCandleFrom = resultFrom;
+  stage.resultRule = `${String(stage.timeframe||strategyTimeframe()).toUpperCase()}_IQ_NATIVE_ENTRY_OPEN_VS_CONFIRMED_EXPIRY_CLOSE`;
+  stage.resultCandleFrom = entryAt;
   stage.resultCandleTo = expiryAt;
 
   const r = tradeResult(stage.direction, entry, exit);
@@ -4628,10 +4617,7 @@ function m5FreshResolveOperation() {
 
   const entryAt = Number(stage.entryAt);
   const expiryAt = Number(stage.expiryAt);
-  const rows = candlesM5[stage.asset] || [];
-  const reference = rows.find(c => Number(c.from) === entryAt - M5);
-  const result = rows.find(c => Number(c.from) === entryAt);
-  if (now() < expiryAt) return false;
+    if (now() < expiryAt) return false;
   const confirmed = confirmedStagePrices(stage);
   if (!confirmed) {
     if (now() - lastOperationHistoryRequestAt >= 1000) {
@@ -4651,7 +4637,7 @@ function m5FreshResolveOperation() {
   stage.priceDelta = exit - entry;
   stage.result = r;
   stage.resultTimestamp = expiryAt;
-  stage.resultRule = 'M5_FRESH_NATIVE_300_PREVIOUS_CLOSE_VS_ENTRY_CLOSE';
+  stage.resultRule = 'M5_IQ_NATIVE_ENTRY_OPEN_VS_CONFIRMED_EXPIRY_CLOSE';
   recordOperation();
 
   if (operation.status === 'DIRECT') {
