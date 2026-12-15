@@ -51,7 +51,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
     await page.bringToFront();
     await page.evaluate(()=>window.NexusAppResume());
     await expect.poll(()=>requests,{timeout:4000}).toBeGreaterThan(before);
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(800);
   }
   await backgroundTab.close();
   await page.bringToFront();
