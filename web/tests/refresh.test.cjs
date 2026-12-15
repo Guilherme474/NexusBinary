@@ -58,7 +58,8 @@ test('history from a previous login is never delivered to the new account',async
 
 function historyApp(){
   const source=read('app.js'),requests=[],elements=new Map();
-  const ctx={localStorage:storage(),console,Date,Intl,Map,Set,Promise,setTimeout,
+  const ctx={localStorage:storage(),console,Date,Intl,Map,Set,Promise,setTimeout,setInterval:()=>1,clearInterval(){},
+    document:{hidden:false,addEventListener(){}},
     selectedTimeframe:'M1',selectedRecovery:'NONE',demoMode:false,lastCloudRawSnapshot:null,
     $:id=>{if(!elements.has(id))elements.set(id,{});return elements.get(id)},qsa:()=>[],
     marketMode:()=>ctx.localStorage.getItem('nexusMarketMode'),saoPauloDateKey:()=> '2026-09-24',
