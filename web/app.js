@@ -102,11 +102,10 @@ function switchHistoryViewInstant(load=true){
   cloudHistoryStats=null;resetHistoryPaging();
   const restored=restoreHistoryViewCache();
   const cached=cloudHistoryViewCache.get(historyViewKey());
-  // A view with a warm cache is ready immediately. Only fetch on entry when
-  // there is no cache or its background refresh has gone stale.
-  const cacheFresh=Boolean(cached&&Date.now()-Number(cached.refreshedAt||0)<HISTORY_PREFETCH_STALE_MS);
+  // O cache aparece primeiro para evitar tela vazia, mas toda entrada na aba
+  // consulta o Cloud imediatamente, mesmo quando o cache parece recente.
   renderHistory();
-  if(load&&(!restored||!cacheFresh))requestMoreHistory(true);
+  if(load)requestMoreHistory(true);
 }
 let nexusOperation=null;
 const CLOUD_SOURCE_OF_TRUTH=true;
@@ -1038,9 +1037,6 @@ function resetHistoryPaging(){
 const HISTORY_PAGE_SIZE=50;
 function requestMoreHistory(refresh=false){
   if(signalSource()==='QUOTEX'||demoMode||cloudHistoryPageLoading)return;
-  // A carga inicial em segundo plano tem prioridade; evita duas consultas
-  // disputarem o mesmo estado de paginação quando o usuário abre Histórico.
-  if(historyPrefetchBusy||historyPrefetchInitialQueue.length)return;
   if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
   try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,HISTORY_PAGE_SIZE,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
@@ -1175,6 +1171,15 @@ function runHistoryPrefetch(){
   },15000);
 }
 setInterval(runHistoryPrefetch,HISTORY_PREFETCH_INTERVAL_MS);
+// A lista aberta tem sincronização própria: não depende do cache geral M1/M5.
+// Atualiza a cada 10s enquanto o usuário permanece na tela do Histórico.
+const HISTORY_VISIBLE_REFRESH_MS=10000;
+setInterval(()=>{
+  const historyView=$('history');
+  if(document.hidden||!historyView?.classList.contains('active')||!cloudTransportOnline||demoMode)return;
+  if(signalSource()==='QUOTEX'||cloudHistoryPageLoading)return;
+  requestMoreHistory(true);
+},HISTORY_VISIBLE_REFRESH_MS);
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden){
     historyPrefetchNextTf=selectedTimeframe;
