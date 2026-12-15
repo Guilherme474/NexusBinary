@@ -27,13 +27,14 @@ function load(parts,context){vm.createContext(context);vm.runInContext(parts.joi
 
 // One M5 WIN releases the pair; LOSS/DRAW keep it blocked.
 {
-  let released=0;
+  let released=0,stateRef=null;
   const ctx=load([
     segment("function finishRecoveryVirtualSignal","function resolveRecoveryTests")
   ],{
     pairRecovery:{M5:{blocked:true,timeframe:"M5",winStreak:0}},
-    releasePair(){released++;delete this.pairRecovery.M5;},saveState(){},console
+    releasePair(){released++;delete stateRef.M5;},saveState(){},console
   });
+  stateRef=ctx.pairRecovery;
   ctx.finishRecoveryVirtualSignal("M5","WIN");
   assert.equal(released,1);
   assert.equal(ctx.pairRecovery.M5,undefined);
