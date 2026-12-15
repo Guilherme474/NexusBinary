@@ -3286,10 +3286,21 @@ function waitForResultData(stage) {
     recordOperation();
   }
 
-  // Scheduler operations expire as unresolved after the bounded broker-history
-  // recovery window. The audit records the timeout; no result is fabricated.
+  // Sinais do scheduler não expiram por falta temporária do histórico.
+  // recoverStuckOperation continua solicitando o candle nativo da IQ até
+  // recebê-lo; o perfil permanece bloqueado para não publicar outro sinal
+  // antes da confirmação do resultado anterior.
   if (operation.schedulerGenerated === true) {
-    return timeoutSchedulerOperation(stage);
+    const lastNotice=Number(operation.lastResultRetryLogAt||0);
+    if (now()-lastNotice>=60000) {
+      operation.lastResultRetryLogAt=now();
+      console.warn("NEXUS RESULT_PENDING_RETRY",JSON.stringify({
+        profileKey:String(operation.profileKey||activeEngineKey||""),
+        operationId:String(operation.id||""),asset:String(stage.asset||""),
+        timeframe:tf,expiryAt,retrying:true,counted:false
+      }));
+    }
+    return false;
   }
 
   // Candle ausente/atrasado nunca vira DRAW. Nos demais motores, preservamos
