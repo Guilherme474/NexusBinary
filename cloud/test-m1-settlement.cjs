@@ -37,4 +37,21 @@ for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(co
  clock+=M1;leaveEngine();
 }
 `,context);
-console.log('PASS: immediate confirmed M1 settlement, G1 at expiry, both markets/directions, pending unconfirmed and throttled fetch');
+vm.runInContext(`
+clock=1800000060000;
+const lateAsset='EUR/USD-OTC';
+enterEngine('M1:OTC');engines['M1:OTC'].prefs={timeframe:'M1',marketMode:'OTC',recovery:'G1'};
+activeEngineTf='M1';operation=null;queuedDirect=null;history=[];
+const lateExpiry=clock-40000,lateEntry=lateExpiry-M1;
+operation=buildDirectOperation({generatedAt:lateEntry-M1,entryAt:lateEntry},{asset:lateAsset,isOtc:true,direction:'CALL',payout:85,confidence:99,edge:40});
+candles[lateAsset]=[
+ {from:lateEntry-M1,to:lateEntry,open:0.5,close:0.5,confirmed:true},
+ {from:lateEntry,to:lateExpiry,open:1,close:0.9,confirmed:true}
+];
+assert.equal(resolveOperation(),true,'late confirmed LOSS must transition to G1');
+assert.equal(operation.status,'MG1');
+assert.equal(operation.g1.entryAt,clock+M1,'late G1 must use the next future M1 boundary, never the expired boundary');
+assert.ok(operation.g1.entryAt>clock,'G1 entry must remain in the future');
+leaveEngine();
+`,context);
+console.log('PASS: immediate confirmed M1 settlement, G1 entry safety, both markets/directions, pending unconfirmed and throttled fetch');
