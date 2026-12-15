@@ -6,7 +6,7 @@
     firebase.initializeApp(window.NEXUS_FIREBASE_CONFIG);
   }
   const CLOUD=location.origin;
-  const WEB_VERSION='6.9.15';
+  const WEB_VERSION='6.9.16';
   let running=false,timer=null,authToken='',polling=false,authRejected=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=(()=>{const r=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();return r==='G2'?'G1':(['NONE','G1'].includes(r)?r:'NONE')})();
   let historySequence=0,historyController=null,configPromise=null,pendingConfig=null;
   let lastRescanAt=0,rescanBusy=false;
@@ -92,7 +92,9 @@
       const requestedMode=marketMode,requestedTf=timeframe,requestedUser=window.firebase?.auth?.().currentUser?.uid;
       const source=String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase();
       const endpoint=source==='QUOTEX'?'/web-api/quotex-snapshot':'/web-api/snapshot';
-      const query=source==='QUOTEX'?('?timeframe='+encodeURIComponent(requestedTf)+'&marketMode='+encodeURIComponent(requestedMode)):'?t='+requestStartedAt;
+      const query=source==='QUOTEX'
+        ?('?timeframe='+encodeURIComponent(requestedTf)+'&marketMode='+encodeURIComponent(requestedMode))
+        :('?t='+requestStartedAt+'&timeframe='+encodeURIComponent(requestedTf)+'&marketMode='+encodeURIComponent(requestedMode)+'&recovery='+encodeURIComponent(recovery));
       const raw=await request(endpoint+query);
       if(!running||requestedUser!==window.firebase?.auth?.().currentUser?.uid||requestedMode!==marketMode||requestedTf!==timeframe)return;
       if(raw?.config?.marketMode!==marketMode){window.NexusCloud?.onSnapshotMismatch?.({requestedMode:marketMode,snapshotMode:String(raw?.config?.marketMode||'').toUpperCase()});return;}
@@ -344,7 +346,7 @@
       }catch(e){callbackJson('NexusSecureTrialResult',e.payload||{ok:false,error:String(e.message||'trial_activation_failed')})}
     }
   };
-  if(window.firebase?.auth){firebase.auth().onAuthStateChanged(async u=>{if(u){authToken=await u.getIdToken();refreshExplicitMode();await syncConfig();start();void ensureWebPush(false)}else{authToken='';pause();lastGoodSnapshot=null}})}
+  if(window.firebase?.auth){firebase.auth().onAuthStateChanged(u=>{if(u){refreshExplicitMode();start();void syncConfig();void ensureWebPush(false)}else{authToken='';pause();lastGoodSnapshot=null}})}
 
   window.NEXUS_WEB_VERSION=WEB_VERSION;
   document.documentElement.dataset.nexusWebVersion=WEB_VERSION;
