@@ -1090,6 +1090,14 @@ function applyHistoryPrefetchPage(payload,scope){
     for(const cachedView of cloudHistoryViewCache.values())if(Array.isArray(cachedView?.rows))cachedView.rows=cachedView.rows.filter(row=>!hiddenIds.has(String(row?.id||'')));
   }
   const freshRows=payload.rows.map(cloudHistoryRow).filter(row=>!isRemovedHistoryRow(row)&&!hiddenIds.has(String(row?.id||'')));
+  // Persiste os registros mais recentes recebidos do Cloud no cache local.
+  // Sem isso, a tela mostra a página atualizada apenas em memória e, ao reabrir,
+  // volta a exibir o histórico local antigo até uma nova sincronização.
+  if(freshRows.length){
+    let durableRows=getRealHistory();
+    for(const row of freshRows)durableRows=upsert(durableRows,row);
+    saveRealHistory(durableRows);
+  }
   const previous=cloudHistoryViewCache.get(scope.key);
   const freshIds=new Set(freshRows.map(row=>String(row.id)));
   const oldestFresh=freshRows.length?Math.min(...freshRows.map(row=>Number(row.entryAt||row.direct?.entryAt||row.createdAt||0))):Infinity;
