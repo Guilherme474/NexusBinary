@@ -105,8 +105,9 @@ function switchHistoryViewInstant(load=true){
   const restored=restoreHistoryViewCache();
   // Mostra o cache imediatamente, mas não mantém uma visão antiga indefinidamente.
   renderHistory();
-  const stale=!cached||Date.now()-Number(cached.refreshedAt||0)>=HISTORY_PREFETCH_STALE_MS;
-  if(load&&stale)requestMoreHistory(true);
+  // Ao abrir a aba, sempre valida a primeira página diretamente no Cloud.
+  // O cache serve para exibição imediata, não como motivo para pular a atualização.
+  if(load)requestMoreHistory(true);
 }
 let nexusOperation=null;
 const CLOUD_SOURCE_OF_TRUTH=true;
@@ -1106,7 +1107,13 @@ function applyHistoryPrefetchPage(payload,scope){
     const at=Number(row.entryAt||row.direct?.entryAt||row.createdAt||0);
     return at<oldestFresh&&!freshIds.has(String(row.id))&&!hiddenIds.has(String(row.id||''))&&!isRemovedHistoryRow(row);
   });
-  const rows=[...freshRows,...olderRows].slice(0,1000);
+  const mergedById=new Map();
+  for(const row of [...olderRows,...freshRows]){
+    const id=String(row?.id||'');if(!id)continue;
+    const previous=mergedById.get(id);
+    if(!previous||preferHistoryRow(row,previous))mergedById.set(id,row);
+  }
+  const rows=[...mergedById.values()].sort((a,b)=>Number(b.entryAt||b.createdAt||0)-Number(a.entryAt||a.createdAt||0)).slice(0,1000);
   const cache={
     rows,offset:Math.max(Number(payload.offset||0)+Number(payload.rows.length||0),Number(previous?.offset||0)),
     total:Number(payload.total||0),hasMore:Boolean(payload.hasMore),stats:payload.stats?{...payload.stats}:previous?.stats||null,
@@ -1114,9 +1121,18 @@ function applyHistoryPrefetchPage(payload,scope){
   };
   cloudHistoryViewCache.delete(scope.key);cloudHistoryViewCache.set(scope.key,cache);
   while(cloudHistoryViewCache.size>24)cloudHistoryViewCache.delete(cloudHistoryViewCache.keys().next().value);
-  if(historyViewKey()===scope.key){
-    cloudPagedHistory=rows.slice();cloudHistoryPageOffset=cache.offset;cloudHistoryPageTotal=cache.total;
-    cloudHistoryHasMore=cache.hasMore;cloudHistoryPageLoadedOnce=true;cloudHistoryStats=cache.stats?{...cache.stats}:null;
+  const currentViewMatches=historySelectedDate===scope.date&&selectedTimeframe===scope.tf&&selectedRecovery===scope.recovery&&signalSource()!=='QUOTEX'&&marketMode()===scope.engineMode;
+  if(currentViewMatches){
+    const currentById=new Map(cloudPagedHistory.map(row=>[String(row?.id||''),row]).filter(([id])=>id));
+    for(const row of freshRows){
+      const id=String(row?.id||'');if(!id)continue;
+      const previous=currentById.get(id);
+      if(!previous||preferHistoryRow(row,previous))currentById.set(id,row);
+    }
+    cloudPagedHistory=[...currentById.values()].sort((a,b)=>Number(b.entryAt||b.createdAt||0)-Number(a.entryAt||a.createdAt||0));
+    cloudHistoryPageLoadedOnce=true;
+    cloudHistoryStats=cache.stats?{...cache.stats}:cloudHistoryStats;
+    saveHistoryViewCache();
     renderHistory();
   }
 }
