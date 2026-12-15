@@ -680,7 +680,7 @@ assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecor
 
 
 // Historical per-pair recovery: M1 requires three consecutive virtual wins;
-// M5 blocks only the losing pair for 5 minutes. No profile-wide publication gate.
+// M5 blocks only the losing pair until one confirmed internal WIN. No profile-wide publication gate.
 run(`
   const savedTime=now;
   for(const [tf,mode,asset] of [
@@ -708,10 +708,12 @@ run(`
       finishRecoveryVirtualSignal(asset,'WIN');
       assert.equal(pairRecovery[asset],undefined,key+' third consecutive virtual WIN releases pair');
     }else{
-      assert.equal(pairRecovery[asset].blockedUntil,now()+5*M1,key+' sets 5-minute cooldown');
-      testTime=pairRecovery[asset].blockedUntil;
-      testTime=pairRecovery[asset].blockedUntil;
-      assert.equal(now()>=pairRecovery[asset].blockedUntil,true,key+' cooldown expires at 5 minutes');
+      assert.equal(pairRecovery[asset].blockedUntil,0,key+' has no time-based auto-release');
+      assert.equal(pairIsQuarantined(asset),true,key+' remains blocked after the old cooldown window');
+      finishRecoveryVirtualSignal(asset,'LOSS');
+      assert.equal(pairRecovery[asset].blocked,true,key+' internal LOSS keeps the pair blocked');
+      finishRecoveryVirtualSignal(asset,'WIN');
+      assert.equal(pairRecovery[asset],undefined,key+' one internal WIN releases the pair');
     }
     delete pairRecovery[asset];
     syncActiveEngine();leaveEngine();
@@ -929,7 +931,7 @@ run(`
 `);
 
 fs.rmSync(TEST_DATA_DIR,{recursive:true,force:true});
-if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; M1 pairs released after 3 consecutive virtual WINs; M5 pairs after 5-minute cooldown; M1/M5 keep retrying exact IQ candles until confirmation without fabricated results');
+if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; M1 pairs released after 3 consecutive virtual WINs; M5 pairs after 1 internal WIN; M1/M5 keep retrying exact IQ candles until confirmation without fabricated results');
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G1 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
 
