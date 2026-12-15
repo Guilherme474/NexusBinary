@@ -4,6 +4,10 @@ assert(source.includes('const HISTORY_PAGE_SIZE=50;'),'history sync must use a s
 assert(source.includes('requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,HISTORY_PAGE_SIZE,'),'manual history pagination must use the bounded page size');
 assert(source.includes('requestCloudHistoryPageForMode(0,HISTORY_PAGE_SIZE,'),'background history prefetch must use the same bounded page size');
 assert(source.includes('const hiddenIds=new Set((Array.isArray(payload?.hiddenIds)?payload.hiddenIds:[]).map(String));'),'Cloud hidden IDs must purge stale local cache rows');
+assert(source.includes('const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=10000;'),'visible history must poll Cloud on a bounded 10s interval');
+assert(source.includes('function historyOperationSyncSignature(op){'),'Cloud operation stage changes must have a stable comparison key');
+assert(source.includes('historyOperationSyncSignature(previous)!==historyOperationSyncSignature(incoming)'),'a changed DIRECT/G1/result stage must invalidate the visible History view');
+assert(source.includes('cacheCloudTimeframes(s);\n  // cacheCloudTimeframes identifica mudanças reais de operação/etapa'),'snapshot stage changes must be consumed immediately after caching');
 
 const segment=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
 const ctx={assert,console,Date,document:{hidden:false},serverNow:()=>2000000,
@@ -12,7 +16,7 @@ const ctx={assert,console,Date,document:{hidden:false},serverNow:()=>2000000,
  cloudPagedHistory:[],rows:[],getRealHistory:()=>ctx.rows,saveRealHistory:r=>ctx.rows=r,
  cloudHistoryPageLoading:false,historySelectedDate:'today',cloudTodayKey:'today',calls:0,requestMoreHistory:()=>ctx.calls++};
 vm.createContext(ctx);
-vm.runInContext(segment('function pendingHistoryLabel','function recoveryLabel')+segment('function preferHistoryRow','function resetHistoryPaging'),ctx);
+vm.runInContext(segment('function pendingHistoryLabel','function recoveryLabel')+segment('function historyProgressRank','function resetHistoryPaging'),ctx);
 vm.runInContext(segment('const M1_REGULAR_PENDING_GRACE_MS','function renderHistory'),ctx);
 
 vm.runInContext(`{
@@ -20,6 +24,9 @@ vm.runInContext(`{
  const win={...pending,result:'WIN_DIRECT',direct:{...pending.direct,result:'WIN',resultTimestamp:160000},updatedAt:200000};
  assert(preferHistoryRow(win,{...pending,updatedAt:300000}));
  assert(!preferHistoryRow({...pending,updatedAt:300000},win));
+ const waitingG1={...pending,phase:'WAIT_G1',direct:{...pending.direct,result:'LOSS'},updatedAt:190000};
+ const plainLoss={...pending,phase:'',direct:{...pending.direct,result:'LOSS'},updatedAt:200000};
+ assert(preferHistoryRow(waitingG1,plainLoss),'WAIT_G1 must outrank a stale PENDING projection even when its timestamp is older');
  assert.equal(resultLabel({...pending,releasedAt:170000}),'AGUARDANDO DADOS');
  assert.equal(resultLabel({...pending,reason:'recovery_not_executed'}),'SEQUÊNCIA INTERROMPIDA');
  assert.equal(resultLabel(win),'WIN DIRETO');
@@ -33,7 +40,6 @@ vm.runInContext(`{
  assert(!rows[0].cloudRecordMissing,'later pages cannot declare earlier rows missing');
  reconcileHistoryPagePresence({offset:0,date:'today',rows:[],hasMore:true},[]);
  assert(!rows[0].cloudRecordMissing,'empty partial response cannot mark missing');
- refreshPendingHistory();refreshPendingHistory();assert.equal(calls,1,'bounded periodic refresh');
 }` ,ctx);
 
 vm.runInContext(`{

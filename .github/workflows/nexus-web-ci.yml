@@ -2,12 +2,12 @@ name: NEXUS Web CI
 
 on:
   push:
-    branches: [main, nexus-web]
+    branches: [main, nexus-web, codex/nexus-new-scheduler-v1, audit/nexus-full-e2e-dec-2026]
     paths:
       - 'web/**'
       - '.github/workflows/nexus-web-ci.yml'
   pull_request:
-    branches: [nexus-web]
+    branches: [nexus-web, codex/nexus-new-scheduler-v1]
     paths:
       - 'web/**'
       - '.github/workflows/nexus-web-ci.yml'

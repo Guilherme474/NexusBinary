@@ -991,10 +991,16 @@ function mergedRealHistory(){
   merged.sort((a,b)=>Number(b.entryAt||b.createdAt||0)-Number(a.entryAt||a.createdAt||0));
   return merged;
 }
+function historyProgressRank(row){
+  const phase=String(row?.phase||row?.status||'').toUpperCase();
+  const stages=[row?.direct,row?.g1,row?.g2];
+  const settled=stages.filter(s=>['WIN','LOSS','DRAW'].includes(String(s?.result||'').toUpperCase())).length;
+  const phaseRank=phase==='WAIT_G1'||phase==='MG1'?1:phase==='WAIT_G2'||phase==='MG2'?2:0;
+  return settled*10+phaseRank;
+}
 function preferHistoryRow(next,prev){
   if(!prev)return true;
-  const settledStages=row=>[row?.direct,row?.g1,row?.g2].filter(s=>['WIN','LOSS','DRAW'].includes(String(s?.result||'').toUpperCase())).length;
-  const n=settledStages(next),p=settledStages(prev);
+  const n=historyProgressRank(next),p=historyProgressRank(prev);
   if(n!==p)return n>p;
   return historyRowFreshness(next)>=historyRowFreshness(prev);
 }
@@ -1191,9 +1197,18 @@ function runHistoryPrefetch(){
     historyPrefetchPending=0;historyPrefetchBusy=false;historyPrefetchExpectedKey='';
   },15000);
 }
-// Atualização leve: no máximo uma rodada por minuto, somente com o app visível.
-// Ao voltar ao app, antecipa a rodada se o cache estiver vencido.
+// Atualização leve das quatro visões em segundo plano.
 setInterval(runHistoryPrefetch,HISTORY_PREFETCH_INTERVAL_MS);
+// A visão aberta precisa de atualização própria: o prefetch de 60s alimenta
+// caches, mas não garante que a linha visível acompanhe uma transição do Radar.
+// Consulta somente enquanto Histórico está aberto; nunca sobrepõe uma página em voo.
+const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=10000;
+setInterval(()=>{
+  const historyView=$('history');
+  if(document.hidden||!cloudTransportOnline||demoMode||!historyView?.classList.contains('active'))return;
+  if(cloudHistoryPageLoading||signalSource()==='QUOTEX')return;
+  requestMoreHistory(true);
+},HISTORY_ACTIVE_REFRESH_INTERVAL_MS);
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden)setTimeout(runHistoryPrefetch,250);
 });
@@ -2160,6 +2175,16 @@ function paintCloudDisconnected(message='Reconectando ao NEXUS Cloud…'){
 }
 
 
+function historyOperationSyncSignature(op){
+  if(!op)return '';
+  return [
+    op.id||op.operationId||op.signalId||'',
+    op.status||'',op.stage||'',op.phase||'',op.result||'',op.finalResult||'',
+    op.direct?.status||'',op.direct?.stage||'',op.direct?.phase||'',op.direct?.result||'',
+    op.g1?.status||'',op.g1?.stage||'',op.g1?.phase||'',op.g1?.result||'',
+    op.g2?.status||'',op.g2?.stage||'',op.g2?.phase||'',op.g2?.result||''
+  ].map(v=>String(v).toUpperCase()).join('|');
+}
 function cacheCloudTimeframes(s){
   if(!s)return;
   for(const tf of ['M1','M5']){
@@ -2170,6 +2195,13 @@ function cacheCloudTimeframes(s){
       const incoming=s.operations[tf]||null;
       const previous=cloudLiveByTf[tf].operation;
       if(incoming){
+        const historyViewOpen=$('history')?.classList.contains('active');
+        if(historyViewOpen&&tf===selectedTimeframe&&
+          historyOperationSyncSignature(previous)!==historyOperationSyncSignature(incoming)){
+          // Mudança real de operação/etapa no snapshot: atualiza a linha aberta
+          // imediatamente, sem esperar o prefetch de 60s ou o polling de segurança.
+          historyResultRefreshPending=true;
+        }
         cloudLiveByTf[tf].operation=incoming;
       }else if(previous){
         // O snapshot pode trazer operations[tf]=null antes de a linha final
@@ -2193,6 +2225,7 @@ function cacheCloudTimeframes(s){
           return terminal&&(sameId||sameEntry);
         });
         if(finalized){
+          if($('history')?.classList.contains('active')&&tf===selectedTimeframe)historyResultRefreshPending=true;
           cloudLiveByTf[tf].operation=null;
           const radar=cloudLiveByTf[tf].radar;
           if(radar){
@@ -2461,6 +2494,12 @@ function applyCloudSnapshot(s){
     $('signalSourceStatus').textContent=!s.connected?'Quotex offline • reconectando':!s.authenticated?'Socket conectado • aguardando autorização da sessão Quotex':`Quotex conectada • ${count} ativos recebidos`;
   }
   cacheCloudTimeframes(s);
+  // cacheCloudTimeframes identifica mudanças reais de operação/etapa (ex.: DIRECT → G1).
+  // Consumir a pendência aqui, após comparar o snapshot, sem aguardar outro ciclo.
+  if(historyResultRefreshPending&&!cloudHistoryPageLoading){
+    historyResultRefreshPending=false;
+    requestMoreHistory(true);
+  }
   paintEngineStatuses(s.engineStatus);
 
   if(s.config){
