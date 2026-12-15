@@ -30,6 +30,8 @@ test('Radar recebe snapshot final do Cloud em até quatro segundos', async ({ pa
   await page.goto('/');
   await page.waitForFunction(()=>window.NexusCloud&&typeof window.NexusCloud.onSnapshot==='function');
   await page.evaluate(resultId=>{
+    nexusFirebaseAuth={currentUser:window.firebase.auth().currentUser};
+    nexusCloudSessionAuthorized=()=>true;
     window.__latencySnapshotCount=0;
     window.__latencyFinalSnapshotAt=0;
     const original=window.NexusCloud.onSnapshot;
@@ -38,6 +40,7 @@ test('Radar recebe snapshot final do Cloud em até quatro segundos', async ({ pa
       if((snapshot.radarResults||[]).some(row=>row.id===resultId))window.__latencyFinalSnapshotAt=Date.now();
       return original(snapshot);
     };
+    window.NexusAndroid.startCloud();
   },resultId);
   await expect.poll(()=>requests,{timeout:5000}).toBeGreaterThan(0);
   await expect.poll(()=>page.evaluate(()=>window.__latencySnapshotCount),{timeout:5000}).toBeGreaterThan(0);
