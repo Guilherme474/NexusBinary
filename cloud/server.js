@@ -97,6 +97,9 @@ function httpsJson(urlString, options, body) {
         else reject(new Error(`HTTP ${res.statusCode}: ${data.slice(0, 500)}`));
       });
     });
+    // Evita que uma falha de DNS/TLS do Google deixe autenticação e acesso
+    // comercial pendurados por dezenas de segundos, bloqueando o Radar.
+    req.setTimeout(8000, () => req.destroy(new Error("upstream_timeout")));
     req.on("error", reject);
     if (body) req.write(body);
     req.end();
@@ -1920,7 +1923,9 @@ function httpsGetJson(urlString) {
         try { resolve({ json: JSON.parse(data), headers: res.headers }); }
         catch (e) { reject(e); }
       });
-    }).on("error", reject);
+    });
+    req.setTimeout(8000, () => req.destroy(new Error("firebase_cert_timeout")));
+    req.on("error", reject);
   });
 }
 
