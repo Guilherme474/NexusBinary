@@ -6119,28 +6119,30 @@ function handleLiveCandle(msg) {
 
   if (isM5Candle) upsertM5Candle(asset, c);
   else upsertCandle(asset, c);
-  priceAction.ingest(asset,c,isM5Candle?"M5":"M1");
 
-  // Prioriza a liquidação do sinal no evento recebido da IQ. A análise
-  // secundária só roda depois, para não atrasar a confirmação do resultado.
-  // Frescor de mercado continua podendo ser alimentado por qualquer feed vivo.
+  // Liquidação primeiro: o evento candle-generated da IQ é o gatilho primário.
+  // Não aguardar ingestão/análise secundária nem o timer de segurança de 500 ms.
+  // Cada engine valida timeframe, ativo, entryAt e candle confirmado antes de fechar.
+  forEachEngineContext(() => {
+    const stage = operation?.status === "MG1" ? operation.g1 : operation?.direct;
+    const stageTf = String(stage?.timeframe || strategyTimeframe()).toUpperCase();
+    const eventTf = isM5Candle ? "M5" : "M1";
+    if (stage && operation.asset === asset && stageTf === eventTf) {
+      if (operation.status === "DIRECT") updateG1Preview();
+      if (eventTf === "M5") m5FreshResolveOperation();
+      else resolveOperation();
+    }
+    if (eventTf === "M1") recoverStuckOperation();
+  });
+
+  // Atualizações secundárias só depois de tentar liquidar a operação.
+  priceAction.ingest(asset,c,isM5Candle?"M5":"M1");
   market[asset] = {
     ...market[asset],
     updatedAt: now(),
     lastCandleAt: Number(c.to) || now(),
     [isM5Candle?"lastCandleAtM5":"lastCandleAtM1"]:Number(c.to)||now()
   };
-
-  // Cada engine resolve seus próprios estágios usando a fonte correspondente.
-  forEachEngineContext(() => {
-    if (operation?.status === "DIRECT" && operation.asset === asset) {
-      updateG1Preview();
-    }
-
-    if (strategyTimeframe() === "M5") m5FreshResolveOperation();
-    else resolveOperation();
-    if (strategyTimeframe() === "M1") recoverStuckOperation();
-  });
 
   // Signal creation is owned only by runSignalSchedulerTick(). Candle events settle existing operations only.
   priceAction.tick();
