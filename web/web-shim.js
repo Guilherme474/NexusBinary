@@ -6,7 +6,7 @@
     firebase.initializeApp(window.NEXUS_FIREBASE_CONFIG);
   }
   const CLOUD=location.origin;
-  const WEB_VERSION='6.9.16';
+  const WEB_VERSION='6.9.17';
   let running=false,timer=null,authToken='',polling=false,authRejected=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=(()=>{const r=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();return r==='G2'?'G1':(['NONE','G1'].includes(r)?r:'NONE')})();
   let historySequence=0,historyController=null,configPromise=null,pendingConfig=null;
   let lastRescanAt=0,rescanBusy=false;
@@ -91,7 +91,7 @@
       const requestStartedAt=Date.now();
       const requestedMode=marketMode,requestedTf=timeframe,requestedUser=window.firebase?.auth?.().currentUser?.uid;
       const source=String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase();
-      const endpoint=source==='QUOTEX'?'/web-api/quotex-snapshot':'/web-api/snapshot';
+      const endpoint=source==='QUOTEX'?'/web-api/quotex-snapshot':'/web-api/live-snapshot';
       const query=source==='QUOTEX'
         ?('?timeframe='+encodeURIComponent(requestedTf)+'&marketMode='+encodeURIComponent(requestedMode))
         :('?t='+requestStartedAt+'&timeframe='+encodeURIComponent(requestedTf)+'&marketMode='+encodeURIComponent(requestedMode)+'&recovery='+encodeURIComponent(recovery));
@@ -113,10 +113,10 @@
         callbackJson('NexusSecureTrialStatus',{ok:true,active:false,accessAllowed:false,accessType:a.type||'NONE',consumed:Boolean(a.consumed),startedAt:Number(a.startedAt||0),endsAt:Number(a.endsAt||0)});
         return;
       }
-      failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Reconectando ao NEXUS Cloud'});
+      failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Cloud temporariamente indisponível'});
     }finally{polling=false}
   }
-  function start(){if(authRejected)return;if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1:'+marketMode)||localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&String(cached?.snapshot?.source||'IQ_OPTION').toUpperCase()===String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,2500)}
+  function start(){if(authRejected)return;if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1:'+marketMode)||localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&String(cached?.snapshot?.source||'IQ_OPTION').toUpperCase()===String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,10000)}
   // Timers are throttled/suspended by Android while the PWA is in background.
   // Force an immediate fresh snapshot when the user returns instead of waiting
   // for the old 500 ms interval to wake up on the browser's schedule.
@@ -136,7 +136,6 @@
           pendingConfig=pendingConfig||config;setTimeout(()=>{if(pendingConfig&&!authRejected)void syncConfig()},5000);break;
         }
       }
-      void poll();
     })().finally(()=>{configPromise=null;});
     return configPromise;
   }
