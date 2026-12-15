@@ -8320,7 +8320,7 @@ function runHistoryRowRemoval({date,targets,apply=false,strict=false,actor="unkn
 
 // One-shot cleanup: remove only stale, unresolved PENDING/RESULT_TIMEOUT history rows.
 // Active operations and recent rows are preserved; immutable tombstones prevent resurrection.
-const NEXUS_STALE_AWAITING_DATA_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-stale-awaiting-data-cleanup-20261214.done");
+const NEXUS_STALE_AWAITING_DATA_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-stale-awaiting-data-cleanup-20261214-v2.done");
 try {
   if (!fs.existsSync(NEXUS_STALE_AWAITING_DATA_CLEANUP_MARKER)) {
     const activeIds = new Set();
@@ -8330,7 +8330,7 @@ try {
     for (const tf of ["M1","M5"]) for (const market of ["REGULAR","OTC"]) addActive(priceAction.snapshot(tf,market)?.operation);
     const archives = new Map();
     if (fs.existsSync(HISTORY_DIR)) {
-      for (const name of fs.readdirSync(HISTORY_DIR).filter(name => /^\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name))) {
+      for (const name of fs.readdirSync(HISTORY_DIR).filter(name => /^\d{4}-\d{2}-\d{2}\.json$/.test(name))) {
         const file = path.join(HISTORY_DIR,name), bytes = fs.readFileSync(file), rows = JSON.parse(bytes.toString("utf8"));
         if (!Array.isArray(rows)) throw new Error("daily_history_not_array:"+name);
         archives.set(name.slice(0,10),{file,bytes,rows});
