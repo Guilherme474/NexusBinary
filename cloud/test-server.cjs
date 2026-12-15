@@ -826,6 +826,11 @@ run(`
      const event=radarResultsForUser('history-result-sync').find(item=>item.id===id);
      assert(event,'matching Radar result event is available');
      assert.equal(event.result,expectedRadar,'Radar receives exact WIN/WIN G1/LOSS');
+     const snapshot=userSnapshot(getUserPrefs('history-result-sync'),'history-result-sync');
+     const snapshotRow=snapshot.history.find(item=>item.id===id);
+     const timeframeRow=snapshot.historiesByTimeframe.M1.find(item=>item.id===id);
+     assert.equal(snapshotRow?.result,finalResult,'authoritative user snapshot exposes the final result');
+     assert.equal(timeframeRow?.result,finalResult,'timeframe history snapshot exposes the same final result');
      assert.equal(operation,null,'finalized operation is removed from active Radar state');
      leaveEngine();
    }
