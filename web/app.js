@@ -1035,6 +1035,7 @@ function resetHistoryPaging(){
   cloudPagedHistory=[];cloudHistoryPageOffset=0;cloudHistoryPageTotal=0;cloudHistoryHasMore=false;cloudHistoryPageLoading=false;cloudHistoryPageLoadedOnce=false;cloudHistoryRetryAt=0;
   const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
 }
+const HISTORY_PAGE_SIZE=50;
 function requestMoreHistory(refresh=false){
   if(signalSource()==='QUOTEX'||demoMode||cloudHistoryPageLoading)return;
   // A carga inicial em segundo plano tem prioridade; evita duas consultas
@@ -1042,7 +1043,7 @@ function requestMoreHistory(refresh=false){
   if(historyPrefetchBusy||historyPrefetchInitialQueue.length)return;
   if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
-  try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
+  try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,HISTORY_PAGE_SIZE,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
 }
 let historyPrefetchBusy=false;
 let historyPrefetchSequence=0;
@@ -1150,8 +1151,8 @@ function prefetchHistoryView(tf,engineMode=marketMode(),batchId=historyPrefetchB
   window[callbackName]=settle;
   try{
     historyPrefetchExpectedKey=scope.key;
-    if(modeRequest)NexusAndroid.requestCloudHistoryPageForMode(0,250,scope.tf,scope.recovery,scope.market,scope.date,scope.engineMode,callbackName);
-    else NexusAndroid.requestCloudHistoryPage(0,250,scope.tf,scope.recovery,scope.market,scope.date,callbackName);
+    if(modeRequest)NexusAndroid.requestCloudHistoryPageForMode(0,HISTORY_PAGE_SIZE,scope.tf,scope.recovery,scope.market,scope.date,scope.engineMode,callbackName);
+    else NexusAndroid.requestCloudHistoryPage(0,HISTORY_PAGE_SIZE,scope.tf,scope.recovery,scope.market,scope.date,callbackName);
     return true;
   }catch(e){settle({error:'request_failed',rows:[]});return false;}
 }
