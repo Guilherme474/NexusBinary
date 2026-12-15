@@ -600,7 +600,7 @@ assert.ok(!serverSource.includes('for (const row of history) archiveHistoryRecor
 
 
 // Historical per-pair recovery: M1 requires three consecutive virtual wins;
-// M5 blocks only the losing pair for 45 minutes. No profile-wide publication gate.
+// M5 blocks only the losing pair until one confirmed internal WIN. No profile-wide gate.
 run(`
   const savedTime=now;
   for(const [tf,mode,asset] of [
@@ -628,9 +628,11 @@ run(`
       finishRecoveryVirtualSignal(asset,'WIN');
       assert.equal(pairRecovery[asset],undefined,key+' third consecutive virtual WIN releases pair');
     }else{
-      assert.equal(pairRecovery[asset].blockedUntil,now()+45*M1,key+' sets 45-minute cooldown');
-      testTime=pairRecovery[asset].blockedUntil;
-      assert.equal(now()>=pairRecovery[asset].blockedUntil,true,key+' cooldown expires at 45 minutes');
+      assert.equal(pairRecovery[asset].blockedUntil,0,key+' has no timed auto-release');
+      testTime+=46*M1;
+      assert.equal(pairRecovery[asset].blocked,true,key+' remains quarantined after 46 minutes without a WIN');
+      finishRecoveryVirtualSignal(asset,'WIN');
+      assert.equal(pairRecovery[asset],undefined,key+' releases after one confirmed internal WIN');
     }
     delete pairRecovery[asset];
     syncActiveEngine();leaveEngine();
