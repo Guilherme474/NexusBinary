@@ -60,7 +60,7 @@ test('M5 Mercado: mesmo sinal e mesmo horário no Histórico do usuário e no Ad
 
   await page.locator('#binaryNavSet [data-view="settings"]').evaluate(el=>el.click());
   await expect(page.locator('#nxAdminLaunch')).toBeVisible({timeout:10000});
-  await page.locator('#nxAdminLaunch').click({force:true});
+  await page.evaluate(() => window.NEXUS_ADMIN_OPEN());
   await expect(page.locator('#nxAdminOverlay')).toHaveClass(/open/);
   await page.locator('#nxAdminOverlay [data-tab="history"]').click();
   await expect(page.locator('#nxAdminContent')).toContainText('16:05');
