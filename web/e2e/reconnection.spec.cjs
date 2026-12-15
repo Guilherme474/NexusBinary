@@ -42,10 +42,12 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
 
   // Aguarda a primeira falha e força as demais tentativas pelo evento de retorno ao app.
   await expect.poll(()=>requests,{timeout:8000}).toBeGreaterThanOrEqual(1);
+  await page.waitForTimeout(250); // deixa a primeira requisição sair do estado polling
   for(let i=0;i<5;i++){
     const before=requests;
     await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     await expect.poll(()=>requests,{timeout:4000}).toBeGreaterThan(before);
+    await page.waitForTimeout(250);
   }
   await expect.poll(()=>page.evaluate(()=>window.__offlineSeen),{timeout:5000}).toBe(true);
 
