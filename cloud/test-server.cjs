@@ -47,6 +47,10 @@ const run=code=>vm.runInContext(code,context);
 run(`
   let testTime=1800000000000;
   now=()=>testTime;
+  const ipReq={headers:{authorization:'Bearer per-user-token','x-forwarded-for':'203.0.113.10'},socket:{remoteAddress:'127.0.0.1'}};
+  assert.match(requestRateSubject(ipReq,'firebase_auth'),/^tok:/,'Firebase auth quota is scoped to the bearer token, not shared IP');
+  assert.equal(requestRateSubject({headers:{'x-forwarded-for':'203.0.113.10'},socket:{remoteAddress:'127.0.0.1'}},'firebase_auth'),'ip:203.0.113.10','missing-token abuse remains IP throttled');
+  assert.equal(requestRateSubject(ipReq,'device_bind_ip'),'ip:203.0.113.10','explicit IP-only security scopes remain IP throttled');
   (async()=>{
     for(const email of ['eguedesdelatorre@gmail.com','guilhermeferreira2819@gmail.com']){
       const policy=await adminDevicePolicy({uid:'admin-'+email,decoded:{email}});
