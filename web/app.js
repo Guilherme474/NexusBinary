@@ -894,7 +894,17 @@ function saoPauloDateKey(ts=Date.now()){
     const m={};parts.forEach(x=>m[x.type]=x.value);return `${m.year}-${m.month}-${m.day}`;
   }catch(e){return new Date(Number(ts)||Date.now()).toISOString().slice(0,10);}
 }
-function historyRowDateKey(x){return saoPauloDateKey(Number(x?.entryAt||x?.direct?.entryAt||x?.createdAt||x?.finalizedAt||0)||Date.now());}
+function historyRowEpoch(x){
+  const raw=x?.entryAt||x?.direct?.entryAt||x?.g1?.entryAt||x?.g2?.entryAt||
+    x?.createdAt||x?.finalizedAt||x?.timestamp||x?.time||x?.entryTime||
+    x?.created_at||x?.finalized_at||x?.direct?.timestamp||x?.direct?.time||
+    x?.g1?.timestamp||x?.g1?.time||x?.g2?.timestamp||x?.g2?.time||0;
+  const numeric=Number(raw);
+  if(Number.isFinite(numeric)&&numeric>0)return numeric<1e12?numeric*1000:numeric;
+  if(typeof raw==='string'){const parsed=Date.parse(raw);if(Number.isFinite(parsed))return parsed;}
+  return 0;
+}
+function historyRowDateKey(x){return saoPauloDateKey(historyRowEpoch(x)||Date.now());}
 function formatHistoryDateLabel(key){
   if(!key)return 'Hoje';
   if(key===cloudTodayKey)return 'Hoje';
@@ -1997,7 +2007,9 @@ function cloudHistoryRow(x){
     timeframe:String(x?.timeframe||d?.timeframe||'M1').toUpperCase(),
     confidence:Number.isFinite(Number(x?.confidence))?Number(x.confidence):Number(d?.confidence),
     generatedAt:Number(x?.generatedAt||d?.generatedAt||x?.createdAt||0),
-    entryAt:Number(x?.entryAt||d?.entryAt||0),
+    // A entrada do G1/G2 é fallback legítimo quando o registro legado não
+    // contém entryAt no nível raiz nem no DIRECT. Mantém Admin e usuário no mesmo slot.
+    entryAt:Number(x?.entryAt||d?.entryAt||g?.entryAt||g2?.entryAt||0),
     expiryAt:Number(g2?.expiryAt||g?.expiryAt||d?.expiryAt||0),
     phase:String(x?.phase||x?.status||''),
     finalResult:result,
