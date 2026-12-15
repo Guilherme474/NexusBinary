@@ -310,7 +310,11 @@ function updateClock(){
   }
   if(!demoMode&&lastServerEventAt){const age=Math.max(0,Math.round((Date.now()-lastServerEventAt)/1000));$('lastEvent').textContent=age<4?'Dados recebidos agora':`Último evento há ${age}s`;}
 }
-setInterval(updateClock,250);updateClock();
+// O contador é calculado a partir do relógio absoluto, não por decremento acumulado.
+// Uma atualização por segundo evita re-renderizações repetidas sem perder precisão após atrasos.
+setInterval(updateClock,1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateClock();});
+updateClock();
 
 function flagForAsset(name){const map={EUR:'🇪🇺',USD:'🇺🇸',GBP:'🇬🇧',JPY:'🇯🇵',AUD:'🇦🇺',CAD:'🇨🇦',NZD:'🇳🇿',CHF:'🇨🇭'};const[a,bRaw]=String(name||'').split('/'),b=String(bRaw||'').replace('-OTC','');return `${map[a]||'◆'}${map[b]||''}`;}
 function ensureAsset(name,price){
