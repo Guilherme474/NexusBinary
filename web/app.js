@@ -2367,16 +2367,7 @@ window.NexusCloud={
   },
   onHistoryPage(payload){
     try{
-      if(historyPrefetchBusy&&historyPrefetchExpectedKey&&payload?.viewKey===historyPrefetchExpectedKey&&payload.viewKey!==historyViewKey()){
-        applyHistoryPrefetchPage(payload,{key:historyPrefetchExpectedKey,date:String(payload?.date||historySelectedDate||cloudTodayKey||saoPauloDateKey())});
-        return;
-      }
-      if(!payload?.viewKey&&historyPrefetchBusy&&!cloudHistoryPageLoading&&historyPrefetchExpectedKey&&historyPrefetchExpectedKey!==historyViewKey()){
-        applyHistoryPrefetchPage(payload,{key:historyPrefetchExpectedKey,date:String(payload?.date||historySelectedDate||cloudTodayKey||saoPauloDateKey())});
-        return;
-      }
       if(payload?.viewKey&&payload.viewKey!==historyViewKey())return;
-      if(historyPrefetchBusy&&historyPrefetchExpectedKey===historyViewKey()){historyPrefetchBusy=false;historyPrefetchExpectedKey='';}
       if(payload?.date&&String(payload.date)!==String(historySelectedDate||cloudTodayKey||saoPauloDateKey()))return;
       if(payload?.error){
         cloudHistoryPageLoading=false;cloudHistoryRetryAt=Date.now()+3000;
