@@ -2890,10 +2890,15 @@ async function nexusRefreshAdmin(user){
   const verifiedEmail=String(user.email||'').trim().toLowerCase();
   const authorizedAdminEmails=new Set(['guilhermeferreira2819@gmail.com','eguedesdelatorre@gmail.com']);
   if(authorizedAdminEmails.has(verifiedEmail)){
+    // A identidade administrativa autorizada é suficiente para liberar o app.
+    // Uma consulta auxiliar ao Firestore não pode revogar essa autorização
+    // quando o documento admins/{uid} ainda não existe ou está desatualizado.
     nexusIsAdmin=true;
     window.NEXUS_IS_ADMIN=true;
     localStorage.setItem('nexusAdminV1','1');
     accessPaintAccount();
+    void nexusLoadAdminOverview(true);
+    return true;
   }
 
   // Android bridge pode não existir no navegador; se existir, não pode travar o login.
