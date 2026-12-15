@@ -113,3 +113,11 @@ test('stale pages and failed refreshes preserve the selected score and paging',(
   assert.equal(a.run('cloudHistoryPageLoading'),false);assert.equal(a.run('cloudHistoryPageOffset'),250);
   assert.equal(a.run('currentCloudStats().wins'),7);
 });
+
+test('Cloud snapshot polling is capped at two seconds for fast result delivery',()=>{
+  assert.match(read('web-shim.js'),/timer=setInterval\(poll,2000\)/);
+  assert.match(read('web-shim.js'),/void poll\(\);\s*return;/);
+});
+test('open History refreshes in-place every two seconds',()=>{
+  assert.match(read('app.js'),/HISTORY_ACTIVE_REFRESH_INTERVAL_MS=2000/);
+});
