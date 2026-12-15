@@ -237,6 +237,8 @@ run(`{
   assert.equal(resolveOperation(),false,'unconfirmed result must stay pending');
   assert(operation);
   candles['TEST-OTC'][1].confirmed=true;
+  assert.equal(resolveOperation(),false,'expired candle waits for IQ candle rollover');
+  candles['TEST-OTC'].push({from:stage.expiryAt,to:stage.expiryAt+M1,open:7,close:7,confirmed:false});
   assert.equal(resolveOperation(),true);
   assert.equal(operation,null);
   assert.equal(history.find(x=>x.id===id).result,'DRAW');
