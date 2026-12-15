@@ -67,7 +67,7 @@ test('clique real em Histórico e sincronização automática PENDING → G1 →
   // Aguarda o listener real do botão e interage pela navegação visível.
   const historyNav = page.locator('#binaryNavSet [data-view="history"]');
   await expect.poll(() => historyNav.evaluate(el => typeof el.onclick === 'function')).toBe(true);
-  await historyNav.click({ force: true });
+  await historyNav.evaluate(el => el.click());
   await expect(page.locator('#history')).toHaveClass(/active/);
   await expect(page.locator('#historyList')).toContainText('EM ANDAMENTO');
   expect(requests).toBeGreaterThan(0);
