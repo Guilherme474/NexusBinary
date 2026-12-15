@@ -5232,7 +5232,7 @@ function runSignalSchedulerTick() {
   }
   const pairs = [...new Set(ACTIVES.values())].filter(asset => mode === "OTC" ? /-OTC$/i.test(asset) : !/-OTC$/i.test(asset));
   if (!pairs.length) return;
-  if (tf === "M1") scheduleRecoveryTests(Math.floor(t/M1)*M1,target);
+  if (tf === "M1" || tf === "M5") scheduleRecoveryTests(Math.floor(t/(tf === "M5" ? M5 : M1))*(tf === "M5" ? M5 : M1),target);
 
   let candidate = null;
   const sampleSize = 260;
