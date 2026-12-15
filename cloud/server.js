@@ -753,7 +753,7 @@ const SCAN_WATCHDOG_INTERVAL_MS = 2000;
 const FEED_STALE_MS = 75000;
 const FEED_RECONNECT_COOLDOWN_MS = 30000;
 const OPERATION_HISTORY_RETRY_AFTER_MS = 1000;
-const OPERATION_HISTORY_RETRY_INTERVAL_MS = 1500;
+const OPERATION_HISTORY_RETRY_INTERVAL_MS = 500;
 const OPERATION_DATA_TIMEOUT_MS = 30000;
 const STALE_OPERATION_RELEASE_M1_MS = 3 * M1;
 const STALE_OPERATION_RELEASE_M5_MS = 10 * M1;
@@ -3861,7 +3861,7 @@ function resolveOperation() {
   if (now() < expiryAt) return false;
   const confirmed = confirmedStagePrices(stage);
   if (!confirmed) {
-    if (now() - lastOperationHistoryRequestAt >= 1000) {
+    if (now() - lastOperationHistoryRequestAt >= 500) {
       lastOperationHistoryRequestAt = now();
       requestOperationHistory(stage.asset);
     }
@@ -4807,7 +4807,7 @@ function m5FreshResolveOperation() {
     if (now() < expiryAt) return false;
   const confirmed = confirmedStagePrices(stage);
   if (!confirmed) {
-    if (now() - lastOperationHistoryRequestAt >= 1000) {
+    if (now() - lastOperationHistoryRequestAt >= 500) {
       lastOperationHistoryRequestAt = now();
       requestOperationHistory(stage.asset);
     }
@@ -6088,6 +6088,26 @@ function handleHistory(root) {
     priceAction.ingest(asset, c, isM5History ? "M5" : "M1");
   }
 
+  // Mede a resposta do histórico da IQ separadamente do evento candle-generated.
+  if (requestId.includes("-operation-recovery-")) {
+    const sentAtMatch=requestId.match(/operation-recovery-(\d+)$/);
+    const sentAt=sentAtMatch?Number(sentAtMatch[1]):0;
+    const tf=isM5History?"M5":"M1";
+    const store=isM5History?candlesM5:candles;
+    const matching=Object.entries(engines).map(([profileKey,engine])=>{
+      const op=engine?.operation;
+      const stage=op?.status==="MG1"?op.g1:op?.direct;
+      if(!op||op.asset!==asset||String(stage?.timeframe||"").toUpperCase()!==tf)return null;
+      const candle=(store[asset]||[]).find(c=>Number(c.from)===Number(stage.entryAt)&&Number(c.to)===Number(stage.expiryAt));
+      return {profileKey,operationId:op.id,expiryAt:Number(stage.expiryAt||0),
+        exactCandleFound:Boolean(candle),confirmed:candle?.confirmed===true};
+    }).filter(Boolean);
+    console.log("NEXUS RESULT_HISTORY_RESPONSE",JSON.stringify({
+      requestId,asset,timeframe:tf,rowCount:rows.length,receivedAt:now(),
+      responseDelayMs:sentAt?Math.max(0,now()-sentAt):null,matching
+    }));
+  }
+
   // Resolve cada engine com sua fonte própria. O M1 nunca lê candlesM5.
   forEachEngineContext(() => {
     updateG1Preview();
@@ -6136,6 +6156,13 @@ function handleLiveCandle(msg) {
     const stageTf = String(stage?.timeframe || strategyTimeframe()).toUpperCase();
     const eventTf = isM5Candle ? "M5" : "M1";
     if (stage && operation.asset === asset && stageTf === eventTf) {
+      if (Number(c.from) === Number(stage.entryAt) && Number(c.to) === Number(stage.expiryAt)) {
+        console.log("NEXUS RESULT_CANDLE_EVENT",JSON.stringify({
+          operationId:operation.id,profileKey:operation.profileKey,asset,timeframe:eventTf,
+          expiryAt:Number(stage.expiryAt),receivedAt:now(),
+          arrivalDelayMs:Math.max(0,now()-Number(stage.expiryAt)),confirmed:c.confirmed,source:c.source
+        }));
+      }
       if (operation.status === "DIRECT") updateG1Preview();
       if (eventTf === "M5") m5FreshResolveOperation();
       else resolveOperation();
