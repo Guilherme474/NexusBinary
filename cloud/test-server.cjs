@@ -196,8 +196,8 @@ run(`{
   assert(startDirect({generatedAt:testTime,entryAt:at,timeframe:'M1'},candidate('TEST-OTC')));
   const id=operation.id, stage=operation.direct;
   candles['TEST-OTC']=[
-    {from:at-M1,to:at,close:7,confirmed:true},
-    {from:at,to:at+M1,close:7,confirmed:false}
+    {from:at-M1,to:at,open:7,close:7,confirmed:true},
+    {from:at,to:at+M1,open:7,close:7,confirmed:false}
   ];
   testTime=stage.expiryAt+RESULT_SETTLE_DELAY_MS+1;
   assert.equal(resolveOperation(),false,'unconfirmed result must stay pending');
