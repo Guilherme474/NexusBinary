@@ -1320,8 +1320,29 @@ function rowsForDate(dateKey) {
   const key = validDateKey(dateKey) || saoPauloDateKey();
   collectPermanentHistoryRangeHiddenIds();
   const map = new Map();
-  for (const row of readDailyHistory(key)) if (row?.id && (historyRowEpoch(row) > 0 || nexusPermanentHistoryEpoch(row,key) > 0) && (historyRowDateKey(row) === key || nexusPermanentHistoryEpoch(row,key) > 0)) map.set(String(row.id), row);
-  for (const row of history) if (row?.id && !isHistoryDeletionTombstoned(row) && (historyRowEpoch(row) > 0 || nexusPermanentHistoryEpoch(row,key) > 0) && (historyRowDateKey(row) === key || nexusPermanentHistoryEpoch(row,key) > 0)) map.set(String(row.id), row);
+  const isFinalHistoryVersion = row => {
+    const result = String(row?.result || row?.finalResult || row?.canonicalResult || "").toUpperCase();
+    const status = String(row?.status || row?.phase || "").toUpperCase();
+    return ["WIN","WIN_DIRECT","WIN_G1","LOSS","DRAW","VOID","EMPATE"].includes(result) ||
+      (status === "FINALIZED" && Boolean(row?.finalizedAt || row?.resultTimestamp));
+  };
+  const mergeHistoryVersion = row => {
+    const id = String(row.id);
+    const previous = map.get(id);
+    if (!previous) { map.set(id,row); return; }
+    const previousFinal = isFinalHistoryVersion(previous);
+    const incomingFinal = isFinalHistoryVersion(row);
+    // O histórico em memória pode ficar com PENDING/WAIT_G1 enquanto o arquivo
+    // diário já recebeu o resultado final. Nunca deixe a cópia pendente
+    // sobrescrever a versão final do mesmo ID.
+    if (incomingFinal && !previousFinal) { map.set(id,row); return; }
+    if (previousFinal && !incomingFinal) return;
+    const previousAt = Number(previous.finalizedAt || previous.resultTimestamp || 0);
+    const incomingAt = Number(row.finalizedAt || row.resultTimestamp || 0);
+    if (incomingAt >= previousAt) map.set(id,row);
+  };
+  for (const row of readDailyHistory(key)) if (row?.id && (historyRowEpoch(row) > 0 || nexusPermanentHistoryEpoch(row,key) > 0) && (historyRowDateKey(row) === key || nexusPermanentHistoryEpoch(row,key) > 0)) mergeHistoryVersion(row);
+  for (const row of history) if (row?.id && !isHistoryDeletionTombstoned(row) && (historyRowEpoch(row) > 0 || nexusPermanentHistoryEpoch(row,key) > 0) && (historyRowDateKey(row) === key || nexusPermanentHistoryEpoch(row,key) > 0)) mergeHistoryVersion(row);
   for (const [id] of map) if (isHistoryDeletionTombstoned(id)) map.delete(id);
   const rangeRemovedSamples=[];
   for (const [id,row] of map) if (nexusPermanentHistoryRangeMatch(row,key)) {
