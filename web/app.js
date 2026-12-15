@@ -100,8 +100,7 @@ function restoreHistoryViewCache(){
 }
 function switchHistoryViewInstant(load=true){
   cloudHistoryStats=null;resetHistoryPaging();
-  const restored=restoreHistoryViewCache();
-  const cached=cloudHistoryViewCache.get(historyViewKey());
+  restoreHistoryViewCache();
   // O cache aparece primeiro para evitar tela vazia, mas toda entrada na aba
   // consulta o Cloud imediatamente, mesmo quando o cache parece recente.
   renderHistory();
