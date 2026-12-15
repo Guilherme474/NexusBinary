@@ -102,11 +102,10 @@ function switchHistoryViewInstant(load=true){
   cloudHistoryStats=null;resetHistoryPaging();
   const restored=restoreHistoryViewCache();
   const cached=cloudHistoryViewCache.get(historyViewKey());
-  // A view with a warm cache is ready immediately. Only fetch on entry when
-  // there is no cache or its background refresh has gone stale.
-  const cacheFresh=Boolean(cached&&Date.now()-Number(cached.refreshedAt||0)<HISTORY_PREFETCH_STALE_MS);
+  // O histórico é atualizado por eventos do Cloud. Ao abrir a aba,
+  // reutiliza o último estado persistido e consulta apenas se não houver cache.
   renderHistory();
-  if(load&&(!restored||!cacheFresh))requestMoreHistory(true);
+  if(load&&!restored)requestMoreHistory(true);
 }
 let nexusOperation=null;
 const CLOUD_SOURCE_OF_TRUTH=true;
@@ -1009,14 +1008,6 @@ function reconcileHistoryPagePresence(payload,rows){
   saveRealHistory(getRealHistory().map(mark));
   cloudPagedHistory=cloudPagedHistory.map(mark);
 }
-let lastPendingHistoryRefreshAt=0;
-function refreshPendingHistory(){
-  if(document.hidden||cloudHistoryPageLoading||Date.now()-lastPendingHistoryRefreshAt<15000)return;
-  if(historySelectedDate!==cloudTodayKey)return;
-  if(![...cloudPagedHistory,...getRealHistory()].some(row=>row.result==='PENDING'&&historyMatchesStrategy(row)&&historyMatchesEngineProfile(row)))return;
-  lastPendingHistoryRefreshAt=Date.now();
-  requestMoreHistory(true);
-}
 function historyRowFreshness(row){
   return Math.max(
     Number(row?.finalizedAt||0),
@@ -1038,90 +1029,6 @@ function requestMoreHistory(refresh=false){
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
   try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
 }
-let historyPrefetchBusy=false;
-let historyPrefetchSequence=0;
-let historyPrefetchExpectedKey='';
-// Mantém M1 e M5 aquecidos em paralelo lógico, sem alterar o timeframe do Radar.
-const HISTORY_PREFETCH_INTERVAL_MS=5000;
-const HISTORY_PREFETCH_STALE_MS=9000;
-let historyPrefetchNextTf='M1';
-function historyPrefetchScope(tf){
-  const date=historySelectedDate||cloudTodayKey||saoPauloDateKey();
-  if(date!==(cloudTodayKey||saoPauloDateKey()))return null;
-  return {tf,recovery:selectedRecovery,market:historyMarketFilter,date,engineMode:marketMode(),key:historyViewKey(tf,selectedRecovery,historyMarketFilter,date,marketMode())};
-}
-function applyHistoryPrefetchPage(payload,scope){
-  historyPrefetchBusy=false;historyPrefetchExpectedKey='';
-  if(!payload||payload.error||!Array.isArray(payload.rows))return;
-  if(String(payload.date||scope.date)!==scope.date)return;
-  rememberH1M1OtcHiddenIds(payload.hiddenIds);
-  const hiddenIds=new Set((Array.isArray(payload.hiddenIds)?payload.hiddenIds:[]).map(String));
-  if(hiddenIds.size){
-    saveRealHistory(getRealHistory().filter(row=>!hiddenIds.has(String(row?.id||''))));
-    for(const cachedView of cloudHistoryViewCache.values())if(Array.isArray(cachedView?.rows))cachedView.rows=cachedView.rows.filter(row=>!hiddenIds.has(String(row?.id||'')));
-  }
-  const freshRows=payload.rows.map(cloudHistoryRow).filter(row=>!isRemovedHistoryRow(row)&&!hiddenIds.has(String(row?.id||'')));
-  const previous=cloudHistoryViewCache.get(scope.key);
-  const freshIds=new Set(freshRows.map(row=>String(row.id)));
-  const oldestFresh=freshRows.length?Math.min(...freshRows.map(row=>Number(row.entryAt||row.direct?.entryAt||row.createdAt||0))):Infinity;
-  const olderRows=(previous?.rows||[]).filter(row=>{
-    const at=Number(row.entryAt||row.direct?.entryAt||row.createdAt||0);
-    return at<oldestFresh&&!freshIds.has(String(row.id))&&!hiddenIds.has(String(row.id||''))&&!isRemovedHistoryRow(row);
-  });
-  const rows=[...freshRows,...olderRows].slice(0,1000);
-  const cache={
-    rows,offset:Math.max(Number(payload.offset||0)+Number(payload.rows.length||0),Number(previous?.offset||0)),
-    total:Number(payload.total||0),hasMore:Boolean(payload.hasMore),stats:payload.stats?{...payload.stats}:previous?.stats||null,
-    refreshedAt:Date.now()
-  };
-  cloudHistoryViewCache.delete(scope.key);cloudHistoryViewCache.set(scope.key,cache);
-  while(cloudHistoryViewCache.size>24)cloudHistoryViewCache.delete(cloudHistoryViewCache.keys().next().value);
-  if(historyViewKey()===scope.key&&$('history')?.classList.contains('active')){
-    cloudPagedHistory=rows.slice();cloudHistoryPageOffset=cache.offset;cloudHistoryPageTotal=cache.total;
-    cloudHistoryHasMore=cache.hasMore;cloudHistoryPageLoadedOnce=true;cloudHistoryStats=cache.stats?{...cache.stats}:null;
-    renderHistory();
-  }
-}
-function prefetchHistoryView(tf){
-  if(historyPrefetchBusy||demoMode||document.hidden||!cloudTransportOnline||cloudHistoryPageLoading)return;
-  if(typeof nexusCloudSessionAuthorized==='function'&&!nexusCloudSessionAuthorized())return;
-  const scope=historyPrefetchScope(tf);if(!scope)return;
-  const cached=cloudHistoryViewCache.get(scope.key);
-  if(Date.now()-Number(cached?.refreshedAt||0)<HISTORY_PREFETCH_STALE_MS)return;
-  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function')return;
-  historyPrefetchBusy=true;
-  const callbackName='NexusHistoryPrefetch'+(++historyPrefetchSequence);
-  window[callbackName]=payload=>{
-    try{delete window[callbackName]}catch(e){}
-    applyHistoryPrefetchPage(payload,scope);
-  };
-  try{
-    historyPrefetchExpectedKey=scope.key;
-    NexusAndroid.requestCloudHistoryPage(0,250,scope.tf,scope.recovery,scope.market,scope.date,callbackName);
-    setTimeout(()=>{
-      if(historyPrefetchBusy&&historyPrefetchExpectedKey===scope.key){
-        historyPrefetchBusy=false;historyPrefetchExpectedKey='';
-        try{delete window[callbackName]}catch(e){}
-      }
-    },15000);
-  }catch(e){try{delete window[callbackName]}catch(_){}historyPrefetchBusy=false;historyPrefetchExpectedKey='';}
-}
-function runHistoryPrefetch(){
-  if(historyPrefetchBusy||document.hidden||!cloudTransportOnline||demoMode)return;
-  // Alterna M1/M5 continuamente. A consulta usa parâmetros explícitos e nunca
-  // troca selectedTimeframe, mercado ou estado visual do Radar.
-  const tf=historyPrefetchNextTf;
-  historyPrefetchNextTf=tf==='M1'?'M5':'M1';
-  prefetchHistoryView(tf);
-}
-setInterval(runHistoryPrefetch,HISTORY_PREFETCH_INTERVAL_MS);
-document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden){
-    historyPrefetchNextTf=selectedTimeframe;
-    setTimeout(runHistoryPrefetch,300);
-  }
-});
-
 function updateHistoryLoadUi(loadedCount){
   const b=$('loadMoreHistory'),m=$('historyLoadMeta');if(!b||!m)return;
   if(demoMode){b.hidden=true;m.textContent='';return;}
@@ -2346,7 +2253,6 @@ function applyCloudSnapshot(s){
 
   // Primeiro snapshot já foi pintado: agora a interface pode aparecer sem estado vazio intermediário.
   runHistoryBackfill();
-  refreshPendingHistory();
   if(nexusBootAwaitCloud){
     nexusBootAwaitCloud=false;clearTimeout(nexusBootFallbackTimer);
     accessSetAuthPending(false);
