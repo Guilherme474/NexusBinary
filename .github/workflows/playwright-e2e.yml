@@ -27,6 +27,10 @@ jobs:
           node-version: '22'
       - name: Install Playwright test runner
         run: npm install --no-save @playwright/test@1.57.0
+      - name: Install Cloud test dependencies
+        run: npm install --prefix cloud --no-package-lock --ignore-scripts
+      - name: Run complete Cloud regression suite
+        run: npm test --prefix cloud
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run isolated browser tests
