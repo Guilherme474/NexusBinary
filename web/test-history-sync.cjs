@@ -1,5 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(__dirname+'/app.js','utf8');
+assert(source.includes('const HISTORY_PAGE_SIZE=50;'),'history sync must use a small first page to avoid multi-second payloads');
+assert(source.includes('requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,HISTORY_PAGE_SIZE,'),'manual history pagination must use the bounded page size');
+assert(source.includes('requestCloudHistoryPageForMode(0,HISTORY_PAGE_SIZE,'),'background history prefetch must use the same bounded page size');
 assert(source.includes('const hiddenIds=new Set((Array.isArray(payload?.hiddenIds)?payload.hiddenIds:[]).map(String));'),'Cloud hidden IDs must purge stale local cache rows');
 
 const segment=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
