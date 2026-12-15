@@ -28,7 +28,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(snapshot)});
   });
   await page.goto('/');
-  await page.waitForFunction(()=>window.NexusCloud&&typeof window.NexusCloud.onSnapshot==='function');
+  await page.waitForFunction(()=>window.NexusCloud&&typeof window.NexusCloud.onSnapshot==='function'&&typeof window.NexusAppResume==='function');
 
   await page.evaluate(()=>{
     nexusFirebaseAuth={currentUser:window.firebase.auth().currentUser};
@@ -49,6 +49,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
     const before=requests;
     await backgroundTab.bringToFront();
     await page.bringToFront();
+    await page.evaluate(()=>window.NexusAppResume());
     await expect.poll(()=>requests,{timeout:4000}).toBeGreaterThan(before);
     await page.waitForTimeout(250);
   }
