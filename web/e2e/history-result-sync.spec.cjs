@@ -24,18 +24,40 @@ for (const item of cases) {
       };
     });
 
-    const sendHistory = result => page.evaluate(({ fixture, result }) => {
+    await page.evaluate(() => {
+      localStorage.setItem('nexusStrategyTf', 'M1');
+      localStorage.setItem('nexusRecoveryMode', 'G1');
+      localStorage.setItem('nexusMarketMode', 'REGULAR');
+      window.firebase = {
+        auth: () => ({ currentUser: { uid: 'nexus-playwright-user', getIdToken: async () => 'isolated-test-token' } })
+      };
+    });
+
+    let responseResult = 'PENDING';
+    await page.route('**/web-api/history*', async route => {
       const row = {
         id: fixture.id, profileKey: 'M1:REGULAR', asset: 'TEST', direction: 'CALL',
         market: 'REGULAR', isOtc: false, timeframe: 'M1', recoveryMode: 'G1',
-        createdAt: fixture.entryAt, entryAt: fixture.entryAt, status: result === 'PENDING' ? 'PENDING' : 'FINALIZED',
-        result, finalResult: result, direct: { ...fixture.direct, result: result === 'PENDING' ? 'PENDING' : result }
+        createdAt: fixture.entryAt, entryAt: fixture.entryAt,
+        status: responseResult === 'PENDING' ? 'PENDING' : 'FINALIZED',
+        result: responseResult, finalResult: responseResult,
+        direct: { ...fixture.direct, result: responseResult }
       };
-      window.NexusCloud.onHistoryPage({
-        date: fixture.date, todayKey: fixture.date, offset: 0, total: 1, hasMore: false,\n        viewKey: ['IQ_OPTION', fixture.date, 'M1', 'G1', 'ALL', 'REGULAR', 'REGULAR'].join('|'),
-        availableDays: [fixture.date], stats: { total: 1 }, rows: [row]
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({
+          date: fixture.date, todayKey: fixture.date, offset: 0, total: 1, hasMore: false,
+          availableDays: [fixture.date], stats: { total: 1 }, rows: [row]
+        })
       });
-    }, { fixture, result });
+    });
+
+    const sendHistory = async result => {
+      responseResult = result;
+      await page.evaluate(async fixture => {
+        await window.NexusAndroid.requestCloudHistoryPage(0, 50, 'M1', 'G1', 'ALL', fixture.date);
+      }, fixture);
+    };
 
     await sendHistory('PENDING');
     await page.locator('[data-view="history"]').evaluate(el => el.click());
