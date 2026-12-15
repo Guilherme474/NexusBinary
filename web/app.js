@@ -1048,7 +1048,7 @@ function finishNexusBootAfterHistoryPrefetch(force=false){
   if(!nexusBootAwaitCloud||(!force&&(historyPrefetchBusy||historyPrefetchInitialQueue.length)))return false;
   nexusBootAwaitCloud=false;clearTimeout(nexusBootFallbackTimer);
   accessSetAuthPending(false);accessFinishBootVisual({hideGate:true});
-  const txt=$('accessAuthLoading')?.querySelector('.access-auth-text');if(txt)txt.textContent='Verificando acesso…';
+  const txt=$('accessAuthLoading')?.querySelector('.access-auth-text');if(txt)txt.textContent='Atualizando dados…';
   setTimeout(()=>{try{drawChart();window.dispatchEvent(new Event('resize'));}catch(e){}},40);
   return true;
 }
