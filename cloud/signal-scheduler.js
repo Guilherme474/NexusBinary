@@ -100,29 +100,21 @@ function recordAudit(filePath, event) {
 function applyRecoveryResult(state, result) {
   const normalized = String(result || "").toUpperCase();
   const timeframe = String(state?.prefs?.timeframe || state?.timeframe || "").toUpperCase();
-  if (timeframe === "M5") {
-    // M5 historical recovery is a 45-minute per-pair quarantine, not virtual wins.
-    state.internalWinStreak = 0;
-    state.recoveryPublicationBlocked = false;
-    state.postLossValidationPending = false;
-    return {released:true,streak:0,requiredWins:0,mode:"PAIR_COOLDOWN"};
-  }
-  const requiredWins = 3;
+  const requiredWins = timeframe === "M5" ? 1 : 3;
   if (normalized === "WIN" || normalized === "WIN_DIRECT" || normalized === "WIN_G1") {
     state.internalWinStreak = Math.max(0, Number(state.internalWinStreak) || 0) + 1;
   } else {
     state.internalWinStreak = 0;
   }
-  // M1: três WINs virtuais consecutivos liberam o par após LOSS.
   if (state.internalWinStreak >= requiredWins) {
     state.recoveryPublicationBlocked = false;
     state.postLossValidationPending = false;
     state.internalWinStreak = 0;
-    return { released: true, streak: requiredWins, requiredWins };
+    return { released: true, streak: requiredWins, requiredWins, ...(timeframe === "M5" ? {mode:"ONE_INTERNAL_WIN"} : {}) };
   }
   state.recoveryPublicationBlocked = true;
   state.postLossValidationPending = true;
-  return { released: false, streak: state.internalWinStreak, requiredWins };
+  return { released: false, streak: state.internalWinStreak, requiredWins, ...(timeframe === "M5" ? {mode:"ONE_INTERNAL_WIN"} : {}) };
 }
 
 function emaLast(values, period) {
