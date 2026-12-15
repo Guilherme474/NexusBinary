@@ -3861,6 +3861,7 @@ function resolveOperation() {
     operationId:operation.id,profileKey:operation.profileKey,asset:stage.asset,
     timeframe:String(stage.timeframe||strategyTimeframe()).toUpperCase(),direction:stage.direction,
     entryAt,expiryAt,entryPrice:entry,exitPrice:exit,result:r,
+    settlementDelayMs:Math.max(0,now()-expiryAt),
     resultCandleFrom:confirmed.resultFrom,source:confirmed.source
   }));
   stage.entryPrice = entry;
@@ -4812,6 +4813,7 @@ function m5FreshResolveOperation() {
     operationId:operation.id,profileKey:operation.profileKey,asset:stage.asset,
     timeframe:"M5",direction:stage.direction,entryAt,expiryAt,
     entryPrice:entry,exitPrice:exit,result:r,
+    settlementDelayMs:Math.max(0,now()-expiryAt),
     resultCandleFrom:confirmed.resultFrom,source:confirmed.source
   }));
   stage.entryPrice = entry;
@@ -6118,8 +6120,9 @@ function handleLiveCandle(msg) {
   if (isM5Candle) upsertM5Candle(asset, c);
   else upsertCandle(asset, c);
   priceAction.ingest(asset,c,isM5Candle?"M5":"M1");
-  priceAction.tick();
 
+  // Prioriza a liquidação do sinal no evento recebido da IQ. A análise
+  // secundária só roda depois, para não atrasar a confirmação do resultado.
   // Frescor de mercado continua podendo ser alimentado por qualquer feed vivo.
   market[asset] = {
     ...market[asset],
@@ -6140,6 +6143,7 @@ function handleLiveCandle(msg) {
   });
 
   // Signal creation is owned only by runSignalSchedulerTick(). Candle events settle existing operations only.
+  priceAction.tick();
 }
 
 function handleSocketMessage(raw) {
