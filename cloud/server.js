@@ -3046,8 +3046,16 @@ function auditHistoricalDirectWinsFromStoredIqPrices() {
     diagnostics.inWindow++;
     if (!stage || !["WIN_DIRECT","WIN"].includes(stored)) { diagnostics.other++; continue; }
     diagnostics.winDirect++;
-    const entry = finite(stage.entryPrice);
-    const exit = finite(stage.exitPrice);
+    let entry = finite(stage.entryPrice);
+    let exit = finite(stage.exitPrice);
+    const oldRule = String(stage.resultRule||"").includes("FROM_PREVIOUS_CLOSE");
+    if (oldRule) {
+      const store = String(stage.timeframe||row.timeframe).toUpperCase()==="M5" ? candlesM5 : candles;
+      const native = (store[stage.asset||row.asset]||[]).find(c=>Number(c.from)===entryAt&&c.confirmed===true);
+      if (!native) { diagnostics.missingNativeCandle=(diagnostics.missingNativeCandle||0)+1; diagnostics.other++; continue; }
+      entry = finite(native.open);
+      exit = finite(native.close);
+    }
     if (entry === null || exit === null) diagnostics.missingPrices++;
     else diagnostics.withPrices++;
     const verified = tradeResult(stage.direction || row.direction,entry,exit);
@@ -3061,17 +3069,28 @@ function auditHistoricalDirectWinsFromStoredIqPrices() {
       parentResult:stored,stageResult:stage?.result??null,entryPrice:entry,exitPrice:exit,
       resultRule:stage?.resultRule||null,calculated:verified
     });
-    if (verified !== "LOSS") continue;
-    const before = stored;
-    stage.result = "LOSS";
-    row.result = "LOSS";
-    if (Object.prototype.hasOwnProperty.call(row,"finalResult")) row.finalResult = "LOSS";
-    row.direct = stage;
-    changed.push({
-      id:String(row.id),entryAt,asset:row.asset,direction:stage.direction||row.direction,
-      timeframe:stage.timeframe||row.timeframe,market:row.market||row.marketMode,
-      entryPrice:entry,exitPrice:exit,before,after:"LOSS"
-    });
+    if (oldRule && verified) {
+      const before = stored;
+      stage.entryPrice=entry;stage.referencePrice=entry;stage.exitPrice=exit;stage.finalPrice=exit;
+      stage.priceDelta=exit-entry;stage.result=verified;
+      stage.resultRule=String(stage.timeframe||row.timeframe).toUpperCase()+"_IQ_NATIVE_ENTRY_OPEN_VS_CONFIRMED_EXPIRY_CLOSE";
+      stage.resultCandleFrom=entryAt;
+      stage.resultCandleTo=Number(stage.expiryAt||entryAt+(String(stage.timeframe||row.timeframe).toUpperCase()==="M5"?M5:M1));
+      row.result=verified==="WIN"?"WIN_DIRECT":verified==="LOSS"?"LOSS":"DRAW";
+      if (Object.prototype.hasOwnProperty.call(row,"finalResult")) row.finalResult=row.result;
+      row.direct=stage;
+      changed.push({id:String(row.id),entryAt,asset:row.asset,direction:stage.direction||row.direction,
+        timeframe:stage.timeframe||row.timeframe,market:row.market||row.marketMode,
+        entryPrice:entry,exitPrice:exit,before,after:row.result});
+    } else if (verified === "LOSS") {
+      const before = stored;
+      stage.result = "LOSS";row.result = "LOSS";
+      if (Object.prototype.hasOwnProperty.call(row,"finalResult")) row.finalResult = "LOSS";
+      row.direct = stage;
+      changed.push({id:String(row.id),entryAt,asset:row.asset,direction:stage.direction||row.direction,
+        timeframe:stage.timeframe||row.timeframe,market:row.market||row.marketMode,
+        entryPrice:entry,exitPrice:exit,before,after:"LOSS"});
+    }
     const liveIndex=history.findIndex(item=>String(item?.id||"")===String(row.id));
     if(liveIndex>=0) history[liveIndex]=row;
     byId.set(String(row.id),row);
@@ -3085,7 +3104,23 @@ function auditHistoricalDirectWinsFromStoredIqPrices() {
   }));
   return {checked:byId.size,corrected:changed.length,items:changed};
 }
-auditHistoricalDirectWinsFromStoredIqPrices();
+function requestHistoricalDirectAuditCandles() {
+  const dateKey="2026-12-14",fromAt=Date.parse("2026-12-14T20:52:00-03:00");
+  const rows=readDailyHistory(dateKey),sent=new Set();
+  for(const row of rows){
+    const stage=row?.direct,entryAt=Number(stage?.entryAt||row?.createdAt||0);
+    if(entryAt<fromAt||entryAt>now()||!String(stage?.resultRule||"").includes("FROM_PREVIOUS_CLOSE"))continue;
+    const asset=String(stage.asset||row.asset||"");
+    const activeId=Number(ASSET_TO_ID.get(asset)??market[asset]?.activeId);
+    if(!asset||!Number.isFinite(activeId)||sent.has(asset))continue;
+    sent.add(asset);
+    send({name:"sendMessage",msg:{name:"get-candles",version:"2.0",body:{
+      active_id:activeId,size:60,to:Math.floor((entryAt+2*M1)/1000),count:5
+    }},request_id:"hist-"+activeId+"-"+asset.replace("/","")+"-audit-"+entryAt});
+  }
+  console.log("NEXUS_HISTORICAL_DIRECT_CANDLE_REQUEST",JSON.stringify({requested:sent.size,assets:[...sent]}));
+  return sent.size;
+}
 
 // Settlement requires two exact, closed candles received after their closing time.
 // Merely seeing a later candle or reaching a timeout does not confirm a stale close.
@@ -8925,7 +8960,15 @@ app.listen(PORT, () => {
 
   console.log(`NEXUS Cloud v3.27.1 — regular live-feed authority fallback ouvindo na porta ${PORT}`);
 
-  startIq().catch(err => {
+  startIq().then(() => {
+    setTimeout(() => {
+      const requested=requestHistoricalDirectAuditCandles();
+      setTimeout(() => {
+        const audit=auditHistoricalDirectWinsFromStoredIqPrices();
+        console.log("NEXUS_HISTORICAL_DIRECT_AUDIT_COMPLETE",JSON.stringify({requested,...audit}));
+      },8000);
+    },15000);
+  }).catch(err => {
     console.error("Inicialização IQ Option:", err.message);
     scheduleReconnect();
   });
