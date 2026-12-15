@@ -3916,7 +3916,15 @@ function resolveOperation() {
     }
 
     if (operation.schedulerGenerated || recoveryAllows(1)) {
-      const g1EntryAt = Number(stage.expiryAt);
+      const originalG1EntryAt = Number(stage.expiryAt);
+      const g1Interval = String(stage.timeframe || strategyTimeframe()).toUpperCase() === "M5" ? M5 : M1;
+      const resultConfirmedAt = now();
+      const confirmationDelayMs = Math.max(0, resultConfirmedAt - originalG1EntryAt);
+      // Preserve the contiguous next-candle entry when confirmation is effectively immediate.
+      // If IQ delivers the confirmed result late, never publish G1 with an entry time in the past.
+      const g1EntryAt = confirmationDelayMs <= 1500
+        ? originalG1EntryAt
+        : (Math.floor(resultConfirmedAt / g1Interval) + 1) * g1Interval;
 
       operation.status = "WAIT_G1";
       operation.waitG1Since = g1EntryAt;
