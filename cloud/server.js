@@ -7417,6 +7417,46 @@ function userSnapshot(prefs,uid=null,isAdmin=false) {
   };
 }
 
+function userLiveSnapshot(prefs,uid=null,isAdmin=false) {
+  const tf=prefs.timeframe==="M5"?"M5":"M1";
+  const mode=prefs.marketMode;
+  return {
+    nexus:"online",
+    version:"3.27.7",
+    connected,
+    time:now(),
+    todayKey:saoPauloDateKey(),
+    hiddenIds:[...historyDeletionTombstones],
+    radarResults:radarResultsForUser(uid),
+    config:{timeframe:prefs.timeframe,recovery:prefs.recovery,marketMode:mode,otc:mode!=="REGULAR",mg1:prefs.recovery!=="NONE"},
+    operation:operationForUser(engineData(tf,prefs).queuedDirect||engineData(tf,prefs).operation,prefs),
+    operations:{
+      M1:operationForUser(engineData("M1",prefs).queuedDirect||engineData("M1",prefs).operation,prefs),
+      M5:operationForUser(engineData("M5",prefs).queuedDirect||engineData("M5",prefs).operation,prefs)
+    },
+    pairRecovery:engineData(tf,prefs).pairRecovery,
+    pairRecoveries:{M1:engineData("M1",prefs).pairRecovery,M5:engineData("M5",prefs).pairRecovery},
+    radar:radarForUser(engineData(tf,prefs).latestScan,prefs),
+    radars:{
+      M1:radarForUser(engineData("M1",prefs).latestScan,{...prefs,timeframe:"M1"}),
+      M5:radarForUser(engineData("M5",prefs).latestScan,{...prefs,timeframe:"M5"})
+    },
+    engineStatus:{M1:engineStatusForUser("M1",prefs),M5:engineStatusForUser("M5",prefs)}
+  };
+}
+async function serveUserLiveSnapshot(req,res) {
+  const user=await requireFirebaseUser(req,res);
+  if(!user)return;
+  const savedPrefs=getUserPrefs(user.uid);
+  const prefs={...savedPrefs};
+  const requestedTf=String(req.query?.timeframe||"").toUpperCase();
+  const requestedMarket=String(req.query?.marketMode||"").toUpperCase();
+  const requestedRecovery=String(req.query?.recovery||"").toUpperCase();
+  if(["M1","M5"].includes(requestedTf))prefs.timeframe=requestedTf;
+  if(["REGULAR","OTC"].includes(requestedMarket))prefs.marketMode=requestedMarket;
+  if(["NONE","G1"].includes(requestedRecovery))prefs.recovery=requestedRecovery;
+  res.set("Cache-Control","no-store").json(userLiveSnapshot(prefs,user.uid));
+}
 async function serveUserSnapshot(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
@@ -7872,6 +7912,7 @@ app.post("/web-api/notifications/:id/read",async(req,res)=>{
   res.set("Cache-Control","no-store").json({ok:true,unreadCount:nexusUnreadCount(uid,items)});
 });
 
+app.get("/web-api/live-snapshot",requireCommercialAccess,serveUserLiveSnapshot);
 app.get("/web-api/snapshot",requireCommercialAccess,serveUserSnapshot);
 app.get("/web-api/quotex-snapshot",requireCommercialAccess,(req,res)=>{
   const tf=String(req.query.timeframe||"M1").toUpperCase()==="M5"?"M5":"M1";
