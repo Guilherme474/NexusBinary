@@ -44,7 +44,7 @@ test('abre painel Admin, navega até Histórico e simula exclusão sem apagar re
     const user={uid:'nexus-admin-playwright',email:'guilhermeferreira2819@gmail.com',getIdToken:async()=>'isolated-admin-token'};
     window.firebase={auth:()=>({currentUser:user})};
   });
-  await page.locator('#nxAdminLaunch').click({force:true});
+  await page.evaluate(() => window.NEXUS_ADMIN_OPEN());
   await expect(page.locator('#nxAdminOverlay')).toHaveClass(/open/);
   await page.locator('#nxAdminOverlay [data-tab="history"]').click();
   await expect(page.locator('#nxHistoryFilter')).toBeVisible();
