@@ -28,6 +28,7 @@ const fakeFs={
   appendFileSync:(p,v)=>files.set(p,(files.get(p)||"")+v),
   renameSync:(a,b)=>{files.set(b,files.get(a));files.delete(a)},
   readdirSync:()=>[],
+  statSync:p=>{if(!files.has(p))throw Error('ENOENT');return {mtimeMs:1,size:Buffer.byteLength(String(files.get(p)))};},
   unlinkSync:p=>files.delete(p)
 };
 const context={
