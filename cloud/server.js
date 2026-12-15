@@ -1915,7 +1915,7 @@ let firebaseCertCache = { expiresAt: 0, certs: {} };
 function httpsGetJson(urlString) {
   return new Promise((resolve, reject) => {
     const url = new URL(urlString);
-    https.get({ hostname: url.hostname, path: url.pathname + url.search }, res => {
+    const req = https.get({ hostname: url.hostname, path: url.pathname + url.search }, res => {
       let data = "";
       res.on("data", c => data += c);
       res.on("end", () => {
