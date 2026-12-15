@@ -73,3 +73,82 @@ test('contador do sinal atualiza em ritmo estável e se recupera ao voltar ao ap
   });
   expect(expired).toEqual({ value: '00:00', label: 'RESULTADO' });
 });
+
+test('contador mantém sequência de segundos sem saltos durante execução normal do navegador', async ({ page }) => {
+  await page.route('https://**/*', route => route.abort());
+  await page.goto('/');
+  await page.waitForFunction(() => typeof window.updateClock === 'function');
+
+  await page.evaluate(() => {
+    cloudTransportOnline = true;
+    entryPulseDone = true;
+    activeSignal = {
+      id: 'countdown-sequence-e2e',
+      asset: 'EUR/USD',
+      direction: 'CALL',
+      timeframe: 'M1',
+      stage: 'DIRECT',
+      entryAt: Date.now() + 45000,
+      expiryAt: Date.now() + 105000
+    };
+    updateClock();
+    window.__countdownSamples = [];
+    const node = document.querySelector('#countdown');
+    window.__countdownSequenceObserver = new MutationObserver(() => {
+      window.__countdownSamples.push({ value: node.textContent, at: performance.now() });
+    });
+    window.__countdownSequenceObserver.observe(node, { childList: true, characterData: true, subtree: true });
+  });
+
+  await expect.poll(() => page.evaluate(() => window.__countdownSamples.length), { timeout: 8000 }).toBeGreaterThanOrEqual(5);
+  const samples = await page.evaluate(() => {
+    window.__countdownSequenceObserver.disconnect();
+    return window.__countdownSamples;
+  });
+
+  const seconds = samples.map(sample => Number(sample.value.split(':').pop()));
+  for (let i = 1; i < seconds.length; i++) {
+    expect(seconds[i]).toBe(seconds[i - 1] - 1);
+    const gap = samples[i].at - samples[i - 1].at;
+    expect(gap, 'intervalo entre segundos deve permanecer próximo de 1s').toBeGreaterThanOrEqual(750);
+    expect(gap, 'não pode haver pausa perceptível entre atualizações').toBeLessThan(1500);
+  }
+});
+
+test('após bloqueio simulado da thread, contador não volta no tempo e recupera o horário absoluto', async ({ page }) => {
+  await page.route('https://**/*', route => route.abort());
+  await page.goto('/');
+  await page.waitForFunction(() => typeof window.updateClock === 'function');
+
+  const result = await page.evaluate(async () => {
+    cloudTransportOnline = true;
+    entryPulseDone = true;
+    activeSignal = {
+      id: 'countdown-block-e2e',
+      asset: 'EUR/USD',
+      direction: 'CALL',
+      timeframe: 'M1',
+      stage: 'DIRECT',
+      entryAt: Date.now() + 20000,
+      expiryAt: Date.now() + 80000
+    };
+    updateClock();
+    const before = document.querySelector('#countdown').textContent;
+    const startedAt = Date.now();
+
+    // Simula suspensão real da thread principal, como pode ocorrer sob carga no WebView.
+    const blockUntil = performance.now() + 1600;
+    while (performance.now() < blockUntil) {}
+
+    updateClock();
+    const after = document.querySelector('#countdown').textContent;
+    const expected = Math.max(0, Math.ceil((activeSignal.entryAt - Date.now()) / 1000));
+    return { before, after, expected, elapsed: Date.now() - startedAt };
+  });
+
+  const beforeSeconds = Number(result.before.split(':').pop());
+  const afterSeconds = Number(result.after.split(':').pop());
+  expect(result.elapsed).toBeGreaterThanOrEqual(1500);
+  expect(afterSeconds).toBeLessThan(beforeSeconds);
+  expect(Math.abs(afterSeconds - result.expected)).toBeLessThanOrEqual(1);
+});
