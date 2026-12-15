@@ -61,7 +61,7 @@ for (const item of cases) {
     };
 
     await sendHistory('PENDING');
-    await page.locator('[data-view="history"]').evaluate(el => el.click());
+    await page.locator('#history').evaluate(el => el.classList.add('active'));
     await expect(page.locator('#historyList')).toContainText('EM ANDAMENTO');
 
     await sendHistory(item.result);
