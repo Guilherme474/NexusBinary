@@ -11,8 +11,8 @@ function bridge(){
   const requests=[],pages=[],user={uid:'test-user',getIdToken:async()=>'test-token'};
   const auth={currentUser:user,onAuthStateChanged(){}};
   const ctx={localStorage:storage(),location:{origin:'https://example.test'},firebase:{auth:()=>auth},
-    navigator:{},document:{documentElement:{dataset:{}}},crypto:{randomUUID:()=>''},console:{info(){}},
-    setTimeout,clearTimeout,setInterval,clearInterval,AbortController,
+    navigator:{},document:{documentElement:{dataset:{}},visibilityState:'visible',addEventListener(){}},crypto:{randomUUID:()=>''},console:{info(){}},
+    addEventListener(){},setTimeout,clearTimeout,setInterval,clearInterval,AbortController,
     NexusCloud:{onHistoryPage:p=>pages.push(p)},
     fetch:(url,options)=>{const d=deferred();requests.push({url,options,...d});return d.promise;}};
   ctx.window=ctx;vm.createContext(ctx);vm.runInContext(read('web-shim.js'),ctx);
