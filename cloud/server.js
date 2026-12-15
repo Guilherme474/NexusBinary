@@ -3029,6 +3029,48 @@ function tradeResult(direction, entry, exit) {
   return null;
 }
 
+function auditHistoricalDirectWinsFromStoredIqPrices() {
+  const dateKey = "2026-12-14";
+  const fromAt = Date.parse("2026-12-14T20:52:00-03:00");
+  const toAt = now();
+  const archived = readDailyHistory(dateKey);
+  const byId = new Map(archived.filter(row=>row?.id).map(row=>[String(row.id),row]));
+  for (const row of history) if (row?.id && historyRowDateKey(row) === dateKey) byId.set(String(row.id),row);
+  const changed = [];
+  for (const row of byId.values()) {
+    const stage = row?.direct;
+    const entryAt = Number(stage?.entryAt || row?.createdAt || 0);
+    const stored = String(row?.result || row?.finalResult || "").toUpperCase();
+    if (entryAt < fromAt || entryAt > toAt || !stage || !["WIN_DIRECT","WIN"].includes(stored)) continue;
+    const entry = finite(stage.entryPrice);
+    const exit = finite(stage.exitPrice);
+    const verified = tradeResult(stage.direction || row.direction,entry,exit);
+    if (verified !== "LOSS") continue;
+    const before = stored;
+    stage.result = "LOSS";
+    row.result = "LOSS";
+    if (Object.prototype.hasOwnProperty.call(row,"finalResult")) row.finalResult = "LOSS";
+    row.direct = stage;
+    changed.push({
+      id:String(row.id),entryAt,asset:row.asset,direction:stage.direction||row.direction,
+      timeframe:stage.timeframe||row.timeframe,market:row.market||row.marketMode,
+      entryPrice:entry,exitPrice:exit,before,after:"LOSS"
+    });
+    const liveIndex=history.findIndex(item=>String(item?.id||"")===String(row.id));
+    if(liveIndex>=0) history[liveIndex]=row;
+    byId.set(String(row.id),row);
+  }
+  if(changed.length) {
+    writeDailyHistory(dateKey,[...byId.values()].sort((a,b)=>historyRowEpoch(b)-historyRowEpoch(a)));
+    saveState();
+  }
+  console.log("NEXUS_HISTORICAL_DIRECT_RESULT_AUDIT",JSON.stringify({
+    date:dateKey,fromAt,toAt,checked:byId.size,corrected:changed.length,items:changed
+  }));
+  return {checked:byId.size,corrected:changed.length,items:changed};
+}
+auditHistoricalDirectWinsFromStoredIqPrices();
+
 // Settlement requires two exact, closed candles received after their closing time.
 // Merely seeing a later candle or reaching a timeout does not confirm a stale close.
 function confirmedStagePrices(stage) {
