@@ -60,7 +60,7 @@ for(const [asset,isOtc,mode] of [["EUR/USD",false,"REGULAR"],["EUR/USD-OTC",true
     candlesM5:{[asset]:[{from:300000,to:600000,open:1,close:1.1,high:1.2,low:.9,confirmed:true}]},
     candles:{},
     SignalScheduler:{
-      analyzeM5Candles:(rows,boundary,opts)=>{analyzed=opts.timeframe;return {candidate:{direction:"CALL"}};},
+      analyzeM5Candles:(rows,boundary,opts)=>{analyzed="M5";return {candidate:{direction:"CALL"}};},
       analyzeM1Candles:()=>{throw new Error("M1 analyzer must not run for M5 recovery");}
     },
     saveState(){},console
