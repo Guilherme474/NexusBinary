@@ -38,7 +38,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
     window.NexusCloud.onSnapshot=function(p){window.__reconnectedSnapshotCount++;return oldSnapshot(p)};
   });
 
-  // Aguarda a primeira falha e força as demais tentativas pelo evento de retorno ao app.
+  // Aguarda a primeira falha, alterna de aba e reinicia a ponte Cloud pelo método público.
   await expect.poll(()=>requests,{timeout:8000}).toBeGreaterThanOrEqual(1);
   await page.waitForTimeout(800); // aguarda a primeira requisição e o throttle de retorno
   const backgroundTab=await page.context().newPage();
