@@ -5,6 +5,7 @@ on:
     branches: ['**']
     paths:
       - 'web/**'
+      - 'cloud/**'
       - '.github/workflows/playwright-e2e.yml'
   pull_request:
     branches: ['**']
