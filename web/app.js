@@ -311,8 +311,8 @@ function updateClock(){
   if(!demoMode&&lastServerEventAt){const age=Math.max(0,Math.round((Date.now()-lastServerEventAt)/1000));setTextStable('lastEvent',age<4?'Dados recebidos agora':`Último evento há ${age}s`);}
 }
 // O contador é calculado a partir do relógio absoluto, não por decremento acumulado.
-// Uma atualização por segundo evita re-renderizações repetidas sem perder precisão após atrasos.
-setInterval(updateClock,1000);
+// Verifica a cada 250 ms para atualizar perto da virada do segundo; setTextStable evita escritas repetidas no DOM.
+setInterval(updateClock,250);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateClock();});
 updateClock();
 
