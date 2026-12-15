@@ -47,6 +47,15 @@ const run=code=>vm.runInContext(code,context);
 run(`
   let testTime=1800000000000;
   now=()=>testTime;
+  (async()=>{
+    for(const email of ['eguedesdelatorre@gmail.com','guilhermeferreira2819@gmail.com']){
+      const policy=await adminDevicePolicy({uid:'admin-'+email,decoded:{email}});
+      assert.equal(policy.exemptDeviceLimit,true,email+' must have unlimited device binding');
+      assert.equal(Object.prototype.hasOwnProperty.call(policy,'maxDevices'),false,email+' must not force a device cap');
+    }
+    const regularPolicy=await adminDevicePolicy({uid:'regular-user',decoded:{email:'regular@example.com'}});
+    assert.equal(regularPolicy.exemptDeviceLimit,false,'regular users retain the configured device limit');
+  })();
   connected=true;
   sendNexusPush=async()=>false;
   sendNexusWebPush=async()=>false;
