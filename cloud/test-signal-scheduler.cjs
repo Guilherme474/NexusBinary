@@ -63,13 +63,16 @@ assert.deepEqual(S.applyRecoveryResult(draw,"DRAW"),{released:false,streak:0,req
 assert.equal(draw.recoveryPublicationBlocked,true);
 
 const m5Recovery = { prefs:{timeframe:"M5"}, recoveryPublicationBlocked:true, postLossValidationPending:true };
-assert.deepEqual(S.applyRecoveryResult(m5Recovery,"WIN"),{released:true,streak:0,requiredWins:0,mode:"PAIR_COOLDOWN"});
+assert.deepEqual(S.applyRecoveryResult(m5Recovery,"LOSS"),{released:false,streak:0,requiredWins:1,mode:"ONE_INTERNAL_WIN"});
+assert.equal(m5Recovery.recoveryPublicationBlocked,true);
+assert.equal(m5Recovery.postLossValidationPending,true);
+assert.deepEqual(S.applyRecoveryResult(m5Recovery,"WIN_G1"),{released:true,streak:1,requiredWins:1,mode:"ONE_INTERNAL_WIN"});
 assert.equal(m5Recovery.recoveryPublicationBlocked,false);
 assert.equal(m5Recovery.postLossValidationPending,false);
 assert.equal(m5Recovery.internalWinStreak,0);
-const m5Loss = { prefs:{timeframe:"M5"}, recoveryPublicationBlocked:true, postLossValidationPending:true, internalWinStreak:0 };
-assert.deepEqual(S.applyRecoveryResult(m5Loss,"LOSS"),{released:true,streak:0,requiredWins:0,mode:"PAIR_COOLDOWN"});
-assert.equal(m5Loss.recoveryPublicationBlocked,false);
+const m5DirectWin = { prefs:{timeframe:"M5"}, recoveryPublicationBlocked:true, postLossValidationPending:true };
+assert.deepEqual(S.applyRecoveryResult(m5DirectWin,"WIN_DIRECT"),{released:true,streak:1,requiredWins:1,mode:"ONE_INTERNAL_WIN"});
+assert.equal(m5DirectWin.recoveryPublicationBlocked,false);
 
 function trendCandles(direction,count=100,interval=300000){
   const out=[];let price=150;
