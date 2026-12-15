@@ -1206,7 +1206,7 @@ const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=10000;
 setInterval(()=>{
   const historyView=$('history');
   if(document.hidden||!cloudTransportOnline||demoMode||!historyView?.classList.contains('active'))return;
-  if(cloudHistoryPageLoading||historyPrefetchBusy||signalSource()==='QUOTEX')return;
+  if(cloudHistoryPageLoading||signalSource()==='QUOTEX')return;
   requestMoreHistory(true);
 },HISTORY_ACTIVE_REFRESH_INTERVAL_MS);
 document.addEventListener('visibilitychange',()=>{
