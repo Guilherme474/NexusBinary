@@ -11,7 +11,8 @@ for (const item of cases) {
     await page.route('https://**/*', route => route.abort());
     await page.goto('/');
     await page.waitForFunction(() => typeof window.NexusCloud?.onHistoryPage === 'function' &&
-      typeof window.NexusBinaryShowResultToast === 'function' &&\n      typeof window.NexusAndroid?.requestCloudHistoryPage === 'function');
+      typeof window.NexusBinaryShowResultToast === 'function' &&
+      typeof window.NexusAndroid?.requestCloudHistoryPage === 'function');
 
     const fixture = await page.evaluate(() => {
       const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
