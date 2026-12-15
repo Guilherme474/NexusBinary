@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.join(__dirname,'..');
+const shim=fs.readFileSync(path.join(root,'web-shim.js'),'utf8');
+const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
+assert.match(shim,/poll\(\);timer=setInterval\(poll,2000\)/,'Cloud snapshot polling must run every two seconds');
+assert.match(shim,/void poll\(\);\s*return;/,'foreground RADAR_RESULT push must request a fresh snapshot immediately');
+assert.match(app,/HISTORY_ACTIVE_REFRESH_INTERVAL_MS=2000/,'visible History must refresh every two seconds');
+console.log('PASS: Radar snapshot refresh <=2s, immediate foreground result push refresh, History refresh <=2s');
