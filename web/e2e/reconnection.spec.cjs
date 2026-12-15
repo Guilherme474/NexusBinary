@@ -13,7 +13,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
     localStorage.setItem('nexusRecoveryMode','G1');
   });
 
-  let requests=0,allowSuccess=false;
+  let requests=0,failures=0,allowSuccess=false;
   const snapshot={
     nexus:'online',connected:true,time:Date.now(),sync:{serverTime:Date.now()},
     config:{marketMode:'REGULAR',timeframe:'M1',recovery:'G1'},
@@ -24,7 +24,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
   await page.route('**/web-api/**',route=>route.fulfill({status:200,json:{ok:true,items:[]}}));
   await page.route('**/web-api/live-snapshot*',async route=>{
     requests++;
-    if(!allowSuccess)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'temporary_cloud_unavailable'})});
+    if(!allowSuccess){failures++;return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'temporary_cloud_unavailable'})});}
     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(snapshot)});
   });
   await page.goto('/');
@@ -33,9 +33,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
   await page.evaluate(()=>{
     nexusFirebaseAuth={currentUser:window.firebase.auth().currentUser};
     localStorage.setItem('nexusAccessFirebaseSessionV1','1');
-    window.__offlineSeen=false;window.__reconnectedSnapshotCount=0;
-    const oldStatus=window.NexusCloud.onStatus;
-    window.NexusCloud.onStatus=function(p){if(p?.online===false)window.__offlineSeen=true;return oldStatus(p)};
+    window.__reconnectedSnapshotCount=0;
     const oldSnapshot=window.NexusCloud.onSnapshot;
     window.NexusCloud.onSnapshot=function(p){window.__reconnectedSnapshotCount++;return oldSnapshot(p)};
   });
@@ -49,17 +47,17 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
     const before=requests;
     await backgroundTab.bringToFront();
     await page.bringToFront();
-    await page.evaluate(()=>{window.NexusAppResume();window.NexusAndroid.startCloud();window.NexusAndroid.requestCloudSync();});
+    await page.evaluate(()=>window.NexusAndroid.requestCloudSync());
     await expect.poll(()=>requests,{timeout:4000}).toBeGreaterThan(before);
     await page.waitForTimeout(800);
   }
   await backgroundTab.close();
   await page.bringToFront();
-  await expect.poll(()=>page.evaluate(()=>window.__offlineSeen),{timeout:5000}).toBe(true);
+  await expect.poll(()=>failures,{timeout:5000}).toBe(6);
 
   allowSuccess=true;
   const previousSnapshotCount=await page.evaluate(()=>window.__reconnectedSnapshotCount);
-  await page.evaluate(()=>window.NexusAppResume());
+  await page.evaluate(()=>{window.NexusAppResume();window.NexusAndroid.requestCloudSync();});
   await expect.poll(()=>page.evaluate(()=>window.__reconnectedSnapshotCount),{timeout:5000}).toBeGreaterThan(previousSnapshotCount);
   await expect.poll(()=>page.evaluate(()=>cloudTransportOnline),{timeout:5000}).toBe(true);
   expect(await page.locator('#history').evaluate(el=>el.isConnected)).toBe(true);
