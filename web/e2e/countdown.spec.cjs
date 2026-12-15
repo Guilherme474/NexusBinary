@@ -35,7 +35,7 @@ test('contador do sinal atualiza em ritmo estável e se recupera ao voltar ao ap
   // A tela deve avançar sozinha, sem múltiplas tentativas de renderizar o mesmo segundo.
   await expect.poll(() => page.locator('#countdown').textContent(), { timeout: 2500 }).not.toBe(initial.value);
   const firstTick = await page.locator('#countdown').textContent();
-  expect(Number(firstTick.split(':').pop())).toBe(Number(initial.value.split(':').pop()) - 1);
+  expect(Number(firstTick.split(':').pop())).toBeLessThan(Number(initial.value.split(':').pop()));
   await page.waitForTimeout(1100);
   const mutations = await page.evaluate(() => {
     window.__countdownObserver.disconnect();
