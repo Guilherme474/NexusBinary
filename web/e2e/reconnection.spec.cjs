@@ -47,7 +47,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
     const before=requests;
     await backgroundTab.bringToFront();
     await page.bringToFront();
-    await page.evaluate(()=>window.NexusAndroid.requestCloudSync());
+    await page.evaluate(()=>window.NexusAndroid.startCloud());
     await expect.poll(()=>requests,{timeout:4000}).toBeGreaterThan(before);
     await page.waitForTimeout(800);
   }
@@ -57,7 +57,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
 
   allowSuccess=true;
   const previousSnapshotCount=await page.evaluate(()=>window.__reconnectedSnapshotCount);
-  await page.evaluate(async()=>{window.NexusAppResume();await window.NexusAndroid.requestCloudSync();});
+  await page.evaluate(()=>window.NexusAndroid.startCloud());
   await expect.poll(()=>page.evaluate(()=>window.__reconnectedSnapshotCount),{timeout:5000}).toBeGreaterThan(previousSnapshotCount);
   await expect.poll(()=>page.evaluate(()=>cloudTransportOnline),{timeout:5000}).toBe(true);
   expect(await page.locator('#history').evaluate(el=>el.isConnected)).toBe(true);
