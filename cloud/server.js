@@ -2351,6 +2351,13 @@ function forEachEngineContext(callback) {
 let ws = null;
 let ssid = "";
 let connected = false;
+let iqConnecting = false;
+let iqHandshakeTimer = null;
+const IQ_LOGIN_TIMEOUT_MS = 15000;
+const IQ_HANDSHAKE_TIMEOUT_MS = 15000;
+function clearIqHandshakeTimer(){
+  if(iqHandshakeTimer){clearTimeout(iqHandshakeTimer);iqHandshakeTimer=null;}
+}
 let reconnectTimer = null;
 let metaTimer = null;
 let reconnectAttempt = 0;
@@ -6160,6 +6167,8 @@ function handleSocketMessage(raw) {
   recordIqMessageEnvelope(root);
 
   if (!connected && ["profile", "timeSync", "heartbeat"].includes(name)) {
+    clearIqHandshakeTimer();
+    iqConnecting = false;
     connected = true;
     reconnectAttempt = 0;
     lastLiveCandleAt = now();
@@ -6237,7 +6246,7 @@ function scheduleReconnect() {
   }, delay);
 }
 
-async function login() {
+async function login(signal) {
   if (!IQ_IDENTIFIER || !IQ_PASSWORD) {
     throw new Error("Configure IQ_IDENTIFIER e IQ_PASSWORD na nuvem.");
   }
@@ -6248,6 +6257,7 @@ async function login() {
 
   const response = await fetch(LOGIN_URL, {
     method: "POST",
+    signal,
     headers: {
       "Accept": "application/json",
       "Content-Type": "application/x-www-form-urlencoded",
@@ -6273,69 +6283,105 @@ async function login() {
 }
 
 async function startIq() {
-  if (ws) {
-    try { ws.close(); } catch {}
-    ws = null;
-  }
+  // One IQ session per Cloud process. Browser refreshes never create a second
+  // broker connection; retries are reserved for a failed login/socket handshake.
+  if (connected && ws && ws.readyState === WebSocket.OPEN) return;
+  if (iqConnecting) return;
+  iqConnecting = true;
+  clearIqHandshakeTimer();
 
-  connected = false;
-  lastLiveCandleAt = 0;
-  lastOperationHistoryRequestAt = 0;
-  clearInterval(metaTimer);
-  metaTimer = null;
-
-  ssid = await login();
-
-  const socket = new WebSocket(WS_URL, {
-    headers: {
-      Origin: "https://iqoption.com",
-      "User-Agent": "NEXUS-Cloud/1.0"
+  try {
+    if (ws) {
+      const previous = ws;
+      ws = null;
+      try { previous.close(); } catch {}
     }
-  });
-  ws = socket;
 
-  socket.on("open", () => {
-    if (ws !== socket) return;
-    send({ name: "ssid", msg: ssid });
-  });
-
-  socket.on("message", raw => {
-    if (ws === socket) handleSocketMessage(raw);
-  });
-
-  socket.on("close", () => {
-    // Um socket antigo não pode derrubar uma sessão nova.
-    if (ws !== socket) return;
     connected = false;
-    if(typeof paHistoryPages!=="undefined")paHistoryPages.clear();
     lastLiveCandleAt = 0;
     lastOperationHistoryRequestAt = 0;
     clearInterval(metaTimer);
     metaTimer = null;
-    clearInterval(scanWatchdog);
-    scanWatchdog = null;
-    console.log("IQ Option desconectada • tentando reconectar");
-    scheduleReconnect();
-  });
 
-  socket.on("error", err => {
-    if (ws !== socket) return;
-    connected = false;
-    console.error("WebSocket IQ Option:", err.message);
-    clearInterval(metaTimer);
-    metaTimer = null;
-    clearInterval(scanWatchdog);
-    scanWatchdog = null;
-    // O evento 'error' nem sempre é seguido por 'close'. Encerrar o socket
-    // explicitamente garante que o fluxo de reconexão seja acionado.
+    const loginController = new AbortController();
+    const loginTimer = setTimeout(() => loginController.abort(), IQ_LOGIN_TIMEOUT_MS);
     try {
-      if (typeof socket.terminate === "function") socket.terminate();
-      else socket.close();
-    } catch (closeError) {
-      console.error("Falha ao encerrar WebSocket com erro:", closeError.message);
+      ssid = await login(loginController.signal);
+    } finally {
+      clearTimeout(loginTimer);
     }
-    scheduleReconnect();
-  });
+
+    const socket = new WebSocket(WS_URL, {
+      headers: {
+        Origin: "https://iqoption.com",
+        "User-Agent": "NEXUS-Cloud/1.0"
+      }
+    });
+    ws = socket;
+
+    socket.on("open", () => {
+      if (ws !== socket) return;
+      send({ name: "ssid", msg: ssid });
+      clearIqHandshakeTimer();
+      iqHandshakeTimer = setTimeout(() => {
+        if (ws !== socket || connected) return;
+        console.error("IQ Option • autenticação do WebSocket não confirmou dentro do prazo; reiniciando sessão");
+        iqConnecting = false;
+        try {
+          if (typeof socket.terminate === "function") socket.terminate();
+          else socket.close();
+        } catch {}
+        scheduleReconnect();
+      }, IQ_HANDSHAKE_TIMEOUT_MS);
+    });
+
+    socket.on("message", raw => {
+      if (ws === socket) handleSocketMessage(raw);
+    });
+
+    socket.on("close", () => {
+      // Um socket antigo não pode derrubar uma sessão nova.
+      if (ws !== socket) return;
+      clearIqHandshakeTimer();
+      iqConnecting = false;
+      ws = null;
+      connected = false;
+      if(typeof paHistoryPages!=="undefined")paHistoryPages.clear();
+      lastLiveCandleAt = 0;
+      lastOperationHistoryRequestAt = 0;
+      clearInterval(metaTimer);
+      metaTimer = null;
+      clearInterval(scanWatchdog);
+      scanWatchdog = null;
+      console.log("IQ Option desconectada • tentando reconectar");
+      scheduleReconnect();
+    });
+
+    socket.on("error", err => {
+      if (ws !== socket) return;
+      clearIqHandshakeTimer();
+      iqConnecting = false;
+      connected = false;
+      console.error("WebSocket IQ Option:", err.message);
+      clearInterval(metaTimer);
+      metaTimer = null;
+      clearInterval(scanWatchdog);
+      scanWatchdog = null;
+      // O evento 'error' nem sempre é seguido por 'close'. Encerrar o socket
+      // explicitamente garante que o fluxo de reconexão seja acionado.
+      try {
+        if (typeof socket.terminate === "function") socket.terminate();
+        else socket.close();
+      } catch (closeError) {
+        console.error("Falha ao encerrar WebSocket com erro:", closeError.message);
+      }
+      scheduleReconnect();
+    });
+  } catch (err) {
+    clearIqHandshakeTimer();
+    iqConnecting = false;
+    throw err;
+  }
 }
 
 
