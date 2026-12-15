@@ -100,11 +100,11 @@ function restoreHistoryViewCache(){
 }
 function switchHistoryViewInstant(load=true){
   cloudHistoryStats=null;resetHistoryPaging();
-  restoreHistoryViewCache();
-  // O cache aparece primeiro para evitar tela vazia, mas toda entrada na aba
-  // consulta o Cloud imediatamente, mesmo quando o cache parece recente.
+  const restored=restoreHistoryViewCache();
+  // Reutiliza o último estado recebido por evento; consulta somente se ainda
+  // não existir cache para esta combinação de data, timeframe e mercado.
   renderHistory();
-  if(load)requestMoreHistory(true);
+  if(load&&!restored)requestMoreHistory(true);
 }
 let nexusOperation=null;
 const CLOUD_SOURCE_OF_TRUTH=true;
@@ -1010,14 +1010,6 @@ function reconcileHistoryPagePresence(payload,rows){
   saveRealHistory(getRealHistory().map(mark));
   cloudPagedHistory=cloudPagedHistory.map(mark);
 }
-let lastPendingHistoryRefreshAt=0;
-function refreshPendingHistory(){
-  if(document.hidden||cloudHistoryPageLoading||Date.now()-lastPendingHistoryRefreshAt<1500)return;
-  if(historySelectedDate!==cloudTodayKey)return;
-  if(![...cloudPagedHistory,...getRealHistory()].some(row=>row.result==='PENDING'&&historyMatchesStrategy(row)&&historyMatchesEngineProfile(row)))return;
-  lastPendingHistoryRefreshAt=Date.now();
-  requestMoreHistory(true);
-}
 function historyRowFreshness(row){
   return Math.max(
     Number(row?.finalizedAt||0),
@@ -1169,22 +1161,9 @@ function runHistoryPrefetch(){
     historyPrefetchPending=0;historyPrefetchBusy=false;historyPrefetchExpectedKey='';
   },15000);
 }
-setInterval(runHistoryPrefetch,HISTORY_PREFETCH_INTERVAL_MS);
-// A lista aberta tem sincronização própria: não depende do cache geral M1/M5.
-// Atualiza a cada 10s enquanto o usuário permanece na tela do Histórico.
-const HISTORY_VISIBLE_REFRESH_MS=10000;
-setInterval(()=>{
-  const historyView=$('history');
-  if(document.hidden||!historyView?.classList.contains('active')||!cloudTransportOnline||demoMode)return;
-  if(signalSource()==='QUOTEX'||cloudHistoryPageLoading)return;
-  requestMoreHistory(true);
-},HISTORY_VISIBLE_REFRESH_MS);
-document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden){
-    historyPrefetchNextTf=selectedTimeframe;
-    setTimeout(runHistoryPrefetch,300);
-  }
-});
+// Sem polling: o prefetch inicial aquece o cache uma vez; depois, snapshots/eventos do Cloud atualizam o histórico.
+// Não consulta o histórico ao alternar abas nem ao voltar para o aplicativo.
+// O cache é mantido pelos snapshots/eventos recebidos do Cloud.
 
 function updateHistoryLoadUi(loadedCount){
   const b=$('loadMoreHistory'),m=$('historyLoadMeta');if(!b||!m)return;
@@ -2497,7 +2476,6 @@ function applyCloudSnapshot(s){
 
   // Primeiro snapshot já foi pintado: agora a interface pode aparecer sem estado vazio intermediário.
   runHistoryBackfill();
-  refreshPendingHistory();
   if(nexusBootAwaitCloud)finishNexusBootAfterHistoryPrefetch();
 }
 
