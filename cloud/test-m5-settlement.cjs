@@ -27,7 +27,9 @@ for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(co
  assert.equal(m5FreshResolveOperation(),false,'repeated pending check must not settle');
  assert.equal(operation.direct.result,'PENDING','never use unconfirmed close');
  candlesM5[asset][1].confirmed=true;
- assert.equal(m5FreshResolveOperation(),true,'settle at exact expiry without fixed delay');
+ assert.equal(m5FreshResolveOperation(),false,'confirmed expiry candle alone is not enough without candle rollover');
+ candlesM5[asset].push({from:expiry,to:expiry+M5,open:close,close,confirmed:false});
+ assert.equal(m5FreshResolveOperation(),true,'settle after IQ starts the next candle');
  if(win){assert.equal(operation,null);assert.equal(history[0].result,'WIN_DIRECT');}
  else {assert.equal(operation.status,'MG1');assert.equal(operation.g1.entryAt,expiry);assert.equal(operation.g1.direction,direction);}
  clock+=M5;leaveEngine();
