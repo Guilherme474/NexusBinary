@@ -797,7 +797,7 @@ run(`
 
 
 fs.rmSync(TEST_DATA_DIR,{recursive:true,force:true});
-if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; M1 pairs released after 3 consecutive virtual WINs; M5 pairs after 45-minute cooldown; 30s RESULT_TIMEOUT audit releases M1/M5 cadence without fabricated result');
+if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; M1 pairs released after 3 consecutive virtual WINs; M5 pairs released after one internal WIN; 30s RESULT_TIMEOUT audit releases M1/M5 cadence without fabricated result');
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G1 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
 
 
