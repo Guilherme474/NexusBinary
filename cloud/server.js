@@ -4843,16 +4843,19 @@ function requestPendingHistory(row) {
   m5PendingHistoryRequests.set(key,state);
   return true;
 }
-function removeUnrecoverablePendingHistoryRow(row) {
+function markUnrecoverablePendingHistoryRow(row) {
   if (!row?.id) return false;
   const id = String(row.id);
-  history = history.filter(item => String(item?.id || "") !== id);
   const day = historyRowDateKey(row);
-  const archived = readDailyHistory(day);
-  const kept = archived.filter(item => String(item?.id || "") !== id);
-  if (kept.length !== archived.length) writeDailyHistory(day,kept);
+  // Falta de candle confirmado não autoriza apagar um sinal publicado nem
+  // inventar WIN/LOSS. Mantém a linha visível como PENDING e encerra apenas
+  // as tentativas automáticas para não bloquear o motor indefinidamente.
+  row.awaitingData = true;
+  row.status = "RESULT_TIMEOUT";
+  row.reason = "result_data_unavailable_after_recovery_window";
   m5PendingHistoryRequests.delete(id);
-  console.warn("NEXUS: registro PENDING removido após esgotar recuperação histórica",id,day);
+  archiveHistoryRecord(row);
+  console.warn("NEXUS: resultado sem candle confirmado preservado como PENDING",id,day);
   return true;
 }
 function reconcileExpiredHistoryRows(onlyM5Regular = false) {
@@ -4866,6 +4869,7 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
   for (const row of history) {
     if (!row?.id || activeIds.has(String(row.id))) continue;
     if (String(row.result || 'PENDING').toUpperCase() !== 'PENDING') continue;
+    if (row.status === 'RESULT_TIMEOUT' && row.awaitingData === true) continue;
     const tf = [row.direct,row.g1].some(stage =>
       String(stage?.timeframe || '').toUpperCase() === 'M5' ||
       Number(stage?.settlementDurationMs || 0) >= M5
@@ -4892,7 +4896,7 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
       &&t>=directExpiry+M5_HISTORY_RECOVERY_WINDOW_MS;
     // Sem candle confirmado após a janela de recuperação, retirar somente a
     // linha ainda PENDING da visão/histórico persistido. Nunca contar WIN/LOSS.
-    if(recoveryWindowExpired||abandonedG1Expired){removeUnrecoverablePendingHistoryRow(row);changed=true;continue;}
+    if(recoveryWindowExpired||abandonedG1Expired){markUnrecoverablePendingHistoryRow(row);changed=true;continue;}
     if (!asset || !rows.length) continue;
 
     const settleStage = (stage) => {
