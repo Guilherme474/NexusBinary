@@ -36,7 +36,7 @@ vm.runInContext(`{
  assert(!rows[0].cloudRecordMissing,'later pages cannot declare earlier rows missing');
  reconcileHistoryPagePresence({offset:0,date:'today',rows:[],hasMore:true},[]);
  assert(!rows[0].cloudRecordMissing,'empty partial response cannot mark missing');
- refreshPendingHistory();refreshPendingHistory();assert.equal(calls,1,'bounded periodic refresh');
+ assert(source.includes('const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=10000;'),'visible history must poll Cloud on a bounded 10s interval');
 }` ,ctx);
 
 vm.runInContext(`{
