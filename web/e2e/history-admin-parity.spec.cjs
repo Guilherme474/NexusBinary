@@ -1,27 +1,8 @@
 const { test, expect } = require('@playwright/test');
 
 test('M5 Mercado: mesmo sinal e mesmo horário no Histórico do usuário e no Admin', async ({ page }) => {
-  await page.route('https://**/*', route => route.abort());
-  await page.addInitScript(() => {
-    const user={uid:'nexus-admin-parity',email:'guilhermeferreira2819@gmail.com',getIdToken:async()=>'parity-token'};
-    window.firebase={auth:()=>({currentUser:user,onAuthStateChanged:cb=>setTimeout(()=>cb(user),0)})};
-    localStorage.setItem('nexusStrategyTf','M5');
-    localStorage.setItem('nexusRecoveryMode','NONE');
-    localStorage.setItem('nexusMarketMode','REGULAR');
-  });
-  await page.goto('/');
-  await page.waitForFunction(() => typeof window.NEXUS_ADMIN_OPEN === 'function');
-  await page.evaluate(() => {
-    const user={uid:'nexus-admin-playwright',email:'guilhermeferreira2819@gmail.com',getIdToken:async()=>'isolated-admin-token'};
-    window.firebase={auth:()=>({currentUser:user})};
-  });
-  await page.waitForFunction(()=>typeof window.NexusAndroid?.requestCloudHistoryPage==='function'&&typeof window.NEXUS_ADMIN_OPEN==='function');
-
-  const fixture=await page.evaluate(()=>{
-    const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo'}).format(new Date());
-    const entryAt=new Date(date+'T16:05:00-03:00').getTime();
-    return {date,entryAt,id:'m5-parity-1605'};
-  });
+  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo'}).format(new Date());
+  const fixture={date,entryAt:new Date(date+'T16:05:00-03:00').getTime(),id:'m5-parity-1605'};
   const sameRow={
     id:fixture.id,profileKey:'M5:REGULAR',asset:'EUR/USD',direction:'CALL',
     market:'REGULAR',isOtc:false,timeframe:'M5',recoveryMode:'NONE',
@@ -29,7 +10,16 @@ test('M5 Mercado: mesmo sinal e mesmo horário no Histórico do usuário e no Ad
     result:'WIN_DIRECT',finalResult:'WIN_DIRECT',
     direct:{asset:'EUR/USD',direction:'CALL',timeframe:'M5',entryAt:fixture.entryAt,expiryAt:fixture.entryAt+300000,result:'WIN'}
   };
+  await page.route('https://**/*', route => route.abort());
+  await page.addInitScript(() => {
+    const user={uid:'nexus-admin-playwright',email:'guilhermeferreira2819@gmail.com',getIdToken:async()=>'isolated-admin-token'};
+    window.firebase={auth:()=>({currentUser:user,onAuthStateChanged:cb=>setTimeout(()=>cb(user),0)})};
+    localStorage.setItem('nexusStrategyTf','M5');
+    localStorage.setItem('nexusRecoveryMode','NONE');
+    localStorage.setItem('nexusMarketMode','REGULAR');
+  });
 
+  // Register all authenticated API fixtures before the page initializes Admin access.
   await page.route('**/web-api/history*',route=>route.fulfill({json:{
     date:fixture.date,todayKey:fixture.date,offset:0,total:1,hasMore:false,
     availableDays:[fixture.date],stats:{total:1,wins:1,losses:0},rows:[sameRow]
@@ -48,6 +38,10 @@ test('M5 Mercado: mesmo sinal e mesmo horário no Histórico do usuário e no Ad
     return route.fulfill({status:404,json:{error:'unmocked_admin_route'}});
   });
   await page.route('**/health',route=>route.fulfill({json:{ok:true}}));
+
+  await page.goto('/');
+  await page.waitForFunction(() => typeof window.NEXUS_ADMIN_OPEN === 'function');
+  await page.waitForFunction(()=>typeof window.NexusAndroid?.requestCloudHistoryPage==='function'&&typeof window.NEXUS_ADMIN_OPEN==='function');
 
   await page.evaluate(({date})=>{
     selectedTimeframe='M5';selectedRecovery='NONE';historyMarketFilter='REGULAR';
