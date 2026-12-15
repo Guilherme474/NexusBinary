@@ -7422,7 +7422,18 @@ async function serveUserSnapshot(req,res) {
   if (!user) return;
   const email=String(user?.decoded?.email||"").trim().toLowerCase();
   const isAdmin=user?.decoded?.admin===true||String(user?.decoded?.role||"").toLowerCase()==="admin"||ENV_ADMIN_UIDS.has(String(user.uid||""))||ENV_ADMIN_EMAILS.has(email);
-  res.set("Cache-Control","no-store").json(userSnapshot(getUserPrefs(user.uid),user.uid,isAdmin));
+  // O primeiro snapshot usa as preferências declaradas pelo cliente nesta
+  // requisição, sem esperar a gravação assíncrona de /web-api/config.
+  // Isso mantém a leitura imediata correta ao reabrir o app ou trocar de mercado.
+  const savedPrefs=getUserPrefs(user.uid);
+  const prefs={...savedPrefs};
+  const requestedTf=String(req.query?.timeframe||"").toUpperCase();
+  const requestedMarket=String(req.query?.marketMode||"").toUpperCase();
+  const requestedRecovery=String(req.query?.recovery||"").toUpperCase();
+  if(["M1","M5"].includes(requestedTf))prefs.timeframe=requestedTf;
+  if(["REGULAR","OTC"].includes(requestedMarket))prefs.marketMode=requestedMarket;
+  if(["NONE","G1"].includes(requestedRecovery))prefs.recovery=requestedRecovery;
+  res.set("Cache-Control","no-store").json(userSnapshot(prefs,user.uid,isAdmin));
 }
 app.get("/api/user-snapshot",serveUserSnapshot);
 app.get("/api/quotex-snapshot",requireCommercialAccess,(req,res)=>{
