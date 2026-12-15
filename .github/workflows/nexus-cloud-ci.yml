@@ -8,7 +8,7 @@ on:
       - 'web/**'
       - '.github/workflows/nexus-cloud-ci.yml'
   pull_request:
-    branches: [main]
+    branches: [main, codex/nexus-new-scheduler-v1]
   workflow_dispatch:
     paths:
       - 'cloud/**'
