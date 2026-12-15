@@ -2456,12 +2456,47 @@ function applyCloudSnapshot(s){
     historySelectedDate=cloudTodayKey;cloudHistoryStats=null;resetHistoryPaging();
   }
   syncHistoryDateUi();
+  const snapshotHistoryByTf=s.historiesByTimeframe&&typeof s.historiesByTimeframe==='object'?s.historiesByTimeframe:null;
   const rows=(Array.isArray(s.history)?s.history:[]).map(cloudHistoryRow).filter(x=>!hiddenIds.has(String(x?.id||''))).filter(x=>!isRemovedHistoryRow(x));
   if(signalSource()==='QUOTEX'){
     quotexHistoryRows=rows;
   }else{
-    const merged=rows.reduce((acc,row)=>upsert(acc,row),getRealHistory());
+    const incomingById=new Map();
+    if(snapshotHistoryByTf){
+      for(const tf of ['M1','M5']){
+        for(const raw of Array.isArray(snapshotHistoryByTf[tf])?snapshotHistoryByTf[tf]:[]){
+          const row=cloudHistoryRow(raw);
+          if(row?.id&&!hiddenIds.has(String(row.id))&&!isRemovedHistoryRow(row))incomingById.set(String(row.id),row);
+        }
+      }
+    }else{
+      for(const row of rows)if(row?.id)incomingById.set(String(row.id),row);
+    }
+    const incoming=[...incomingById.values()];
+    const merged=incoming.reduce((acc,row)=>upsert(acc,row),getRealHistory());
     saveRealHistory(merged);
+    // Atualiza a página e os caches M1/M5 sem nova consulta de histórico.
+    const mergeRows=(existing,updates)=>{
+      const map=new Map((Array.isArray(existing)?existing:[]).map(row=>[String(row?.id||''),row]).filter(([id])=>id));
+      for(const row of updates){
+        const id=String(row?.id||'');if(!id)continue;
+        const previous=map.get(id);
+        if(!previous||preferHistoryRow(row,previous))map.set(id,row);
+      }
+      return [...map.values()].sort((a,b)=>Number(b.entryAt||b.createdAt||0)-Number(a.entryAt||a.createdAt||0));
+    };
+    for(const [key,cached] of cloudHistoryViewCache){
+      const parts=key.split('|'),tf=String(parts[2]||'').toUpperCase(),date=String(parts[1]||'');
+      if(!['M1','M5'].includes(tf)||date!==cloudTodayKey)continue;
+      const updates=incoming.filter(row=>String(row.timeframe||row.direct?.timeframe||'M1').toUpperCase()===tf);
+      if(updates.length)cached.rows=mergeRows(cached.rows,updates);
+    }
+    const currentUpdates=incoming.filter(row=>String(row.timeframe||row.direct?.timeframe||'M1').toUpperCase()===selectedTimeframe);
+    if(currentUpdates.length&&historySelectedDate===cloudTodayKey){
+      cloudPagedHistory=mergeRows(cloudPagedHistory,currentUpdates);
+      cloudHistoryPageLoadedOnce=true;
+      saveHistoryViewCache();
+    }
   }
   if(s.statsByStrategy){
     cloudStatsMatrix=s.statsByStrategy;
