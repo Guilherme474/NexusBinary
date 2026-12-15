@@ -493,7 +493,10 @@ function requestIp(req) {
   return forwarded || String(req.socket?.remoteAddress || req.ip || "unknown");
 }
 function requestRateSubject(req,scope=""){
-  if(scope==="firebase_auth"||scope==="device_bind_ip")return "ip:"+requestIp(req);
+  // IP fica apenas como fallback para chamadas sem token e para escopos
+  // explicitamente vinculados a IP. Com Bearer válido, a cota de auth é por
+  // token, evitando que usuários atrás do mesmo NAT compartilhem bloqueios.
+  if(scope==="device_bind_ip")return "ip:"+requestIp(req);
   const auth=String(req.headers.authorization||"");
   if(auth.startsWith("Bearer ")){
     const token=auth.slice(7).trim();
