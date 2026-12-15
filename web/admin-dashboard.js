@@ -79,7 +79,7 @@ async function preloadAdminData(uid){
    retryRead(()=>req('/history?date='+encodeURIComponent(key))).then(v=>{if(uid===authUid)historyCache[key]=v.items||[]})
   ];
   const results=await Promise.allSettled(jobs);
-  if(uid===authUid&&root?.classList.contains('open'))renderTab(active,false);
+  if(uid===authUid&&root?.classList.contains('open'))renderTab(active,true);
   return results;
  })();
  adminDataRefreshUid=uid;
