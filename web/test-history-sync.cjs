@@ -7,7 +7,7 @@ assert(source.includes('const hiddenIds=new Set((Array.isArray(payload?.hiddenId
 assert(source.includes('const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=10000;'),'visible history must poll Cloud on a bounded 10s interval');
 assert(source.includes('function historyOperationSyncSignature(op){'),'Cloud operation stage changes must have a stable comparison key');
 assert(source.includes('historyOperationSyncSignature(previous)!==historyOperationSyncSignature(incoming)'),'a changed DIRECT/G1/result stage must invalidate the visible History view');
-assert(source.includes('cacheCloudTimeframes(s);\n  // cacheCloudTimeframes identifies real operation/stage changes'),'snapshot stage changes must be consumed immediately after caching');
+assert(source.includes('cacheCloudTimeframes(s);\n  // cacheCloudTimeframes identifica mudanças reais de operação/etapa'),'snapshot stage changes must be consumed immediately after caching');
 
 const segment=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
 const ctx={assert,console,Date,document:{hidden:false},serverNow:()=>2000000,
