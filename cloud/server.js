@@ -8318,6 +8318,69 @@ function runHistoryRowRemoval({date,targets,apply=false,strict=false,actor="unkn
   return out;
 }
 
+// One-shot cleanup: remove only stale, unresolved PENDING/RESULT_TIMEOUT history rows.
+// Active operations and recent rows are preserved; immutable tombstones prevent resurrection.
+const NEXUS_STALE_AWAITING_DATA_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-stale-awaiting-data-cleanup-20261214.done");
+try {
+  if (!fs.existsSync(NEXUS_STALE_AWAITING_DATA_CLEANUP_MARKER)) {
+    const activeIds = new Set();
+    const addActive = op => { if (!op || typeof op !== "object") return; for (const id of [op.id,op.direct?.id,op.g1?.id,op.g2?.id]) if (id != null) activeIds.add(String(id)); };
+    for (const state of Object.values(engines || {})) { addActive(state?.operation); addActive(state?.queuedDirect); }
+    addActive(operation); addActive(queuedDirect);
+    for (const tf of ["M1","M5"]) for (const market of ["REGULAR","OTC"]) addActive(priceAction.snapshot(tf,market)?.operation);
+    const archives = new Map();
+    if (fs.existsSync(HISTORY_DIR)) {
+      for (const name of fs.readdirSync(HISTORY_DIR).filter(name => /^\\d{4}-\\d{2}-\\d{2}\\.json$/.test(name))) {
+        const file = path.join(HISTORY_DIR,name), bytes = fs.readFileSync(file), rows = JSON.parse(bytes.toString("utf8"));
+        if (!Array.isArray(rows)) throw new Error("daily_history_not_array:"+name);
+        archives.set(name.slice(0,10),{file,bytes,rows});
+      }
+    }
+    const removals = new Map();
+    for (const [date,archive] of archives) for (const row of archive.rows) {
+      const d = historyRowRemoval.describe(row), id = String(d.id || ""), tf = String(d.timeframe || "").toUpperCase();
+      const age = now() - historyRowEpoch(row), safeAge = tf === "M5" ? 35*60*1000 : tf === "M1" ? 15*60*1000 : Infinity;
+      if (!id || d.result !== "PENDING" || (tf !== "M1" && tf !== "M5") || activeIds.has(id) || historyDeletionTombstones.has(id) || !Number.isFinite(age) || age < safeAge) continue;
+      removals.set(id,{date,row});
+    }
+    const ids = new Set(removals.keys()), affected = [...archives.entries()].filter(([,archive]) => archive.rows.some(row => ids.has(String(row?.id || ""))));
+    const backups = [];
+    if (ids.size) {
+      const backupDir = path.join(DATA_DIR,"history-row-removal-backups");
+      fs.mkdirSync(backupDir,{recursive:true,mode:0o700});
+      for (const [date,archive] of affected) {
+        const backupFile = path.join(backupDir,date+".awaiting-data-cleanup-20261214.json");
+        fs.writeFileSync(backupFile,archive.bytes,{flag:"wx",mode:0o600});
+        const sha = crypto.createHash("sha256").update(fs.readFileSync(backupFile)).digest("hex");
+        if (sha !== crypto.createHash("sha256").update(archive.bytes).digest("hex")) throw new Error("awaiting_data_backup_verification_failed:"+date);
+        backups.push({date,backupFile:path.basename(backupFile),sha256:sha});
+      }
+      for (const id of ids) historyDeletionTombstones.add(id);
+      persistHistoryDeletionTombstones();
+      for (const [,archive] of affected) {
+        const remaining = archive.rows.filter(row => !ids.has(String(row?.id || ""))), tmp = archive.file+".awaiting-data-cleanup.tmp";
+        fs.writeFileSync(tmp,JSON.stringify(remaining,null,2)); fs.renameSync(tmp,archive.file);
+        const verify = JSON.parse(fs.readFileSync(archive.file,"utf8"));
+        if (!Array.isArray(verify) || verify.some(row => ids.has(String(row?.id || "")))) throw new Error("awaiting_data_archive_readback_failed");
+      }
+      history = history.filter(row => !ids.has(String(row?.id || "")));
+      if (!saveState()) throw new Error("awaiting_data_state_save_failed");
+    }
+    const absentFromArchives = [...archives.values()].every(archive => {
+      const rows = JSON.parse(fs.readFileSync(archive.file,"utf8"));
+      return !rows.some(row => ids.has(String(row?.id || "")));
+    });
+    const absentFromMemory = !history.some(row => ids.has(String(row?.id || "")));
+    const tombstonesPersisted = [...ids].every(id => historyDeletionTombstones.has(id));
+    if (!absentFromArchives || !absentFromMemory || !tombstonesPersisted) throw new Error("awaiting_data_final_verification_failed");
+    const report = {at:now(),timezone:"America/Sao_Paulo",status:"verified",removedCount:ids.size,removedIds:[...ids],preservedActiveIds:activeIds.size,backups,absentFromArchives,absentFromMemory,tombstonesPersisted};
+    fs.writeFileSync(NEXUS_STALE_AWAITING_DATA_CLEANUP_MARKER,JSON.stringify(report,null,2),{flag:"wx",mode:0o600});
+    console.log("NEXUS_STALE_AWAITING_DATA_CLEANUP_VERIFIED",JSON.stringify(report));
+  }
+} catch(err) {
+  console.error("NEXUS_STALE_AWAITING_DATA_CLEANUP_FAILED",String(err?.message||err).slice(0,400));
+}
+
 // One-shot exact cleanup requested for the three OTC LOSS rows at 08:12, 08:28 and 09:20.
 // The date, direction and timeframe were not supplied; resolve globally by time+asset+OTC+LOSS.
 // Each target must resolve to exactly one unique row ID across all daily archives and memory.
