@@ -7466,6 +7466,12 @@ function userSnapshot(prefs,uid=null,isAdmin=false) {
 function userLiveSnapshot(prefs,uid=null,isAdmin=false) {
   const tf=prefs.timeframe==="M5"?"M5":"M1";
   const mode=prefs.marketMode;
+  const m1Prefs={...prefs,timeframe:"M1"};
+  const m5Prefs={...prefs,timeframe:"M5"};
+  // Mantém os gráficos reais atualizados sem carregar o snapshot histórico completo.
+  requestChartCandleRefresh(m1Prefs);
+  requestChartCandleRefresh(m5Prefs);
+  const charts={M1:snapshotChart("M1",m1Prefs),M5:snapshotChart("M5",m5Prefs)};
   return {
     nexus:"online",
     version:"3.27.7",
@@ -7487,6 +7493,8 @@ function userLiveSnapshot(prefs,uid=null,isAdmin=false) {
       M1:radarForUser(engineData("M1",prefs).latestScan,{...prefs,timeframe:"M1"}),
       M5:radarForUser(engineData("M5",prefs).latestScan,{...prefs,timeframe:"M5"})
     },
+    chart:charts[tf],
+    charts,
     engineStatus:{M1:engineStatusForUser("M1",prefs),M5:engineStatusForUser("M5",prefs)}
   };
 }
