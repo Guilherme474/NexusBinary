@@ -1197,11 +1197,9 @@ function runHistoryPrefetch(){
     historyPrefetchPending=0;historyPrefetchBusy=false;historyPrefetchExpectedKey='';
   },15000);
 }
-// Atualização leve das quatro visões em segundo plano.
-setInterval(runHistoryPrefetch,HISTORY_PREFETCH_INTERVAL_MS);
-// A visão aberta precisa de atualização própria: o prefetch de 60s alimenta
-// caches, mas não garante que a linha visível acompanhe uma transição do Radar.
-// Consulta somente enquanto Histórico está aberto; nunca sobrepõe uma página em voo.
+// Não dispara quatro consultas pesadas de Histórico em paralelo a cada minuto.
+// A tela aberta busca somente sua própria visão; ao trocar de visão, o fetch é imediato.
+// Isso preserva a prioridade do snapshot de resultado e evita rajadas no Cloud.
 const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=2000;
 setInterval(()=>{
   const historyView=$('history');
@@ -1210,7 +1208,9 @@ setInterval(()=>{
   requestMoreHistory(true);
 },HISTORY_ACTIVE_REFRESH_INTERVAL_MS);
 document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden)setTimeout(runHistoryPrefetch,250);
+  if(document.hidden)return;
+  const historyView=$('history');
+  if(historyView?.classList.contains('active')&&!cloudHistoryPageLoading&&cloudTransportOnline&&!demoMode)requestMoreHistory(true);
 });
 
 function updateHistoryLoadUi(loadedCount){
