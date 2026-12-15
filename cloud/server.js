@@ -6090,7 +6090,7 @@ function handleHistory(root) {
 
   // Mede a resposta do histórico da IQ separadamente do evento candle-generated.
   if (requestId.includes("-operation-recovery-")) {
-    const sentAtMatch=requestId.match(/operation-recovery-(\\d+)$/);
+    const sentAtMatch=requestId.match(/operation-recovery-(\d+)$/);
     const sentAt=sentAtMatch?Number(sentAtMatch[1]):0;
     const tf=isM5History?"M5":"M1";
     const store=isM5History?candlesM5:candles;
