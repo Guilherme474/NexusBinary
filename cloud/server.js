@@ -3037,14 +3037,30 @@ function auditHistoricalDirectWinsFromStoredIqPrices() {
   const byId = new Map(archived.filter(row=>row?.id).map(row=>[String(row.id),row]));
   for (const row of history) if (row?.id && historyRowDateKey(row) === dateKey) byId.set(String(row.id),row);
   const changed = [];
+  const diagnostics = {inWindow:0,winDirect:0,withPrices:0,missingPrices:0,calculatedWin:0,calculatedLoss:0,calculatedDraw:0,other:0,samples:[]};
   for (const row of byId.values()) {
     const stage = row?.direct;
     const entryAt = Number(stage?.entryAt || row?.createdAt || 0);
     const stored = String(row?.result || row?.finalResult || "").toUpperCase();
-    if (entryAt < fromAt || entryAt > toAt || !stage || !["WIN_DIRECT","WIN"].includes(stored)) continue;
+    if (entryAt < fromAt || entryAt > toAt) continue;
+    diagnostics.inWindow++;
+    if (!stage || !["WIN_DIRECT","WIN"].includes(stored)) { diagnostics.other++; continue; }
+    diagnostics.winDirect++;
     const entry = finite(stage.entryPrice);
     const exit = finite(stage.exitPrice);
+    if (entry === null || exit === null) diagnostics.missingPrices++;
+    else diagnostics.withPrices++;
     const verified = tradeResult(stage.direction || row.direction,entry,exit);
+    if (verified === "WIN") diagnostics.calculatedWin++;
+    else if (verified === "LOSS") diagnostics.calculatedLoss++;
+    else if (verified === "DRAW") diagnostics.calculatedDraw++;
+    else diagnostics.other++;
+    if (diagnostics.samples.length < 80) diagnostics.samples.push({
+      id:String(row.id),entryAt,asset:row.asset,direction:stage?.direction||row.direction,
+      timeframe:stage?.timeframe||row.timeframe,market:row.market||row.marketMode,
+      parentResult:stored,stageResult:stage?.result??null,entryPrice:entry,exitPrice:exit,
+      resultRule:stage?.resultRule||null,calculated:verified
+    });
     if (verified !== "LOSS") continue;
     const before = stored;
     stage.result = "LOSS";
@@ -3065,7 +3081,7 @@ function auditHistoricalDirectWinsFromStoredIqPrices() {
     saveState();
   }
   console.log("NEXUS_HISTORICAL_DIRECT_RESULT_AUDIT",JSON.stringify({
-    date:dateKey,fromAt,toAt,checked:byId.size,corrected:changed.length,items:changed
+    date:dateKey,fromAt,toAt,checked:byId.size,diagnostics,corrected:changed.length,items:changed
   }));
   return {checked:byId.size,corrected:changed.length,items:changed};
 }
