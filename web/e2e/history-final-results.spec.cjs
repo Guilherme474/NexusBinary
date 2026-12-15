@@ -13,6 +13,12 @@ for (const finalResult of ['WIN_DIRECT','LOSS']) {
       return {date,entryAt:Date.now()-30000,id:'pw-final-'+crypto.randomUUID()};
     });
     await page.evaluate(()=>{
+      window.firebase={auth:()=>({currentUser:{
+        uid:'nexus-final-history-user',getIdToken:async()=>'isolated-final-history-token'
+      }})};
+      localStorage.setItem('nexusStrategyTf','M1');
+      localStorage.setItem('nexusRecoveryMode','G1');
+      localStorage.setItem('nexusMarketMode','REGULAR');
       selectedTimeframe='M1';selectedRecovery='G1';historyMarketFilter='ALL';
       cloudTransportOnline=true;demoMode=false;
       nexusCloudSessionAuthorized=()=>true;
