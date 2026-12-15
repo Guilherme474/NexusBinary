@@ -3430,8 +3430,8 @@ function finalize(result, reason = null) {
         timeframe:finishedTf,result:radarResult,marketMode:finishedMarketMode,engine:"STANDARD",entryAt:finishedEntryAt});
     }
   }
-  // Recuperação histórica por par: M1 exige três WINs virtuais consecutivos;
-  // M5 mantém o ativo em quarentena por 45 minutos. Não bloquear o perfil inteiro.
+  // Recuperação por par: M1 exige três WINs virtuais; M5 exige um WIN virtual.
+  // O bloqueio é individual por ativo/mercado, nunca do perfil inteiro.
   const normalizedFinalResult = String(result || "").toUpperCase();
   const recoveryStateKey = finishedProfileKey || activeEngineKey;
   const finishedEngine = recoveryStateKey ? engines[recoveryStateKey] : null;
@@ -4815,7 +4815,7 @@ function runSignalSchedulerTick() {
     recoveryPublicationBlocked = false;
     saveState();
   }
-  if (tf === "M1") resolveRecoveryTests();
+  if (tf === "M1" || tf === "M5") resolveRecoveryTests();
   const t = now(), step = SignalScheduler.cadenceStep(tf);
   const lead = SignalScheduler.minimumPublicationLeadMs(tf);
   const cycle = tf === "M5" ? 10 * M1 : 2 * M1;
