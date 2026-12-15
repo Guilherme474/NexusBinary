@@ -102,6 +102,7 @@ test('clique real em Histórico e sincronização automática PENDING → G1 →
     });
   },{fixture});
   await expect(page.locator('#historyList')).toContainText('WIN G1', { timeout: 5000 });
+  await expect(page.locator(`#historyList [data-history-id="${fixture.id}"]`)).toHaveCount(1);
   expect(await page.locator('#history').evaluate(el => el.classList.contains('active'))).toBe(true);
   expect(requests).toBeGreaterThanOrEqual(3);
 });
