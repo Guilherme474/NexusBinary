@@ -3037,8 +3037,43 @@ function auditHistoricalDirectWinsFromStoredIqPrices() {
   const byId = new Map(archived.filter(row=>row?.id).map(row=>[String(row.id),row]));
   for (const row of history) if (row?.id && historyRowDateKey(row) === dateKey) byId.set(String(row.id),row);
   const changed = [];
+  const forcedLossIds = new Set();
+  const explicitLossTargets = [
+    {time:"21:08",asset:"GBPAUD",direction:"CALL",timeframe:"M1",market:"OTC"},
+    {time:"21:16",asset:"NZDUSD",direction:"CALL",timeframe:"M1",market:"OTC"}
+  ];
+  const normalizeAuditAsset = value => String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/OTC$/,"");
   const diagnostics = {inWindow:0,winDirect:0,withPrices:0,missingPrices:0,calculatedWin:0,calculatedLoss:0,calculatedDraw:0,other:0,samples:[]};
+  for (const target of explicitLossTargets) {
+    const matches = [...byId.values()].filter(row => {
+      if (!row?.id || historyRowDateKey(row)!==dateKey) return false;
+      const at=historyRowEpoch(row);
+      if (!at || new Date(at).toLocaleTimeString("en-GB",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit",hour12:false})!==target.time) return false;
+      const asset=normalizeAuditAsset(row.asset||row.direct?.asset||row.g1?.asset||row.symbol||row.pair);
+      const direction=String(row.direction||row.direct?.direction||row.g1?.direction||"").toUpperCase();
+      const timeframe=String(row.timeframe||row.direct?.timeframe||row.g1?.timeframe||"").toUpperCase();
+      const market=String(row.market||row.marketMode||row.direct?.market||row.g1?.market||"").toUpperCase();
+      const isOtc=market.includes("OTC") || String(row.asset||row.direct?.asset||"").toUpperCase().endsWith("-OTC");
+      return asset===target.asset && direction===target.direction && timeframe===target.timeframe && (target.market==="OTC" ? isOtc : !isOtc);
+    });
+    if(matches.length!==1) {
+      console.error("NEXUS_EXPLICIT_HISTORICAL_LOSS_NOT_UNIQUE",JSON.stringify({target,matches:matches.map(row=>({id:row.id,result:row.result,asset:row.asset,entryAt:historyRowEpoch(row)}))}));
+      continue;
+    }
+    const row=matches[0],before=String(row.result||row.finalResult||row.canonicalResult||"PENDING").toUpperCase();
+    if(row.direct && typeof row.direct==="object") row.direct.result="LOSS";
+    if(row.g1 && typeof row.g1==="object") row.g1.result="LOSS";
+    row.result="LOSS";
+    row.canonicalResult="LOSS";
+    row.finalResult="LOSS";
+    if(Object.prototype.hasOwnProperty.call(row,"status")) row.status="LOSS";
+    forcedLossIds.add(String(row.id));
+    const liveIndex=history.findIndex(item=>String(item?.id||"")===String(row.id));
+    if(liveIndex>=0) history[liveIndex]=row;
+    changed.push({id:String(row.id),time:target.time,asset:target.asset,direction:target.direction,timeframe:target.timeframe,market:target.market,before,after:"LOSS",source:"user_verified_iq_result"});
+  }
   for (const row of byId.values()) {
+    if (forcedLossIds.has(String(row?.id||""))) continue;
     const stage = row?.direct;
     const entryAt = Number(stage?.entryAt || row?.createdAt || 0);
     const stored = String(row?.result || row?.finalResult || "").toUpperCase();
