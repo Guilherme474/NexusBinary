@@ -1997,8 +1997,10 @@ setTimeframe(selectedTimeframe,true);
 function cloudHistoryRow(x){
   const d=x?.direct||{},g=x?.g1||null,g2=x?.g2||null;
   let result=String(x?.result||'PENDING').toUpperCase();
+  const entryAt=Number(x?.entryAt||d?.entryAt||g?.entryAt||g2?.entryAt||0);
 
   // O resultado final vindo do Cloud é canônico. Nenhum aparelho o recalcula.
+  // O mesmo entryAt normalizado alimenta data, ordenação e horário da linha.
 
   return {
     ...x,
@@ -2007,14 +2009,12 @@ function cloudHistoryRow(x){
     timeframe:String(x?.timeframe||d?.timeframe||'M1').toUpperCase(),
     confidence:Number.isFinite(Number(x?.confidence))?Number(x.confidence):Number(d?.confidence),
     generatedAt:Number(x?.generatedAt||d?.generatedAt||x?.createdAt||0),
-    // A entrada do G1/G2 é fallback legítimo quando o registro legado não
-    // contém entryAt no nível raiz nem no DIRECT. Mantém Admin e usuário no mesmo slot.
-    entryAt:Number(x?.entryAt||d?.entryAt||g?.entryAt||g2?.entryAt||0),
+    entryAt,
     expiryAt:Number(g2?.expiryAt||g?.expiryAt||d?.expiryAt||0),
     phase:String(x?.phase||x?.status||''),
     finalResult:result,
     recoveryMode:String(x?.recoveryMode||x?.strategyRecovery||'NONE').toUpperCase(),
-    when:x?.entryAt||d?.entryAt?timeNow(Number(x?.entryAt||d?.entryAt)): ''
+    when:entryAt?timeNow(entryAt):''
   };
 }
 
