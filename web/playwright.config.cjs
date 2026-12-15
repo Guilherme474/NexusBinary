@@ -10,6 +10,7 @@ module.exports = defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:8080',
     browserName: 'chromium',
+    serviceWorkers: 'block',
     headless: true,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure'
