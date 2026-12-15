@@ -6325,14 +6325,33 @@ function filterHistoryRows(rows = history, filters = {}) {
 
 function buildStatsMatrix(rowsSource = history) {
   const out = {};
-  for (const tf of ["M1", "M5"]) {
+  const buckets = {
+    M1:{ALL:[],REGULAR:[],OTC:[]},
+    M5:{ALL:[],REGULAR:[],OTC:[]}
+  };
+  // Uma passagem pelo histórico substitui as 12 filtragens completas feitas
+  // em cada snapshot. Mantém os mesmos filtros e projeções de resultado.
+  for (const row of rowsSource) {
+    if (isPersistentlyExcludedHistoryRow(row)) continue;
+    const legacyM5Regular = String(row?.profileKey || '').toUpperCase() === 'M5:REGULAR' && row?.isOtc !== true;
+    const tf = legacyM5Regular ? 'M5' : String(row?.timeframe || row?.direct?.timeframe || 'M1').toUpperCase();
+    if (tf !== 'M1' && tf !== 'M5') continue;
+    const mode = (row?.isOtc || String(row?.market || '').toUpperCase() === 'OTC') ? 'OTC' : 'REGULAR';
+    buckets[tf].ALL.push(row);
+    buckets[tf][mode].push(row);
+  }
+  for (const tf of ['M1','M5']) {
     out[tf] = {};
-    for (const recovery of ["NONE", "G1"]) {
+    for (const recovery of ['NONE','G1']) {
       out[tf][recovery] = {};
-      for (const marketFilter of ["ALL", "REGULAR", "OTC"]) {
-        const rows = filterHistoryRows(rowsSource, { timeframe: tf, recovery, market: marketFilter });
+      for (const marketFilter of ['ALL','REGULAR','OTC']) {
+        const base = buckets[tf][marketFilter];
+        const rows = base.map(row => projectHistoryRow(row,recovery));
         const stats = buildStats(rows);
-        out[tf][recovery][marketFilter] = { ...stats, total: rows.filter(x => ["WIN_DIRECT","WIN_G1","LOSS","DRAW"].includes(String(x.result))).length };
+        out[tf][recovery][marketFilter] = {
+          ...stats,
+          total: rows.filter(x => ['WIN_DIRECT','WIN_G1','LOSS','DRAW'].includes(String(x.result))).length
+        };
       }
     }
   }
