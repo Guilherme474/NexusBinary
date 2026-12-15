@@ -24,6 +24,7 @@ test('contador real avança sozinho, segundo a segundo, sem chamar updateClock m
     }).observe(node, { childList: true, characterData: true, subtree: true });
   });
 
+  await expect.poll(() => page.locator('#countdown').textContent(), { timeout: 5000 }).not.toBe('--:--');
   await expect.poll(() => page.evaluate(() => window.__realCountdownSamples.length), { timeout: 9000 }).toBeGreaterThanOrEqual(5);
   const samples = await page.evaluate(() => window.__realCountdownSamples.slice());
   const seconds = samples.map(x => Number(x.value.split(':').pop()));
@@ -49,6 +50,10 @@ test('contador recupera o tempo absoluto após bloqueio da thread sem depender d
       timeframe: 'M1', stage: 'DIRECT',
       entryAt: Date.now() + 20000, expiryAt: Date.now() + 80000
     };
+    return { ready: document.querySelector('#countdown').textContent };
+  });
+  await expect.poll(() => page.locator('#countdown').textContent(), { timeout: 5000 }).not.toBe('--:--');
+  const result = await page.evaluate(async () => {
     const before = document.querySelector('#countdown').textContent;
     const blockUntil = performance.now() + 1600;
     while (performance.now() < blockUntil) {}
