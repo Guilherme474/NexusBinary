@@ -4799,7 +4799,7 @@ function m5FreshResolveOperation() {
     operationId:operation.id,profileKey:operation.profileKey,asset:stage.asset,
     timeframe:"M5",direction:stage.direction,entryAt,expiryAt,
     entryPrice:entry,exitPrice:exit,result:r,
-    resultCandleFrom:confirmed.resultFrom,nextCandleFrom:confirmed.nextFrom
+    resultCandleFrom:confirmed.resultFrom,source:confirmed.source
   }));
   stage.entryPrice = entry;
   stage.exitPrice = exit;
