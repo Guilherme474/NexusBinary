@@ -2179,10 +2179,10 @@ function historyOperationSyncSignature(op){
   if(!op)return '';
   return [
     op.id||op.operationId||op.signalId||'',
-    op.status||'',op.stage||'',op.result||'',op.finalResult||'',
-    op.direct?.status||'',op.direct?.stage||'',op.direct?.result||'',
-    op.g1?.status||'',op.g1?.stage||'',op.g1?.result||'',
-    op.g2?.status||'',op.g2?.stage||'',op.g2?.result||''
+    op.status||'',op.stage||'',op.phase||'',op.result||'',op.finalResult||'',
+    op.direct?.status||'',op.direct?.stage||'',op.direct?.phase||'',op.direct?.result||'',
+    op.g1?.status||'',op.g1?.stage||'',op.g1?.phase||'',op.g1?.result||'',
+    op.g2?.status||'',op.g2?.stage||'',op.g2?.phase||'',op.g2?.result||''
   ].map(v=>String(v).toUpperCase()).join('|');
 }
 function cacheCloudTimeframes(s){
