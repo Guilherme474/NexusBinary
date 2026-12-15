@@ -1050,8 +1050,8 @@ let historyPrefetchExpectedKey='';
 let historyPrefetchPending=0;
 let historyPrefetchBatch=0;
 // Mantém as quatro visões (M1/M5 × Mercado/OTC) aquecidas em segundo plano.
-const HISTORY_PREFETCH_INTERVAL_MS=15000;
-const HISTORY_PREFETCH_STALE_MS=12000;
+const HISTORY_PREFETCH_INTERVAL_MS=60000;
+const HISTORY_PREFETCH_STALE_MS=55000;
 const HISTORY_PREFETCH_BOOT_TIMEOUT_MS=15000;
 let historyPrefetchInitialQueue=[];
 let historyPrefetchTargetMode='';
@@ -1081,7 +1081,7 @@ function startInitialHistoryPrefetch(){
   const selectedMode=marketMode();
   const modes=[selectedMode,selectedMode==='REGULAR'?'OTC':'REGULAR'];
   const tfs=[selectedTimeframe,selectedTimeframe==='M1'?'M5':'M1'];
-  historyPrefetchInitialQueue=modes.flatMap(mode=>tfs.map(tf=>({tf,mode})));
+  historyPrefetchInitialQueue=[{tf:selectedTimeframe,mode:selectedMode}];
   historyPrefetchNextTf=selectedTimeframe==='M1'?'M5':'M1';
   runInitialHistoryPrefetchNext();
 }
