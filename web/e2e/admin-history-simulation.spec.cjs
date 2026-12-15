@@ -50,6 +50,7 @@ test('abre painel Admin, navega até Histórico e simula exclusão sem apagar re
   await expect(page.locator('#nxHistoryFilter')).toBeVisible();
   await expect(page.locator('#nxAdminContent')).toContainText('16:05');
   await page.locator('#nxAdminContent [data-history-select="0"]').check();
+  await expect(page.locator('#nxHistoryDeleteSelected')).toBeEnabled();
 
   page.once('dialog', dialog => dialog.dismiss());
   await page.locator('#nxHistoryDeleteSelected').click();
