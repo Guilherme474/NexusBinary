@@ -2,7 +2,7 @@ name: NEXUS Web CI
 
 on:
   push:
-    branches: [main, nexus-web, codex/nexus-new-scheduler-v1, audit/nexus-full-e2e-dec-2026]
+    branches: [main, nexus-web, codex/nexus-new-scheduler-v1, audit/nexus-full-e2e-dec-2026, audit/nexus-result-latency-web-dec15]
     paths:
       - 'web/**'
       - '.github/workflows/nexus-web-ci.yml'
@@ -45,3 +45,5 @@ jobs:
           grep -q "NEXUS_WEB_VERSION" web/web-shim.js
           grep -q "engineStatusM1" web/index.html
           grep -q "engineStatusM5" web/index.html
+      - name: Web refresh and history tests
+        run: node --test web/tests/refresh.test.cjs
