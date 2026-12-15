@@ -905,6 +905,10 @@ function historyRowEpoch(x){
   return 0;
 }
 function historyRowDateKey(x){return saoPauloDateKey(historyRowEpoch(x)||Date.now());}
+function historyTimeLabel(ts){
+  const epoch=Number(ts);if(!Number.isFinite(epoch)||epoch<=0)return'';
+  return new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(epoch));
+}
 function formatHistoryDateLabel(key){
   if(!key)return 'Hoje';
   if(key===cloudTodayKey)return 'Hoje';
@@ -1337,7 +1341,7 @@ function renderHistory(){
   const histLossVisible=$('histLossVisible');if(histLossVisible)histLossVisible.textContent=losses;
   const histScore=$('histScore');if(histScore)histScore.textContent=`${wins} x ${losses}`;$('todaySignals').textContent=resolved;$('todayWins').textContent=`${wins} WIN • ${losses} LOSS`;$('accuracy').textContent=resolved?`${(wins/resolved*100).toFixed(1)}%`:'--';
   const scored=settled.filter(x=>Number.isFinite(Number(x.confidence)));$('avgScore').textContent=scored.length?Math.round(scored.reduce((a,x)=>a+Number(x.confidence),0)/scored.length):'--';
-  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?timeNow(x.entryAt):'--'}`;return `<div class="history-swipe" data-history-id="${encodeURIComponent(String(x.id||''))}"><div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">${signalSource()==='QUOTEX'?'Histórico próprio da Quotex aguardando conexão do feed.':`Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.`}</div>`;
+  const historyHtml=visible.length?visible.map(x=>{const raw=String(x.result||'PENDING').toUpperCase(),label=resultLabel(x),win=['WIN','WIN_DIRECT','WIN_G1','WIN_G2'].includes(raw),cls=win?'call-text':raw==='LOSS'?'put-text':'draw',isH1Reteste=String(x.engine||x.engineKey||'').toUpperCase()==='PRICE_ACTION',isOtc=Boolean(x.isOtc)||String(x.market||'').toUpperCase()==='OTC'||String(x.asset||'').toUpperCase().endsWith('-OTC'),marketLabel=isOtc?'OTC':'MERCADO',tf=String(x.timeframe||'').toUpperCase()||(Number(x?.direct?.durationMs||x?.durationMs||0)===300000?'M5':'M1'),meta=isH1Reteste?`${tf} • ${marketLabel}`:`${x.timeframe||'M1'} • ${recoveryLabel(x.recoveryMode||'NONE')}${isOtc?' • OTC':''} • entrada ${x.entryAt?historyTimeLabel(x.entryAt):'--'}`;return `<div class="history-swipe" data-history-id="${encodeURIComponent(String(x.id||''))}"><div class="history-item"><div class="history-icon ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'↗':'↘'}</div><div class="history-main"><b>${x.asset} • ${x.direction}</b><span>${meta}</span></div><div class="result"><b class="${cls}">${label}</b><span>${x.when||''}</span></div></div>`;}).join(''):`<div class="connection-msg">${signalSource()==='QUOTEX'?'Histórico próprio da Quotex aguardando conexão do feed.':`Sem operações em ${formatHistoryDateLabel(historySelectedDate)} para ${selectedTimeframe} • ${recoveryLabel(selectedRecovery)}.`}</div>`;
   if($('historyList').innerHTML!==historyHtml)$('historyList').innerHTML=historyHtml;
   updateHistoryLoadUi(visible.length);
   refreshStrategyLabels();
@@ -1997,7 +2001,7 @@ setTimeframe(selectedTimeframe,true);
 function cloudHistoryRow(x){
   const d=x?.direct||{},g=x?.g1||null,g2=x?.g2||null;
   let result=String(x?.result||'PENDING').toUpperCase();
-  const entryAt=Number(x?.entryAt||d?.entryAt||g?.entryAt||g2?.entryAt||0);
+  const entryAt=historyRowEpoch(x);
 
   // O resultado final vindo do Cloud é canônico. Nenhum aparelho o recalcula.
   // O mesmo entryAt normalizado alimenta data, ordenação e horário da linha.
@@ -2014,7 +2018,7 @@ function cloudHistoryRow(x){
     phase:String(x?.phase||x?.status||''),
     finalResult:result,
     recoveryMode:String(x?.recoveryMode||x?.strategyRecovery||'NONE').toUpperCase(),
-    when:entryAt?timeNow(entryAt):''
+    when:entryAt?historyTimeLabel(entryAt):''
   };
 }
 
