@@ -59,7 +59,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
 
   allowSuccess=true;
   const previousSnapshotCount=await page.evaluate(()=>window.__reconnectedSnapshotCount);
-  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await page.evaluate(()=>window.NexusAppResume());
   await expect.poll(()=>page.evaluate(()=>window.__reconnectedSnapshotCount),{timeout:5000}).toBeGreaterThan(previousSnapshotCount);
   await expect.poll(()=>page.evaluate(()=>cloudTransportOnline),{timeout:5000}).toBe(true);
   expect(await page.locator('#history').evaluate(el=>el.isConnected)).toBe(true);
