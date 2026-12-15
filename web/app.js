@@ -2175,6 +2175,16 @@ function paintCloudDisconnected(message='Reconectando ao NEXUS Cloud…'){
 }
 
 
+function historyOperationSyncSignature(op){
+  if(!op)return '';
+  return [
+    op.id||op.operationId||op.signalId||'',
+    op.status||'',op.stage||'',op.result||'',op.finalResult||'',
+    op.direct?.status||'',op.direct?.stage||'',op.direct?.result||'',
+    op.g1?.status||'',op.g1?.stage||'',op.g1?.result||'',
+    op.g2?.status||'',op.g2?.stage||'',op.g2?.result||''
+  ].map(v=>String(v).toUpperCase()).join('|');
+}
 function cacheCloudTimeframes(s){
   if(!s)return;
   for(const tf of ['M1','M5']){
@@ -2185,6 +2195,13 @@ function cacheCloudTimeframes(s){
       const incoming=s.operations[tf]||null;
       const previous=cloudLiveByTf[tf].operation;
       if(incoming){
+        const historyViewOpen=$('history')?.classList.contains('active');
+        if(historyViewOpen&&tf===selectedTimeframe&&
+          historyOperationSyncSignature(previous)!==historyOperationSyncSignature(incoming)){
+          // Mudança real de operação/etapa no snapshot: atualiza a linha aberta
+          // imediatamente, sem esperar o prefetch de 60s ou o polling de segurança.
+          historyResultRefreshPending=true;
+        }
         cloudLiveByTf[tf].operation=incoming;
       }else if(previous){
         // O snapshot pode trazer operations[tf]=null antes de a linha final
@@ -2208,6 +2225,7 @@ function cacheCloudTimeframes(s){
           return terminal&&(sameId||sameEntry);
         });
         if(finalized){
+          if($('history')?.classList.contains('active')&&tf===selectedTimeframe)historyResultRefreshPending=true;
           cloudLiveByTf[tf].operation=null;
           const radar=cloudLiveByTf[tf].radar;
           if(radar){
