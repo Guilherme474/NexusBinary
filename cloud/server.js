@@ -735,9 +735,6 @@ const SIGNAL_SEND_TOLERANCE_M5_MS = Math.max(0,Number(process.env.NEXUS_SIGNAL_T
 const M15 = 900000;
 const MIN_PAYOUT = 80;
 
-const M5_LOSS_COOLDOWN_MS = 5 * 60 * 1000;
-// A quarentena pós-LOSS do M5 é de 5 minutos tanto no Mercado quanto no OTC.
-const M5_OTC_LOSS_COOLDOWN_MS = 5 * 60 * 1000;
 const DIRECT_QUALITY_WAIT_MS = 15 * M1;
 
 const COOLDOWN_MS = 0; // v3.11: sem cooldown global; a cadência continua fixa por tempo.
@@ -3988,32 +3985,7 @@ function resolveOperation() {
 
 
 function pairIsQuarantined(asset) {
-  const state = pairRecovery?.[asset];
-  if (!state?.blocked) return false;
-
-  // No M5 o bloqueio é exclusivamente temporal. Depois de 5 minutos
-  // o par volta automaticamente ao universo de seleção.
-  if (activeEngineTf === "M5" || String(state.timeframe || "").toUpperCase() === "M5") {
-    const cooldown = M5_LOSS_COOLDOWN_MS;
-    const since = Number(state.since) || now();
-    let blockedUntil = Number(state.blockedUntil) || 0;
-    if (!blockedUntil || blockedUntil - since !== cooldown) {
-      blockedUntil = since + cooldown;
-      state.blockedUntil = blockedUntil;
-      state.timeframe = "M5";
-      state.pending = null;
-      saveState();
-    }
-    if (now() >= blockedUntil) {
-      delete pairRecovery[asset];
-      saveState();
-      return false;
-    }
-    return true;
-  }
-
-  // M1 preserva a proteção anterior baseada em WINs virtuais.
-  return true;
+  return Boolean(pairRecovery?.[asset]?.blocked);
 }
 
 function quarantinePair(asset, reason = "loss") {
@@ -4022,14 +3994,13 @@ function quarantinePair(asset, reason = "loss") {
   const isM5 = activeEngineTf === "M5" || String(previous.timeframe || "").toUpperCase() === "M5";
   const isOtc = market[asset]?.isOtc === true || /-OTC$/i.test(String(asset || ""));
   const since = now();
-  const cooldown = M5_LOSS_COOLDOWN_MS;
 
   pairRecovery[asset] = {
     blocked: true,
     timeframe: isM5 ? "M5" : "M1",
     isOtc,
     since,
-    blockedUntil: isM5 ? since + cooldown : 0,
+    blockedUntil: 0,
     winStreak: 0,
     pending: null,
     lastTestEntryAt: Number(previous.lastTestEntryAt) || 0,
@@ -4038,7 +4009,7 @@ function quarantinePair(asset, reason = "loss") {
   };
 
   if (isM5) {
-    console.log(`NEXUS • M5 ${asset} em quarentena após LOSS por ${Math.round(cooldown / 60000)} minutos.`);
+    console.log(`NEXUS • M5 ${asset} em quarentena após LOSS; precisa de 1 WIN interno confirmado.`);
   } else {
     console.log(`NEXUS • ${asset} em quarentena após LOSS; precisa de ${RECOVERY_WINS_REQUIRED} WIN virtuais seguidos.`);
   }
@@ -4049,7 +4020,7 @@ function releasePair(asset) {
   if (!pairRecovery[asset]) return;
   const isM5 = String(pairRecovery[asset]?.timeframe || "").toUpperCase() === "M5";
   console.log(isM5
-    ? `NEXUS • M5 ${asset} liberado após quarentena de 5 minutos.`
+    ? `NEXUS • M5 ${asset} liberado após 1 WIN interno confirmado.`
     : `NEXUS • ${asset} liberado após ${RECOVERY_WINS_REQUIRED} WIN virtuais consecutivos.`);
   delete pairRecovery[asset];
 }
@@ -4083,11 +4054,14 @@ function nextTimedEntryAt(boundary) {
   return Math.ceil(earliest / SIGNAL_INTERVAL_MS) * SIGNAL_INTERVAL_MS;
 }
 
-function virtualResultForEntry(asset, direction, entryAt) {
-  const rows = candles[asset] || [];
-  const reference = rows.find(c => Number(c.from) === Number(entryAt) - M1) || null;
+function virtualResultForEntry(asset, direction, entryAt, timeframe = "M1") {
+  const tf = String(timeframe || "M1").toUpperCase();
+  const duration = tf === "M5" ? M5 : M1;
+  const source = tf === "M5" ? candlesM5 : candles;
+  const rows = source[asset] || [];
+  const reference = rows.find(c => Number(c.from) === Number(entryAt) - duration) || null;
   const result = rows.find(c => Number(c.from) === Number(entryAt)) || null;
-  const nextStarted = rows.some(c => Number(c.from) >= Number(entryAt) + M1);
+  const nextStarted = rows.some(c => Number(c.from) >= Number(entryAt) + duration);
   if (!reference || !result || !nextStarted || !reference.confirmed || !result.confirmed) return null;
   const entry = finite(reference.close);
   const exit = finite(result.close);
@@ -4102,10 +4076,11 @@ function finishRecoveryVirtualSignal(asset, result) {
   state.pending = null;
   state.lastVirtualResult = result;
 
+  const requiredWins = String(state.timeframe || "M1").toUpperCase() === "M5" ? 1 : RECOVERY_WINS_REQUIRED;
   if (result === "WIN") {
     state.winStreak = Math.max(0, Number(state.winStreak) || 0) + 1;
-    console.log(`NEXUS • recovery ${asset}: WIN ${state.winStreak}/${RECOVERY_WINS_REQUIRED}`);
-    if (state.winStreak >= RECOVERY_WINS_REQUIRED) releasePair(asset);
+    console.log(`NEXUS • recovery ${asset}: WIN ${state.winStreak}/${requiredWins}`);
+    if (state.winStreak >= requiredWins) releasePair(asset);
   } else {
     state.winStreak = 0;
     console.log(`NEXUS • recovery ${asset}: ${result}; sequência voltou para 0.`);
@@ -4117,9 +4092,11 @@ function resolveRecoveryTests() {
   for (const [asset, state] of Object.entries(pairRecovery)) {
     if (!state?.blocked || !state.pending) continue;
     const test = state.pending;
+    const timeframe = String(state.timeframe || "M1").toUpperCase();
+    const duration = timeframe === "M5" ? M5 : M1;
 
     if (test.stage === "DIRECT") {
-      const direct = virtualResultForEntry(asset, test.direction, test.entryAt);
+      const direct = virtualResultForEntry(asset, test.direction, test.entryAt, timeframe);
       if (!direct) continue;
 
       if (direct === "WIN") {
@@ -4131,8 +4108,8 @@ function resolveRecoveryTests() {
         state.pending = {
           stage: "MG1",
           direction: test.direction,
-          entryAt: Number(test.entryAt) + M1,
-          expiryAt: Number(test.entryAt) + 2 * M1,
+          entryAt: Number(test.entryAt) + duration,
+          expiryAt: Number(test.entryAt) + 2 * duration,
           parentEntryAt: test.entryAt
         };
         saveState();
@@ -4144,7 +4121,7 @@ function resolveRecoveryTests() {
     }
 
     if (test.stage === "MG1") {
-      const g1 = virtualResultForEntry(asset, test.direction, test.entryAt);
+      const g1 = virtualResultForEntry(asset, test.direction, test.entryAt, timeframe);
       if (!g1) continue;
       finishRecoveryVirtualSignal(asset, g1 === "WIN" ? "WIN" : (g1 === "DRAW" ? "DRAW" : "LOSS"));
     }
@@ -4152,25 +4129,27 @@ function resolveRecoveryTests() {
 }
 
 function scheduleRecoveryTests(boundary, entryAt) {
-  // Recuperação histórica M1: três WINs virtuais consecutivos por par.
-  // M5 usa exclusivamente a quarentena temporal de 5 minutos.
-  if (activeEngineTf !== "M1") return;
+  const timeframe = String(activeEngineTf || "M1").toUpperCase();
+  if (!["M1","M5"].includes(timeframe)) return;
+  const duration = timeframe === "M5" ? M5 : M1;
+  const source = timeframe === "M5" ? candlesM5 : candles;
   const mode=String(currentEnginePrefs().marketMode||"REGULAR").toUpperCase();
   for (const [asset,state] of Object.entries(pairRecovery)) {
-    if (!state?.blocked || String(state.timeframe||"M1").toUpperCase()!=="M1" || state.pending) continue;
+    if (!state?.blocked || String(state.timeframe||"M1").toUpperCase()!==timeframe || state.pending) continue;
     if (Number(state.lastTestEntryAt)===Number(entryAt)) continue;
     const meta=market[asset];
     if (!meta || (mode==="OTC")!==Boolean(meta.isOtc) || !marketUsable(asset)) continue;
-    const recoveryRows=(candles[asset]||[]).filter(c=>Number(c.to)<=Number(boundary));
+    const recoveryRows=(source[asset]||[]).filter(c=>Number(c.to)<=Number(boundary));
     const recoveryLast=recoveryRows.at(-1);
-    if(!recoveryLast||Number(boundary)-Number(recoveryLast.to)>M1)continue;
-    const analysis=SignalScheduler.analyzeM1Candles(recoveryRows,boundary,{
+    if(!recoveryLast||Number(boundary)-Number(recoveryLast.to)>duration)continue;
+    const analyze = timeframe === "M5" ? SignalScheduler.analyzeM5Candles : SignalScheduler.analyzeM1Candles;
+    const analysis=analyze(recoveryRows,boundary,{
       isOtc:Boolean(meta.isOtc),confirmationRows:recoveryRows,recoveryValidation:true
     });
     if (!analysis.candidate) continue;
-    state.pending={stage:"DIRECT",direction:analysis.candidate.direction,entryAt:Number(entryAt),expiryAt:Number(entryAt)+M1};
+    state.pending={stage:"DIRECT",direction:analysis.candidate.direction,entryAt:Number(entryAt),expiryAt:Number(entryAt)+duration};
     state.lastTestEntryAt=Number(entryAt);
-    console.log(`NEXUS • recovery virtual M1 ${asset}: ${analysis.candidate.direction} @ ${new Date(entryAt).toISOString()}`);
+    console.log(`NEXUS • recovery virtual ${timeframe} ${asset}: ${analysis.candidate.direction} @ ${new Date(entryAt).toISOString()}`);
   }
   saveState();
 }
@@ -5228,7 +5207,7 @@ function runSignalSchedulerTick() {
     recoveryPublicationBlocked = false;
     saveState();
   }
-  if (tf === "M1") resolveRecoveryTests();
+  if (tf === "M1" || tf === "M5") resolveRecoveryTests();
   const t = now(), step = SignalScheduler.cadenceStep(tf);
   const lead = SignalScheduler.minimumPublicationLeadMs(tf);
   const cycle = tf === "M5" ? 10 * M1 : 2 * M1;
