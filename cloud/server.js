@@ -1818,8 +1818,10 @@ function userHistoryClearKey(date,tf,marketMode=""){
 function userHistoryClearRecord(uid,date,tf,marketMode=""){
   return userHistoryClears?.[uid]?.[userHistoryClearKey(date,tf,marketMode)]||null;
 }
-function applyUserHistoryClear(rows,uid,date,tf,marketMode=""){
-  if(!uid)return rows;
+function applyUserHistoryClear(rows,uid,date,tf,marketMode="",isAdmin=false){
+  // Contas administrativas auditam o histórico global: uma limpeza visual
+  // antiga vinculada ao UID não pode fazer o Mercado aparecer zerado para o admin.
+  if(!uid||isAdmin)return rows;
   const rec=userHistoryClearRecord(uid,date,tf,marketMode);
   if(!rec)return rows;
   const cutoff=Number(rec.clearedAt||0);
@@ -5145,8 +5147,14 @@ function scanWatchdogTick() {
         timeframe:tf,market:marketType,attempt:recovery.attempts,stale:item
       }));
     }
-    if (reconnectFeeds.length) {
-      forceIqReconnect("market_timeframe_feed_stale_after_resubscribe:" + reconnectFeeds.join(","));
+    // Um perfil isolado pode ficar sem candles enquanto os demais continuam
+    // vivos (mercado fechado/sem ativos elegíveis). Reassinar esse perfil é
+    // suficiente; não derrubar o WebSocket compartilhado por uma única lacuna.
+    // A reconexão global fica reservada ao caso em que TODOS os feeds e o fluxo
+    // compartilhado estejam sem candles, verificado abaixo.
+    if (reconnectFeeds.length === 4 && lastLiveCandleAt > 0 &&
+        healthNow - lastLiveCandleAt > FEED_STALE_MS) {
+      forceIqReconnect("all_market_timeframe_feeds_stale:" + reconnectFeeds.join(","));
     }
     return;
   }
@@ -7076,7 +7084,7 @@ function radarForUser(scanState, prefs) {
   };
 }
 
-function userSnapshot(prefs,uid=null) {
+function userSnapshot(prefs,uid=null,isAdmin=false) {
   // H1 Reteste removido; somente Mercado e OTC usam o snapshot principal.
   requestChartCandleRefresh(prefs);
   const tf = prefs.timeframe === "M5" ? "M5" : "M1";
@@ -7088,7 +7096,7 @@ function userSnapshot(prefs,uid=null) {
     ),
     {date:today,timeframe:prefs.timeframe,marketMode:prefs.marketMode}
   );
-  const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe,prefs.marketMode),{
+  const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe,prefs.marketMode,isAdmin),{
     timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode
   });
   return {
@@ -7152,7 +7160,9 @@ function userSnapshot(prefs,uid=null) {
 async function serveUserSnapshot(req,res) {
   const user = await requireFirebaseUser(req,res);
   if (!user) return;
-  res.set("Cache-Control","no-store").json(userSnapshot(getUserPrefs(user.uid),user.uid));
+  const email=String(user?.decoded?.email||"").trim().toLowerCase();
+  const isAdmin=user?.decoded?.admin===true||String(user?.decoded?.role||"").toLowerCase()==="admin"||ENV_ADMIN_UIDS.has(String(user.uid||""))||ENV_ADMIN_EMAILS.has(email);
+  res.set("Cache-Control","no-store").json(userSnapshot(getUserPrefs(user.uid),user.uid,isAdmin));
 }
 app.get("/api/user-snapshot",serveUserSnapshot);
 app.get("/api/quotex-snapshot",requireCommercialAccess,(req,res)=>{
@@ -7788,7 +7798,9 @@ app.get("/web-api/history",requireCommercialAccess,async(req,res)=>{
   );
   // Projetar DIRECT/G1/G2 primeiro; depois ocultar somente o segundo LOSS
   // consecutivo no resultado final efetivamente exibido para este Gale.
-  const projectedRows=filterHistoryRows(applyUserHistoryClear(webHistorySource,user.uid,date,viewTf,engineMode),{
+  const email=String(user?.decoded?.email||"").trim().toLowerCase();
+  const isAdmin=user?.decoded?.admin===true||String(user?.decoded?.role||"").toLowerCase()==="admin"||ENV_ADMIN_UIDS.has(String(user.uid||""))||ENV_ADMIN_EMAILS.has(email);
+  const projectedRows=filterHistoryRows(applyUserHistoryClear(webHistorySource,user.uid,date,viewTf,engineMode,isAdmin),{
     timeframe:viewTf,recovery:viewRecovery,market:viewMarket
   });
   const visibleRows=hideConsecutiveLossesInHistoryRows(projectedRows,{timeframe:viewTf,engineMode});
