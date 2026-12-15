@@ -70,6 +70,7 @@ for (const finalResult of ['WIN_DIRECT','LOSS']) {
     },{fixture,finalResult});
 
     await expect(page.locator('#historyList')).toContainText(finalResult==='WIN_DIRECT'?'WIN DIRETO':'LOSS',{timeout:5000});
+    await expect(page.locator(`#historyList [data-history-id="${fixture.id}"]`)).toHaveCount(1);
     await expect(page.locator('#history')).toHaveClass(/active/);
   });
 }
