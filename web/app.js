@@ -2411,6 +2411,12 @@ function applyCloudSnapshot(s){
   // Só iniciar depois de marcar o transporte online: antes disso a fila
   // retornava sem enviar a primeira consulta e ficava aguardando o timer.
   if(reconnected)startInitialHistoryPrefetch();
+  // Um resultado novo precisa atualizar o histórico mesmo quando a aba Histórico está fechada.
+  // Se já houver uma página em carregamento, o callback dela consome esta pendência.
+  if(historyResultRefreshPending&&!cloudHistoryPageLoading){
+    historyResultRefreshPending=false;
+    requestMoreHistory(true);
+  }
   if(signalSource()==='QUOTEX'&&$('signalSourceStatus')){
     const count=Number(s.marketDiagnostics?.instruments||0);
     $('signalSourceStatus').textContent=!s.connected?'Quotex offline • reconectando':!s.authenticated?'Socket conectado • aguardando autorização da sessão Quotex':`Quotex conectada • ${count} ativos recebidos`;
