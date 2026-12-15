@@ -2206,6 +2206,41 @@ function cacheCloudTimeframes(s){
         }
       }
     }
+    // Um evento final do Radar tem prioridade sobre operations[tf] atrasado no mesmo snapshot.
+    // O feed radarResults usa signal_id = ID do sinal; ao casar, encerra a operação visual
+    // e remove a oportunidade antiga antes de renderizar o estado selecionado.
+    const liveOperation=cloudLiveByTf[tf].operation;
+    if(liveOperation){
+      const operationIds=[liveOperation.id,liveOperation.operationId,liveOperation.signalId,
+        liveOperation.direct?.id,liveOperation.g1?.id,liveOperation.g2?.id]
+        .filter(v=>v!=null).map(String);
+      const operationEntry=Number(liveOperation.direct?.entryAt||liveOperation.entryAt||0);
+      const operationAsset=String(liveOperation.asset||liveOperation.direct?.asset||'').toUpperCase();
+      const finalEvent=(Array.isArray(s.radarResults)?s.radarResults:[]).find(evt=>{
+        const result=String(evt?.result||'').toUpperCase();
+        const eventTf=String(evt?.timeframe||'M1').toUpperCase();
+        const eventId=String(evt?.signal_id||evt?.signalId||evt?.id||'');
+        const sameId=Boolean(eventId)&&operationIds.includes(eventId);
+        const sameEntry=operationEntry>0&&Number(evt?.entryAt||0)===operationEntry&&
+          String(evt?.asset||'').toUpperCase()===operationAsset;
+        return eventTf===tf&&['WIN','WIN_DIRECT','WIN_G1','LOSS','DRAW'].includes(result)&&(sameId||sameEntry);
+      });
+      if(finalEvent){
+        cloudLiveByTf[tf].operation=null;
+        const radar=cloudLiveByTf[tf].radar;
+        if(radar){
+          const matches=row=>{
+            const rowIds=[row?.id,row?.signalId,row?.signal_id].filter(v=>v!=null).map(String);
+            const sameId=operationIds.some(id=>rowIds.includes(id));
+            const sameEntry=operationEntry>0&&Number(row?.entryAt||0)===operationEntry&&
+              String(row?.asset||'').toUpperCase()===operationAsset;
+            return sameId||sameEntry;
+          };
+          const opportunities=(Array.isArray(radar.opportunities)?radar.opportunities:[]).filter(row=>!matches(row));
+          cloudLiveByTf[tf].radar={...radar,opportunities,best:matches(radar.best)?(opportunities[0]||null):radar.best,candidateCount:opportunities.length};
+        }
+      }
+    }
     if(s.charts&&Object.prototype.hasOwnProperty.call(s.charts,tf)){
       cloudLiveByTf[tf].chart=s.charts[tf]||null;
     }
