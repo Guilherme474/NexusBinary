@@ -42,7 +42,7 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
 
   // Aguarda a primeira falha e força as demais tentativas pelo evento de retorno ao app.
   await expect.poll(()=>requests,{timeout:8000}).toBeGreaterThanOrEqual(1);
-  await page.waitForTimeout(250); // deixa a primeira requisição sair do estado polling
+  await page.waitForTimeout(800); // aguarda a primeira requisição e o throttle de retorno
   const backgroundTab=await page.context().newPage();
   await backgroundTab.goto('about:blank');
   for(let i=0;i<5;i++){
