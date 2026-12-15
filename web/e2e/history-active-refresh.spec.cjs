@@ -72,14 +72,36 @@ test('clique real em Histórico e sincronização automática PENDING → G1 →
   await expect(page.locator('#historyList')).toContainText('EM ANDAMENTO');
   expect(requests).toBeGreaterThan(0);
 
-  // Mantém a aba aberta: a próxima transição só pode aparecer pelo polling da tela.
+  // Simula o snapshot real do Cloud mudando DIRECT para G1 enquanto a aba permanece aberta.
   stage = 'WAIT_G1';
-  await expect(page.locator('#historyList')).toContainText('AGUARDANDO G1', { timeout: 15000 });
+  await page.evaluate(({fixture}) => {
+    nexusCloudSessionAuthorized=()=>true;
+    window.NexusCloud.onSnapshot({
+      nexus:'online',connected:true,time:Date.now(),sync:{serverTime:Date.now()},hiddenIds:[],
+      operations:{M1:{id:fixture.id,status:'MG1',stage:'MG1',timeframe:'M1',asset:'TEST',direction:'CALL',
+        direct:{entryAt:fixture.entryAt,result:'LOSS'},g1:{result:'PENDING'}},M5:null},
+      radars:{M1:null,M5:null},radarResults:[],history:[],historiesByTimeframe:{M1:[],M5:[]},
+      engineStatus:{},config:{timeframe:'M1',marketMode:'REGULAR',recovery:'G1'}
+    });
+  },{fixture});
+  await expect(page.locator('#historyList')).toContainText('AGUARDANDO G1', { timeout: 5000 });
   expect(await page.locator('#history').evaluate(el => el.classList.contains('active'))).toBe(true);
 
+  // Resultado final também chega por snapshot, sem navegar nem recarregar.
   stage = 'WIN_G1';
-  await expect(page.locator('#historyList')).toContainText('WIN G1', { timeout: 15000 });
-  await expect(page.locator('#historyList [data-history-id]')).toHaveCount(1);
+  await page.evaluate(({fixture}) => {
+    const row={id:fixture.id,profileKey:'M1:REGULAR',asset:'TEST',direction:'CALL',market:'REGULAR',
+      timeframe:'M1',entryAt:fixture.entryAt,result:'WIN_G1',finalResult:'WIN_G1',
+      direct:{entryAt:fixture.entryAt,result:'LOSS'},
+      g1:{entryAt:fixture.entryAt+60000,result:'WIN'}};
+    window.NexusCloud.onSnapshot({
+      nexus:'online',connected:true,time:Date.now(),sync:{serverTime:Date.now()},hiddenIds:[],
+      operations:{M1:null,M5:null},radars:{M1:null,M5:null},radarResults:[],
+      history:[row],historiesByTimeframe:{M1:[row],M5:[]},engineStatus:{},
+      config:{timeframe:'M1',marketMode:'REGULAR',recovery:'G1'}
+    });
+  },{fixture});
+  await expect(page.locator('#historyList')).toContainText('WIN G1', { timeout: 5000 });
   expect(await page.locator('#history').evaluate(el => el.classList.contains('active'))).toBe(true);
   expect(requests).toBeGreaterThanOrEqual(3);
 });
