@@ -22,7 +22,7 @@ for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(co
  operation=buildDirectOperation({generatedAt:entry-M5,entryAt:entry},{asset,isOtc:mode==='OTC',direction,payout:85,confidence:99,edge:40});
  const close=(direction==='CALL')===win?1.1:0.9;
  candlesM5[asset]=[{from:entry-M5,to:entry,open:0.5,close:0.5,confirmed:true},{from:entry,to:expiry,open:1,close,confirmed:false}];
- lastOperationHistoryRequestAt=0;
+ lastOperationHistoryRequestAt=0;resultHistoryRequests.length=0;
  assert.equal(m5FreshResolveOperation(),false,'unconfirmed candle must remain pending');
  assert.equal(resultHistoryRequests.length,1,'request the exact M5 result candle immediately after expiry');
  clock+=500;
