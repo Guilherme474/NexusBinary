@@ -45,6 +45,6 @@ test('Radar recebe snapshot final do Cloud em até quatro segundos', async ({ pa
   const availableAt=Date.now();
   finalAvailable=true;
   await page.waitForFunction(()=>window.__latencyFinalSnapshotAt>0,{timeout:4000});
-  const elapsed=await page.evaluate(()=>Date.now()-window.__latencyFinalSnapshotAt);
-  expect(Date.now()-availableAt-elapsed).toBeLessThanOrEqual(4000);
+  const receivedAt=await page.evaluate(()=>window.__latencyFinalSnapshotAt);
+  expect(receivedAt-availableAt).toBeLessThanOrEqual(4000);
 });
