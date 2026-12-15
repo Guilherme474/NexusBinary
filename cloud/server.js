@@ -2869,8 +2869,9 @@ try {
       entryAt:state.queuedDirect.entryAt||state.queuedDirect.direct?.entryAt||state.queuedDirect.createdAt||null,
       status:String(state.queuedDirect.status||state.queuedDirect.result||"")} : null
   }));
-  console.log("NEXUS_M5_STATE_DIAGNOSTIC",JSON.stringify({date:"2026-11-23",dailyRows:readDailyHistory("2026-11-23").length,
-    memoryRows:history.filter(row=>historyRowDateKey(row)==="2026-11-23").length,m5Pending,activeM5Engines,at:now()}));
+  const diagnosticDate=saoPauloDateKey();
+  console.log("NEXUS_M5_STATE_DIAGNOSTIC",JSON.stringify({date:diagnosticDate,dailyRows:readDailyHistory(diagnosticDate).length,
+    memoryRows:history.filter(row=>historyRowDateKey(row)===diagnosticDate).length,m5Pending,activeM5Engines,at:now()}));
 } catch (e) {
   console.error("NEXUS_M5_STATE_DIAGNOSTIC_FAILED",e.message);
 }
@@ -8924,6 +8925,13 @@ try {
   console.error("NEXUS_HISTORY_ROW_REMOVAL_20261130_M5_OTC_SCREENSHOT_JOB_FAILED",String(err?.message||err).slice(0,300));
 }
 
+function historyCleanupAlreadyAbsent(out) {
+  if (out?.status === "already_removed") return true;
+  return out?.status === "not_found" &&
+    Array.isArray(out.targets) && out.targets.length > 0 &&
+    out.targets.every(target => target?.status === "absent" && Number(target.count || 0) === 0);
+}
+
 // One-shot cleanup: remove only the exact USDCHF-OTC M1 PUT 19:09 history row.
 // The radar/engine state is deliberately not read or modified.
 const USDCHF_OTC_M1_PUT_1909_CLEANUP_MARKER = path.join(DATA_DIR,"nexus-usdchf-otc-m1-put-20261202-1909-history-only-v4.done");
@@ -8934,11 +8942,11 @@ try {
       targets:[{time:"19:09",asset:"USDCHF-OTC",direction:"PUT",timeframe:"M1",market:"OTC",result:"PENDING"}],
       apply:true,strict:false,actor:"startup-job:usdchf-otc-m1-put-1909-history-only"
     });
-    if (out.applied) {
+    if (out.applied || historyCleanupAlreadyAbsent(out)) {
       fs.writeFileSync(USDCHF_OTC_M1_PUT_1909_CLEANUP_MARKER,JSON.stringify({
         at:now(),historyStatus:out.status,removedIds:out.removedIds||[],stateSaved:out.stateSaved===true
       }));
-      console.log("NEXUS_USDCHF_OTC_M1_PUT_1909_HISTORY_ONLY_REMOVED",JSON.stringify({
+      console.log(out.applied ? "NEXUS_USDCHF_OTC_M1_PUT_1909_HISTORY_ONLY_REMOVED" : "NEXUS_USDCHF_OTC_M1_PUT_1909_HISTORY_ONLY_ALREADY_ABSENT",JSON.stringify({
         historyStatus:out.status,removedIds:out.removedIds||[],stateSaved:out.stateSaved===true
       }));
     } else {
@@ -8974,12 +8982,12 @@ for (const cleanup of M1_OTC_HISTORY_CLEANUPS) {
       targets:[cleanup.target],
       apply:true,strict:true,actor:"startup-job:m1-otc-exact-history-only-v2"
     });
-    if (out.applied || out.status === "already_removed") {
+    if (out.applied || historyCleanupAlreadyAbsent(out)) {
       fs.writeFileSync(markerFile,JSON.stringify({
         at:now(),historyStatus:out.status,removedIds:out.removedIds||[],
         stateSaved:out.stateSaved===true,backupFile:out.backupFile||null
       }));
-      console.log("NEXUS_M1_OTC_EXACT_HISTORY_ONLY",JSON.stringify({
+      console.log(out.applied ? "NEXUS_M1_OTC_EXACT_HISTORY_ONLY" : "NEXUS_M1_OTC_EXACT_HISTORY_ONLY_ALREADY_ABSENT",JSON.stringify({
         target:cleanup.target,historyStatus:out.status,
         removedIds:out.removedIds||[],stateSaved:out.stateSaved===true
       }));
