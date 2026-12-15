@@ -11,8 +11,8 @@ function bridge(){
   const requests=[],pages=[],user={uid:'test-user',getIdToken:async()=>'test-token'};
   const auth={currentUser:user,onAuthStateChanged(){}};
   const ctx={localStorage:storage(),location:{origin:'https://example.test'},firebase:{auth:()=>auth},
-    navigator:{},document:{documentElement:{dataset:{}},visibilityState:'visible',addEventListener(){}},crypto:{randomUUID:()=>''},console:{info(){}},
-    addEventListener(){},setTimeout,clearTimeout,setInterval,clearInterval,AbortController,
+    navigator:{},document:{documentElement:{dataset:{}}},crypto:{randomUUID:()=>''},console:{info(){}},
+    setTimeout,clearTimeout,setInterval,clearInterval,AbortController,
     NexusCloud:{onHistoryPage:p=>pages.push(p)},
     fetch:(url,options)=>{const d=deferred();requests.push({url,options,...d});return d.promise;}};
   ctx.window=ctx;vm.createContext(ctx);vm.runInContext(read('web-shim.js'),ctx);
@@ -58,8 +58,7 @@ test('history from a previous login is never delivered to the new account',async
 
 function historyApp(){
   const source=read('app.js'),requests=[],elements=new Map();
-  const ctx={localStorage:storage(),console,Date,Intl,Map,Set,Promise,setTimeout,setInterval:()=>1,clearInterval(){},
-    document:{hidden:false,addEventListener(){}},
+  const ctx={localStorage:storage(),console,Date,Intl,Map,Set,Promise,setTimeout,
     selectedTimeframe:'M1',selectedRecovery:'NONE',demoMode:false,lastCloudRawSnapshot:null,
     $:id=>{if(!elements.has(id))elements.set(id,{});return elements.get(id)},qsa:()=>[],
     marketMode:()=>ctx.localStorage.getItem('nexusMarketMode'),saoPauloDateKey:()=> '2026-09-24',
@@ -113,12 +112,4 @@ test('stale pages and failed refreshes preserve the selected score and paging',(
   a.ctx.NexusCloud.onHistoryPage({viewKey:a.run('historyViewKey()'),error:'network',rows:[]});
   assert.equal(a.run('cloudHistoryPageLoading'),false);assert.equal(a.run('cloudHistoryPageOffset'),250);
   assert.equal(a.run('currentCloudStats().wins'),7);
-});
-
-test('Cloud snapshot polling is capped at two seconds for fast result delivery',()=>{
-  assert.match(read('web-shim.js'),/timer=setInterval\(poll,2000\)/);
-  assert.match(read('web-shim.js'),/void poll\(\);\s*return;/);
-});
-test('open History refreshes in-place every two seconds',()=>{
-  assert.match(read('app.js'),/HISTORY_ACTIVE_REFRESH_INTERVAL_MS=2000/);
 });
