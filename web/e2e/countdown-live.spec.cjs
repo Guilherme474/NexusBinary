@@ -41,7 +41,7 @@ test('contador recupera o tempo absoluto após bloqueio da thread sem depender d
   await page.goto('/');
   await page.waitForFunction(() => typeof window.updateClock === 'function');
 
-  const result = await page.evaluate(async () => {
+  await page.evaluate(() => {
     cloudTransportOnline = true;
     demoMode = false;
     entryPulseDone = true;
@@ -50,9 +50,9 @@ test('contador recupera o tempo absoluto após bloqueio da thread sem depender d
       timeframe: 'M1', stage: 'DIRECT',
       entryAt: Date.now() + 20000, expiryAt: Date.now() + 80000
     };
-    return { ready: document.querySelector('#countdown').textContent };
   });
   await expect.poll(() => page.locator('#countdown').textContent(), { timeout: 5000 }).not.toBe('--:--');
+
   const result = await page.evaluate(async () => {
     const before = document.querySelector('#countdown').textContent;
     const blockUntil = performance.now() + 1600;
