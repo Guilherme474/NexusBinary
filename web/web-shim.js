@@ -97,7 +97,10 @@
       const query=source==='QUOTEX'
         ?('?timeframe='+encodeURIComponent(requestedTf)+'&marketMode='+encodeURIComponent(requestedMode))
         :('?t='+requestStartedAt+'&timeframe='+encodeURIComponent(requestedTf)+'&marketMode='+encodeURIComponent(requestedMode)+'&recovery='+encodeURIComponent(recovery));
-      const raw=await request(endpoint+query,'GET',null,null,5000);
+      // O Cloud pode precisar consultar o Firebase/Firestore em uma retomada fria.
+      // O servidor agora limita essas chamadas externas a 8s; aguarda até 12s
+      // para não abortar o snapshot antes de o Cloud devolver a resposta.
+      const raw=await request(endpoint+query,'GET',null,null,12000);
       if(!running||requestedUser!==window.firebase?.auth?.().currentUser?.uid||requestedMode!==marketMode||requestedTf!==timeframe)return;
       if(raw?.config?.marketMode!==marketMode){window.NexusCloud?.onSnapshotMismatch?.({requestedMode:marketMode,snapshotMode:String(raw?.config?.marketMode||'').toUpperCase()});return;}
       if(raw&&typeof raw==='object')raw.__requestStartedAt=requestStartedAt;
