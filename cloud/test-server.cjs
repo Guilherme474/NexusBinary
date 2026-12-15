@@ -284,6 +284,21 @@ run(`{
   assert.equal(scoped[0].id,'specific-otc','specific market profile wins over legacy BOTH');
 }`);
 
+// M5 Mercado Admin and user History must resolve the same canonical row ID and timestamp.
+run(`{
+  const row={id:'m5-regular-admin-parity',timeframe:'M5',profileKey:'M5:REGULAR',
+    asset:'TEST',isOtc:false,market:'REGULAR',result:'WIN_DIRECT',
+    entryAt:testTime,direct:{timeframe:'M5',entryAt:testTime,result:'WIN'}};
+  const scoped=historyForProfile([row],{timeframe:'M5',marketMode:'REGULAR',recovery:'NONE'});
+  assert.equal(scoped.length,1,'M5 Mercado row is included in the user profile');
+  assert.equal(scoped[0].id,'m5-regular-admin-parity','same canonical row ID is retained');
+  assert.equal(historyRowEpoch(scoped[0]),historyRowEpoch(row),'user history and Admin share the canonical entry timestamp');
+  const adminView=historyRowRemoval.describe(row);
+  const expectedTime=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(testTime));
+  assert.equal(adminView.time,expectedTime,'Admin formats the same timestamp in Sao Paulo time');
+  assert.equal(adminView.market,'REGULAR','M5 Mercado remains classified as REGULAR');
+}`);
+
 // History clear is isolated by selected market engine as well as timeframe.
 run(`{
   const date=saoPauloDateKey(testTime);
