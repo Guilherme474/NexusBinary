@@ -15,7 +15,7 @@ module.exports = defineConfig({
     trace: 'retain-on-failure'
   },
   webServer: {
-    command: 'node web/server.cjs',
+    command: 'node server.cjs',
     url: 'http://127.0.0.1:8080/ready',
     reuseExistingServer: !process.env.CI,
     timeout: 30_000
