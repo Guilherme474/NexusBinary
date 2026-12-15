@@ -2109,11 +2109,10 @@ async function commercialAccessStatus(user){
 }
 async function adminDevicePolicy(user){
   const access=await commercialAccessStatus(user);
-  const email=String(user?.decoded?.email||"").trim().toLowerCase();
-  const singleDeviceAccount=email==="eguedesdelatorre@gmail.com";
+  // Administradores proprietários não têm limite de dispositivos.
+  // A prova criptográfica e a vinculação UID/dispositivo continuam obrigatórias.
   return {
-    exemptDeviceLimit:!singleDeviceAccount && access?.allowed===true && access?.type==='ADMIN' && !access?.degraded,
-    ...(singleDeviceAccount?{maxDevices:1}:{})
+    exemptDeviceLimit:access?.allowed===true && access?.type==='ADMIN' && !access?.degraded
   };
 }
 async function requireCommercialAccess(req,res,next){
