@@ -720,61 +720,63 @@ run(`
 run(`{
   const savedBotResult=botRelay.result;
   const savedPublishResult=publishRadarResult;
-// Missing confirmed result: after 30s the operation is audited as RESULT_TIMEOUT,
-  // excluded from public performance, and the profile resumes its next cadence slot.
+// Missing confirmed result: after 30s the Cloud must keep requesting the
+  // exact IQ candle and retain the operation until a confirmed candle arrives.
   enterEngine('M1:OTC');
   operation=null;queuedDirect=null;
   const savedResolve=resolveOperation,savedRequestHistory=requestOperationHistory;
-  const timeoutExpiry=testTime+10*M1,timeoutNow=timeoutExpiry+OPERATION_DATA_TIMEOUT_MS+1000;
-  now=()=>timeoutNow;
+  const pendingExpiry=testTime+10*M1,pendingNow=pendingExpiry+OPERATION_DATA_TIMEOUT_MS+1000;
+  now=()=>pendingNow;
   resolveOperation=()=>false;
-  requestOperationHistory=()=>true;
-  lastOperationHistoryRequestAt=timeoutNow;
+  let m1HistoryRequests=0;
+  requestOperationHistory=()=>{m1HistoryRequests++;return true;};
+  lastOperationHistoryRequestAt=pendingNow-2000;
   engines['M1:OTC'].schedulerNextEntryAt=0;
-  operation={id:'timeout-scheduler-test',profileKey:'M1:OTC',asset:'TEST-OTC',direction:'CALL',
+  operation={id:'pending-scheduler-test',profileKey:'M1:OTC',asset:'TEST-OTC',direction:'CALL',
     schedulerGenerated:true,status:'DIRECT',createdAt:testTime,internalRecovery:false,
-    direct:{asset:'TEST-OTC',direction:'CALL',timeframe:'M1',entryAt:timeoutExpiry-M1,expiryAt:timeoutExpiry,
+    direct:{asset:'TEST-OTC',direction:'CALL',timeframe:'M1',entryAt:pendingExpiry-M1,expiryAt:pendingExpiry,
       settlementDurationMs:M1,result:'PENDING'}};
   engines['M1:OTC'].operation=operation;
-  assert.equal(recoverStuckOperation(),true,'missing scheduler result releases after bounded timeout');
-  assert.equal(operation,null,'timed-out operation no longer blocks overlap');
-  assert.equal(engines['M1:OTC'].operation,null,'timed-out operation is cleared from persisted profile');
-  assert.equal(engines['M1:OTC'].schedulerNextEntryAt,timeoutExpiry+3*M1,'M1 resumes the four-minute entry cadence');
-  assert.equal(history.some(row=>row.id==='timeout-scheduler-test'&&row.result==='WIN'),false,'timeout is never counted as WIN');
-  assert.equal(history.find(row=>row.id==='timeout-scheduler-test')?.status,'RESULT_TIMEOUT','public signal remains explicitly unresolved');
-  let timeoutAudit=realFs.readFileSync(auditFile,'utf8').split(/\\r?\\n/).filter(Boolean).map(line=>JSON.parse(line));
-  assert(timeoutAudit.some(row=>row.event==='RESULT_TIMEOUT'&&row.operationId==='timeout-scheduler-test'&&row.counted===false&&row.result===null),
-    'M1 timeout is written to private audit with no result');
+  assert.equal(recoverStuckOperation(),false,'missing M1 result remains pending beyond 30s');
+  assert.equal(operation.id,'pending-scheduler-test','M1 operation is retained');
+  assert.equal(engines['M1:OTC'].operation.id,'pending-scheduler-test','M1 profile remains locked to its active operation');
+  assert.equal(operation.awaitingData,true,'M1 history wait is persisted');
+  assert.equal(engines['M1:OTC'].schedulerNextEntryAt,0,'M1 does not advance before result confirmation');
+  assert(m1HistoryRequests>0,'M1 keeps requesting the original IQ candle');
+  assert.equal(history.some(row=>row.id==='pending-scheduler-test'&&row.result==='WIN'),false,'missing result is never fabricated');
+  assert.equal(history.find(row=>row.id==='pending-scheduler-test')?.status,'DIRECT','M1 signal is not marked terminal');
   resolveOperation=savedResolve;requestOperationHistory=savedRequestHistory;
+  operation=null;engines['M1:OTC'].operation=null;
   leaveEngine();
 
-  // The same timeout and release contract applies to M5 after its final stage expiry.
+  // The same retry-until-confirmed rule applies to M5 and internal recovery.
   enterEngine('M5:REGULAR');
   operation=null;queuedDirect=null;
   const savedM5Resolve=m5FreshResolveOperation;
-  const m5TimeoutExpiry=testTime+20*M1,m5TimeoutNow=m5TimeoutExpiry+OPERATION_DATA_TIMEOUT_MS+1000;
-  now=()=>m5TimeoutNow;
+  const m5PendingExpiry=testTime+20*M1,m5PendingNow=m5PendingExpiry+OPERATION_DATA_TIMEOUT_MS+1000;
+  now=()=>m5PendingNow;
   m5FreshResolveOperation=()=>false;
-  lastOperationHistoryRequestAt=m5TimeoutNow;
+  let m5HistoryRequests=0;
+  requestOperationHistory=()=>{m5HistoryRequests++;return true;};
+  lastOperationHistoryRequestAt=m5PendingNow-2000;
   engines['M5:REGULAR'].schedulerNextEntryAt=0;
-  operation={id:'timeout-scheduler-m5-test',profileKey:'M5:REGULAR',asset:'TEST',direction:'PUT',
+  operation={id:'pending-scheduler-m5-test',profileKey:'M5:REGULAR',asset:'TEST',direction:'PUT',
     schedulerGenerated:true,status:'DIRECT',createdAt:testTime,internalRecovery:true,
-    direct:{asset:'TEST',direction:'PUT',timeframe:'M5',entryAt:m5TimeoutExpiry-5*M1,expiryAt:m5TimeoutExpiry,
+    direct:{asset:'TEST',direction:'PUT',timeframe:'M5',entryAt:m5PendingExpiry-5*M1,expiryAt:m5PendingExpiry,
       settlementDurationMs:5*M1,result:'PENDING'}};
   engines['M5:REGULAR'].operation=operation;
-  assert.equal(recoverStuckOperation(),true,'M5 missing result releases after bounded timeout');
-  assert.equal(operation,null,'M5 timeout clears active operation');
-  assert.equal(engines['M5:REGULAR'].schedulerNextEntryAt,m5TimeoutExpiry+5*M1,'M5 resumes five minutes after unresolved final expiry');
-  assert.equal(engines['M5:REGULAR'].recoveryPublicationBlocked,false,'timeout is not counted as a recovery WIN or LOSS');
-  timeoutAudit=realFs.readFileSync(auditFile,'utf8').split(/\\r?\\n/).filter(Boolean).map(line=>JSON.parse(line));
-  assert(timeoutAudit.some(row=>row.event==='RESULT_TIMEOUT'&&row.operationId==='timeout-scheduler-m5-test'&&row.internal===true),
-    'M5 internal timeout is audited without a result');
+  assert.equal(recoverStuckOperation(),false,'M5 missing result remains pending beyond 30s');
+  assert.equal(operation.id,'pending-scheduler-m5-test','M5 operation is retained');
+  assert.equal(engines['M5:REGULAR'].operation.id,'pending-scheduler-m5-test','M5 profile remains locked');
+  assert.equal(engines['M5:REGULAR'].schedulerNextEntryAt,0,'M5 does not advance before result confirmation');
+  assert(m5HistoryRequests>0,'M5 keeps requesting the original IQ candle');
+  assert.equal(engines['M5:REGULAR'].recoveryPublicationBlocked,true,'internal recovery remains blocked until confirmed result');
   m5FreshResolveOperation=savedM5Resolve;
+  operation=null;engines['M5:REGULAR'].operation=null;
   now=()=>testTime;
-  syncActiveEngine();leaveEngine();
+  leaveEngine();
 
-  // The actual 500ms settlement timer must also run bounded recovery for both
-  // M5 profiles; testing recoverStuckOperation alone missed this production path.
+  // The real settlement timer must retain missing M5 results for both markets.
   const savedM5ResolverForTimer=m5FreshResolveOperation;
   const savedHistoryRequestForTimer=requestOperationHistory;
   m5FreshResolveOperation=()=>false;
@@ -782,18 +784,18 @@ run(`{
   for (const key of ['M5:REGULAR','M5:OTC']) {
     enterEngine(key);
     operation=null;queuedDirect=null;
-    const expiry=testTime+30*M1,timeoutAt=expiry+OPERATION_DATA_TIMEOUT_MS+1000;
-    now=()=>timeoutAt;
-    lastOperationHistoryRequestAt=timeoutAt;
-    engines[key].schedulerNextEntryAt=0;
-    operation={id:'timer-timeout-'+key,profileKey:key,asset:key.endsWith(':OTC')?'TEST-OTC':'TEST',
+    const expiry=testTime+30*M1,pendingAt=expiry+OPERATION_DATA_TIMEOUT_MS+1000;
+    now=()=>pendingAt;
+    lastOperationHistoryRequestAt=pendingAt-2000;
+    operation={id:'timer-pending-'+key,profileKey:key,asset:key.endsWith(':OTC')?'TEST-OTC':'TEST',
       direction:'CALL',schedulerGenerated:true,status:'DIRECT',createdAt:testTime,internalRecovery:true,
       direct:{asset:key.endsWith(':OTC')?'TEST-OTC':'TEST',direction:'CALL',timeframe:'M5',
         entryAt:expiry-5*M1,expiryAt:expiry,settlementDurationMs:5*M1,result:'PENDING'}};
     engines[key].operation=operation;
     tickConfirmedSettlement();
-    assert.equal(engines[key].operation,null,key+' settlement timer releases missing M5 result after 30s');
-    assert.equal(engines[key].schedulerNextEntryAt,expiry+5*M1,key+' resumes its own M5 cadence after timeout');
+    assert.equal(engines[key].operation.id,'timer-pending-'+key,key+' timer retains missing M5 result');
+    assert.equal(engines[key].schedulerNextEntryAt,0,key+' does not advance cadence before confirmed result');
+    operation=null;engines[key].operation=null;
   }
   m5FreshResolveOperation=savedM5ResolverForTimer;
   requestOperationHistory=savedHistoryRequestForTimer;
