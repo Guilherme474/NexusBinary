@@ -1237,6 +1237,7 @@ function persistGlobalHistoryClears(){
 const NEXUS_PERMANENT_HISTORY_RANGE_FROM = Date.parse("2026-12-10T03:00:00.000Z");
 const NEXUS_PERMANENT_HISTORY_RANGE_TO = Date.parse("2026-12-11T23:41:00.000Z");
 const NEXUS_PERMANENT_HISTORY_HIDDEN_IDS = new Set();
+let nexusPermanentHistoryRangeScanDone = false;
 let nexusRangeDiagnosticLogged = false;
 function nexusPermanentHistoryEpoch(row,dateKey="") {
   const direct = historyRowEpoch(row);
@@ -1262,6 +1263,10 @@ function nexusPermanentHistoryRangeMatch(row,dateKey="") {
   return epoch>=NEXUS_PERMANENT_HISTORY_RANGE_FROM && epoch<NEXUS_PERMANENT_HISTORY_RANGE_TO;
 }
 function collectPermanentHistoryRangeHiddenIds() {
+  // Esse intervalo histórico é fixo e já está carregado na inicialização.
+  // Revarrer os mesmos arquivos em toda consulta do Radar/Historico bloqueava
+  // o event loop e atrasava snapshots em dezenas de segundos.
+  if(nexusPermanentHistoryRangeScanDone)return;
   const samples=[];
   const sources=[
     ["daily:2026-12-10",readDailyHistory("2026-12-10"),"2026-12-10"],
@@ -1288,6 +1293,7 @@ function collectPermanentHistoryRangeHiddenIds() {
       }
     }
   }
+  nexusPermanentHistoryRangeScanDone = true;
   console.log("NEXUS_PERMANENT_HISTORY_RANGE_SCAN",JSON.stringify({scanned,matched,hiddenIds:NEXUS_PERMANENT_HISTORY_HIDDEN_IDS.size,samples}));
 }
 function rowsForDate(dateKey) {
