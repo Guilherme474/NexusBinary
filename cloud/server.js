@@ -1119,12 +1119,27 @@ function dailyHistoryFile(dateKey) {
   return key ? path.join(HISTORY_DIR, `${key}.json`) : null;
 }
 
+const DAILY_HISTORY_READ_CACHE = new Map();
 function readDailyHistory(dateKey) {
-  const file = dailyHistoryFile(dateKey);
+  const key = validDateKey(dateKey);
+  const file = dailyHistoryFile(key);
   if (!file) return [];
   try {
-    const rows = JSON.parse(fs.readFileSync(file, "utf8"));
-    return Array.isArray(rows) ? rows.map(sanitizeLegacyDraw).filter(row => !isHistoryDeletionTombstoned(row)) : [];
+    const stat = fs.statSync(file);
+    const signature = `${stat.mtimeMs}:${stat.size}`;
+    let cached = DAILY_HISTORY_READ_CACHE.get(key);
+    if (!cached || cached.signature !== signature) {
+      const rows = JSON.parse(fs.readFileSync(file, "utf8"));
+      cached = {signature, rows:Array.isArray(rows) ? rows : []};
+      DAILY_HISTORY_READ_CACHE.set(key,cached);
+      if (DAILY_HISTORY_READ_CACHE.size > 7) {
+        const oldest = DAILY_HISTORY_READ_CACHE.keys().next().value;
+        if (oldest !== key) DAILY_HISTORY_READ_CACHE.delete(oldest);
+      }
+    }
+    // Reaplica tombstones a cada leitura, mas evita reler e fazer JSON.parse
+    // do arquivo diário em cada snapshot/histórico concorrente.
+    return cached.rows.map(sanitizeLegacyDraw).filter(row => !isHistoryDeletionTombstoned(row));
   } catch (_) { return []; }
 }
 
@@ -1141,11 +1156,13 @@ function sanitizeLegacyDraw(row) {
 }
 
 function writeDailyHistory(dateKey, rows) {
-  const file = dailyHistoryFile(dateKey);
+  const key = validDateKey(dateKey);
+  const file = dailyHistoryFile(key);
   if (!file) return;
   const tmp = file + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(rows, null, 2));
   fs.renameSync(tmp, file);
+  DAILY_HISTORY_READ_CACHE.delete(key);
 }
 
 
