@@ -21,12 +21,12 @@ test('Cloud sai de offline e reconecta no retorno da conexão sem recarregar a p
     radarResults:[],history:[],historiesByTimeframe:{M1:[],M5:[]},
     hiddenIds:[],engineStatus:{},stats:{}
   };
+  await page.route('**/web-api/**',route=>route.fulfill({status:200,json:{ok:true,items:[]}}));
   await page.route('**/web-api/live-snapshot*',async route=>{
     requests++;
     if(!allowSuccess)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'temporary_cloud_unavailable'})});
     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(snapshot)});
   });
-  await page.route('**/web-api/**',route=>route.fulfill({status:200,json:{ok:true,items:[]}}));
   await page.goto('/');
   await page.waitForFunction(()=>window.NexusCloud&&typeof window.NexusCloud.onSnapshot==='function');
 
