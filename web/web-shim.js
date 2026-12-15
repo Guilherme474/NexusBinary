@@ -7,7 +7,7 @@
   }
   const CLOUD=location.origin;
   const WEB_VERSION='6.9.17';
-  let running=false,timer=null,authToken='',polling=false,authRejected=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=(()=>{const r=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();return r==='G2'?'G1':(['NONE','G1'].includes(r)?r:'NONE')})();
+  let running=false,timer=null,authToken='',polling=false,pollAgain=false,authRejected=false,failures=0,lastGoodSnapshot=null,marketMode=String(localStorage.getItem('nexusMarketMode')||'REGULAR').toUpperCase(),timeframe=String(localStorage.getItem('nexusStrategyTf')||'M1').toUpperCase(),recovery=(()=>{const r=String(localStorage.getItem('nexusRecoveryMode')||'NONE').toUpperCase();return r==='G2'?'G1':(['NONE','G1'].includes(r)?r:'NONE')})();
   let historySequence=0,historyController=null,configPromise=null,pendingConfig=null;
   let lastRescanAt=0,rescanBusy=false;
   let notifications=localStorage.getItem('nexusNotif')!=='0',messaging=null,webPushToken='';
@@ -88,7 +88,7 @@
     return out;
   }
   async function poll(){
-    if(!running||polling||authRejected)return;polling=true;
+    if(!running||authRejected)return;if(polling){pollAgain=true;return;}polling=true;
     try{
       const requestStartedAt=Date.now();
       const requestedMode=marketMode,requestedTf=timeframe,requestedUser=window.firebase?.auth?.().currentUser?.uid;
@@ -116,7 +116,7 @@
         return;
       }
       failures++;if(failures>=6)window.NexusCloud?.onStatus?.({online:false,snapshotReady:!!lastGoodSnapshot,message:'Cloud temporariamente indisponível'});
-    }finally{polling=false}
+    }finally{polling=false;if(pollAgain&&running&&!authRejected){pollAgain=false;queueMicrotask(()=>void poll());}}
   }
   function start(){if(authRejected)return;if(running){void poll();return;}running=true;failures=0;try{const cached=JSON.parse(localStorage.getItem('nexusLastCloudSnapshotV1:'+marketMode)||localStorage.getItem('nexusLastCloudSnapshotV1')||'null');if(cached?.uid===window.firebase?.auth?.().currentUser?.uid&&cached?.snapshot?.config?.marketMode===marketMode&&String(cached?.snapshot?.source||'IQ_OPTION').toUpperCase()===String(localStorage.getItem('nexusSignalSource')||'IQ_OPTION').toUpperCase()&&Date.now()-Number(cached.savedAt||0)<7000){lastGoodSnapshot=cached.snapshot;window.NexusCloud?.onSnapshot?.(cached.snapshot);window.NexusCloud?.onStatus?.({online:true,iq:!!cached.snapshot.connected,snapshotReady:false,http:200,message:'NEXUS Cloud sincronizando'})}}catch(e){}poll();timer=setInterval(poll,2000)}
   // Timers are throttled/suspended by Android while the PWA is in background.
@@ -158,6 +158,14 @@
               window.dispatchEvent(new CustomEvent('nexus:radar-result',{detail:{title,body,data:d}}));
               // Push é o caminho imediato; a consulta de snapshot confirma e
               // atualiza os dados mesmo se o evento visual chegar antes do estado.
+              void poll();
+              return;
+            }
+            if(String(d.kind||'').toUpperCase()==='G1' && d.profileKey && d.entryAt){
+              window.dispatchEvent(new CustomEvent('nexus:radar-g1',{detail:{title,body,data:d}}));
+              // A transição LOSS -> G1 também exige snapshot imediato. Se já
+              // houver uma consulta em andamento, pollAgain garante outra logo
+              // após ela terminar, sem perder o evento.
               void poll();
               return;
             }
