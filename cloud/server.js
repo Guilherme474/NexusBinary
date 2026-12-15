@@ -4990,6 +4990,7 @@ function scanEngineTick() {
 let lastHistoryReconcileAt = 0;
 const m5PendingHistoryRequests = new Map();
 const M5_HISTORY_RECOVERY_MAX_ATTEMPTS = 40;
+const M5_HISTORY_RECOVERY_MAX_TOTAL_ATTEMPTS = M5_HISTORY_RECOVERY_MAX_ATTEMPTS + 12;
 const M5_HISTORY_RECOVERY_WINDOW_MS = 120000;
 function requestPendingHistory(row) {
   if (!row || !row.id) return false;
@@ -5000,6 +5001,10 @@ function requestPendingHistory(row) {
   const state = m5PendingHistoryRequests.get(key) || {firstSeenAt:now(),lastRequestAt:0,attempts:0};
   // Busca novamente o candle ausente rapidamente; após 40 tentativas,
   // reduz a frequência até completar a janela segura de recuperação.
+  if (Number(state.attempts || 0) >= M5_HISTORY_RECOVERY_MAX_TOTAL_ATTEMPTS) {
+    m5PendingHistoryRequests.set(key,state);
+    return false;
+  }
   const retryInterval = Number(state.attempts || 0) >= M5_HISTORY_RECOVERY_MAX_ATTEMPTS ? 10000 : 1500;
   if (now() - state.lastRequestAt < retryInterval) {
     m5PendingHistoryRequests.set(key,state);
@@ -5038,8 +5043,8 @@ function markUnrecoverablePendingHistoryRow(row) {
   row.awaitingData = true;
   row.status = "RESULT_TIMEOUT";
   row.reason = "result_data_unavailable_after_recovery_window";
-  m5PendingHistoryRequests.delete(id);
-  archiveHistoryRecord(row);
+  // Keep the retry counter: the row remains eligible for late candle recovery,
+  // with a hard cap on additional broker-history requests.
   console.warn("NEXUS: resultado sem candle confirmado preservado como PENDING",id,day);
   return true;
 }
@@ -5054,7 +5059,7 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
   for (const row of history) {
     if (!row?.id || activeIds.has(String(row.id))) continue;
     if (String(row.result || 'PENDING').toUpperCase() !== 'PENDING') continue;
-    if (row.status === 'RESULT_TIMEOUT' && row.awaitingData === true) continue;
+    const wasTimedOut = row.status === 'RESULT_TIMEOUT' && row.awaitingData === true;
     const tf = [row.direct,row.g1].some(stage =>
       String(stage?.timeframe || '').toUpperCase() === 'M5' ||
       Number(stage?.settlementDurationMs || 0) >= M5
@@ -5079,10 +5084,17 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     const directExpiry=Number(row.direct?.expiryAt||(Number(row.direct?.entryAt||0)+duration));
     const abandonedG1Expired=waitingForG1WithoutStage&&directExpiry>0
       &&t>=directExpiry+M5_HISTORY_RECOVERY_WINDOW_MS;
-    // Sem candle confirmado após a janela de recuperação, retirar somente a
-    // linha ainda PENDING da visão/histórico persistido. Nunca contar WIN/LOSS.
-    if(recoveryWindowExpired||abandonedG1Expired){markUnrecoverablePendingHistoryRow(row);changed=true;continue;}
-    if (!asset || !rows.length) continue;
+    // A janela encerra a espera rápida, não a possibilidade de recuperar um
+    // candle que chegue atrasado. Linhas já marcadas RESULT_TIMEOUT continuam
+    // sendo verificadas com os candles disponíveis, sem prolongar tentativas sem limite.
+    if (!asset || !rows.length) {
+      if ((recoveryWindowExpired || abandonedG1Expired) && !wasTimedOut) {
+        markUnrecoverablePendingHistoryRow(row);
+        archiveHistoryRecord(row);
+        changed = true;
+      }
+      continue;
+    }
 
     const settleStage = (stage) => {
       if (!stage || String(stage.result || 'PENDING').toUpperCase() !== 'PENDING') return false;
@@ -5135,12 +5147,16 @@ function reconcileExpiredHistoryRows(onlyM5Regular = false) {
     if (final) {
       row.result = final;
       row.status = 'FINALIZED';
+      row.awaitingData = false;
+      row.reason = null;
       row.finalizedAt = Math.max(
         Number(row.g1?.resultTimestamp || 0),
         Number(row.direct?.resultTimestamp || 0),
         t
       );
       rowChanged = true;
+    } else if ((recoveryWindowExpired || abandonedG1Expired) && !wasTimedOut) {
+      rowChanged = markUnrecoverablePendingHistoryRow(row) || rowChanged;
     }
 
     if (rowChanged) {

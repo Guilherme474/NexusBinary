@@ -862,6 +862,51 @@ run(`
 
 
 
+run(`
+  // RESULT_TIMEOUT is unresolved, not terminal: late confirmed IQ candles must
+  // still finalize the exact original M1/M5 signal without inventing outcomes.
+  const savedNowForLateRecovery=now;
+  const savedHistoryForLateRecovery=history;
+  const savedWsForLateRecovery=ws;
+  const savedM1ForLateRecovery=candles.TEST;
+  const savedM5ForLateRecovery=candlesM5['TEST-OTC'];
+  const savedReconcileAt=lastHistoryReconcileAt;
+  const lateRecoveryNow=Date.parse('2026-12-15T12:00:00Z');
+  const m1Entry=lateRecoveryNow-10*M1;
+  const m5Entry=lateRecoveryNow-10*M5;
+  const lateM1={id:'late-timeout-m1',profileKey:'M1:REGULAR',asset:'TEST',direction:'CALL',
+    timeframe:'M1',market:'REGULAR',recoveryMode:'NONE',result:'PENDING',
+    status:'RESULT_TIMEOUT',awaitingData:true,reason:'RESULT_TIMEOUT',createdAt:m1Entry,
+    direct:{asset:'TEST',direction:'CALL',timeframe:'M1',entryAt:m1Entry,expiryAt:m1Entry+M1,
+      settlementDurationMs:M1,result:'PENDING'}};
+  const lateM5={id:'late-timeout-m5',profileKey:'M5:OTC',asset:'TEST-OTC',direction:'PUT',
+    timeframe:'M5',market:'OTC',isOtc:true,recoveryMode:'NONE',result:'PENDING',
+    status:'RESULT_TIMEOUT',awaitingData:true,reason:'RESULT_TIMEOUT',createdAt:m5Entry,
+    direct:{asset:'TEST-OTC',direction:'PUT',timeframe:'M5',entryAt:m5Entry,expiryAt:m5Entry+M5,
+      settlementDurationMs:M5,result:'PENDING'}};
+  const stillMissing={id:'late-timeout-no-candle',profileKey:'M1:REGULAR',asset:'NO-CANDLE',direction:'CALL',
+    timeframe:'M1',market:'REGULAR',recoveryMode:'NONE',result:'PENDING',
+    status:'RESULT_TIMEOUT',awaitingData:true,reason:'RESULT_TIMEOUT',createdAt:m1Entry,
+    direct:{asset:'NO-CANDLE',direction:'CALL',timeframe:'M1',entryAt:m1Entry,expiryAt:m1Entry+M1,
+      settlementDurationMs:M1,result:'PENDING'}};
+  now=()=>lateRecoveryNow;ws=null;lastHistoryReconcileAt=0;
+  history=[lateM1,lateM5,stillMissing];
+  candles.TEST=[{from:m1Entry,to:m1Entry+M1,open:1,close:2,confirmed:true,source:'IQ_HISTORY'}];
+  candlesM5['TEST-OTC']=[{from:m5Entry,to:m5Entry+M5,open:2,close:1,confirmed:true,source:'IQ_HISTORY'}];
+  assert.equal(reconcileExpiredHistoryRows(),true,'late confirmed candles reconcile timed-out history');
+  assert.equal(lateM1.result,'WIN_DIRECT','late M1 candle resolves its original result');
+  assert.equal(lateM1.status,'FINALIZED','late M1 result leaves RESULT_TIMEOUT');
+  assert.equal(lateM1.awaitingData,false,'late M1 result clears awaitingData');
+  assert.equal(lateM5.result,'WIN_DIRECT','late M5 candle resolves its original result');
+  assert.equal(lateM5.status,'FINALIZED','late M5 result leaves RESULT_TIMEOUT');
+  assert.equal(lateM5.awaitingData,false,'late M5 result clears awaitingData');
+  assert.equal(stillMissing.result,'PENDING','missing candle never becomes a fabricated result');
+  assert.equal(stillMissing.status,'RESULT_TIMEOUT','missing candle remains explicitly unresolved');
+  now=savedNowForLateRecovery;history=savedHistoryForLateRecovery;ws=savedWsForLateRecovery;
+  candles.TEST=savedM1ForLateRecovery;candlesM5['TEST-OTC']=savedM5ForLateRecovery;
+  lastHistoryReconcileAt=savedReconcileAt;
+`);
+
 fs.rmSync(TEST_DATA_DIR,{recursive:true,force:true});
 if(context.protectionSimulationPassed) console.log('PASS: four-profile LOSS protection; internal signals excluded from radar/history/Bot; all internal results audited; M1 pairs released after 3 consecutive virtual WINs; M5 pairs after 5-minute cooldown; 30s RESULT_TIMEOUT audit releases M1/M5 cadence without fabricated result');
 console.log('PASS: '+cases+' M1/M5 x market x history-recovery combinations; fixed-G1 execution; no overlap; confirmed results; stale release; timeframe clear; parallel engine status; Web device proof; strict origins; legacy API closed by default; public legacy update discovery; batched startup history migration');
