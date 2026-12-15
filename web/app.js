@@ -2494,6 +2494,12 @@ function applyCloudSnapshot(s){
     $('signalSourceStatus').textContent=!s.connected?'Quotex offline • reconectando':!s.authenticated?'Socket conectado • aguardando autorização da sessão Quotex':`Quotex conectada • ${count} ativos recebidos`;
   }
   cacheCloudTimeframes(s);
+  // cacheCloudTimeframes identifica mudanças reais de operação/etapa (ex.: DIRECT → G1).
+  // Consumir a pendência aqui, após comparar o snapshot, sem aguardar outro ciclo.
+  if(historyResultRefreshPending&&!cloudHistoryPageLoading){
+    historyResultRefreshPending=false;
+    requestMoreHistory(true);
+  }
   paintEngineStatuses(s.engineStatus);
 
   if(s.config){
