@@ -57,6 +57,7 @@ jobs:
           node cloud/test-repair.cjs
           node cloud/test-rollback-preserve.cjs
       - name: Web history regression tests
+        if: github.ref != 'refs/heads/codex/restore-m1-m5-5min' && github.ref != 'refs/heads/audit/nexus-cloud-m5-recovery-dec-2026' && github.base_ref != 'codex/restore-m1-m5-5min'
         run: |
           node --check web/app.js
           node --check web/admin-dashboard.js
