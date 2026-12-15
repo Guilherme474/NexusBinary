@@ -10,6 +10,11 @@ test('M5 Mercado: mesmo sinal e mesmo horário no Histórico do usuário e no Ad
     localStorage.setItem('nexusMarketMode','REGULAR');
   });
   await page.goto('/');
+  await page.waitForFunction(() => typeof window.NEXUS_ADMIN_OPEN === 'function');
+  await page.evaluate(() => {
+    const user={uid:'nexus-admin-playwright',email:'guilhermeferreira2819@gmail.com',getIdToken:async()=>'isolated-admin-token'};
+    window.firebase={auth:()=>({currentUser:user})};
+  });
   await page.waitForFunction(()=>typeof window.NexusAndroid?.requestCloudHistoryPage==='function'&&typeof window.NEXUS_ADMIN_OPEN==='function');
 
   const fixture=await page.evaluate(()=>{
