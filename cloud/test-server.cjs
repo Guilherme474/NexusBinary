@@ -117,6 +117,39 @@ run(`
   pairIsQuarantined=()=>false;
 `);
 
+
+run(`
+  const settlementEntryM1=testTime-2*M1,settlementExpiryM1=settlementEntryM1+M1;
+  candles.TEST=[
+    {asset:'TEST',from:settlementEntryM1,to:settlementExpiryM1,open:1.1000,close:1.0990,confirmed:true}
+  ];
+  const m1Stage={asset:'TEST',timeframe:'M1',settlementDurationMs:M1,
+    entryAt:settlementEntryM1,expiryAt:settlementExpiryM1,direction:'CALL'};
+  assert.equal(confirmedStagePrices(m1Stage),null,
+    'M1 settlement waits for the next IQ candle before confirming the expired candle');
+  candles.TEST.push({asset:'TEST',from:settlementExpiryM1,to:settlementExpiryM1+M1,
+    open:1.0990,close:1.0992,confirmed:false});
+  const m1Prices=confirmedStagePrices(m1Stage);
+  assert.equal(m1Prices.entry,1.1000,'M1 uses the exact signal candle OPEN');
+  assert.equal(m1Prices.exit,1.0990,'M1 uses the exact signal candle CLOSE');
+  assert.equal(m1Prices.nextFrom,settlementExpiryM1,'M1 requires the next candle boundary');
+
+  const settlementEntryM5=testTime-2*M5,settlementExpiryM5=settlementEntryM5+M5;
+  candlesM5.TEST=[
+    {asset:'TEST',from:settlementEntryM5,to:settlementExpiryM5,open:1.2000,close:1.2010,confirmed:true}
+  ];
+  const m5Stage={asset:'TEST',timeframe:'M5',settlementDurationMs:M5,
+    entryAt:settlementEntryM5,expiryAt:settlementExpiryM5,direction:'CALL'};
+  assert.equal(confirmedStagePrices(m5Stage),null,
+    'M5 settlement waits for the next IQ candle before confirming the expired candle');
+  candlesM5.TEST.push({asset:'TEST',from:settlementExpiryM5,to:settlementExpiryM5+M5,
+    open:1.2010,close:1.2011,confirmed:false});
+  const m5Prices=confirmedStagePrices(m5Stage);
+  assert.equal(m5Prices.entry,1.2000,'M5 uses the exact signal candle OPEN');
+  assert.equal(m5Prices.exit,1.2010,'M5 uses the exact signal candle CLOSE');
+  assert.equal(m5Prices.nextFrom,settlementExpiryM5,'M5 requires the next candle boundary');
+`);
+
 let cases=0;
 run(`{
   const legacy=normalizeUserPrefs({timeframe:'M1',marketMode:'BOTH',recovery:'G2'});
