@@ -6701,6 +6701,26 @@ function userSnapshot(prefs,uid=null) {
   const userRows = filterHistoryRows(applyUserHistoryClear(profileRows,uid,today,prefs.timeframe,prefs.marketMode),{
     timeframe:prefs.timeframe,recovery:"ALL",market:prefs.marketMode
   });
+  // Mantém os dois históricos sincronizados no snapshot normal do Cloud.
+  // Assim M1 e M5 recebem cada transição sem chamadas independentes de histórico.
+  const historiesByTimeframe={};
+  const historyMetaByTimeframe={};
+  for(const historyTf of ["M1","M5"]){
+    const historyPrefs={...prefs,timeframe:historyTf};
+    const rowsForTf=filterM5RegularHistoryAfterReset(
+      filterManuallyExcludedHistory(
+        historyForProfile(rowsForDate(today),historyPrefs),
+        {date:today,timeframe:historyTf,marketMode:prefs.marketMode,market:prefs.marketMode}
+      ),
+      {date:today,timeframe:historyTf,marketMode:prefs.marketMode}
+    );
+    const visibleRows=filterHistoryRows(
+      applyUserHistoryClear(rowsForTf,uid,today,historyTf,prefs.marketMode),
+      {timeframe:historyTf,recovery:"ALL",market:prefs.marketMode}
+    );
+    historiesByTimeframe[historyTf]=visibleRows.slice(0,SNAPSHOT_HISTORY_LIMIT);
+    historyMetaByTimeframe[historyTf]={retainedToday:visibleRows.length,snapshotLimit:SNAPSHOT_HISTORY_LIMIT};
+  }
   return {
     nexus:"online",
     version:"3.27.7",
@@ -6727,7 +6747,9 @@ function userSnapshot(prefs,uid=null) {
     todayKey:saoPauloDateKey(),
     historyDays:listHistoryDays(),
     history:userRows.slice(0,SNAPSHOT_HISTORY_LIMIT),
+    historiesByTimeframe,
     historyMeta:{retainedToday:userRows.length,rollingRetention:history.length,retentionLimit:HISTORY_RETENTION,snapshotLimit:SNAPSHOT_HISTORY_LIMIT},
+    historyMetaByTimeframe,
     stats:buildStats(userRows),
     statsByStrategy:buildStatsMatrix(userRows),
     market,
