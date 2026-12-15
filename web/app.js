@@ -2310,7 +2310,7 @@ function applyCloudLiveView(s,strictTf=false){
   const selectedChart=strictTf
     ? ((s.charts&&Object.prototype.hasOwnProperty.call(s.charts,selectedTimeframe))?s.charts[selectedTimeframe]:null)
     : (cloudLiveByTf[selectedTimeframe]?.chart||null);
-  if(op)cloudPaintChart(selectedChart,op);
+  if(op&&selectedChart)cloudPaintChart(selectedChart,op);
   else if(radar&&selectedChart&&Array.isArray(selectedChart.candles)&&selectedChart.candles.length){
     const best=radar.best||radar.opportunities?.[0];
     const asset=String(selectedChart.asset||best?.asset||'').toUpperCase();
