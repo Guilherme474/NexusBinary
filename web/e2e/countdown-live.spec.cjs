@@ -18,7 +18,7 @@ test('contador real avança sozinho, segundo a segundo, sem chamar updateClock m
     window.__realCountdownSamples = [];
     new MutationObserver(() => {
       const value = node.textContent;
-      if (/^\\d{2}:\\d{2}$/.test(value)) {
+      if (/^\d{2}:\d{2}$/.test(value)) {
         window.__realCountdownSamples.push({ value, at: performance.now() });
       }
     }).observe(node, { childList: true, characterData: true, subtree: true });
