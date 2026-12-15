@@ -194,7 +194,8 @@
     const t=String(tf||timeframe||'M1').toUpperCase(),r=String(rec||recovery||'NONE').toUpperCase(),m=String(market||'ALL').toUpperCase();
     const engineMode=String(engineModeOverride||localStorage.getItem('nexusMarketMode')||marketMode||'REGULAR').toUpperCase();
     const priceActionMarket=String(localStorage.getItem('nexusPriceActionMarket')||'REGULAR').toUpperCase();
-    const viewKey=[String(date||''),t,r,m,engineMode,priceActionMarket].join('|');
+    // Deve espelhar historyViewKey() em app.js, inclusive a fonte ativa; sem IQ_OPTION a resposta era descartada e o loading ficava preso.
+    const viewKey=['IQ_OPTION',String(date||''),t,r,m,engineMode,priceActionMarket].join('|');
     const sequence=callback?0:++historySequence;
     const userId=window.firebase?.auth?.().currentUser?.uid;
     let controller=null;
