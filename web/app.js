@@ -991,10 +991,16 @@ function mergedRealHistory(){
   merged.sort((a,b)=>Number(b.entryAt||b.createdAt||0)-Number(a.entryAt||a.createdAt||0));
   return merged;
 }
+function historyProgressRank(row){
+  const phase=String(row?.phase||row?.status||'').toUpperCase();
+  const stages=[row?.direct,row?.g1,row?.g2];
+  const settled=stages.filter(s=>['WIN','LOSS','DRAW'].includes(String(s?.result||'').toUpperCase())).length;
+  const phaseRank=phase==='WAIT_G1'||phase==='MG1'?1:phase==='WAIT_G2'||phase==='MG2'?2:0;
+  return settled*10+phaseRank;
+}
 function preferHistoryRow(next,prev){
   if(!prev)return true;
-  const settledStages=row=>[row?.direct,row?.g1,row?.g2].filter(s=>['WIN','LOSS','DRAW'].includes(String(s?.result||'').toUpperCase())).length;
-  const n=settledStages(next),p=settledStages(prev);
+  const n=historyProgressRank(next),p=historyProgressRank(prev);
   if(n!==p)return n>p;
   return historyRowFreshness(next)>=historyRowFreshness(prev);
 }
@@ -1191,9 +1197,18 @@ function runHistoryPrefetch(){
     historyPrefetchPending=0;historyPrefetchBusy=false;historyPrefetchExpectedKey='';
   },15000);
 }
-// Atualização leve: no máximo uma rodada por minuto, somente com o app visível.
-// Ao voltar ao app, antecipa a rodada se o cache estiver vencido.
+// Atualização leve das quatro visões em segundo plano.
 setInterval(runHistoryPrefetch,HISTORY_PREFETCH_INTERVAL_MS);
+// A visão aberta precisa de atualização própria: o prefetch de 60s alimenta
+// caches, mas não garante que a linha visível acompanhe uma transição do Radar.
+// Consulta somente enquanto Histórico está aberto; nunca sobrepõe uma página em voo.
+const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=10000;
+setInterval(()=>{
+  const historyView=$('history');
+  if(document.hidden||!cloudTransportOnline||demoMode||!historyView?.classList.contains('active'))return;
+  if(cloudHistoryPageLoading||historyPrefetchBusy||signalSource()==='QUOTEX')return;
+  requestMoreHistory(true);
+},HISTORY_ACTIVE_REFRESH_INTERVAL_MS);
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden)setTimeout(runHistoryPrefetch,250);
 });
