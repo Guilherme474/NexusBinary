@@ -256,15 +256,15 @@ function notifyResultOnce(evt,wasActive=false){
 }
 
 function updateClock(){
-  $('clock').textContent=timeNow();
+  setTextStable('clock',timeNow());
   const now=serverNow();
   if(CLOUD_SOURCE_OF_TRUTH&&!cloudTransportOnline){
-    $('countdown').textContent='--:--';
-    $('countdownLabel').textContent='CLOUD';
-    $('entryText').textContent='AGUARDANDO CONEXÃO';
-    $('radarEntryLabel').textContent='PRÓXIMA ENTRADA';
-    $('radarEntryTime').textContent='--:--';
-    $('radarEntryMeta').textContent=marketMode()==='PRICE_ACTION'&&activeSignal?.expiryAt?'Expiração '+timeShort(activeSignal.expiryAt):'';
+    setTextStable('countdown','--:--');
+    setTextStable('countdownLabel','CLOUD');
+    setTextStable('entryText','AGUARDANDO CONEXÃO');
+    setTextStable('radarEntryLabel','PRÓXIMA ENTRADA');
+    setTextStable('radarEntryTime','--:--');
+    setTextStable('radarEntryMeta',marketMode()==='PRICE_ACTION'&&activeSignal?.expiryAt?'Expiração '+timeShort(activeSignal.expiryAt):'');
     return;
   }
   if(activeSignal?.entryAt){
@@ -272,43 +272,43 @@ function updateClock(){
     const expiry=Number(activeSignal.expiryAt||activeSignal.entryAt+tfMs(activeSignal.timeframe||selectedTimeframe));
     const stage=String(activeSignal.stage||'').toUpperCase(),isG1=stage==='MG1',isG2=stage==='MG2',gale=isG2?'G2':isG1?'G1':'',tag=gale?`${gale} • `:'';
     if(until>0){
-      $('countdown').textContent=formatCountdown(until);
-      $('countdownLabel').textContent='ENTRADA EM';
-      $('entryText').textContent=gale?`PREPARAR ${gale}`:'PREPARAR';
-      $('radarEntryLabel').textContent=gale?`ENTRADA DO SINAL (${gale})`:'ENTRADA DO SINAL';
-      $('radarEntryTime').textContent=timeShort(gale?Number(activeSignal.originalEntryAt||nexusOperation?.direct?.entryAt||activeSignal.entryAt):activeSignal.entryAt);
-      $('radarEntryMeta').textContent=marketMode()==='PRICE_ACTION'&&activeSignal?.expiryAt?'Expiração '+timeShort(activeSignal.expiryAt):'';
+      setTextStable('countdown',formatCountdown(until));
+      setTextStable('countdownLabel','ENTRADA EM');
+      setTextStable('entryText',gale?`PREPARAR ${gale}`:'PREPARAR');
+      setTextStable('radarEntryLabel',gale?`ENTRADA DO SINAL (${gale})`:'ENTRADA DO SINAL');
+      setTextStable('radarEntryTime',timeShort(gale?Number(activeSignal.originalEntryAt||nexusOperation?.direct?.entryAt||activeSignal.entryAt):activeSignal.entryAt));
+      setTextStable('radarEntryMeta',marketMode()==='PRICE_ACTION'&&activeSignal?.expiryAt?'Expiração '+timeShort(activeSignal.expiryAt):'');
       entryState=until<=5000?'IMMINENT':'PREP';
       $('signalCard').classList.toggle('imminent',until<=5000);
       if(until<=5000&&!entryPulseDone){entryPulseDone=true;toast(`${tag}${activeSignal.direction} em ${Math.ceil(until/1000)}s`);}
     }else if(now<expiry){
-      $('countdown').textContent=formatCountdown(expiry-now);
-      $('countdownLabel').textContent='EXPIRA EM';
-      $('entryText').textContent='AGUARDANDO RESULTADO';
-      $('scannerTitle').textContent='SCANNER ATIVO';
-      $('scannerSubtitle').textContent=originalSignalSummary();
-      $('radarEntryLabel').textContent=gale?`ENTRADA DO SINAL (${gale})`:'ENTRADA DO SINAL';
-      $('radarEntryTime').textContent=timeShort(gale?Number(activeSignal.originalEntryAt||nexusOperation?.direct?.entryAt||activeSignal.entryAt):activeSignal.entryAt);
-      $('radarEntryMeta').textContent=marketMode()==='PRICE_ACTION'&&activeSignal?.expiryAt?'Expiração '+timeShort(activeSignal.expiryAt):'';
+      setTextStable('countdown',formatCountdown(expiry-now));
+      setTextStable('countdownLabel','EXPIRA EM');
+      setTextStable('entryText','AGUARDANDO RESULTADO');
+      setTextStable('scannerTitle','SCANNER ATIVO');
+      setTextStable('scannerSubtitle',originalSignalSummary());
+      setTextStable('radarEntryLabel',gale?`ENTRADA DO SINAL (${gale})`:'ENTRADA DO SINAL');
+      setTextStable('radarEntryTime',timeShort(gale?Number(activeSignal.originalEntryAt||nexusOperation?.direct?.entryAt||activeSignal.entryAt):activeSignal.entryAt));
+      setTextStable('radarEntryMeta',marketMode()==='PRICE_ACTION'&&activeSignal?.expiryAt?'Expiração '+timeShort(activeSignal.expiryAt):'');
       $('signalCard').classList.remove('imminent');entryState='LIVE';
     }else{
-      $('countdown').textContent='00:00';$('countdownLabel').textContent='RESULTADO';
-      $('entryText').textContent='AGUARDANDO RESULTADO';$('scannerTitle').textContent='SCANNER ATIVO';
-      $('scannerSubtitle').textContent=originalSignalSummary();
-      $('radarEntryLabel').textContent=gale?`ENTRADA DO SINAL (${gale})`:'ENTRADA DO SINAL';$('radarEntryTime').textContent=timeShort(gale?Number(activeSignal.originalEntryAt||nexusOperation?.direct?.entryAt||activeSignal.entryAt):activeSignal.entryAt);
-      $('radarEntryMeta').textContent=marketMode()==='PRICE_ACTION'&&activeSignal?.expiryAt?'Expiração '+timeShort(activeSignal.expiryAt):'';
+      setTextStable('countdown','00:00');setTextStable('countdownLabel','RESULTADO');
+      setTextStable('entryText','AGUARDANDO RESULTADO');setTextStable('scannerTitle','SCANNER ATIVO');
+      setTextStable('scannerSubtitle',originalSignalSummary());
+      setTextStable('radarEntryLabel',gale?`ENTRADA DO SINAL (${gale})`:'ENTRADA DO SINAL');setTextStable('radarEntryTime',timeShort(gale?Number(activeSignal.originalEntryAt||nexusOperation?.direct?.entryAt||activeSignal.entryAt):activeSignal.entryAt));
+      setTextStable('radarEntryMeta',marketMode()==='PRICE_ACTION'&&activeSignal?.expiryAt?'Expiração '+timeShort(activeSignal.expiryAt):'');
       $('signalCard').classList.remove('imminent');entryState='RESULT';
     }
   }else if(nexusOperation?.status==='WAIT_G1'||nexusOperation?.status==='WAIT_G2'){
     const gale=nexusOperation.status==='WAIT_G2'?'G2':'G1';
-    $('countdown').textContent='--:--';$('countdownLabel').textContent=gale;$('entryText').textContent=`AGUARDANDO ${gale}`;
-    $('scannerTitle').textContent='SCANNER ATIVO';$('scannerSubtitle').textContent=originalSignalSummary();
-    $('radarEntryLabel').textContent=`ENTRADA DO SINAL (${gale})`;$('radarEntryTime').textContent=nexusOperation?.direct?.entryAt?timeShort(nexusOperation.direct.entryAt):'--:--';$('radarEntryMeta').textContent=marketMode()==='PRICE_ACTION'&&activeSignal?.expiryAt?'Expiração '+timeShort(activeSignal.expiryAt):'';
+    setTextStable('countdown','--:--');setTextStable('countdownLabel',gale);setTextStable('entryText',`AGUARDANDO ${gale}`);
+    setTextStable('scannerTitle','SCANNER ATIVO');setTextStable('scannerSubtitle',originalSignalSummary());
+    setTextStable('radarEntryLabel',`ENTRADA DO SINAL (${gale})`);setTextStable('radarEntryTime',nexusOperation?.direct?.entryAt?timeShort(nexusOperation.direct.entryAt):'--:--');setTextStable('radarEntryMeta',marketMode()==='PRICE_ACTION'&&activeSignal?.expiryAt?'Expiração '+timeShort(activeSignal.expiryAt):'');
   }else{
     const sec=tfSeconds(selectedTimeframe),nowSec=Math.floor(now/1000),left=sec-(nowSec%sec);
-    $('countdown').textContent=formatCountdown(left*1000);$('countdownLabel').textContent='PRÓXIMA LEITURA';
+    setTextStable('countdown',formatCountdown(left*1000));setTextStable('countdownLabel','PRÓXIMA LEITURA');
   }
-  if(!demoMode&&lastServerEventAt){const age=Math.max(0,Math.round((Date.now()-lastServerEventAt)/1000));$('lastEvent').textContent=age<4?'Dados recebidos agora':`Último evento há ${age}s`;}
+  if(!demoMode&&lastServerEventAt){const age=Math.max(0,Math.round((Date.now()-lastServerEventAt)/1000));setTextStable('lastEvent',age<4?'Dados recebidos agora':`Último evento há ${age}s`);}
 }
 // O contador é calculado a partir do relógio absoluto, não por decremento acumulado.
 // Uma atualização por segundo evita re-renderizações repetidas sem perder precisão após atrasos.
