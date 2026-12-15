@@ -32,7 +32,7 @@ for (const item of cases) {
         result, finalResult: result, direct: { ...fixture.direct, result: result === 'PENDING' ? 'PENDING' : result }
       };
       window.NexusCloud.onHistoryPage({
-        date: fixture.date, todayKey: fixture.date, offset: 0, total: 1, hasMore: false,
+        date: fixture.date, todayKey: fixture.date, offset: 0, total: 1, hasMore: false,\n        viewKey: ['IQ_OPTION', fixture.date, 'M1', 'NONE', 'ALL', 'REGULAR', 'REGULAR'].join('|'),
         availableDays: [fixture.date], stats: { total: 1 }, rows: [row]
       });
     }, { fixture, result });
