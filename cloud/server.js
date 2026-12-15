@@ -3112,13 +3112,14 @@ function requestHistoricalDirectAuditCandles() {
     if(entryAt<fromAt||entryAt>now()||!String(stage?.resultRule||"").includes("FROM_PREVIOUS_CLOSE"))continue;
     const asset=String(stage.asset||row.asset||"");
     const activeId=Number(ASSET_TO_ID.get(asset)??market[asset]?.activeId);
-    if(!asset||!Number.isFinite(activeId)||sent.has(asset))continue;
-    sent.add(asset);
+    const requestKey=asset+"|"+entryAt;
+    if(!asset||!Number.isFinite(activeId)||sent.has(requestKey))continue;
+    sent.add(requestKey);
     send({name:"sendMessage",msg:{name:"get-candles",version:"2.0",body:{
       active_id:activeId,size:60,to:Math.floor((entryAt+2*M1)/1000),count:5
     }},request_id:"hist-"+activeId+"-"+asset.replace("/","")+"-audit-"+entryAt});
   }
-  console.log("NEXUS_HISTORICAL_DIRECT_CANDLE_REQUEST",JSON.stringify({requested:sent.size,assets:[...sent]}));
+  console.log("NEXUS_HISTORICAL_DIRECT_CANDLE_REQUEST",JSON.stringify({requested:sent.size,requests:[...sent]}));
   return sent.size;
 }
 
