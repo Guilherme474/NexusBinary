@@ -1955,7 +1955,7 @@ function cloudHistoryRow(x){
     generatedAt:Number(x?.generatedAt||d?.generatedAt||x?.createdAt||0),
     entryAt:Number(x?.entryAt||d?.entryAt||0),
     expiryAt:Number(g2?.expiryAt||g?.expiryAt||d?.expiryAt||0),
-    phase:String(x?.status||x?.phase||''),
+    phase:String(x?.phase||x?.status||''),
     finalResult:result,
     recoveryMode:String(x?.recoveryMode||x?.strategyRecovery||'NONE').toUpperCase(),
     when:x?.entryAt||d?.entryAt?timeNow(Number(x?.entryAt||d?.entryAt)): ''
