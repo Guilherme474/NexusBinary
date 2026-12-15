@@ -6088,6 +6088,26 @@ function handleHistory(root) {
     priceAction.ingest(asset, c, isM5History ? "M5" : "M1");
   }
 
+  // Mede a resposta do histórico da IQ separadamente do evento candle-generated.
+  if (requestId.includes("-operation-recovery-")) {
+    const sentAtMatch=requestId.match(/operation-recovery-(\\d+)$/);
+    const sentAt=sentAtMatch?Number(sentAtMatch[1]):0;
+    const tf=isM5History?"M5":"M1";
+    const store=isM5History?candlesM5:candles;
+    const matching=Object.entries(engines).map(([profileKey,engine])=>{
+      const op=engine?.operation;
+      const stage=op?.status==="MG1"?op.g1:op?.direct;
+      if(!op||op.asset!==asset||String(stage?.timeframe||"").toUpperCase()!==tf)return null;
+      const candle=(store[asset]||[]).find(c=>Number(c.from)===Number(stage.entryAt)&&Number(c.to)===Number(stage.expiryAt));
+      return {profileKey,operationId:op.id,expiryAt:Number(stage.expiryAt||0),
+        exactCandleFound:Boolean(candle),confirmed:candle?.confirmed===true};
+    }).filter(Boolean);
+    console.log("NEXUS RESULT_HISTORY_RESPONSE",JSON.stringify({
+      requestId,asset,timeframe:tf,rowCount:rows.length,receivedAt:now(),
+      responseDelayMs:sentAt?Math.max(0,now()-sentAt):null,matching
+    }));
+  }
+
   // Resolve cada engine com sua fonte própria. O M1 nunca lê candlesM5.
   forEachEngineContext(() => {
     updateG1Preview();
