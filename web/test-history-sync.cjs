@@ -5,6 +5,9 @@ assert(source.includes('requestCloudHistoryPage(refresh===true?0:cloudHistoryPag
 assert(source.includes('requestCloudHistoryPageForMode(0,HISTORY_PAGE_SIZE,'),'background history prefetch must use the same bounded page size');
 assert(source.includes('const hiddenIds=new Set((Array.isArray(payload?.hiddenIds)?payload.hiddenIds:[]).map(String));'),'Cloud hidden IDs must purge stale local cache rows');
 assert(source.includes('const HISTORY_ACTIVE_REFRESH_INTERVAL_MS=10000;'),'visible history must poll Cloud on a bounded 10s interval');
+assert(source.includes('function historyOperationSyncSignature(op){'),'Cloud operation stage changes must have a stable comparison key');
+assert(source.includes('historyOperationSyncSignature(previous)!==historyOperationSyncSignature(incoming)'),'a changed DIRECT/G1/result stage must invalidate the visible History view');
+assert(source.includes('cacheCloudTimeframes(s);\n  // cacheCloudTimeframes identifies real operation/stage changes'),'snapshot stage changes must be consumed immediately after caching');
 
 const segment=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
 const ctx={assert,console,Date,document:{hidden:false},serverNow:()=>2000000,
