@@ -74,6 +74,21 @@ const m5DirectWin = { prefs:{timeframe:"M5"}, recoveryPublicationBlocked:true, p
 assert.deepEqual(S.applyRecoveryResult(m5DirectWin,"WIN_DIRECT"),{released:true,streak:1,requiredWins:1,mode:"ONE_INTERNAL_WIN"});
 assert.equal(m5DirectWin.recoveryPublicationBlocked,false);
 
+const globalPostLoss={};
+assert.equal(S.updatePostLossMode(globalPostLoss,"LOSS").active,true);
+assert.equal(globalPostLoss.postLossWins,0);
+assert.equal(S.updatePostLossMode(globalPostLoss,"WIN_DIRECT").wins,1);
+assert.equal(S.updatePostLossMode(globalPostLoss,"WIN_G1").wins,2);
+assert.equal(S.updatePostLossMode(globalPostLoss,"WIN_DIRECT").released,true);
+assert.equal(globalPostLoss.postLossMode,false,"three public wins release global strict mode");
+S.updatePostLossMode(globalPostLoss,"LOSS");
+S.updatePostLossMode(globalPostLoss,"WIN_DIRECT");
+S.updatePostLossMode(globalPostLoss,"WIN_G1");
+assert.equal(S.updatePostLossMode(globalPostLoss,"LOSS").wins,0,"a new loss resets consecutive public wins");
+assert.equal(S.updatePostLossMode(globalPostLoss,"WIN_DIRECT",{internal:true}).wins,0,"hidden internal results do not count");
+assert.equal(S.updatePostLossMode(globalPostLoss,"DRAW").wins,0,"draw interrupts consecutive wins");
+assert.equal(globalPostLoss.postLossMode,true,"draw does not disable protection");
+
 function trendCandles(direction,count=100,interval=300000){
   const out=[];let price=150;
   for(let i=0;i<count;i++){
@@ -136,6 +151,8 @@ assert.deepEqual(S.updatePostLossQuality(qualityState,"USD/JPY|CALL","DRAW",1000
 });
 
 assert.ok(m1Window.score>=85&&m5Window.score>=85,"public M1/M5 candidates require score >=85");
+assert.equal(S.analyzeSignalWindow(rising,100*300000,{timeframe:"M1",postLossProtection:true}).postLossProtection,true);
+assert.equal(S.analyzeM5Candles(rising,100*300000,{confirmationRows:rising,postLossProtection:true}).postLossProtection,true);
 assert.equal(S.analyzeSignalWindow(rising.slice(0,29),100*300000,{timeframe:"M1"}).reason,"insufficient_confirmed_candles");
 assert.equal(S.analyzeSignalWindow(rising.slice(0,19),100*300000,{timeframe:"M5"}).reason,"insufficient_confirmed_candles");
 assert.equal(S.analyzeSignalWindow(falling,100*300000,{timeframe:"M1"}).candidate?.direction,"PUT");
