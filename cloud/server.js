@@ -2010,8 +2010,8 @@ let recoveryPublicationBlocked = false;
 let activeEngineTf = null;
 let activeEngineKey = null;
 const engines = {
-  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false, qualityPaused:false, qualityWindow:[], qualityPatternWindow:[] },
-  M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false, qualityPaused:false, qualityWindow:[], qualityPatternWindow:[] }
+  M1: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false, qualityPaused:false, qualityWindow:[], qualityPatternWindow:[], postLossMode:false, postLossWins:0 },
+  M5: { operation: null, queuedDirect: null, lastScanBoundary: 0, latestScan: null, lastG1PreviewAt: 0, lastTimedEntryAt: 0, lastOperationHistoryRequestAt: 0, pairRecovery: {}, lastFinalizedAt: 0, lastSequenceEndAt: 0, repeatGuard: null, recoveryPublicationBlocked: false, qualityPaused:false, qualityWindow:[], qualityPatternWindow:[], postLossMode:false, postLossWins:0 }
 };
 
 function syncActiveEngine() {
@@ -2081,7 +2081,7 @@ function ensureProfileEngine(prefs) {
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
     lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null,recoveryPublicationBlocked:false,
-    qualityPaused:false,qualityWindow:[],qualityPatternWindow:[]
+    qualityPaused:false,qualityWindow:[],qualityPatternWindow:[],postLossMode:false,postLossWins:0
   };
   // A execução autônoma está limitada a G1 em todos os perfis.
   engines[key].prefs = {...(engines[key].prefs||{}),timeframe:p.timeframe,marketMode:p.marketMode,recovery:"G1"};
@@ -2098,6 +2098,8 @@ function ensureProfileEngine(prefs) {
       .sort((a,b)=>Number(a?.finalizedAt||a?.direct?.resultTimestamp||a?.createdAt||0)-Number(b?.finalizedAt||b?.direct?.resultTimestamp||b?.createdAt||0));
     engines[key].aiLearning = seedLearningState(learningRows);
   }
+  engines[key].postLossMode=engines[key].postLossMode===true;
+  engines[key].postLossWins=Math.max(0,Math.min(2,Number(engines[key].postLossWins)||0));
   engines[key].qualityPaused=engines[key].qualityPaused===true||engines[key].recoveryPublicationBlocked===true;
   engines[key].recoveryPublicationBlocked=engines[key].qualityPaused;
   if (engines[key].operation) engines[key].operation.recoveryMode = "G1";
@@ -3892,6 +3894,15 @@ function finalize(result, reason = null) {
   // Resultados internos também entram na janela, mas nunca são publicados.
   const quality = finishedEngine ? updateQualityGate(finishedEngine, normalizedFinalResult) : null;
   if (finishedEngine) finishedEngine.aiLearning = updateLearningState(finishedEngine.aiLearning, normalizedFinalResult);
+  if (finishedEngine && !wasInternalRecovery) {
+    if (normalizedFinalResult === "LOSS") {
+      finishedEngine.postLossMode = true;
+      finishedEngine.postLossWins = 0;
+    } else if (normalizedFinalResult.startsWith("WIN") && finishedEngine.postLossMode === true) {
+      finishedEngine.postLossWins = Math.max(0, Number(finishedEngine.postLossWins)||0) + 1;
+      if (finishedEngine.postLossWins >= 3) { finishedEngine.postLossMode = false; finishedEngine.postLossWins = 0; }
+    }
+  }
   const nextBlockedState = quality ? quality.paused : recoveryPublicationBlocked;
   if (finishedEngine) {
     finishedEngine.qualityPaused = nextBlockedState;
@@ -4792,6 +4803,7 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
 
   const boundary = Number(entryAt) - (tf === "M5" ? M5 : M1);
   const lookback = tf === "M5" ? 20 : 30;
+  const candidates = [];
 
   for (let offset=0; offset<assets.length; offset++) {
     const index = (rotation.cursor + offset) % assets.length;
@@ -4821,7 +4833,8 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
     const directionalConsistency = analyzedDirection === "CALL" ? bullish/lookback : bearish/lookback;
     if (directionalConsistency < 0.50) continue;
     const direction = analyzedDirection;
-
+    const postLossMode = engine.postLossMode === true;
+    if (postLossMode && (directionalConsistency < 0.70 || directionalBody < 0.20)) continue;
     const meta = market[asset] || {};
     const candidate = {
       asset, direction, timeframe:tf, isOtc:Boolean(meta.isOtc),
@@ -4830,18 +4843,23 @@ function autonomousRotationCandidate(pool, entryAt, timeframe) {
       confidence:60 + Math.round(directionalConsistency*20),
       edge:20, rsi:null,
       trend:analyzedDirection==="CALL"?"Alta":"Baixa",
-      momentum:"Rotação autônoma • tendência confirmada",
+      momentum:postLossMode?"Filtro reforçado pós-LOSS • tendência e consistência alinhadas":"Rotação autônoma • tendência confirmada",
       confirm:`ANÁLISE ${analyzedDirection==="CALL"?"COMPRA":"VENDA"} • DIREÇÃO ALINHADA`,
       trendAligned:true, dataFresh:true, regimeOk:true, volatilityOk:true,
       reversalBlocked:false, reversalGuard:{blocked:false,level:"CLEAR",riskScore:0},
       executionMode:"AUTONOMOUS_TREND_ALIGNED_ROTATION",
       analyzedDirection, directionInverted:false,
       analyzedCandles:lookback, monitoredPairs:assets.length,
+      directionalConsistency, directionalBody,
+      postLossMode, postLossScore:Math.round(directionalConsistency*70+directionalBody*30),
       rotationIndex:index, rotationDirection:direction
     };
-    return candidate;
+    candidates.push(candidate);
   }
-  return null;
+  candidates.sort((a,b)=>Number(b.postLossScore||0)-Number(a.postLossScore||0) ||
+    Number(b.directionalConsistency||0)-Number(a.directionalConsistency||0) ||
+    Number(b.directionalBody||0)-Number(a.directionalBody||0) || String(a.asset).localeCompare(String(b.asset)));
+  return candidates[0] || null;
 }
 
 function commitAutonomousRotation(candidate) {
