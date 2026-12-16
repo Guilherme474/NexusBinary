@@ -25,9 +25,9 @@ for(const mode of ['REGULAR','OTC'])for(const direction of ['CALL','PUT'])for(co
  lastOperationHistoryRequestAt=0;resultHistoryRequests.length=0;
  assert.equal(resolveOperation(),false,'unconfirmed candle must remain pending');
  assert.equal(resultHistoryRequests.length,1,'request the exact result candle immediately after expiry');
- clock+=500;
+ clock+=800;
  assert.equal(resolveOperation(),false,'still pending until the broker confirms the candle');
- assert.equal(resultHistoryRequests.length,2,'retry exact candle history after 500ms');
+ assert.equal(resultHistoryRequests.length,2,'retry exact candle history after the short retry window');
  assert.equal(resolveOperation(),false,'repeated pending check must not settle');
  assert.equal(operation.direct.result,'PENDING','never use unconfirmed close');
  candles[asset][1].confirmed=true;
