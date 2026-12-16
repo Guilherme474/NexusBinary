@@ -72,23 +72,37 @@ for(const [asset,isOtc,mode] of [["EUR/USD",false,"REGULAR"],["EUR/USD-OTC",true
   assert.equal(state.pending.expiryAt,1200000);
 }
 
-// Virtual result lookup uses native M5 candle boundaries and waits for the next M5 candle.
+// Internal recovery settles from the exact confirmed result candle, without waiting for another candle.
 {
   const ctx=load([
     segment("function virtualResultForEntry","function finishRecoveryVirtualSignal")
   ],{
     M1:60000,M5:300000,
-    candles:{},
+    candles:{ASSET:[
+      {from:60000,to:120000,open:1.0,close:1.1,confirmed:true}
+    ]},
     candlesM5:{ASSET:[
-      {from:300000,to:600000,close:1.2,confirmed:true},
-      {from:600000,to:900000,close:1.3,confirmed:true},
-      {from:900000,to:1200000,close:1.4,confirmed:true}
+      {from:300000,to:600000,open:1.0,close:1.2,confirmed:true}
     ]},
     finite:v=>Number.isFinite(Number(v))?Number(v):null,
     tradeResult:(direction,entry,exit)=>direction==="CALL"&&exit>entry?"WIN":"LOSS"
   });
-  assert.equal(ctx.virtualResultForEntry("ASSET","CALL",600000,"M5"),"WIN");
-  assert.equal(ctx.virtualResultForEntry("ASSET","CALL",600000,"M1"),null);
+  assert.equal(ctx.virtualResultForEntry("ASSET","CALL",60000,"M1"),"WIN",
+    "M1 internal recovery must settle on its confirmed result candle");
+  assert.equal(ctx.virtualResultForEntry("ASSET","CALL",300000,"M5"),"WIN",
+    "M5 internal recovery must settle on its confirmed result candle");
+  ctx.candles.ASSET[0].confirmed=false;
+  assert.equal(ctx.virtualResultForEntry("ASSET","CALL",60000,"M1"),null,
+    "unconfirmed candle must never produce an internal result");
+}
+
+// The live IQ candle event must run hidden recovery settlement immediately after storing the candle.
+{
+  const liveHandler=segment("function handleLiveCandle","function handleSocketMessage");
+  assert(liveHandler.includes("resolveRecoveryTests();"),
+    "handleLiveCandle must resolve internal recovery from the live confirmed candle event");
+  assert(liveHandler.indexOf("upsertCandle(asset, c)") < liveHandler.indexOf("resolveRecoveryTests();"),
+    "recovery must run after the incoming candle has been stored");
 }
 
 // A direct virtual LOSS may continue through the configured hidden G1; one WIN at either stage releases M5.
