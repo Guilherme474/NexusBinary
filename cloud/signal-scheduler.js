@@ -293,9 +293,17 @@ function analyzeSignalWindow(rows,boundary=Infinity,options={}) {
   const momentumScore=Math.min(10,Math.max(0,impulse/avgRange*5));
   const confirmationScore=lastAligned?(body>=.45?10:body>=.25?6:3):0;
   const score=Math.min(100,Math.round(45+trendScore+slopeScore+alignmentScore+momentumScore+confirmationScore));
-  if(alignment<(timeframe==="M5"?.6:4/6)||impulse/avgRange<.18||!lastAligned||score<85){
-    return {candidate:null,reason:score<85?"score_below_85":"weak_momentum_or_confirmation",
-      sample:required,score,alignment};
+  const postLossDirections = Array.isArray(options.postLossDirections)
+    ? options.postLossDirections.map(value => String(value).toUpperCase()) : [];
+  const postLossProtection = timeframe === "M1" && postLossDirections.includes(direction);
+  const minimumAlignment = postLossProtection ? 5/6 : (timeframe==="M5"?.6:4/6);
+  const minimumImpulse = postLossProtection ? .28 : .18;
+  const minimumScore = postLossProtection ? 92 : 85;
+  if(alignment<minimumAlignment||impulse/avgRange<minimumImpulse||!lastAligned||score<minimumScore){
+    return {candidate:null,reason:score<minimumScore?"score_below_post_loss_floor":
+      alignment<minimumAlignment?"alignment_below_post_loss_floor":
+      impulse/avgRange<minimumImpulse?"impulse_below_post_loss_floor":"weak_momentum_or_confirmation",
+      sample:required,score,alignment,postLossProtection,minimumScore,minimumAlignment,minimumImpulse};
   }
   const edge=Math.min(45,Math.round(20+(trendStrength+slopeStrength)*10));
   return {candidate:{direction,confidence:score,edge,trend:direction==="CALL"?"Alta":"Baixa",
