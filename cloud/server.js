@@ -2996,6 +2996,26 @@ function upsertM5Candle(asset, c) {
   upsertCandleStore(candlesM5, asset, c, 320);
 }
 
+// A abertura do candle seguinte confirma temporalmente o fechamento do anterior.
+// Preservamos o CLOSE recebido da IQ; não substituímos pelo OPEN do candle novo.
+function confirmPreviousLiveCandle(asset, currentCandle, duration = M1) {
+  const interval = Number(duration) === M5 ? M5 : M1;
+  const store = interval === M5 ? candlesM5 : candles;
+  const currentFrom = Number(currentCandle?.from || 0);
+  if (!asset || !currentFrom || !store[asset]) return null;
+  const previousFrom = currentFrom - interval;
+  const previous = store[asset].find(c =>
+    Number(c.from) === previousFrom && Number(c.to) === currentFrom
+  );
+  if (!previous) return null;
+  if (previous.confirmed !== true) {
+    previous.confirmed = true;
+    previous.confirmedAt = now();
+    previous.source = "IQ_LIVE_FEED_NEXT_CANDLE";
+  }
+  return previous;
+}
+
 function normalizeCandle(asset, row, duration = M1) {
   const from = normalizeEpochMs(row.from);
   const to = from ? from + duration : 0;
@@ -6163,8 +6183,10 @@ function handleLiveCandle(msg) {
     return;
   }
 
-  const c = normalizeCandle(asset, msg, isM5Candle ? M5 : M1);
+  const candleInterval = isM5Candle ? M5 : M1;
+  const c = normalizeCandle(asset, msg, candleInterval);
   if (!c) return;
+  const previousClosedCandle = confirmPreviousLiveCandle(asset, c, candleInterval);
 
   const marketType = /-OTC$/i.test(asset) ? "OTC" : "REGULAR";
   const health = liveFeedHealth[tf][marketType];
@@ -6187,11 +6209,17 @@ function handleLiveCandle(msg) {
     const stageTf = String(stage?.timeframe || strategyTimeframe()).toUpperCase();
     const eventTf = isM5Candle ? "M5" : "M1";
     if (stage && operation.asset === asset && stageTf === eventTf) {
-      if (c.confirmed === true && Number(c.from) === Number(stage.entryAt) && Number(c.to) === Number(stage.expiryAt)) {
+      const finalizedCandle = previousClosedCandle ||
+        (c.confirmed === true ? c : null);
+      if (finalizedCandle &&
+          Number(finalizedCandle.from) === Number(stage.entryAt) &&
+          Number(finalizedCandle.to) === Number(stage.expiryAt)) {
         console.log("NEXUS RESULT_CANDLE_EVENT",JSON.stringify({
           operationId:operation.id,profileKey:operation.profileKey,asset,timeframe:eventTf,
           expiryAt:Number(stage.expiryAt),receivedAt:now(),
-          arrivalDelayMs:Math.max(0,now()-Number(stage.expiryAt)),confirmed:c.confirmed,source:c.source
+          arrivalDelayMs:Math.max(0,now()-Number(stage.expiryAt)),
+          confirmed:finalizedCandle.confirmed,source:finalizedCandle.source,
+          confirmation:"NEXT_CANDLE_OPEN"
         }));
       }
       if (operation.status === "DIRECT") updateG1Preview();
