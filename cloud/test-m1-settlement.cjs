@@ -54,4 +54,23 @@ assert.equal(operation.g1.entryAt,clock+M1,'late G1 must use the next future M1 
 assert.ok(operation.g1.entryAt>clock,'G1 entry must remain in the future');
 leaveEngine();
 `,context);
-console.log('PASS: immediate confirmed M1 settlement, G1 entry safety, both markets/directions, pending unconfirmed and throttled fetch');
+vm.runInContext(`
+clock=1800000120000;
+const boundaryAsset='EUR/USD-OTC';
+enterEngine('M1:OTC');engines['M1:OTC'].prefs={timeframe:'M1',marketMode:'OTC',recovery:'G1'};
+activeEngineTf='M1';operation=null;queuedDirect=null;history=[];
+const boundaryExpiry=clock,boundaryEntry=boundaryExpiry-M1;
+operation=buildDirectOperation({generatedAt:boundaryEntry-M1,entryAt:boundaryEntry},{asset:boundaryAsset,isOtc:true,direction:'CALL',payout:85,confidence:99,edge:40});
+candles[boundaryAsset]=[{from:boundaryEntry,to:boundaryExpiry,open:1,close:0.9,confirmed:false,source:'IQ_LIVE_FEED'}];
+clock=boundaryExpiry+120;
+const finalizedM1=confirmPreviousLiveCandle(boundaryAsset,{from:boundaryExpiry},M1);
+assert.equal(finalizedM1.confirmed,true,'opening the next M1 candle must confirm the previous candle');
+assert.equal(finalizedM1.source,'IQ_LIVE_FEED_NEXT_CANDLE','confirmation must retain IQ close source');
+assert.equal(finalizedM1.close,0.9,'must preserve the previous candle IQ CLOSE, not next candle OPEN');
+assert.equal(resolveOperation(),true,'M1 LOSS must transition immediately when the next candle opens');
+assert.equal(operation.status,'MG1');
+assert.equal(operation.g1.entryAt,boundaryExpiry,'G1 keeps the exact next-candle boundary');
+assert.ok(clock-boundaryExpiry<=3000,'M1 G1 state must be available within the 3-second SLA');
+leaveEngine();
+`,context);
+console.log('PASS: immediate next-candle M1 confirmation, G1 entry safety, both markets/directions, pending unconfirmed and throttled fetch');
