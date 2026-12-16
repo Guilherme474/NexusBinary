@@ -3936,15 +3936,11 @@ function resolveOperation() {
     }
 
     if (operation.schedulerGenerated || recoveryAllows(1)) {
-      const originalG1EntryAt = Number(stage.expiryAt);
-      const g1Interval = String(stage.timeframe || strategyTimeframe()).toUpperCase() === "M5" ? M5 : M1;
-      const resultConfirmedAt = now();
-      const confirmationDelayMs = Math.max(0, resultConfirmedAt - originalG1EntryAt);
-      // Preserve the contiguous next-candle entry when confirmation is effectively immediate.
-      // If IQ delivers the confirmed result late, never publish G1 with an entry time in the past.
-      const g1EntryAt = confirmationDelayMs <= 1500
-        ? originalG1EntryAt
-        : (Math.floor(resultConfirmedAt / g1Interval) + 1) * g1Interval;
+      // G1 pertence sempre à vela imediatamente seguinte ao DIRECT.
+      // Atraso na confirmação não pode deslocar sua entrada para outro minuto:
+      // isso altera a sequência do sinal e faz um DIRECT 21:04 virar G1 21:06/21:07.
+      // Mantemos a fronteira original e liquidamos assim que o CLOSE confirmado chegar.
+      const g1EntryAt = Number(stage.expiryAt);
 
       operation.status = "WAIT_G1";
       operation.waitG1Since = g1EntryAt;
