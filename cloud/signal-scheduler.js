@@ -424,6 +424,19 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
     : (direction==="CALL"?e9>e21&&(e50===null||last.close>e50):e9<e21&&(e50===null||last.close<e50));
   const trendStrength=spread;
   const regimeOk=tf==="M1"?spread>=.18&&confirmOk:trendAligned&&spread>=(relaxed?.04:.10)&&confirmOk;
+  // M5 OTC: exigir estrutura de entrada mais limpa também no modo normal.
+  // Isso é isolado do M5 Mercado e não altera a cadência do scheduler.
+  const m5OtcNormal = tf==="M5" && isOtc && !relaxed && !options.recoveryValidation;
+  const recentBiases=candles.slice(-10).map(candleBias).filter(Boolean);
+  let recentFlips=0;
+  for(let i=1;i<recentBiases.length;i++)if(recentBiases[i]!==recentBiases[i-1])recentFlips++;
+  const lastAligned=candleBias(last)===(direction==="CALL"?1:-1);
+  const lastBodyRatio=candleBodyRatio(last);
+  const extensionAtr=atr>0?Math.abs(Number(last.close)-e9)/atr:0;
+  const m5OtcQualityOk=!m5OtcNormal || (
+    spread>=.12 && lastAligned && lastBodyRatio>=.28 &&
+    recentFlips<=5 && extensionAtr<=1.65
+  );
   const rsiOk=tf==="M1"
     ? (direction==="CALL"?rsi>=50&&rsi<=72:rsi>=28&&rsi<=50)
     : relaxed?true:(direction==="CALL"?rsi>=53&&rsi<=68:rsi>=32&&rsi<=47);
@@ -444,6 +457,7 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
     (tf === "M5" && trendAligned && confirmOk && macdAligned && !oppositeCandle && trendStrength >= .12);
   const reason=!volatilityOk?"low_volatility":
     !postLossStructureOk?"post_loss_confirmation":
+    !m5OtcQualityOk?"m5_otc_entry_quality":
     !confirmOk?"higher_timeframe_confirmation":
     !regimeOk?"weak_trend_regime":
     recoveryValidation&&!trendAligned?"ema_stack_not_aligned":
@@ -453,7 +467,9 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
     tf==="M5"&&(!trendAligned||trendStrength<(relaxed?.04:.10)||!macdAligned||oppositeCandle)?"m5_trend_or_counter_candle":
     !recoveryValidation&&(confidence<minScore||edge<minEdge)?"score_or_edge_below_historical_floor":null;
   if(reason)return {candidate:null,reason,sample:candles.length,score:confidence,edge,
-    structureScore:structure.score,reversalRisk:reversal.riskScore,trendStrength,postLossProtection};
+    structureScore:structure.score,reversalRisk:reversal.riskScore,trendStrength,postLossProtection,
+    m5OtcNormal,m5OtcQualityOk,recentFlips,lastBodyRatio:Number(lastBodyRatio.toFixed(3)),
+    extensionAtr:Number(extensionAtr.toFixed(3))};
   const precisionRank=(confirmOk?35:0)+(trendAligned?25:0)+Math.min(15,trendStrength*10)+
     Math.max(0,1-Math.abs(rsi-(direction==="CALL"?60:40))/22)*10+
     Math.min(8,Math.abs(macd)/atr*4)+body*4+
@@ -464,7 +480,9 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
     reversalGuard:reversal,reversalRisk:reversal.riskScore,entryQuality:structure,
     trendStrength,qualityScore:confidence+edge+Math.min(20,trendStrength*40)},
     reason:null,sample:candles.length,score:confidence,edge,structureScore:structure.score,
-    reversalRisk:reversal.riskScore,trendStrength,postLossProtection};
+    reversalRisk:reversal.riskScore,trendStrength,postLossProtection,
+    m5OtcNormal,m5OtcQualityOk,recentFlips,lastBodyRatio:Number(lastBodyRatio.toFixed(3)),
+    extensionAtr:Number(extensionAtr.toFixed(3))};
 }
 function analyzeM1Candles(rows,boundary=Infinity,options={}) {
   return analyzePriceActionCandles(rows,boundary,260,{...options,timeframe:"M1"});
