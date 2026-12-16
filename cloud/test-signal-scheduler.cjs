@@ -106,6 +106,35 @@ const oppositeDirectionUnaffected = S.analyzeSignalWindow(rising,100*300000,{
 });
 assert.equal(oppositeDirectionUnaffected.candidate?.direction,"CALL",
   "a loss on PUT must not tighten the CALL setup for the same pair");
+
+const qualityState = {};
+assert.deepEqual(S.updatePostLossQuality(qualityState,"EUR/USD|CALL","LOSS",100),{
+  active:true,wins:0,requiredWins:3,released:false
+});
+assert.deepEqual(S.updatePostLossQuality(qualityState,"EUR/USD|CALL","WIN_G1",200),{
+  active:true,wins:1,requiredWins:3,released:false
+});
+assert.deepEqual(S.updatePostLossQuality(qualityState,"EUR/USD|CALL","WIN_DIRECT",300),{
+  active:true,wins:2,requiredWins:3,released:false
+});
+assert.deepEqual(S.updatePostLossQuality(qualityState,"EUR/USD|CALL","WIN",400),{
+  active:false,wins:3,requiredWins:3,released:true
+});
+assert.equal(qualityState.postLossQuality["EUR/USD|CALL"],undefined,
+  "protection clears only after three consecutive wins");
+S.updatePostLossQuality(qualityState,"GBP/USD|PUT","LOSS",500);
+S.updatePostLossQuality(qualityState,"GBP/USD|PUT","WIN",600);
+assert.deepEqual(S.updatePostLossQuality(qualityState,"GBP/USD|PUT","LOSS",700),{
+  active:true,wins:0,requiredWins:3,released:false
+});
+assert.equal(qualityState.postLossQuality["GBP/USD|PUT"].wins,0,
+  "a new loss resets the consecutive-win count");
+S.updatePostLossQuality(qualityState,"USD/JPY|CALL","LOSS",800);
+S.updatePostLossQuality(qualityState,"USD/JPY|CALL","WIN",900);
+assert.deepEqual(S.updatePostLossQuality(qualityState,"USD/JPY|CALL","DRAW",1000),{
+  active:true,wins:0,requiredWins:3,released:false
+});
+
 assert.ok(m1Window.score>=85&&m5Window.score>=85,"public M1/M5 candidates require score >=85");
 assert.equal(S.analyzeSignalWindow(rising.slice(0,29),100*300000,{timeframe:"M1"}).reason,"insufficient_confirmed_candles");
 assert.equal(S.analyzeSignalWindow(rising.slice(0,19),100*300000,{timeframe:"M5"}).reason,"insufficient_confirmed_candles");
