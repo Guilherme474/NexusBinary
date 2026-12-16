@@ -4091,11 +4091,19 @@ function virtualResultForEntry(asset, direction, entryAt, timeframe = "M1") {
   const duration = tf === "M5" ? M5 : M1;
   const source = tf === "M5" ? candlesM5 : candles;
   const rows = source[asset] || [];
-  const reference = rows.find(c => Number(c.from) === Number(entryAt) - duration) || null;
-  const result = rows.find(c => Number(c.from) === Number(entryAt)) || null;
-  const nextStarted = rows.some(c => Number(c.from) >= Number(entryAt) + duration);
-  if (!reference || !result || !nextStarted || !reference.confirmed || !result.confirmed) return null;
-  const entry = finite(reference.close);
+
+  // Mesma regra da liquidação DIRECT/G1: OPEN da vela exata de entrada
+  // contra CLOSE da própria vela, assim que a IQ confirmar seu fechamento.
+  // Não exigir uma segunda vela posterior: isso atrasava a recuperação interna
+  // mesmo quando o candle de resultado já estava confirmado.
+  const result = rows.find(c =>
+    Number(c.from) === Number(entryAt) &&
+    Number(c.to) === Number(entryAt) + duration &&
+    c.confirmed === true
+  );
+  if (!result) return null;
+
+  const entry = finite(result.open);
   const exit = finite(result.close);
   if (entry === null || exit === null) return null;
   return tradeResult(direction, entry, exit);
