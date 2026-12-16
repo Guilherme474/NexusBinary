@@ -50,8 +50,8 @@ candles[lateAsset]=[
 ];
 assert.equal(resolveOperation(),true,'late confirmed LOSS must transition to G1');
 assert.equal(operation.status,'MG1');
-assert.equal(operation.g1.entryAt,clock+M1,'late G1 must use the next future M1 boundary, never the expired boundary');
-assert.ok(operation.g1.entryAt>clock,'G1 entry must remain in the future');
+assert.equal(operation.g1.entryAt,lateExpiry,'late confirmation must not shift G1 away from the immediately following candle');
+assert.equal(operation.g1.expiryAt,lateExpiry+M1,'G1 must retain its original one-minute expiry even when confirmation arrives late');
 leaveEngine();
 `,context);
 vm.runInContext(`
