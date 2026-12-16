@@ -92,6 +92,20 @@ assert.equal(m1Window.candidate?.direction,"CALL");
 assert.equal(m5Window.candidate?.direction,"CALL");
 assert.equal(m1Window.sample,30);
 assert.equal(m5Window.sample,20);
+const sameDirectionPostLoss = S.analyzeSignalWindow(rising,100*300000,{
+  timeframe:"M1",postLossDirections:["CALL"]
+});
+assert.equal(sameDirectionPostLoss.candidate,null,
+  "M1 OTC post-loss protection must reject a merely normal-quality same-direction setup");
+assert.equal(sameDirectionPostLoss.postLossProtection,true);
+assert.equal(sameDirectionPostLoss.minimumScore,92);
+assert.equal(sameDirectionPostLoss.minimumAlignment,5/6);
+assert.equal(sameDirectionPostLoss.minimumImpulse,.28);
+const oppositeDirectionUnaffected = S.analyzeSignalWindow(rising,100*300000,{
+  timeframe:"M1",postLossDirections:["PUT"]
+});
+assert.equal(oppositeDirectionUnaffected.candidate?.direction,"CALL",
+  "a loss on PUT must not tighten the CALL setup for the same pair");
 assert.ok(m1Window.score>=85&&m5Window.score>=85,"public M1/M5 candidates require score >=85");
 assert.equal(S.analyzeSignalWindow(rising.slice(0,29),100*300000,{timeframe:"M1"}).reason,"insufficient_confirmed_candles");
 assert.equal(S.analyzeSignalWindow(rising.slice(0,19),100*300000,{timeframe:"M5"}).reason,"insufficient_confirmed_candles");
