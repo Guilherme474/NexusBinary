@@ -3873,15 +3873,13 @@ function finalize(result, reason = null) {
     /-OTC$/i.test(String(finishedAsset || ""));
   const postLossKey = `${String(finishedAsset || "").toUpperCase()}|${String(finishedDirection || "").toUpperCase()}`;
   if (finishedTf === "M1" && finishedIsOtc && finishedEngine) {
-    finishedEngine.postLossQuality = finishedEngine.postLossQuality && typeof finishedEngine.postLossQuality === "object"
-      ? finishedEngine.postLossQuality : {};
+    const qualityState = SignalScheduler.updatePostLossQuality(finishedEngine,postLossKey,normalizedFinalResult,operation.finalizedAt);
     if (normalizedFinalResult === "LOSS") {
-      finishedEngine.postLossQuality[postLossKey] = { active:true, since:operation.finalizedAt, losses:
-        Math.max(0, Number(finishedEngine.postLossQuality[postLossKey]?.losses) || 0) + 1 };
-      console.log("NEXUS M1 OTC POST-LOSS QUALITY",JSON.stringify({asset:finishedAsset,direction:finishedDirection,active:true,minimumScore:92,minimumAlignment:5/6,minimumImpulse:0.28}));
+      console.log("NEXUS M1 OTC POST-LOSS QUALITY",JSON.stringify({asset:finishedAsset,direction:finishedDirection,active:true,wins:0,requiredWins:3,minimumScore:92,minimumAlignment:5/6,minimumImpulse:0.28}));
     } else if (normalizedFinalResult === "WIN_DIRECT" || normalizedFinalResult === "WIN_G1" || normalizedFinalResult === "WIN") {
-      delete finishedEngine.postLossQuality[postLossKey];
-      console.log("NEXUS M1 OTC POST-LOSS QUALITY CLEARED",JSON.stringify({asset:finishedAsset,direction:finishedDirection,result:normalizedFinalResult}));
+      console.log(qualityState.released ? "NEXUS M1 OTC POST-LOSS QUALITY CLEARED" : "NEXUS M1 OTC POST-LOSS QUALITY WIN",JSON.stringify({asset:finishedAsset,direction:finishedDirection,result:normalizedFinalResult,wins:qualityState.wins,requiredWins:3,active:qualityState.active}));
+    } else if (normalizedFinalResult === "DRAW" || normalizedFinalResult === "EMPATE") {
+      console.log("NEXUS M1 OTC POST-LOSS QUALITY STREAK RESET",JSON.stringify({asset:finishedAsset,direction:finishedDirection,result:normalizedFinalResult,active:qualityState.active}));
     }
   }
   // M1 OTC passa a reforçar somente a combinação par+direção após LOSS.
