@@ -3844,6 +3844,9 @@ function finalize(result, reason = null) {
         timeframe:finishedTf,result:radarResult,marketMode:finishedMarketMode,engine:"STANDARD",entryAt:finishedEntryAt});
     }
   }
+  const normalizedFinalResult = String(result || "").toUpperCase();
+  const recoveryStateKey = finishedProfileKey || activeEngineKey;
+  const finishedEngine = recoveryStateKey ? engines[recoveryStateKey] : null;
   // Proteção pós-LOSS global no perfil: todos os pares selecionados são avaliados.
   // Somente resultados públicos contam; três WINS consecutivos liberam o filtro normal.
   const postLossState = finishedEngine
@@ -3853,9 +3856,6 @@ function finalize(result, reason = null) {
     profile:finishedProfileKey,result:normalizedFinalResult,active:postLossState.active,
     wins:postLossState.wins,requiredWins:3,released:postLossState.released
   }));
-  const normalizedFinalResult = String(result || "").toUpperCase();
-  const recoveryStateKey = finishedProfileKey || activeEngineKey;
-  const finishedEngine = recoveryStateKey ? engines[recoveryStateKey] : null;
   const nextBlockedState = false;
   if (finishedEngine) finishedEngine.internalWinStreak = 0;
   if (finishedEngine) {
