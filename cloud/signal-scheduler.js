@@ -435,7 +435,7 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
   const extensionAtr=atr>0?Math.abs(Number(last.close)-e9)/atr:0;
   const m5OtcQualityOk=!m5OtcNormal || (
     spread>=.12 && lastAligned && lastBodyRatio>=.28 &&
-    recentFlips<=5 && extensionAtr<=1.65
+    recentFlips<=6 && extensionAtr<=1.65
   );
   const rsiOk=tf==="M1"
     ? (direction==="CALL"?rsi>=50&&rsi<=72:rsi>=28&&rsi<=50)
