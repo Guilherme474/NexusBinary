@@ -3844,8 +3844,15 @@ function finalize(result, reason = null) {
         timeframe:finishedTf,result:radarResult,marketMode:finishedMarketMode,engine:"STANDARD",entryAt:finishedEntryAt});
     }
   }
-  // Recuperação histórica por par: M1 exige três WINs virtuais consecutivos;
-  // M5 mantém o ativo em quarentena por 5 minutos. Não bloquear o perfil inteiro.
+  // Proteção pós-LOSS global no perfil: todos os pares selecionados são avaliados.
+  // Somente resultados públicos contam; três WINS consecutivos liberam o filtro normal.
+  const postLossState = finishedEngine
+    ? SignalScheduler.updatePostLossMode(finishedEngine,normalizedFinalResult,{internal:wasInternalRecovery,at:operation.finalizedAt})
+    : {active:false,wins:0,requiredWins:3,released:false};
+  if (finishedEngine && !wasInternalRecovery) console.log("NEXUS GLOBAL POST-LOSS MODE",JSON.stringify({
+    profile:finishedProfileKey,result:normalizedFinalResult,active:postLossState.active,
+    wins:postLossState.wins,requiredWins:3,released:postLossState.released
+  }));
   const normalizedFinalResult = String(result || "").toUpperCase();
   const recoveryStateKey = finishedProfileKey || activeEngineKey;
   const finishedEngine = recoveryStateKey ? engines[recoveryStateKey] : null;
@@ -5310,7 +5317,7 @@ function runSignalSchedulerTick() {
   const analysisBoundary = Math.floor(t / (tf === "M5" ? 5 * M1 : M1)) * (tf === "M5" ? 5 * M1 : M1);
   const evaluated = [];
   for (const asset of orderedPairs) {
-    if (pairIsQuarantined(asset)) {
+    if (!state.postLossMode && pairIsQuarantined(asset)) {
       analysisDiagnostics.rejectionCounts.pair_quarantine = Number(analysisDiagnostics.rejectionCounts.pair_quarantine || 0)+1;
       continue;
     }
@@ -5337,13 +5344,12 @@ function runSignalSchedulerTick() {
     const requiredCandles=tf==="M5"?80:30;
     const result=tf==="M5"
       ? SignalScheduler.analyzeM5Candles(rows,analysisBoundary,{
-          isOtc:/-OTC$/i.test(asset),confirmationRows:candles[asset]||[]
+          isOtc:/-OTC$/i.test(asset),confirmationRows:candles[asset]||[],
+          postLossProtection:state.postLossMode === true
         })
       : SignalScheduler.analyzeSignalWindow(rows,analysisBoundary,{
           timeframe:tf,isOtc:/-OTC$/i.test(asset),
-          postLossDirections:tf === "M1" && mode === "OTC"
-            ? ["CALL","PUT"].filter(direction => Boolean(state.postLossQuality?.[`${String(asset).toUpperCase()}|${direction}`]?.active))
-            : []
+          postLossProtection:state.postLossMode === true
         });
     if(result.sample>=requiredCandles)analysisDiagnostics.assetsWithHistory++;
     analysisDiagnostics.analyzed++;
