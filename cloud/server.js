@@ -4679,10 +4679,11 @@ function requestOperationHistory(asset) {
   const requestKey = `${activeId}:${duration}`;
   const requestedAt = now();
   const pending = operationHistoryRequests.get(requestKey);
-  // Uma resposta da IQ pode levar alguns segundos. Não enviar outra consulta
-  // para o mesmo ativo/timeframe enquanto a anterior ainda está em trânsito.
-  // Se a corretora não responder, liberar nova tentativa após 6 segundos.
-  if (pending && requestedAt - pending.sentAt < 6000) return false;
+  // A liquidação tem SLA de 3 segundos. Uma consulta pendente não pode
+  // bloquear novas tentativas por 6s: se a IQ não responder, repetir rapidamente
+  // a leitura do candle exato, sem alterar OPEN/CLOSE nem antecipar resultado.
+  // Limitamos a uma consulta por ativo/timeframe a cada 750ms para evitar rajada.
+  if (pending && requestedAt - pending.sentAt < 750) return false;
 
   const requestId = `${isM5 ? "hist5" : "hist"}-${activeId}-operation-recovery-${requestedAt}`;
   operationHistoryRequests.set(requestKey, {requestId, sentAt: requestedAt});
