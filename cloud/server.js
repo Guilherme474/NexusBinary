@@ -3869,7 +3869,24 @@ function finalize(result, reason = null) {
     latestScan = {...latestScan, signalAccepted:false, best:null, opportunities:[],
       signalRejectedReason:"recovery_signal_hidden"};
   }
-  if (result === "LOSS") quarantinePair(finishedAsset, reason || "final_loss");
+  const finishedIsOtc = operation.isOtc === true || finishedMarketMode === "OTC" ||
+    /-OTC$/i.test(String(finishedAsset || ""));
+  const postLossKey = `${String(finishedAsset || "").toUpperCase()}|${String(finishedDirection || "").toUpperCase()}`;
+  if (finishedTf === "M1" && finishedIsOtc && finishedEngine) {
+    finishedEngine.postLossQuality = finishedEngine.postLossQuality && typeof finishedEngine.postLossQuality === "object"
+      ? finishedEngine.postLossQuality : {};
+    if (normalizedFinalResult === "LOSS") {
+      finishedEngine.postLossQuality[postLossKey] = { active:true, since:operation.finalizedAt, losses:
+        Math.max(0, Number(finishedEngine.postLossQuality[postLossKey]?.losses) || 0) + 1 };
+      console.log("NEXUS M1 OTC POST-LOSS QUALITY",JSON.stringify({asset:finishedAsset,direction:finishedDirection,active:true,minimumScore:92,minimumAlignment:5/6,minimumImpulse:0.28}));
+    } else if (normalizedFinalResult === "WIN_DIRECT" || normalizedFinalResult === "WIN_G1" || normalizedFinalResult === "WIN") {
+      delete finishedEngine.postLossQuality[postLossKey];
+      console.log("NEXUS M1 OTC POST-LOSS QUALITY CLEARED",JSON.stringify({asset:finishedAsset,direction:finishedDirection,result:normalizedFinalResult}));
+    }
+  }
+  // M1 OTC passa a reforçar somente a combinação par+direção após LOSS.
+  // Os demais perfis continuam usando a quarentena individual existente.
+  if (result === "LOSS" && !(finishedTf === "M1" && finishedIsOtc)) quarantinePair(finishedAsset, reason || "final_loss");
 
   operation = null;
   lastG1PreviewAt = 0;
@@ -5324,7 +5341,12 @@ function runSignalSchedulerTick() {
       ? SignalScheduler.analyzeM5Candles(rows,analysisBoundary,{
           isOtc:/-OTC$/i.test(asset),confirmationRows:candles[asset]||[]
         })
-      : SignalScheduler.analyzeSignalWindow(rows,analysisBoundary,{timeframe:tf,isOtc:/-OTC$/i.test(asset)});
+      : SignalScheduler.analyzeSignalWindow(rows,analysisBoundary,{
+          timeframe:tf,isOtc:/-OTC$/i.test(asset),
+          postLossDirections:tf === "M1" && mode === "OTC"
+            ? ["CALL","PUT"].filter(direction => Boolean(state.postLossQuality?.[`${String(asset).toUpperCase()}|${direction}`]?.active))
+            : []
+        });
     if(result.sample>=requiredCandles)analysisDiagnostics.assetsWithHistory++;
     analysisDiagnostics.analyzed++;
     if(result.candidate&&Number(result.score)>=85)evaluated.push({asset,...result.candidate,
