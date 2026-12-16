@@ -124,6 +124,29 @@ function updatePostLossQuality(state, key, result, at = Date.now()) {
   return { active:true, wins:Math.max(0, Number(state.postLossQuality[key]?.wins) || 0), requiredWins:3, released:false };
 }
 
+function updatePostLossMode(state, result, { internal = false, at = Date.now() } = {}) {
+  if (!state || typeof state !== "object") throw new TypeError("post-loss mode state is required");
+  if (internal) return { active:state.postLossMode === true, wins:Math.max(0,Number(state.postLossWins)||0), requiredWins:3, released:false, ignored:true };
+  const normalized = String(result || "").toUpperCase();
+  if (normalized === "LOSS") {
+    state.postLossMode = true; state.postLossWins = 0;
+    state.postLossSince = Number(state.postLossSince) || at;
+    return { active:true, wins:0, requiredWins:3, released:false };
+  }
+  if (state.postLossMode !== true) return { active:false, wins:0, requiredWins:3, released:false };
+  if (normalized === "WIN" || normalized === "WIN_DIRECT" || normalized === "WIN_G1") {
+    const wins = Math.max(0,Number(state.postLossWins)||0) + 1;
+    if (wins >= 3) {
+      state.postLossMode = false; state.postLossWins = 0; state.postLossSince = 0;
+      return { active:false, wins:3, requiredWins:3, released:true };
+    }
+    state.postLossWins = wins;
+    return { active:true, wins, requiredWins:3, released:false };
+  }
+  state.postLossWins = 0;
+  return { active:true, wins:0, requiredWins:3, released:false };
+}
+
 function applyRecoveryResult(state, result) {
   const normalized = String(result || "").toUpperCase();
   const timeframe = String(state?.prefs?.timeframe || state?.timeframe || "").toUpperCase();
@@ -322,7 +345,8 @@ function analyzeSignalWindow(rows,boundary=Infinity,options={}) {
   const score=Math.min(100,Math.round(45+trendScore+slopeScore+alignmentScore+momentumScore+confirmationScore));
   const postLossDirections = Array.isArray(options.postLossDirections)
     ? options.postLossDirections.map(value => String(value).toUpperCase()) : [];
-  const postLossProtection = timeframe === "M1" && postLossDirections.includes(direction);
+  const postLossProtection = options.postLossProtection === true ||
+    (timeframe === "M1" && postLossDirections.includes(direction));
   const minimumAlignment = postLossProtection ? 5/6 : (timeframe==="M5"?.6:4/6);
   const minimumImpulse = postLossProtection ? .28 : .18;
   const minimumScore = postLossProtection ? 92 : 85;
@@ -335,7 +359,7 @@ function analyzeSignalWindow(rows,boundary=Infinity,options={}) {
   const edge=Math.min(45,Math.round(20+(trendStrength+slopeStrength)*10));
   return {candidate:{direction,confidence:score,edge,trend:direction==="CALL"?"Alta":"Baixa",
     momentum:"OK",confirm:"OK",sampleCandles:required,trendStrength:Number(trendStrength.toFixed(3))},
-    reason:null,sample:required,score,alignment};
+    reason:null,sample:required,score,alignment,postLossProtection,minimumScore,minimumAlignment,minimumImpulse};
 }
 
 function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options={}) {
@@ -411,10 +435,15 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
   if(tf==="M1"){minScore=94;minEdge=28;}
   else if(relaxed){minScore=isOtc?76:74;minEdge=12;}
   else {minScore=isOtc?86:82;minEdge=isOtc?26:22;}
+  const postLossProtection = options.postLossProtection === true;
+  if (postLossProtection && tf === "M5") { minScore = Math.max(minScore,92); minEdge = Math.max(minEdge,30); }
   const oppositeCandle=candleBias(last)===(direction==="CALL"?-1:1)&&body>=.55;
   const macdAligned=direction==="CALL"?macd>0:macd<0;
   const recoveryValidation=options.recoveryValidation===true;
+  const postLossStructureOk = !postLossProtection ||
+    (tf === "M5" && trendAligned && confirmOk && macdAligned && !oppositeCandle && trendStrength >= .12);
   const reason=!volatilityOk?"low_volatility":
+    !postLossStructureOk?"post_loss_confirmation":
     !confirmOk?"higher_timeframe_confirmation":
     !regimeOk?"weak_trend_regime":
     recoveryValidation&&!trendAligned?"ema_stack_not_aligned":
@@ -424,7 +453,7 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
     tf==="M5"&&(!trendAligned||trendStrength<(relaxed?.04:.10)||!macdAligned||oppositeCandle)?"m5_trend_or_counter_candle":
     !recoveryValidation&&(confidence<minScore||edge<minEdge)?"score_or_edge_below_historical_floor":null;
   if(reason)return {candidate:null,reason,sample:candles.length,score:confidence,edge,
-    structureScore:structure.score,reversalRisk:reversal.riskScore,trendStrength};
+    structureScore:structure.score,reversalRisk:reversal.riskScore,trendStrength,postLossProtection};
   const precisionRank=(confirmOk?35:0)+(trendAligned?25:0)+Math.min(15,trendStrength*10)+
     Math.max(0,1-Math.abs(rsi-(direction==="CALL"?60:40))/22)*10+
     Math.min(8,Math.abs(macd)/atr*4)+body*4+
@@ -435,7 +464,7 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
     reversalGuard:reversal,reversalRisk:reversal.riskScore,entryQuality:structure,
     trendStrength,qualityScore:confidence+edge+Math.min(20,trendStrength*40)},
     reason:null,sample:candles.length,score:confidence,edge,structureScore:structure.score,
-    reversalRisk:reversal.riskScore,trendStrength};
+    reversalRisk:reversal.riskScore,trendStrength,postLossProtection};
 }
 function analyzeM1Candles(rows,boundary=Infinity,options={}) {
   return analyzePriceActionCandles(rows,boundary,260,{...options,timeframe:"M1"});
@@ -447,5 +476,5 @@ module.exports = Object.freeze({
   MINUTE, DAY, PROFILES, profileKey, saoPauloParts, marketWindow,
   isRestorableOperation, cadenceStep, minimumPublicationLeadMs, hasMinimumPublicationLead,
   nextM1EntryAt, nextM5EntryAt, selectRotatingPair, randomDirection,
-  shouldPublish, recordAudit, applyRecoveryResult, updatePostLossQuality, analyzeSignalWindow, analyzePriceActionCandles, analyzeM1Candles, analyzeM5Candles
+  shouldPublish, recordAudit, applyRecoveryResult, updatePostLossQuality, updatePostLossMode, analyzeSignalWindow, analyzePriceActionCandles, analyzeM1Candles, analyzeM5Candles
 });
