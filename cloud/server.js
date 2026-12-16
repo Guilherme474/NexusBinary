@@ -6206,6 +6206,10 @@ function handleLiveCandle(msg) {
   if (isM5Candle) upsertM5Candle(asset, c);
   else upsertCandle(asset, c);
 
+  // Recuperação interna é liquidada no próprio evento da vela nativa confirmada,
+  // sem aguardar o próximo ciclo do scheduler.
+  resolveRecoveryTests();
+
   // Liquidação primeiro: o evento candle-generated da IQ é o gatilho primário.
   // Não aguardar ingestão/análise secundária nem o timer de segurança de 500 ms.
   // Cada engine valida timeframe, ativo, entryAt e candle confirmado antes de fechar.
