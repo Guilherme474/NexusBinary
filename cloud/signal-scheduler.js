@@ -97,6 +97,33 @@ function recordAudit(filePath, event) {
   fs.appendFileSync(filePath, JSON.stringify({ ...event, auditAt: Date.now() }) + "\n", { encoding: "utf8", mode: 0o600 });
 }
 
+function updatePostLossQuality(state, key, result, at = Date.now()) {
+  if (!state || typeof state !== "object") throw new TypeError("post-loss state is required");
+  state.postLossQuality = state.postLossQuality && typeof state.postLossQuality === "object"
+    ? state.postLossQuality : {};
+  const normalized = String(result || "").toUpperCase();
+  const current = state.postLossQuality[key];
+  if (normalized === "LOSS") {
+    const next = { active:true, since:current?.since || at, losses:Math.max(0, Number(current?.losses) || 0) + 1, wins:0 };
+    state.postLossQuality[key] = next;
+    return { active:true, wins:0, requiredWins:3, released:false };
+  }
+  if (!current?.active) return { active:false, wins:0, requiredWins:3, released:false };
+  if (normalized === "WIN" || normalized === "WIN_DIRECT" || normalized === "WIN_G1") {
+    const wins = Math.max(0, Number(current.wins) || 0) + 1;
+    if (wins >= 3) {
+      delete state.postLossQuality[key];
+      return { active:false, wins:3, requiredWins:3, released:true };
+    }
+    state.postLossQuality[key] = { ...current, active:true, wins };
+    return { active:true, wins, requiredWins:3, released:false };
+  }
+  if (normalized === "DRAW" || normalized === "EMPATE") {
+    state.postLossQuality[key] = { ...current, active:true, wins:0 };
+  }
+  return { active:true, wins:Math.max(0, Number(state.postLossQuality[key]?.wins) || 0), requiredWins:3, released:false };
+}
+
 function applyRecoveryResult(state, result) {
   const normalized = String(result || "").toUpperCase();
   const timeframe = String(state?.prefs?.timeframe || state?.timeframe || "").toUpperCase();
@@ -420,5 +447,5 @@ module.exports = Object.freeze({
   MINUTE, DAY, PROFILES, profileKey, saoPauloParts, marketWindow,
   isRestorableOperation, cadenceStep, minimumPublicationLeadMs, hasMinimumPublicationLead,
   nextM1EntryAt, nextM5EntryAt, selectRotatingPair, randomDirection,
-  shouldPublish, recordAudit, applyRecoveryResult, analyzeSignalWindow, analyzePriceActionCandles, analyzeM1Candles, analyzeM5Candles
+  shouldPublish, recordAudit, applyRecoveryResult, updatePostLossQuality, analyzeSignalWindow, analyzePriceActionCandles, analyzeM1Candles, analyzeM5Candles
 });
