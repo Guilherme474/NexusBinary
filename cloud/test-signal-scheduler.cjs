@@ -159,6 +159,21 @@ assert.equal(S.analyzeSignalWindow(falling,100*300000,{timeframe:"M1"}).candidat
 assert.equal(S.analyzeSignalWindow(falling,100*300000,{timeframe:"M5"}).candidate?.direction,"PUT");
 assert.equal(S.analyzeM1Candles(rising,100*300000,{confirmationRows:rising}).candidate?.direction,"CALL");
 assert.equal(S.analyzeM5Candles(rising,100*300000,{confirmationRows:rising}).candidate?.direction,"CALL");
+const m5OtcNormal=S.analyzeM5Candles(rising,100*300000,{confirmationRows:rising,isOtc:true});
+assert.equal(m5OtcNormal.m5OtcNormal,true,"normal M5 OTC must activate its dedicated quality gate");
+assert.equal(m5OtcNormal.m5OtcQualityOk,true,"a clean M5 OTC trend must pass the normal quality gate");
+const weakOtcLast=rising.map((c,i)=>i===rising.length-1
+  ? {...c,close:c.open+.04,high:c.open+.1,low:c.open-.1} : c);
+const weakM5Otc=S.analyzeM5Candles(weakOtcLast,100*300000,{
+  confirmationRows:rising,isOtc:true
+});
+assert.equal(weakM5Otc.candidate,null,"M5 OTC must reject a weak final confirmation candle");
+assert.equal(weakM5Otc.reason,"m5_otc_entry_quality");
+const m5RegularUnchanged=S.analyzeM5Candles(weakOtcLast,100*300000,{
+  confirmationRows:rising,isOtc:false
+});
+assert.notEqual(m5RegularUnchanged.reason,"m5_otc_entry_quality",
+  "M5 Mercado must not inherit the OTC-only gate");
 assert.equal(S.isRestorableOperation({status:"DIRECT"}),true);
 assert.equal(S.isRestorableOperation({status:"MG1"}),true);
 assert.equal(S.isRestorableOperation({status:"RESULT_TIMEOUT",awaitingData:true}),false,
