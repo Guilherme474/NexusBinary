@@ -3869,7 +3869,7 @@ function finalize(result, reason = null) {
     latestScan = {...latestScan, signalAccepted:false, best:null, opportunities:[],
       signalRejectedReason:"recovery_signal_hidden"};
   }
-  const finishedIsOtc = operation.isOtc === true || finishedMarketMode === "OTC" ||
+  const finishedIsOtc = operation.isOtc === true || String(operation.marketMode || currentEnginePrefs().marketMode || "REGULAR").toUpperCase() === "OTC" ||
     /-OTC$/i.test(String(finishedAsset || ""));
   const postLossKey = `${String(finishedAsset || "").toUpperCase()}|${String(finishedDirection || "").toUpperCase()}`;
   if (finishedTf === "M1" && finishedIsOtc && finishedEngine) {
