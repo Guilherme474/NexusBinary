@@ -5322,14 +5322,26 @@ function runSignalSchedulerTick() {
   state.schedulerEntryAt = target;
   state.schedulerNextEntryAt = 0;
   if (t < target - lead - 10000) {
+    if (tf === "M1" && mode === "OTC" && t - Number(state.lastSchedulerDiagnosticAt || 0) >= 60000) {
+      state.lastSchedulerDiagnosticAt = t;
+      console.log("NEXUS M1 OTC SCHEDULER WAIT", JSON.stringify({
+        profile:activeEngineKey,now:t,entryAt:target,minimumLeadMs:lead,
+        waitMs:Math.max(0,target-lead-10000-t),
+        operationId:operation?.id || null,queuedDirectId:queuedDirect?.id || null
+      }));
+    }
     latestScan = {event:"scan",scannerId:"NEXUS-SCHEDULER-V1",timeframe:tf,generatedAt:t,entryAt:target,
       monitored:0,candidateCount:0,opportunities:[],best:null,signalAccepted:false,
       signalRejectedReason:state.recoveryPublicationBlocked ? "protection_pause" : "waiting_publication_window",
       protectionPauseActive:state.recoveryPublicationBlocked === true};
+    state.latestScan = latestScan;
     return;
   }
   const pairs = [...new Set(ACTIVES.values())].filter(asset => mode === "OTC" ? /-OTC$/i.test(asset) : !/-OTC$/i.test(asset));
-  if (!pairs.length) return;
+  if (!pairs.length) {
+    if (tf === "M1" && mode === "OTC") console.warn("NEXUS M1 OTC SCHEDULER NO_PAIRS", JSON.stringify({activeIds:ACTIVES.size}));
+    return;
+  }
   if (tf === "M1" || tf === "M5") scheduleRecoveryTests(Math.floor(t/(tf === "M5" ? M5 : M1))*(tf === "M5" ? M5 : M1),target);
 
   let candidate = null;
