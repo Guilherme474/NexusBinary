@@ -5532,6 +5532,16 @@ function scanWatchdogTick() {
       const state = engines[activeEngineKey];
       if (state) {
         state.lastTickAt = tickAt;
+        if (key === "M1:OTC" && tickAt - Number(state.lastWatchdogDiagnosticAt || 0) >= 60000) {
+          state.lastWatchdogDiagnosticAt = tickAt;
+          console.log("NEXUS M1 OTC WATCHDOG TICK", JSON.stringify({
+            profile:key,operationId:operation?.id || null,
+            queuedDirectId:queuedDirect?.id || null,
+            lastScanAt:Number(state.lastScanAt || 0),
+            latestScanAt:Number(state.latestScan?.generatedAt || 0),
+            recoveryPublicationBlocked:state.recoveryPublicationBlocked === true
+          }));
+        }
         const tf = strategyTimeframe();
         const stallLimit = tf === "M5" ? ENGINE_SCAN_STALL_M5_MS : ENGINE_SCAN_STALL_M1_MS;
         const lastScan = Number(state.lastScanAt || state.latestScan?.receivedAt || state.latestScan?.generatedAt || 0);
