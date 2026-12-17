@@ -3879,8 +3879,14 @@ function finalize(result, reason = null) {
   const finishedIsOtc = operation.isOtc === true || String(operation.marketMode || currentEnginePrefs().marketMode || "REGULAR").toUpperCase() === "OTC" ||
     /-OTC$/i.test(String(finishedAsset || ""));
   if (finishedEngine && ["M1","M5"].includes(finishedTf) && finishedIsOtc) {
-    finishedEngine.invertNextDirectionCount = normalizedFinalResult === "LOSS" ? 5 : 0;
-    if (normalizedFinalResult === "LOSS") console.log("NEXUS OTC FIVE-SIGNAL DIRECTION INVERSION ARMED",JSON.stringify({profile:finishedProfileKey,timeframe:finishedTf,asset:finishedAsset,direction:finishedDirection,nextDirection:String(finishedDirection).toUpperCase()==="PUT"?"CALL":"PUT",signals:5}));
+    if (normalizedFinalResult === "LOSS") {
+      if (Number(finishedEngine.invertNextDirectionCount || 0) <= 0) {
+        finishedEngine.invertNextDirectionCount = 5;
+        console.log("NEXUS OTC FIVE-SIGNAL DIRECTION INVERSION ARMED",JSON.stringify({profile:finishedProfileKey,timeframe:finishedTf,asset:finishedAsset,direction:finishedDirection,nextDirection:String(finishedDirection).toUpperCase()==="PUT"?"CALL":"PUT",signals:5}));
+      } else {
+        console.log("NEXUS OTC FIVE-SIGNAL INVERSION COUNT PRESERVED",JSON.stringify({profile:finishedProfileKey,timeframe:finishedTf,remainingInversions:finishedEngine.invertNextDirectionCount}));
+      }
+    }
   }
   const postLossKey = `${String(finishedAsset || "").toUpperCase()}|${String(finishedDirection || "").toUpperCase()}`;
   if (finishedTf === "M1" && finishedIsOtc && finishedEngine) {
