@@ -5408,7 +5408,7 @@ function runSignalSchedulerTick() {
     state.latestScan = latestScan;
     if (tf === "M1" && mode === "OTC" && t - Number(state.lastSchedulerDiagnosticAt || 0) >= 60000) {
       state.lastSchedulerDiagnosticAt = t;
-      console.info("NEXUS M1 OTC SCAN DIAGNOSTIC", JSON.stringify({
+      console.log("NEXUS M1 OTC SCAN DIAGNOSTIC", JSON.stringify({
         profile:activeEngineKey,monitored:pairs.length,
         assetsWithHistory:analysisDiagnostics.assetsWithHistory,
         analyzed:analysisDiagnostics.analyzed,requiredCandles:80,
