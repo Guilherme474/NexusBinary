@@ -5298,10 +5298,22 @@ function runSignalSchedulerTick() {
   const lead = SignalScheduler.minimumPublicationLeadMs(tf);
   const cycle = tf === "M5" ? 10 * M1 : 2 * M1;
   if (operation || queuedDirect) {
+    if (tf === "M1" && mode === "OTC" && t - Number(state.lastSchedulerDiagnosticAt || 0) >= 60000) {
+      state.lastSchedulerDiagnosticAt = t;
+      console.warn("NEXUS M1 OTC SCAN BLOCKED", JSON.stringify({
+        profile:activeEngineKey,
+        operationId:operation?.id || queuedDirect?.id || null,
+        status:operation?.status || queuedDirect?.status || null,
+        awaitingData:operation?.awaitingData === true,
+        internalRecovery:operation?.internalRecovery === true || queuedDirect?.internalRecovery === true,
+        recoveryPublicationBlocked:state.recoveryPublicationBlocked === true
+      }));
+    }
     latestScan = {...(latestScan || {}),event:"scan",scannerId:"NEXUS-SCHEDULER-V1",timeframe:tf,generatedAt:t,
       opportunities:[],best:null,signalAccepted:false,
       signalRejectedReason:state.recoveryPublicationBlocked ? "protection_pause" : "waiting_previous_result",
       protectionPauseActive:state.recoveryPublicationBlocked === true};
+    state.latestScan = latestScan;
     return;
   }
   let target = Number(state.schedulerNextEntryAt || state.schedulerEntryAt || 0);
@@ -5394,6 +5406,18 @@ function runSignalSchedulerTick() {
       signalRejectedReason:analysisDiagnostics.assetsWithHistory ? "analysis_no_valid_candidate_at_85" : "warming_confirmed_candle_history",
       protectionPauseActive:state.recoveryPublicationBlocked === true};
     state.latestScan = latestScan;
+    if (tf === "M1" && mode === "OTC" && t - Number(state.lastSchedulerDiagnosticAt || 0) >= 60000) {
+      state.lastSchedulerDiagnosticAt = t;
+      console.info("NEXUS M1 OTC SCAN DIAGNOSTIC", JSON.stringify({
+        profile:activeEngineKey,monitored:pairs.length,
+        assetsWithHistory:analysisDiagnostics.assetsWithHistory,
+        analyzed:analysisDiagnostics.analyzed,requiredCandles,
+        rejectionCounts:analysisDiagnostics.rejectionCounts,
+        reason:latestScan.signalRejectedReason,
+        postLossMode:state.postLossMode === true,
+        inversionRemaining:Number(state.invertNextDirectionCount || 0)
+      }));
+    }
     return;
   }
   state.schedulerQualityWaitSince=0;
