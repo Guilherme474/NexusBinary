@@ -5348,23 +5348,23 @@ function runSignalSchedulerTick() {
       analysisDiagnostics.rejectionCounts.payout_below_minimum=Number(analysisDiagnostics.rejectionCounts.payout_below_minimum||0)+1;
       continue;
     }
-    // M5 usa o filtro historico completo: 80 candles nativos M5,
-    // EMA 9/21/50, RSI, MACD, ATR, estrutura e confirmacao M15 agregada
-    // dos candles M1 do mesmo ativo. M1 permanece no analisador atual.
-    const requiredCandles=tf==="M5"?80:30;
+    // M1 e M5 usam análise técnica completa com candles confirmados.
+    // M1 confirma a direção também no M5 agregado; OTC recebe pisos próprios
+    // de volatilidade/estrutura. M5 Mercado mantém exatamente seu filtro atual.
+    const requiredCandles=80;
     const result=tf==="M5"
       ? SignalScheduler.analyzeM5Candles(rows,analysisBoundary,{
           isOtc:/-OTC$/i.test(asset),confirmationRows:candles[asset]||[],
           postLossProtection:state.postLossMode === true
         })
-      : SignalScheduler.analyzeSignalWindow(rows,analysisBoundary,{
-          timeframe:tf,isOtc:/-OTC$/i.test(asset),
+      : SignalScheduler.analyzeM1Candles(rows,analysisBoundary,{
+          isOtc:/-OTC$/i.test(asset),confirmationRows:candles[asset]||[],
           postLossProtection:state.postLossMode === true
         });
     if(result.sample>=requiredCandles)analysisDiagnostics.assetsWithHistory++;
     analysisDiagnostics.analyzed++;
     if(result.candidate&&Number(result.score)>=85)evaluated.push({asset,...result.candidate,
-      analysisScore:result.score,analysisRank:tf==="M5"?Number(result.candidate.qualityScore||0):Number(result.score||0),
+      analysisScore:result.score,analysisRank:Number(result.candidate.qualityScore||result.score||0),
       analysisAlignment:result.alignment,payout});
     else {
       const reason=result.reason||(Number(result.score)<85?"score_below_85":"no_candidate");
@@ -5386,7 +5386,7 @@ function runSignalSchedulerTick() {
     if(!Number(state.schedulerQualityWaitSince))state.schedulerQualityWaitSince=t;
     latestScan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-HISTORICAL-ANALYSIS" : "NEXUS-M1-HISTORICAL-ANALYSIS",
       timeframe:tf,generatedAt:t,entryAt:target,monitored:pairs.length,
-      assetsWithHistory:analysisDiagnostics.assetsWithHistory,requiredCandles:tf==="M5"?80:30,candidateCount:0,opportunities:[],best:null,
+      assetsWithHistory:analysisDiagnostics.assetsWithHistory,requiredCandles:80,candidateCount:0,opportunities:[],best:null,
       signalAccepted:false,rejectionCounts:analysisDiagnostics.rejectionCounts,
       signalRejectedReason:analysisDiagnostics.assetsWithHistory ? "analysis_no_valid_candidate_at_85" : "warming_confirmed_candle_history",
       protectionPauseActive:state.recoveryPublicationBlocked === true};
