@@ -4759,7 +4759,10 @@ function recoverStuckOperation() {
     lastOperationHistoryRequestAt=t;
     requestOperationHistory(stage.asset);
   }
-  if (t>=Number(stage.expiryAt)+OPERATION_DATA_TIMEOUT_MS) return operation.schedulerGenerated === true ? timeoutSchedulerOperation(stage) : waitForResultData(stage);
+  if (t>=Number(stage.expiryAt)+OPERATION_DATA_TIMEOUT_MS) {
+    if (operation.schedulerGenerated === true && operation.internalRecovery !== true) return timeoutSchedulerOperation(stage);
+    return waitForResultData(stage);
+  }
   return false;
 }
 
