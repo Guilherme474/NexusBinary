@@ -749,8 +749,9 @@ run(`
 run(`{
   const savedBotResult=botRelay.result;
   const savedPublishResult=publishRadarResult;
-// Missing confirmed result: after 30s the Cloud must keep requesting the
-  // exact IQ candle and retain the operation until a confirmed candle arrives.
+// Missing public result: after the 30s recovery window, release only the
+  // scheduler lock while preserving the published history row as unresolved.
+  // No WIN/LOSS is fabricated; late candle reconciliation can still update it.
   enterEngine('M1:OTC');
   operation=null;queuedDirect=null;
   const savedResolve=resolveOperation,savedRequestHistory=requestOperationHistory;
@@ -761,21 +762,22 @@ run(`{
   requestOperationHistory=()=>{m1HistoryRequests++;return true;};
   lastOperationHistoryRequestAt=pendingNow-2000;
   engines['M1:OTC'].schedulerNextEntryAt=0;
+  history.push({id:'pending-scheduler-test',profileKey:'M1:OTC',status:'DIRECT',result:'PENDING'});
   operation={id:'pending-scheduler-test',profileKey:'M1:OTC',asset:'TEST-OTC',direction:'CALL',
     schedulerGenerated:true,status:'DIRECT',createdAt:testTime,internalRecovery:false,
     direct:{asset:'TEST-OTC',direction:'CALL',timeframe:'M1',entryAt:pendingExpiry-M1,expiryAt:pendingExpiry,
       settlementDurationMs:M1,result:'PENDING'}};
   engines['M1:OTC'].operation=operation;
-  assert.equal(recoverStuckOperation(),false,'missing M1 result remains pending beyond 30s');
-  assert.equal(operation.id,'pending-scheduler-test','M1 operation is retained');
-  assert.equal(engines['M1:OTC'].operation.id,'pending-scheduler-test','M1 profile remains locked to its active operation');
-  assert.equal(operation.awaitingData,true,'M1 history wait is persisted');
-  assert.equal(engines['M1:OTC'].schedulerNextEntryAt,0,'M1 does not advance before result confirmation');
-  assert(m1HistoryRequests>0,'M1 keeps requesting the original IQ candle');
+  assert.equal(recoverStuckOperation(),true,'missing public M1 result releases the scheduler lock after the recovery window');
+  assert.equal(operation,null,'timed-out public M1 operation is released');
+  assert.equal(engines['M1:OTC'].operation,null,'M1 profile is no longer held by an unresolved public operation');
+  assert.equal(engines['M1:OTC'].schedulerNextEntryAt,pendingExpiry+3*M1,'M1 preserves its next four-minute cadence from the original entry');
+  assert(m1HistoryRequests>0,'M1 keeps requesting the original IQ candle before timeout');
   assert.equal(history.some(row=>row.id==='pending-scheduler-test'&&row.result==='WIN'),false,'missing result is never fabricated');
-  assert.equal(history.find(row=>row.id==='pending-scheduler-test')?.status,'DIRECT','M1 signal is not marked terminal');
+  assert.equal(history.find(row=>row.id==='pending-scheduler-test')?.status,'RESULT_TIMEOUT','public M1 row remains explicitly unresolved');
   resolveOperation=savedResolve;requestOperationHistory=savedRequestHistory;
   operation=null;engines['M1:OTC'].operation=null;
+  history=history.filter(row=>row.id!=='pending-scheduler-test');
   leaveEngine();
 
   // The same retry-until-confirmed rule applies to M5 and internal recovery.
