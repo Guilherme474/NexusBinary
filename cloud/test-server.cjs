@@ -911,6 +911,41 @@ run(`
 
 
 run(`
+  // M1 OTC must not be disabled just because IQ omits payout metadata.
+  // The live OTC candle feed is already the market-availability authority;
+  // a known payout below MIN_PAYOUT must still be rejected.
+  const savedNowForOtcPayout=now;
+  const savedMarketUsableForOtcPayout=marketUsable;
+  const savedOtcCandlesForPayout=candles['TEST-OTC'];
+  now=()=>Date.parse('2026-12-17T12:00:00-03:00');
+  connected=true;
+  enterEngine('M1:OTC');
+  operation=null;queuedDirect=null;repeatGuard=null;
+  const otcState=engines['M1:OTC'];
+  otcState.operation=null;otcState.queuedDirect=null;
+  otcState.schedulerEntryAt=now()+SignalScheduler.minimumPublicationLeadMs('M1');
+  otcState.schedulerNextEntryAt=0;
+  market['TEST-OTC']={asset:'TEST-OTC',isOtc:true,open:true,payout:null,activeId:2};
+  marketUsable=()=>true;
+  const boundary=Math.floor(now()/M1)*M1;
+  candles['TEST-OTC']=Array.from({length:79},(_,i)=>({
+    from:boundary-(79-i)*M1,to:boundary-(78-i)*M1,
+    open:1,close:1.001,high:1.002,low:.999,confirmed:true
+  }));
+  ACTIVES.set(2,'TEST-OTC');
+  runSignalSchedulerTick();
+  assert.notEqual(latestScan.rejectionCounts?.payout_below_minimum,1,
+    'M1 OTC with missing payout metadata must reach candle analysis');
+  assert.equal(latestScan.rejectionCounts?.insufficient_confirmed_candles,1,
+    'M1 OTC with missing payout metadata is evaluated by its candle analyzer');
+  leaveEngine();
+  marketUsable=savedMarketUsableForOtcPayout;
+  candles['TEST-OTC']=savedOtcCandlesForPayout;
+  now=savedNowForOtcPayout;
+`);
+
+
+run(`
   // RESULT_TIMEOUT is unresolved, not terminal: late confirmed IQ candles must
   // still finalize the exact original M1/M5 signal without inventing outcomes.
   const savedNowForLateRecovery=now;
