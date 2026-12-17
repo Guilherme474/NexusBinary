@@ -5347,7 +5347,7 @@ function runSignalSchedulerTick() {
       continue;
     }
     const payout=knownPayout(meta);
-    if(mode==="OTC"&&(payout!==null&&payout<MIN_PAYOUT || tf==="M1"&&payout===null)){
+    if(mode==="OTC"&&payout!==null&&payout<MIN_PAYOUT){
       analysisDiagnostics.rejectionCounts.payout_below_minimum=Number(analysisDiagnostics.rejectionCounts.payout_below_minimum||0)+1;
       continue;
     }
