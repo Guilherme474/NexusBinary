@@ -445,7 +445,12 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
   const structure=tf==="M1"?analyzeEntryStructure(candles,direction,atr,e9,e21,tf,isOtc):
     {score:100,blocked:false,reason:null};
   let minScore,minEdge;
-  if(tf==="M1"){minScore=94;minEdge=28;}
+  if(tf==="M1"){
+    // M1 voltou ao piso histórico de qualidade; OTC permanece mais exigente que Mercado.
+    // O piso 94/28 anterior eliminava quase todas as janelas e deixava o motor sem publicar.
+    minScore=isOtc?88:85;
+    minEdge=isOtc?24:22;
+  }
   else if(relaxed){minScore=isOtc?76:74;minEdge=12;}
   else {minScore=isOtc?86:82;minEdge=isOtc?26:22;}
   const postLossProtection = options.postLossProtection === true;
