@@ -5411,7 +5411,7 @@ function runSignalSchedulerTick() {
       console.info("NEXUS M1 OTC SCAN DIAGNOSTIC", JSON.stringify({
         profile:activeEngineKey,monitored:pairs.length,
         assetsWithHistory:analysisDiagnostics.assetsWithHistory,
-        analyzed:analysisDiagnostics.analyzed,requiredCandles,
+        analyzed:analysisDiagnostics.analyzed,requiredCandles:80,
         rejectionCounts:analysisDiagnostics.rejectionCounts,
         reason:latestScan.signalRejectedReason,
         postLossMode:state.postLossMode === true,
