@@ -2299,7 +2299,7 @@ function ensureProfileEngine(prefs) {
     lastScanBoundary:0,lastTimedEntryAt:0,lastG1PreviewAt:0,
     lastOperationHistoryRequestAt:0,lastFinalizedAt:0,lastSequenceEndAt:0,
     lastTickAt:0,lastScanAt:0,watchdogRecoveries:0,repeatGuard:null,recoveryPublicationBlocked:false,
-    internalWinStreak:0,schedulerEntryAt:0,schedulerNextEntryAt:0,schedulerLastEntryAt:0,schedulerQualityWaitSince:0,rotationFingerprint:null,rotationIndex:0,
+    internalWinStreak:0,invertNextDirection:false,schedulerEntryAt:0,schedulerNextEntryAt:0,schedulerLastEntryAt:0,schedulerQualityWaitSince:0,rotationFingerprint:null,rotationIndex:0,
     qualityPaused:false,qualityPausedSince:0,qualityPausedMs:0,qualityWindow:[],qualityPatternWindow:[]
   };
   // A execução autônoma está limitada a G1 em todos os perfis.
@@ -3878,6 +3878,10 @@ function finalize(result, reason = null) {
   }
   const finishedIsOtc = operation.isOtc === true || String(operation.marketMode || currentEnginePrefs().marketMode || "REGULAR").toUpperCase() === "OTC" ||
     /-OTC$/i.test(String(finishedAsset || ""));
+  if (finishedEngine && ["M1","M5"].includes(finishedTf) && finishedIsOtc) {
+    finishedEngine.invertNextDirection = normalizedFinalResult === "LOSS";
+    if (normalizedFinalResult === "LOSS") console.log("NEXUS OTC NEXT SIGNAL DIRECTION INVERSION ARMED",JSON.stringify({profile:finishedProfileKey,timeframe:finishedTf,asset:finishedAsset,direction:finishedDirection,nextDirection:String(finishedDirection).toUpperCase()==="PUT"?"CALL":"PUT"}));
+  }
   const postLossKey = `${String(finishedAsset || "").toUpperCase()}|${String(finishedDirection || "").toUpperCase()}`;
   if (finishedTf === "M1" && finishedIsOtc && finishedEngine) {
     const qualityState = SignalScheduler.updatePostLossQuality(finishedEngine,postLossKey,normalizedFinalResult,operation.finalizedAt);
@@ -5363,8 +5367,15 @@ function runSignalSchedulerTick() {
   }
   evaluated.sort((a,b)=>Number(b.analysisRank||b.analysisScore||0)-Number(a.analysisRank||a.analysisScore||0));
   const best = evaluated[0];
-  if (best) candidate = { ...best, isOtc:mode === "OTC", payout:best.payout ?? null,
-    timeframe:tf,schedulerGenerated:true };
+  const invertDirection = mode === "OTC" && state.invertNextDirection === true;
+  if (best) {
+    const analyzedDirection = String(best.direction || "").toUpperCase();
+    const publishedDirection = invertDirection
+      ? (analyzedDirection === "PUT" ? "CALL" : analyzedDirection === "CALL" ? "PUT" : analyzedDirection)
+      : analyzedDirection;
+    candidate = { ...best, direction:publishedDirection, directionInvertedAfterLoss:invertDirection,
+      isOtc:mode === "OTC", payout:best.payout ?? null, timeframe:tf,schedulerGenerated:true };
+  }
   if (!candidate) {
     if(!Number(state.schedulerQualityWaitSince))state.schedulerQualityWaitSince=t;
     latestScan = {event:"scan",scannerId:tf === "M5" ? "NEXUS-M5-HISTORICAL-ANALYSIS" : "NEXUS-M1-HISTORICAL-ANALYSIS",
@@ -5381,6 +5392,10 @@ function runSignalSchedulerTick() {
     timeframe:tf,generatedAt:t,entryAt:target,opportunities:[],best:null};
   const started = startDirect(scan,candidate,{schedulerGenerated:true});
   if (started) {
+    if (invertDirection) {
+      state.invertNextDirection = false;
+      console.log("NEXUS OTC NEXT SIGNAL DIRECTION INVERTED",JSON.stringify({profile:activeEngineKey,timeframe:tf,asset:candidate.asset,analyzedDirection:best.direction,publishedDirection:candidate.direction,entryAt:target}));
+    }
     state.schedulerLastEntryAt = target;
     state.schedulerEntryAt = target;
     latestScan = {event:"scan",scannerId:"NEXUS-SCHEDULER-V1",timeframe:tf,generatedAt:t,entryAt:target,
