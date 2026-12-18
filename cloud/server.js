@@ -1672,6 +1672,7 @@ function registerActive(activeId, asset) {
 const IQ_OPTION_PRODUCTS = ["turbo-option","binary-option","digital-option","blitz-option"];
 
 const iq1sFeedStats = new Map();
+let lastIqClockSyncLogAt = 0;
 let iq1sLastSummaryAt = 0;
 const iqRawDiagnostics = {
   initialization:null,
@@ -6601,10 +6602,13 @@ function handleSocketMessage(raw) {
     const brokerMs = Number(root.msg);
     if (Number.isFinite(brokerMs) && brokerMs > 1e11 && brokerMs < 1e14) {
       const localMs = now();
-      console.log("NEXUS IQ CLOCK SYNC",JSON.stringify({
-        brokerTimeMs:brokerMs,localReceivedAt:localMs,
-        brokerMinusLocalMs:brokerMs-localMs
-      }));
+      if (localMs - lastIqClockSyncLogAt >= 30000) {
+        lastIqClockSyncLogAt = localMs;
+        console.log("NEXUS IQ CLOCK SYNC",JSON.stringify({
+          brokerTimeMs:brokerMs,localReceivedAt:localMs,
+          brokerMinusLocalMs:brokerMs-localMs
+        }));
+      }
     }
   }
 
