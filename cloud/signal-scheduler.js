@@ -426,7 +426,7 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
   const regimeOk=tf==="M1"?spread>=.18&&confirmOk:trendAligned&&spread>=(relaxed?.04:.10)&&confirmOk;
   // M5 OTC: exigir estrutura de entrada mais limpa também no modo normal.
   // Isso é isolado do M5 Mercado e não altera a cadência do scheduler.
-  const m5OtcNormal = tf==="M5" && isOtc && !relaxed && !options.recoveryValidation;
+  const m5OtcNormal = tf==="M5" && isOtc && !options.recoveryValidation;
   const recentBiases=candles.slice(-10).map(candleBias).filter(Boolean);
   let recentFlips=0;
   for(let i=1;i<recentBiases.length;i++)if(recentBiases[i]!==recentBiases[i-1])recentFlips++;
@@ -446,20 +446,28 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
     {score:100,blocked:false,reason:null};
   let minScore,minEdge;
   if(tf==="M1"){
-    // M1 voltou ao piso histórico de qualidade; OTC permanece mais exigente que Mercado.
-    // O piso 94/28 anterior eliminava quase todas as janelas e deixava o motor sem publicar.
-    minScore=isOtc?88:85;
-    minEdge=isOtc?24:22;
+    // Fallback M1 só após várias janelas sem candidato; mantém confirmação M5,
+    // tendência, volatilidade, estrutura e reversal guard.
+    minScore=relaxed?(isOtc?86:83):(isOtc?88:85);
+    minEdge=relaxed?(isOtc?22:20):(isOtc?24:22);
   }
-  else if(relaxed){minScore=isOtc?76:74;minEdge=12;}
+  else if(relaxed){minScore=isOtc?82:74;minEdge=isOtc?20:12;}
   else {minScore=isOtc?86:82;minEdge=isOtc?26:22;}
   const postLossProtection = options.postLossProtection === true;
+  if (postLossProtection && tf === "M1") {
+    // Proteção global do perfil após LOSS, sem exigir condição exclusiva do M5.
+    // Após espera prolongada, mantém a estrutura reforçada e volta ao piso normal.
+    minScore = Math.max(minScore,relaxed?(isOtc?88:86):(isOtc?90:88));
+    minEdge = Math.max(minEdge,relaxed?(isOtc?24:22):(isOtc?26:24));
+  }
   if (postLossProtection && tf === "M5") { minScore = Math.max(minScore,92); minEdge = Math.max(minEdge,30); }
   const oppositeCandle=candleBias(last)===(direction==="CALL"?-1:1)&&body>=.55;
   const macdAligned=direction==="CALL"?macd>0:macd<0;
   const recoveryValidation=options.recoveryValidation===true;
-  const postLossStructureOk = !postLossProtection ||
-    (tf === "M5" && trendAligned && confirmOk && macdAligned && !oppositeCandle && trendStrength >= .12);
+  const postLossStructureOk = !postLossProtection || (tf === "M5"
+    ? trendAligned && confirmOk && macdAligned && !oppositeCandle && trendStrength >= .12
+    : trendAligned && confirmOk && macdAligned && !oppositeCandle &&
+      trendStrength >= (isOtc?.20:.18) && structure.score >= (isOtc?65:62));
   const reason=!volatilityOk?"low_volatility":
     !postLossStructureOk?"post_loss_confirmation":
     !m5OtcQualityOk?"m5_otc_entry_quality":
