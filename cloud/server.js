@@ -6432,7 +6432,12 @@ function handleRealtimeCandle(msg) {
   feedStat.received++;
   feedStat.lastAt=receivedAt;
   feedStat.lastFrom=from;
-  feedStat.lastBrokerAt=normalizeEpochMs(msg?.at);
+  const rawBrokerAt=Number(msg?.at);
+  const brokerAtMs=Number.isFinite(rawBrokerAt)
+    ? (rawBrokerAt>1e17?rawBrokerAt/1e6:rawBrokerAt>1e14?rawBrokerAt/1e3:rawBrokerAt>1e11?rawBrokerAt:rawBrokerAt>1e9?rawBrokerAt*1000:0)
+    : 0;
+  feedStat.lastBrokerAtMs=brokerAtMs||null;
+  feedStat.lastBrokerAgeMs=brokerAtMs?Math.max(0,receivedAt-brokerAtMs):null;
   feedStat.lastCandleAgeMs=Math.max(0,receivedAt-(from+1000));
   iq1sFeedStats.set(asset,feedStat);
   if (feedStat.received === 1) {
@@ -6440,7 +6445,7 @@ function handleRealtimeCandle(msg) {
   }
   if (now()-iq1sLastSummaryAt >= 30000) {
     iq1sLastSummaryAt=now();
-    const stats=[...iq1sFeedStats.entries()].map(([symbol,v])=>({asset:symbol,received:v.received,lastAt:v.lastAt,lastFrom:v.lastFrom,lastBrokerAt:v.lastBrokerAt,candleAgeMs:v.lastCandleAgeMs}));
+    const stats=[...iq1sFeedStats.entries()].map(([symbol,v])=>({asset:symbol,received:v.received,lastAt:v.lastAt,lastFrom:v.lastFrom,lastBrokerAtMs:v.lastBrokerAtMs,brokerAgeMs:v.lastBrokerAgeMs,candleAgeMs:v.lastCandleAgeMs}));
     console.log("NEXUS IQ 1S FEED SUMMARY",JSON.stringify({assets:stats.length,total:stats.reduce((n,x)=>n+x.received,0),sample:stats.slice(0,12)}));
   }
   const rows = candles1s[asset] || (candles1s[asset] = []);
@@ -6592,6 +6597,16 @@ function handleSocketMessage(raw) {
 
   const name = String(root.name || "");
   recordIqMessageEnvelope(root);
+  if (name === "timeSync") {
+    const brokerMs = Number(root.msg);
+    if (Number.isFinite(brokerMs) && brokerMs > 1e11 && brokerMs < 1e14) {
+      const localMs = now();
+      console.log("NEXUS IQ CLOCK SYNC",JSON.stringify({
+        brokerTimeMs:brokerMs,localReceivedAt:localMs,
+        brokerMinusLocalMs:brokerMs-localMs
+      }));
+    }
+  }
 
   if (!connected && ["profile", "timeSync", "heartbeat"].includes(name)) {
     clearIqHandshakeTimer();
