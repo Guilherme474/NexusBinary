@@ -3420,7 +3420,9 @@ function scheduleFinalizedPersistence(rec = null) {
           DAILY_HISTORY_READ_CACHE.delete(dateKey);
         }
       }
-      syncActiveEngine();
+      // O contexto do motor já foi sincronizado ao sair do evento IQ.
+      // Não chamar syncActiveEngine aqui: o setImmediate roda fora do contexto
+      // original e poderia copiar o perfil global para outro motor.
       const payload = {
         config,
         history: history.slice(0, HISTORY_RETENTION),
