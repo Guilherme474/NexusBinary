@@ -5298,9 +5298,12 @@ function runSignalSchedulerTick() {
   const lead = SignalScheduler.minimumPublicationLeadMs(tf);
   const cycle = tf === "M5" ? 10 * M1 : 2 * M1;
   if (operation || queuedDirect) {
+    // Tempo com operação ativa não conta como ausência de oportunidade.
+    // Evita que o fallback de qualidade seja ativado artificialmente após a liquidação.
+    state.schedulerQualityWaitSince = 0;
     if (tf === "M1" && mode === "OTC" && t - Number(state.lastSchedulerDiagnosticAt || 0) >= 60000) {
       state.lastSchedulerDiagnosticAt = t;
-      console.warn("NEXUS M1 OTC SCAN BLOCKED", JSON.stringify({
+      console.log("NEXUS M1 OTC SCAN WAITING ACTIVE OPERATION", JSON.stringify({
         profile:activeEngineKey,
         operationId:operation?.id || queuedDirect?.id || null,
         status:operation?.status || queuedDirect?.status || null,
