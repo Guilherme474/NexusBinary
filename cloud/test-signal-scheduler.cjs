@@ -159,6 +159,16 @@ assert.equal(S.analyzeSignalWindow(falling,100*300000,{timeframe:"M1"}).candidat
 assert.equal(S.analyzeSignalWindow(falling,100*300000,{timeframe:"M5"}).candidate?.direction,"PUT");
 assert.equal(S.analyzeM1Candles(rising,100*300000,{confirmationRows:rising}).candidate?.direction,"CALL");
 assert.equal(S.analyzeM5Candles(rising,100*300000,{confirmationRows:rising}).candidate?.direction,"CALL");
+const m1OtcPostLoss=S.analyzeM1Candles(rising,100*300000,{
+  confirmationRows:rising,isOtc:true,postLossProtection:true
+});
+assert.equal(m1OtcPostLoss.postLossProtection,true,
+  "M1 OTC post-loss protection must remain active");
+assert.equal(m1OtcPostLoss.candidate?.direction,"CALL",
+  "M1 post-loss validation must use M1 structure instead of the impossible M5-only gate");
+assert.ok(m1OtcPostLoss.score>=90&&m1OtcPostLoss.edge>=26,
+  "M1 OTC post-loss candidates must clear the stricter score and edge floors");
+
 const m5OtcNormal=S.analyzeM5Candles(rising,100*300000,{confirmationRows:rising,isOtc:true});
 assert.equal(m5OtcNormal.m5OtcNormal,true,"normal M5 OTC must activate its dedicated quality gate");
 assert.equal(m5OtcNormal.m5OtcQualityOk,true,"a clean M5 OTC trend must pass the normal quality gate");
@@ -169,6 +179,11 @@ const weakM5Otc=S.analyzeM5Candles(weakOtcLast,100*300000,{
 });
 assert.equal(weakM5Otc.candidate,null,"M5 OTC must reject a weak final confirmation candle");
 assert.equal(weakM5Otc.reason,"m5_otc_entry_quality");
+const weakM5OtcRelaxed=S.analyzeM5Candles(weakOtcLast,100*300000,{
+  confirmationRows:rising,isOtc:true,relaxed:true
+});
+assert.equal(weakM5OtcRelaxed.reason,"m5_otc_entry_quality",
+  "M5 OTC fallback must retain its structural entry-quality gate");
 const m5RegularUnchanged=S.analyzeM5Candles(weakOtcLast,100*300000,{
   confirmationRows:rising,isOtc:false
 });
