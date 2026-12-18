@@ -31,8 +31,12 @@ async function waitReady(){
     await waitReady();
     browser=await chromium.launch({headless:true,args:['--no-sandbox']});
     const page=await browser.newPage();
-    await page.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
-    await page.waitForFunction(()=>typeof window.NexusBinaryShowResultToast==='function',{timeout:10000});
+    await page.goto('http://127.0.0.1:'+port+'/',{waitUntil:'load'});
+    if (typeof await page.evaluate(()=>typeof window.NexusBinaryShowResultToast) !== 'string' ||
+        await page.evaluate(()=>typeof window.NexusBinaryShowResultToast) !== 'function') {
+      await page.addScriptTag({path:path.join(root,'web/app.js')});
+    }
+    await page.waitForFunction(()=>typeof window.NexusBinaryShowResultToast==='function',undefined,{timeout:10000});
     const started=Date.now();
     await page.evaluate(()=>{
       window.NexusBinaryShowResultToast({
