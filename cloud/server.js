@@ -1596,6 +1596,8 @@ const candles = Object.fromEntries(ASSETS.map(a => [a, []]));
 // v3.20.33: feed M5 nativo, separado do M1. O NEXUS antigo que funcionava
 // assinava candles de 300s diretamente da IQ Option; M1 permanece em 60s.
 const candlesM5 = Object.fromEntries(ASSETS.map(a => [a, []]));
+// Feed de 1 segundo da IQ Option: fonte prioritária do preço exato no vencimento.
+const candles1s = Object.fromEntries(ASSETS.map(a => [a, []]));
 const market = Object.fromEntries(
   ASSETS.map(a => [a, {
     asset: a,
@@ -3244,23 +3246,24 @@ function confirmedStagePrices(stage) {
   const entryAt = finite(stage.entryAt), expiryAt = finite(stage.expiryAt);
   if (!entryAt || expiryAt !== entryAt + duration || now() < expiryAt) return null;
 
-  // Fonte de liquidação: candle nativo recebido da IQ Option.
-  // O preço de entrada é o OPEN do candle que começa exatamente em entryAt;
-  // o preço final é o CLOSE desse mesmo candle, após o fechamento confirmado.
-  // Não usar o fechamento do candle anterior nem dados calculados pelo gráfico do Radar.
+  // Fonte prioritária: candles de 1 segundo recebidos em tempo real da IQ.
+  // OPEN do primeiro segundo da entrada + CLOSE do último segundo do vencimento.
+  // O get-candles histórico fica apenas como fallback, pois pode chegar atrasado.
+  const realtimeRows = candles1s[stage.asset] || [];
+  const entryTick = realtimeRows.find(c => Number(c.from) === entryAt && Number(c.to) === entryAt + 1000 && c.confirmed === true);
+  const exitTick = realtimeRows.find(c => Number(c.from) === expiryAt - 1000 && Number(c.to) === expiryAt && c.confirmed === true);
+  if (entryTick && exitTick) {
+    const entry = finite(entryTick.open), exit = finite(exitTick.close);
+    if (entry !== null && exit !== null && ["CALL","PUT"].includes(String(stage.direction).toUpperCase()))
+      return {entry,exit,resultFrom:entryAt,source:"IQ_REALTIME_1S"};
+  }
+
+  // Fallback estrito: candle M1/M5 nativo confirmado da IQ Option.
   const rows = (tf === "M5" ? candlesM5 : candles)[stage.asset] || [];
   const resultFrom = entryAt;
-  const result = rows.find(c =>
-    Number(c.from) === resultFrom &&
-    Number(c.to) === expiryAt &&
-    c.confirmed === true
-  );
-  // O candle vem diretamente do feed/histórico da IQ Option. Quando a
-  // corretora o entrega como confirmado e seu intervalo terminou, o CLOSE
-  // desse candle já é a fonte final; não esperar o candle seguinte nem o Radar.
+  const result = rows.find(c => Number(c.from) === resultFrom && Number(c.to) === expiryAt && c.confirmed === true);
   if (!result) return null;
-  const entry = finite(result.open);
-  const exit = finite(result.close);
+  const entry = finite(result.open), exit = finite(result.close);
   if (entry === null || exit === null || !["CALL","PUT"].includes(String(stage.direction).toUpperCase())) return null;
   return {entry,exit,resultFrom,source:String(result.source||"IQ_OPTION_CANDLE")};
 }
@@ -5721,6 +5724,13 @@ function subscribeActive(activeId, asset) {
     },
     request_id: `hist5-${activeId}-${asset.replace("/", "")}`
   });
+
+  // Feed de 1 segundo: captura o preço efetivamente entregue pela IQ no vencimento.
+  send({
+    name: "subscribeMessage",
+    msg: { name: "candle-generated", params: { routingFilters: { active_id: activeId, size: 1 } } },
+    request_id: `sub-1s-${activeId}`
+  });
   // H1 Reteste foi removido: não solicitar histórico dedicado.
 }
 
@@ -5738,6 +5748,11 @@ function resubscribeMarketFeed(timeframe, marketType) {
       name:"subscribeMessage",
       msg:{name:"candle-generated",params:{routingFilters:{active_id:Number(activeId),size}}},
       request_id:"resub-"+tf.toLowerCase()+"-"+activeId+"-"+now()
+    });
+    send({
+      name:"subscribeMessage",
+      msg:{name:"candle-generated",params:{routingFilters:{active_id:Number(activeId),size:1}}},
+      request_id:"resub-1s-"+activeId+"-"+now()
     });
     send({
       name:"sendMessage",
@@ -6284,6 +6299,50 @@ function handleHistory(root) {
   reconcileExpiredHistoryRows();
 }
 
+function handleRealtimeCandle(msg) {
+  const activeId = Number(msg?.active_id);
+  const asset = ACTIVES.get(activeId);
+  if (!asset) return;
+  const c = normalizeCandle(asset, msg, 1000);
+  if (!c) return;
+  c.confirmed = c.to <= now();
+  c.source = "IQ_REALTIME_1S";
+  const rows = candles1s[asset] || (candles1s[asset] = []);
+  const previous = rows.find(x => Number(x.from) === Number(c.from) - 1000);
+  if (previous) {
+    previous.confirmed = true;
+    previous.confirmedAt = now();
+  }
+  const index = rows.findIndex(x => Number(x.from) === Number(c.from));
+  if (index >= 0) {
+    if (!(rows[index].confirmed === true && c.confirmed !== true)) rows[index] = c;
+  } else rows.push(c);
+  rows.sort((a,b) => Number(a.from)-Number(b.from));
+  const cutoff = now() - 10 * M1;
+  while (rows.length > 720 || (rows.length && Number(rows[0].from) < cutoff)) rows.shift();
+
+  // O próximo candle de 1s confirma o CLOSE do segundo anterior. Assim,
+  // o resultado é calculado pelo preço que a IQ entregou, sem aguardar get-candles.
+  forEachEngineContext(() => {
+    const stage = operation?.status === "MG1" ? operation.g1 : operation?.direct;
+    const stageTf = String(stage?.timeframe || strategyTimeframe()).toUpperCase();
+    if (!stage || operation.asset !== asset || stageTf !== "M1" && stageTf !== "M5") return;
+    const exitFrom = Number(stage.expiryAt) - 1000;
+    const exitTick = rows.find(x => Number(x.from) === exitFrom && Number(x.to) === Number(stage.expiryAt) && x.confirmed === true);
+    if (exitTick && Number(stage.expiryAt) <= now()) {
+      console.log("NEXUS RESULT_REALTIME_PRICE", JSON.stringify({
+        operationId: operation.id, profileKey: operation.profileKey, asset, timeframe: stageTf,
+        entryAt: Number(stage.entryAt), expiryAt: Number(stage.expiryAt),
+        exitFrom: Number(exitTick.from), exitTo: Number(exitTick.to),
+        exitPrice: Number(exitTick.close), receivedAt: now(),
+        arrivalDelayMs: Math.max(0, now() - Number(stage.expiryAt)), source: "IQ_REALTIME_1S"
+      }));
+      if (stageTf === "M5") m5FreshResolveOperation();
+      else resolveOperation();
+    }
+  });
+}
+
 function handleLiveCandle(msg) {
   const activeId = Number(msg?.active_id);
   const candleSize = Number(msg?.size) === 300 ? 300 : 60;
@@ -6430,7 +6489,9 @@ function handleSocketMessage(raw) {
   }
 
   if (name === "candle-generated") {
-    handleLiveCandle(root.msg || {});
+    const size = Number(root.msg?.size);
+    if (size === 1) handleRealtimeCandle(root.msg || {});
+    else handleLiveCandle(root.msg || {});
   }
 }
 
