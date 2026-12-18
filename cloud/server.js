@@ -5352,9 +5352,15 @@ function runSignalSchedulerTick() {
   const orderedPairs = [...pairs.slice(firstIndex),...pairs.slice(0,firstIndex)];
   const candleStore = tf === "M5" ? candlesM5 : candles;
   const analysisBoundary = Math.floor(t / (tf === "M5" ? 5 * M1 : M1)) * (tf === "M5" ? 5 * M1 : M1);
+  const qualityWaitSince = Number(state.schedulerQualityWaitSince || 0);
+  const qualityWaitMs = qualityWaitSince > 0 ? Math.max(0,t-qualityWaitSince) : 0;
+  // Fallback gradual: M1 após 3 ciclos sem candidato; M5 somente OTC após 3 ciclos.
+  // M5 Mercado permanece intocado.
+  const relaxed = (tf === "M1" && qualityWaitMs >= 12 * M1) ||
+    (tf === "M5" && mode === "OTC" && qualityWaitMs >= 15 * M1);
   const evaluated = [];
   for (const asset of orderedPairs) {
-    if (!state.postLossMode && pairIsQuarantined(asset)) {
+    if (pairIsQuarantined(asset)) {
       analysisDiagnostics.rejectionCounts.pair_quarantine = Number(analysisDiagnostics.rejectionCounts.pair_quarantine || 0)+1;
       continue;
     }
@@ -5382,19 +5388,21 @@ function runSignalSchedulerTick() {
     const result=tf==="M5"
       ? SignalScheduler.analyzeM5Candles(rows,analysisBoundary,{
           isOtc:/-OTC$/i.test(asset),confirmationRows:candles[asset]||[],
-          postLossProtection:state.postLossMode === true
+          postLossProtection:state.postLossMode === true,relaxed
         })
       : SignalScheduler.analyzeM1Candles(rows,analysisBoundary,{
           isOtc:/-OTC$/i.test(asset),confirmationRows:candles[asset]||[],
-          postLossProtection:state.postLossMode === true
+          postLossProtection:state.postLossMode === true,relaxed
         });
     if(result.sample>=requiredCandles)analysisDiagnostics.assetsWithHistory++;
     analysisDiagnostics.analyzed++;
-    if(result.candidate&&Number(result.score)>=85)evaluated.push({asset,...result.candidate,
+    // O analisador já aplica os pisos por timeframe/mercado; não impor um
+    // segundo corte fixo 85 que anulava o fallback controlado do M5 OTC.
+    if(result.candidate)evaluated.push({asset,...result.candidate,
       analysisScore:result.score,analysisRank:Number(result.candidate.qualityScore||result.score||0),
       analysisAlignment:result.alignment,payout});
     else {
-      const reason=result.reason||(Number(result.score)<85?"score_below_85":"no_candidate");
+      const reason=result.reason||"no_candidate";
       analysisDiagnostics.rejectionCounts[reason]=Number(analysisDiagnostics.rejectionCounts[reason]||0)+1;
     }
   }
@@ -5415,7 +5423,8 @@ function runSignalSchedulerTick() {
       timeframe:tf,generatedAt:t,entryAt:target,monitored:pairs.length,
       assetsWithHistory:analysisDiagnostics.assetsWithHistory,requiredCandles:80,candidateCount:0,opportunities:[],best:null,
       signalAccepted:false,rejectionCounts:analysisDiagnostics.rejectionCounts,
-      signalRejectedReason:analysisDiagnostics.assetsWithHistory ? "analysis_no_valid_candidate_at_85" : "warming_confirmed_candle_history",
+      signalRejectedReason:analysisDiagnostics.assetsWithHistory ? "analysis_no_valid_candidate_after_filters" : "warming_confirmed_candle_history",
+      relaxed,qualityWaitMs,postLossMode:state.postLossMode === true,
       protectionPauseActive:state.recoveryPublicationBlocked === true};
     state.latestScan = latestScan;
     if (tf === "M1" && mode === "OTC" && t - Number(state.lastSchedulerDiagnosticAt || 0) >= 60000) {
@@ -5426,7 +5435,7 @@ function runSignalSchedulerTick() {
         analyzed:analysisDiagnostics.analyzed,requiredCandles:80,
         rejectionCounts:analysisDiagnostics.rejectionCounts,
         reason:latestScan.signalRejectedReason,
-        postLossMode:state.postLossMode === true,
+        postLossMode:state.postLossMode === true,relaxed,qualityWaitMs,
         inversionRemaining:Number(state.invertNextDirectionCount || 0)
       }));
     }
