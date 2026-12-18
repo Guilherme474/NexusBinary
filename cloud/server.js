@@ -6355,6 +6355,7 @@ function handleHistory(root) {
 }
 
 function handleRealtimeCandle(msg) {
+  const receivedAt = now();
   const activeId = Number(msg?.active_id);
   const asset = ACTIVES.get(activeId);
   if (!asset) return;
@@ -6414,26 +6415,47 @@ function handleRealtimeCandle(msg) {
   const cutoff = now() - 10 * M1;
   while (rows.length > 720 || (rows.length && Number(rows[0].from) < cutoff)) rows.shift();
 
-  // O próximo candle de 1s confirma o CLOSE do segundo anterior. Assim,
-  // o resultado é calculado pelo preço que a IQ entregou, sem aguardar get-candles.
-  forEachEngineContext(() => {
-    const stage = operation?.status === "MG1" ? operation.g1 : operation?.direct;
-    const stageTf = String(stage?.timeframe || strategyTimeframe()).toUpperCase();
-    if (!stage || operation.asset !== asset || stageTf !== "M1" && stageTf !== "M5") return;
-    const exitFrom = Number(stage.expiryAt) - 1000;
-    const exitTick = rows.find(x => Number(x.from) === exitFrom && Number(x.to) === Number(stage.expiryAt) && x.confirmed === true);
-    if (exitTick && Number(stage.expiryAt) <= now()) {
+  // Caminho crítico: não percorrer/sincronizar os quatro contextos para cada
+  // candle de cada ativo. Isso multiplicava 48 feeds por quatro motores e
+  // acumulava mensagens IQ em fila, fazendo candles antigos chegarem ~15s tarde.
+  // Um ativo só pode pertencer a REGULAR ou OTC; verificamos diretamente os
+  // dois perfis desse mercado e só entramos no contexto que tem operação nele.
+  const marketKey = /-OTC$/i.test(asset) ? "OTC" : "REGULAR";
+  for (const key of ["M1:"+marketKey,"M5:"+marketKey]) {
+    const profile = engines[key];
+    const pending = profile?.operation;
+    const pendingStage = pending?.status === "MG1" ? pending.g1 : pending?.direct;
+    const stageTf = String(pendingStage?.timeframe || "").toUpperCase();
+    if (!pending || pending.asset !== asset || !pendingStage ||
+        (stageTf !== "M1" && stageTf !== "M5") ||
+        (stageTf === "M1" ? key.startsWith("M5:") : key.startsWith("M1:"))) continue;
+
+    enterEngine(key);
+    try {
+      const stage = operation?.status === "MG1" ? operation.g1 : operation?.direct;
+      if (!stage || operation.asset !== asset) continue;
+      const expiryAt = Number(stage.expiryAt);
+      const exitFrom = expiryAt - 1000;
+      const exitTick = rows.find(x => Number(x.from) === exitFrom &&
+        Number(x.to) === expiryAt && x.confirmed === true);
+      if (!exitTick || expiryAt > now()) continue;
+
+      const processingLagMs = Math.max(0, receivedAt - Number(exitTick.to));
       console.log("NEXUS RESULT_REALTIME_PRICE", JSON.stringify({
-        operationId: operation.id, profileKey: operation.profileKey, asset, timeframe: stageTf,
-        entryAt: Number(stage.entryAt), expiryAt: Number(stage.expiryAt),
-        exitFrom: Number(exitTick.from), exitTo: Number(exitTick.to),
-        exitPrice: Number(exitTick.close), receivedAt: now(),
-        arrivalDelayMs: Math.max(0, now() - Number(stage.expiryAt)), source: "IQ_REALTIME_1S"
+        operationId:operation.id,profileKey:operation.profileKey,asset,timeframe:stageTf,
+        entryAt:Number(stage.entryAt),expiryAt,
+        exitFrom:Number(exitTick.from),exitTo:Number(exitTick.to),
+        exitPrice:Number(exitTick.close),receivedAt,
+        arrivalDelayMs:Math.max(0,receivedAt-expiryAt),
+        processingLagMs,source:"IQ_REALTIME_1S"
       }));
       if (stageTf === "M5") m5FreshResolveOperation();
       else resolveOperation();
+    } finally {
+      syncActiveEngine();
     }
-  });
+  }
+  if (activeEngineKey) leaveEngine();
 }
 
 function handleLiveCandle(msg) {
