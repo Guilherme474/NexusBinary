@@ -1060,7 +1060,7 @@ function requestMoreHistory(refresh=false){
   const date=historySelectedDate||cloudTodayKey||saoPauloDateKey();
   try{
     if(window.NexusAndroid&&typeof NexusAndroid.requestCloudHistoryPage==='function'){
-      NexusAndroid.requestCloudHistoryPage(offset,HISTORY_PAGE_SIZE,selectedTimeframe,selectedRecovery,historyMarketFilter,date);
+      NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,HISTORY_PAGE_SIZE,selectedTimeframe,selectedRecovery,historyMarketFilter,date);
       return;
     }
     // Navegador: usa a API Web autenticada. O bridge NexusAndroid existe apenas
