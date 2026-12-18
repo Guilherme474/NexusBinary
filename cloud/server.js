@@ -6851,6 +6851,7 @@ function engineStatusForUser(tf, prefs) {
 }
 
 const chartRefreshRequests = new Map();
+const CHART_CANDLE_REFRESH_INTERVAL_MS = 2500;
 
 function requestChartCandleRefresh(prefs) {
   if (!connected || !ws || ws.readyState !== WebSocket.OPEN) return;
@@ -6873,12 +6874,18 @@ function requestChartCandleRefresh(prefs) {
   const key = `${tf}:${asset}:${currentFrom}`;
   const requestedAt = Number(chartRefreshRequests.get(key) || 0);
   const timestamp = now();
-  // A solicitação de recuperação não pode expirar 25s após a abertura da vela:
-  // se o histórico inicial falhar ou chegar vazio, o gráfico ficaria em branco
-  // até a próxima reconexão. Reconsulta o ativo enquanto a última vela estiver
-  // ausente/atrasada, com intervalo limitado para não sobrecarregar a corretora.
-  if (timestamp - requestedAt < 15000) return;
+  // Recupera candles ausentes/atrasados com intervalo curto e limitado.
+  // O snapshot ao vivo pode ser consultado várias vezes durante uma operação;
+  // 15s deixava o gráfico visivelmente defasado mesmo com o feed conectado.
+  // Uma solicitação por ativo/timeframe a cada 2,5s evita rajadas na IQ Option.
+  if (timestamp - requestedAt < CHART_CANDLE_REFRESH_INTERVAL_MS) return;
   chartRefreshRequests.set(key, timestamp);
+  console.log("NEXUS CHART CANDLE REFRESH REQUEST", JSON.stringify({
+    timeframe:tf,asset,activeId,currentFrom,
+    lastCandleFrom:Number(latest?.from||0),
+    staleMs:latest?Math.max(0,timestamp-Number(latest.to||latest.from||timestamp)):null,
+    retryAfterMs:CHART_CANDLE_REFRESH_INTERVAL_MS
+  }));
   if (chartRefreshRequests.size > 80) {
     for (const [k, at] of chartRefreshRequests) if (timestamp - at > 10 * 60 * 1000) chartRefreshRequests.delete(k);
   }
