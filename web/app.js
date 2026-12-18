@@ -1055,9 +1055,51 @@ function resetHistoryPaging(){
 const HISTORY_PAGE_SIZE=50;
 function requestMoreHistory(refresh=false){
   if(signalSource()==='QUOTEX'||demoMode||cloudHistoryPageLoading)return;
-  if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
-  try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,HISTORY_PAGE_SIZE,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
+  const offset=refresh===true?0:cloudHistoryPageOffset;
+  const date=historySelectedDate||cloudTodayKey||saoPauloDateKey();
+  try{
+    if(window.NexusAndroid&&typeof NexusAndroid.requestCloudHistoryPage==='function'){
+      NexusAndroid.requestCloudHistoryPage(offset,HISTORY_PAGE_SIZE,selectedTimeframe,selectedRecovery,historyMarketFilter,date);
+      return;
+    }
+    // Navegador: usa a API Web autenticada. O bridge NexusAndroid existe apenas
+    // no container nativo; sem este fallback o Histórico nunca consultava o Cloud.
+    const user=nexusFirebaseAuth?.currentUser;
+    if(!user||typeof user.getIdToken!=='function'||!nexusCloudSessionAuthorized()){
+      cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Tentar novamente';}
+      return;
+    }
+    const viewKey=historyViewKey();
+    const params=new URLSearchParams({
+      offset:String(offset),limit:String(HISTORY_PAGE_SIZE),timeframe:String(selectedTimeframe),
+      recovery:String(selectedRecovery),market:String(historyMarketFilter),engineMode:String(marketMode()),date:String(date)
+    });
+    (async()=>{
+      try{
+        const token=await user.getIdToken();
+        if(nexusFirebaseAuth?.currentUser!==user||viewKey!==historyViewKey()){
+          cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}
+          return;
+        }
+        const response=await fetch('/web-api/history?'+params.toString(),{
+          method:'GET',headers:{Authorization:'Bearer '+token,'Cache-Control':'no-cache'},
+          cache:'no-store'
+        });
+        const payload=await response.json().catch(()=>null);
+        if(!response.ok||!payload||!Array.isArray(payload.rows))throw new Error(payload?.error||'history_request_failed');
+        if(viewKey!==historyViewKey()){
+          cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}
+          return;
+        }
+        window.NexusCloud?.onHistoryPage?.({...payload,viewKey});
+      }catch(error){
+        cloudHistoryPageLoading=false;cloudHistoryRetryAt=Date.now()+3000;
+        if(b){b.disabled=false;b.textContent='Tentar novamente';}
+        console.warn('[NEXUS History] browser fetch failed',String(error?.message||error));
+      }
+    })();
+  }catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Tentar novamente';}}
 }
 let historyPrefetchBusy=false;
 let historyPrefetchSequence=0;
