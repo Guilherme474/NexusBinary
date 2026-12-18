@@ -5827,6 +5827,7 @@ function subscribeMarket() {
 }
 
 const iq1sSubscribedAssets = new Set();
+const iq1sRoutingDiagnostics = new Map();
 function ensureIqOneSecondSubscription(asset) {
   const activeId = Number(ASSET_TO_ID.get(asset) ?? market[asset]?.activeId);
   if (!asset || !Number.isFinite(activeId) || activeId <= 0 ||
@@ -6411,6 +6412,8 @@ function handleRealtimeCandle(msg) {
   // A normalização genérica exige OHLC completo e descartava esses eventos,
   // fazendo o motor cair silenciosamente no candle M1/M5 atrasado.
   const from = normalizeEpochMs(msg?.from);
+  const declaredTo = normalizeEpochMs(msg?.to);
+  const to = declaredTo > from ? declaredTo : from + 1000;
   const open = finite(msg?.open ?? msg?.bid);
   const close = finite(msg?.close ?? msg?.bid);
   if (!from || open === null || close === null) {
@@ -6422,7 +6425,7 @@ function handleRealtimeCandle(msg) {
     return;
   }
   const c = {
-    asset, from, to:from+1000, open, close,
+    asset, from, to, open, close,
     high:finite(msg?.max ?? msg?.high) ?? Math.max(open,close),
     low:finite(msg?.min ?? msg?.low) ?? Math.min(open,close),
     confirmed:false, volume:finite(msg?.volume)||0
@@ -6676,13 +6679,31 @@ function handleSocketMessage(raw) {
     const payload = root.msg || {};
     const candle = payload.candle && typeof payload.candle === "object" ? payload.candle : {};
     const size = Number(payload.size ?? payload.params?.size ?? candle.size);
-    // Alguns envelopes IQ carregam active_id/size no pai e OHLC em msg.candle.
-    // Mesclar os dois evita descartar o candle de 1s por perder o active_id.
+    // Alguns envelopes IQ omitem size no evento de atualização, embora o ativo
+    // esteja inscrito no feed de 1s. O intervalo from/to é a segunda confirmação.
     const normalized = Object.keys(candle).length
       ? {...payload,...candle,active_id:candle.active_id ?? payload.active_id ?? payload.params?.active_id}
       : payload;
-    if (size === 1) handleRealtimeCandle(normalized);
-    else handleLiveCandle(normalized);
+    const eventActiveId = Number(normalized.active_id);
+    const eventFrom = normalizeEpochMs(normalized.from);
+    const eventTo = normalizeEpochMs(normalized.to);
+    const oneSecondInterval = eventFrom > 0 && eventTo > eventFrom && eventTo-eventFrom === 1000;
+    const subscribedOneSecond = iq1sSubscribedAssets.has(eventActiveId);
+    const realtimeOneSecond = size === 1 || (subscribedOneSecond && oneSecondInterval);
+    if (realtimeOneSecond) handleRealtimeCandle(normalized);
+    else {
+      if (subscribedOneSecond && !Number.isFinite(size)) {
+        const seen = iq1sRoutingDiagnostics.get(eventActiveId) || 0;
+        if (seen < 3) {
+          iq1sRoutingDiagnostics.set(eventActiveId,seen+1);
+          console.warn("NEXUS IQ 1S ROUTING ENVELOPE",JSON.stringify({
+            activeId:eventActiveId,keys:Object.keys(normalized||{}),
+            from:normalized.from??null,to:normalized.to??null,size:normalized.size??null
+          }));
+        }
+      }
+      handleLiveCandle(normalized);
+    }
   }
 }
 
