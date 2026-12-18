@@ -5757,11 +5757,9 @@ function resubscribeMarketFeed(timeframe, marketType) {
       msg:{name:"candle-generated",params:{routingFilters:{active_id:Number(activeId),size}}},
       request_id:"resub-"+tf.toLowerCase()+"-"+activeId+"-"+now()
     });
-    send({
-      name:"subscribeMessage",
-      msg:{name:"candle-generated",params:{routingFilters:{active_id:Number(activeId),size:1}}},
-      request_id:"resub-1s-"+activeId+"-"+now()
-    });
+    // O feed de 1s é compartilhado pelos quatro motores e já foi inscrito
+    // uma vez em subscribeActive(). Reassinar aqui (M1 e M5 separadamente)
+    // multiplicava assinaturas do mesmo ativo e aumentava carga/duplicidade.
     send({
       name:"sendMessage",
       msg:{name:"get-candles",version:"2.0",body:{active_id:Number(activeId),size,to:Math.floor(now()/1000),count}},
