@@ -33,6 +33,39 @@ function style(){
  .nexus-notice-empty,.nexus-notice-error{padding:28px 14px;text-align:center;color:#9eada4;font-size:12px;line-height:1.55;border:1px dashed rgba(255,255,255,.12);border-radius:15px;background:rgba(255,255,255,.015)}
  .nexus-notice-mark-read{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;margin-top:12px;padding:0 12px;border:1px solid rgba(0,230,118,.3);border-radius:10px;background:rgba(0,230,118,.09);color:#9af0bd;font:800 10px/1 system-ui;letter-spacing:.035em;cursor:pointer;transition:background .16s,border-color .16s,transform .16s}.nexus-notice-mark-read:before{content:'✓';font-size:12px}.nexus-notice-mark-read:active{transform:scale(.98);background:rgba(0,230,118,.16)}.nexus-notice-mark-read:disabled{opacity:.5;cursor:wait}
  @media(max-width:380px){.nexus-notice-panel{border-radius:18px}.nexus-notice-head{align-items:flex-start}.nexus-notice-close{min-height:36px;padding:0 10px}.nexus-notice-item{padding:13px}}
+
+ .nexus-notice-panel{width:min(100%,560px);padding:0;overflow:auto;border:1px solid rgba(0,230,118,.28);border-radius:24px;background:radial-gradient(ellipse at 8% 0%,rgba(0,230,118,.09),transparent 36%),linear-gradient(160deg,#090f0b 0%,#050806 66%);box-shadow:0 32px 100px rgba(0,0,0,.78),0 0 0 1px rgba(255,255,255,.025),inset 0 1px 0 rgba(255,255,255,.05)}
+ .nexus-notice-head{position:relative;top:auto;margin:0;padding:22px 20px 18px;background:transparent;border:0;border-radius:0;align-items:center}
+ .nexus-notice-brand{display:flex;align-items:center;gap:12px;min-width:0}
+ .nexus-notice-mark{width:42px;height:42px;display:grid;place-items:center;flex:0 0 42px;border:1px solid rgba(0,230,118,.3);border-radius:14px;background:linear-gradient(145deg,rgba(0,230,118,.17),rgba(0,230,118,.035));color:#00e676;font-size:22px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+ .nexus-notice-eyebrow{margin-bottom:5px;color:#00d970;font:800 9px/1 system-ui;letter-spacing:.17em}
+ .nexus-notice-head h2{font-size:clamp(14px,3.8vw,17px);letter-spacing:.075em}
+ .nexus-notice-head small{font-size:11px;color:#89988f}
+ .nexus-notice-close{display:flex;align-items:center;gap:7px;min-height:36px;padding:0 11px;border-radius:11px;background:rgba(255,255,255,.025);border-color:rgba(255,255,255,.11);color:#b9c7bf;font-size:9px}
+ .nexus-notice-close b{font-size:19px;line-height:0;font-weight:400}
+ .nexus-notice-summary{display:flex;align-items:center;gap:8px;margin:0 20px 17px;padding:11px 13px;border:1px solid rgba(255,255,255,.065);border-radius:12px;background:rgba(255,255,255,.025);color:#829188;font:750 9px/1 system-ui;letter-spacing:.08em}
+ .nexus-notice-summary b{color:#e8f1eb;font-size:12px;letter-spacing:0}
+ .nexus-notice-summary i{height:14px;width:1px;background:rgba(255,255,255,.12);margin:0 4px}
+ .nexus-notice-summary .nexus-notice-unread-count{color:#00e676}
+ .nexus-notice-list{padding:0 20px 16px;gap:10px}
+ .nexus-notice-item{padding:15px 15px 12px;border-radius:15px;background:rgba(255,255,255,.025);border-color:rgba(255,255,255,.075)}
+ .nexus-notice-item.unread{border-color:rgba(0,230,118,.35);background:linear-gradient(110deg,rgba(0,230,118,.075),rgba(255,255,255,.018));box-shadow:inset 3px 0 0 #00e676}
+ .nexus-notice-item-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+ .nexus-notice-kind{color:#91a198;font:800 9px/1 system-ui;letter-spacing:.12em;text-transform:uppercase}
+ .nexus-notice-state{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:99px;background:rgba(255,255,255,.055);color:#8c9a92;font:800 8px/1 system-ui;letter-spacing:.07em;white-space:nowrap}
+ .nexus-notice-state:before{content:'';width:5px;height:5px;border-radius:50%;background:#718078}
+ .nexus-notice-item.unread .nexus-notice-state{background:rgba(0,230,118,.1);color:#7ee8a8}
+ .nexus-notice-item.unread .nexus-notice-state:before{background:#00e676;box-shadow:0 0 8px rgba(0,230,118,.7)}
+ .nexus-notice-item h3{font-size:14px;margin:0 0 7px}
+ .nexus-notice-item p{font-size:12px;line-height:1.58;color:#c7d2cb}
+ .nexus-notice-item time{margin-top:12px;padding-top:9px;font-size:9px;color:#7d8b83}
+ .nexus-notice-item time:before{display:none}
+ .nexus-notice-mark-read{min-height:31px;margin-top:10px;padding:0 11px;font-size:9px}
+ .nexus-notice-footer{display:flex;align-items:center;gap:8px;margin:0 20px;padding:13px 0 17px;border-top:1px solid rgba(255,255,255,.06);color:#728078;font:600 9px/1.4 system-ui;letter-spacing:.015em}
+ .nexus-notice-footer-dot{width:6px;height:6px;border-radius:50%;background:#00e676;box-shadow:0 0 8px rgba(0,230,118,.55)}
+ .nexus-notice-empty,.nexus-notice-error{margin:0 20px 16px;padding:24px 14px}
+ @media(max-width:380px){.nexus-notice-head{padding:17px 15px 15px}.nexus-notice-summary{margin:0 15px 13px}.nexus-notice-list{padding:0 15px 13px}.nexus-notice-footer{margin:0 15px}.nexus-notice-close{gap:4px;padding:0 8px}.nexus-notice-mark{width:38px;height:38px;flex-basis:38px}}
+
  @media(prefers-reduced-motion:reduce){.nexus-notice-close,.nexus-notice-mark-read{transition:none}}
  #nexusResultToast{position:fixed;z-index:100000;top:calc(12px + env(safe-area-inset-top));left:50%;width:min(92vw,440px);transform:translate(-50%,-18px);opacity:0;pointer-events:none;transition:opacity .22s ease,transform .22s ease;background:#07110b;border:1px solid #00e676;border-radius:15px;padding:13px 15px;box-shadow:0 14px 44px #000b;color:#fff;display:flex;align-items:flex-start;gap:11px}
  #nexusResultToast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
@@ -52,7 +85,7 @@ function style(){
 }
 function ensure(){
  if(overlay)return overlay;
- style();overlay=document.createElement('div');overlay.id='nexusNoticeOverlay';overlay.innerHTML='<section class="nexus-notice-panel" role="dialog" aria-modal="true" aria-label="Central de avisos"><header class="nexus-notice-head"><div><h2>CENTRAL DE AVISOS</h2><small id="nexusNoticeSub">Comunicados oficiais do NEXUS</small></div><button type="button" class="nexus-notice-close" id="nexusNoticeClose" aria-label="Fechar central de avisos">FECHAR&nbsp; ✕</button></header><div class="nexus-notice-list" id="nexusNoticeList" aria-live="polite"><div class="nexus-notice-empty">Carregando avisos…</div></div></section>';
+ style();overlay=document.createElement('div');overlay.id='nexusNoticeOverlay';overlay.innerHTML='<section class="nexus-notice-panel" role="dialog" aria-modal="true" aria-label="Central de avisos"><header class="nexus-notice-head"><div class="nexus-notice-brand"><span class="nexus-notice-mark" aria-hidden="true">✦</span><div><div class="nexus-notice-eyebrow">NEXUS • COMUNICAÇÃO</div><h2>CENTRAL DE AVISOS</h2><small id="nexusNoticeSub">Comunicados oficiais da plataforma</small></div></div><button type="button" class="nexus-notice-close" id="nexusNoticeClose" aria-label="Fechar central de avisos"><span>FECHAR</span><b aria-hidden="true">×</b></button></header><div class="nexus-notice-summary" id="nexusNoticeSummary"><span>COMUNICADOS</span><b id="nexusNoticeTotal">0</b><i></i><span>NÃO LIDOS</span><b class="nexus-notice-unread-count" id="nexusNoticeUnread">0</b></div><div class="nexus-notice-list" id="nexusNoticeList" aria-live="polite"><div class="nexus-notice-empty">Carregando avisos…</div></div><footer class="nexus-notice-footer"><span class="nexus-notice-footer-dot"></span> Você está em dia com as atualizações do NEXUS</footer></section>';
  document.body.appendChild(overlay);
  overlay.addEventListener('click',e=>{if(e.target===overlay)close()});
  overlay.querySelector('#nexusNoticeClose').onclick=close;
@@ -68,10 +101,11 @@ function badge(count){
 function render(error){
  const list=overlay?.querySelector('#nexusNoticeList');if(!list)return;
  if(error){list.innerHTML='<div class="nexus-notice-error">'+esc(error)+'</div>';return}
- if(!items.length){list.innerHTML='<div class="nexus-notice-empty">Nenhum aviso publicado no momento.</div>';return}
+ const total=overlay.querySelector('#nexusNoticeTotal'),unreadCount=overlay.querySelector('#nexusNoticeUnread');if(total)total.textContent=String(items.length);if(unreadCount)unreadCount.textContent=String(items.filter(x=>!readIds.has(String(x.id))).length);
+ if(!items.length){list.innerHTML='<div class="nexus-notice-empty">Nenhum comunicado publicado no momento.</div>';return}
  list.innerHTML=items.map(item=>{
   const unread=!readIds.has(String(item.id));
-  return '<article class="nexus-notice-item '+(unread?'unread':'')+'" data-notice="'+esc(item.id)+'"><h3>'+esc(item.title||'Aviso NEXUS')+'</h3><p>'+esc(item.message||'')+'</p><time>'+esc(date(item.createdAt))+(unread?' • NÃO LIDO':' • LIDO')+'</time>'+(unread?'<button type="button" class="nexus-notice-mark-read" data-mark-read="'+esc(item.id)+'">Marcar como lido</button>':'')+'</article>';
+  return '<article class="nexus-notice-item '+(unread?'unread':'')+'" data-notice="'+esc(item.id)+'"><div class="nexus-notice-item-top"><span class="nexus-notice-kind">COMUNICADO OFICIAL</span><span class="nexus-notice-state">'+(unread?'NOVO':'LIDO')+'</span></div><h3>'+esc(item.title||'Aviso NEXUS')+'</h3><p>'+esc(item.message||'')+'</p><time>'+esc(date(item.createdAt))+'</time>'+(unread?'<button type="button" class="nexus-notice-mark-read" data-mark-read="'+esc(item.id)+'">Marcar como lido</button>':'')+'</article>';
  }).join('');
  list.querySelectorAll('[data-mark-read]').forEach(btn=>btn.addEventListener('click',async e=>{
   e.preventDefault();e.stopPropagation();const id=btn.getAttribute('data-mark-read');if(readIds.has(id))return;btn.disabled=true;
