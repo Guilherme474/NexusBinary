@@ -3252,10 +3252,16 @@ function confirmedStagePrices(stage) {
   const realtimeRows = candles1s[stage.asset] || [];
   const entryTick = realtimeRows.find(c => Number(c.from) === entryAt && Number(c.to) === entryAt + 1000 && c.confirmed === true);
   const exitTick = realtimeRows.find(c => Number(c.from) === expiryAt - 1000 && Number(c.to) === expiryAt && c.confirmed === true);
-  if (entryTick && exitTick) {
-    const entry = finite(entryTick.open), exit = finite(exitTick.close);
+  if (exitTick) {
+    // O candle nativo M1/M5 da IQ fornece o OPEN exato da entrada caso a
+    // assinatura de 1s tenha começado depois dela; o CLOSE de saída continua
+    // obrigatoriamente vindo do último segundo em tempo real.
+    const nativeRows = (tf === "M5" ? candlesM5 : candles)[stage.asset] || [];
+    const nativeEntry = nativeRows.find(c => Number(c.from) === entryAt && Number(c.to) === expiryAt);
+    const entry = finite(entryTick?.open ?? nativeEntry?.open ?? stage.entryPrice);
+    const exit = finite(exitTick.close);
     if (entry !== null && exit !== null && ["CALL","PUT"].includes(String(stage.direction).toUpperCase()))
-      return {entry,exit,resultFrom:entryAt,source:"IQ_REALTIME_1S"};
+      return {entry,exit,resultFrom:entryAt,source:entryTick ? "IQ_REALTIME_1S" : "IQ_REALTIME_1S_EXIT_WITH_IQ_ENTRY"};
   }
 
   // Fallback estrito: candle M1/M5 nativo confirmado da IQ Option.
@@ -6303,8 +6309,26 @@ function handleRealtimeCandle(msg) {
   const activeId = Number(msg?.active_id);
   const asset = ACTIVES.get(activeId);
   if (!asset) return;
-  const c = normalizeCandle(asset, msg, 1000);
-  if (!c) return;
+  // Candles de 1s da IQ podem omitir max/min (ou enviar apenas bid/ask).
+  // A normalização genérica exige OHLC completo e descartava esses eventos,
+  // fazendo o motor cair silenciosamente no candle M1/M5 atrasado.
+  const from = normalizeEpochMs(msg?.from);
+  const open = finite(msg?.open ?? msg?.bid);
+  const close = finite(msg?.close ?? msg?.bid);
+  if (!from || open === null || close === null) {
+    console.warn("NEXUS IQ 1S CANDLE INVALID", JSON.stringify({
+      activeId, asset, from:msg?.from ?? null, hasOpen:msg?.open != null,
+      hasClose:msg?.close != null, hasBid:msg?.bid != null,
+      hasMax:msg?.max != null, hasMin:msg?.min != null
+    }));
+    return;
+  }
+  const c = {
+    asset, from, to:from+1000, open, close,
+    high:finite(msg?.max ?? msg?.high) ?? Math.max(open,close),
+    low:finite(msg?.min ?? msg?.low) ?? Math.min(open,close),
+    confirmed:false, volume:finite(msg?.volume)||0
+  };
   c.confirmed = c.to <= now();
   c.source = "IQ_REALTIME_1S";
   const rows = candles1s[asset] || (candles1s[asset] = []);
