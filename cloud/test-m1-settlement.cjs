@@ -73,4 +73,25 @@ assert.equal(operation.g1.entryAt,boundaryExpiry,'G1 keeps the exact next-candle
 assert.ok(clock-boundaryExpiry<=3000,'M1 G1 state must be available within the 3-second SLA');
 leaveEngine();
 `,context);
+vm.runInContext(`
+clock=1800000180000;
+const realtimeAsset='GBP/USD-OTC';
+enterEngine('M1:OTC');engines['M1:OTC'].prefs={timeframe:'M1',marketMode:'OTC',recovery:'G1'};
+activeEngineTf='M1';operation=null;queuedDirect=null;history=[];
+const realtimeExpiry=clock,realtimeEntry=realtimeExpiry-M1;
+operation=buildDirectOperation({generatedAt:realtimeEntry-M1,entryAt:realtimeEntry},{asset:realtimeAsset,isOtc:true,direction:'CALL',payout:85,confidence:99,edge:40});
+operation.direct.entryPrice=1.0;
+syncActiveEngine();
+ACTIVES.set(777,realtimeAsset);
+candles1s[realtimeAsset]=[];
+clock=realtimeExpiry+120;
+const realtimeReceivedAt=clock;
+handleRealtimeCandle({active_id:777,size:1,from:realtimeExpiry-1000,open:1.0,close:1.1,bid:1.1,ask:1.1});
+assert.equal(engines['M1:OTC'].operation,null,'exact confirmed 1s IQ candle must settle without waiting for M1 history');
+assert.equal(history[0].result,'WIN_DIRECT','result must be finalized from the exact 1s close');
+assert.ok(clock-realtimeExpiry<=200,'settlement path must not introduce a 15-second timer');
+assert.equal(candles1s[realtimeAsset][0].source,'IQ_REALTIME_1S');
+leaveEngine();
+`,context);
+console.log('PASS: realtime 1-second IQ candle settles M1 OTC directly within 200ms; no 15-second wait or native-history fallback');
 console.log('PASS: immediate next-candle M1 confirmation, G1 entry safety, both markets/directions, pending unconfirmed and throttled fetch');
