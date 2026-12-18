@@ -326,6 +326,7 @@ async function publishRadarResult({signalKey,signalId,asset,direction,timeframe,
     createdAt:Date.now(),title,body,source:"NEXUS_BINARY_RADAR"};
   // Feed global do aviso flutuante; a leitura filtra pelo perfil ativo de cada usuário.
   radarResultFeed.push(event);
+  console.log("NEXUS RESULT EVENT READY",JSON.stringify({signalId:dedupeKey,result:normalized,createdAt:event.createdAt,profileTimeframe:tf,marketMode:mode}));
   while(radarResultFeed.length>200)radarResultFeed.shift();
   let sent=0;
   for(const uid of uids){
@@ -3393,11 +3394,54 @@ function waitForResultData(stage) {
   return false;
 }
 
-function recordOperationObject(op, { honorHistoryReset = false } = {}) {
+let finalizedPersistenceQueue = Promise.resolve();
+function scheduleFinalizedPersistence(rec = null) {
+  const record = rec && typeof rec === "object" ? JSON.parse(JSON.stringify(rec)) : null;
+  setImmediate(() => {
+    finalizedPersistenceQueue = finalizedPersistenceQueue.then(async () => {
+      if (record && record.id && !isHistoryDeletionTombstoned(record) && !isExplicitM5PendingRemoval20261123(record)) {
+        const dateKey = historyRowDateKey(record);
+        const file = dailyHistoryFile(dateKey);
+        if (file) {
+          let rows = [];
+          try {
+            const raw = await fs.promises.readFile(file, "utf8");
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) rows = parsed;
+          } catch (error) {
+            if (error?.code !== "ENOENT") throw error;
+          }
+          const merged = new Map(rows.filter(row => row?.id).map(row => [String(row.id), row]));
+          merged.set(String(record.id), record);
+          const ordered = [...merged.values()].sort((a,b) => historyRowEpoch(b)-historyRowEpoch(a));
+          const temp = file + ".final-" + String(record.id).replace(/[^a-zA-Z0-9_-]/g,"");
+          await fs.promises.writeFile(temp, JSON.stringify(ordered, null, 2));
+          await fs.promises.rename(temp, file);
+          DAILY_HISTORY_READ_CACHE.delete(dateKey);
+        }
+      }
+      syncActiveEngine();
+      const payload = {
+        config,
+        history: history.slice(0, HISTORY_RETENTION),
+        engines,
+        historyResetOperationId,
+        savedAt: now()
+      };
+      const tempState = STATE_FILE + ".final-" + String(now());
+      await fs.promises.writeFile(tempState, JSON.stringify(payload));
+      await fs.promises.rename(tempState, STATE_FILE);
+      console.log("NEXUS FINAL RESULT PERSISTED ASYNC", JSON.stringify({id:record?.id||null,at:now()}));
+    }).catch(error => {
+      console.error("NEXUS FINAL RESULT ASYNC PERSIST FAILED", String(error?.message||error));
+    });
+  });
+}
+function recordOperationObject(op, { honorHistoryReset = false, deferPersistence = false } = {}) {
   if (!op) return;
   // Operações de recuperação são resolvidas e persistidas no estado do motor,
   // mas nunca entram no histórico público nem no arquivo diário.
-  if (op.internalRecovery === true) { saveState(); return; }
+  if (op.internalRecovery === true) { if (deferPersistence) scheduleFinalizedPersistence(); else saveState(); return; }
 
   const suppressPending =
     honorHistoryReset &&
@@ -3447,12 +3491,12 @@ function recordOperationObject(op, { honorHistoryReset = false } = {}) {
   }
 
   history = history.slice(0, HISTORY_RETENTION);
-  archiveHistoryRecord(rec);
-  saveState();
+  if (deferPersistence) scheduleFinalizedPersistence(rec);
+  else { archiveHistoryRecord(rec); saveState(); }
 }
 
-function recordOperation() {
-  recordOperationObject(operation, { honorHistoryReset: true });
+function recordOperation(options = {}) {
+  recordOperationObject(operation, { honorHistoryReset: true, ...options });
 }
 
 // Preserve the analyzed direction and its risk evidence; never invert a setup.
@@ -3829,7 +3873,10 @@ function finalize(result, reason = null) {
       nextSignalAt:nextM5EntryAt,waitMs:Math.max(0,nextM5EntryAt-now())
     }));
   }
-  recordOperation();
+  // A linha é atualizada imediatamente em memória. Arquivo diário e snapshot
+  // persistente são gravados de forma assíncrona para não bloquear o loop da IQ,
+  // a entrega do resultado e as respostas HTTP do Radar.
+  recordOperation({deferPersistence:true});
 
   const wasInternalRecovery = operation.internalRecovery === true;
   const finishedAsset = operation.asset;
@@ -3916,7 +3963,7 @@ function finalize(result, reason = null) {
 
   operation = null;
   lastG1PreviewAt = 0;
-  saveState();
+  // A persistência já foi enfileirada sem bloquear o event loop.
 }
 
 function resolveOperation() {
@@ -6353,8 +6400,15 @@ function handleRealtimeCandle(msg) {
   const index = rows.findIndex(x => Number(x.from) === Number(c.from));
   if (index >= 0) {
     if (!(rows[index].confirmed === true && c.confirmed !== true)) rows[index] = c;
-  } else rows.push(c);
-  rows.sort((a,b) => Number(a.from)-Number(b.from));
+  } else if (!rows.length || Number(c.from) >= Number(rows[rows.length-1].from)) {
+    rows.push(c);
+  } else {
+    // Eventos fora de ordem são inseridos por busca binária; não ordenar
+    // novamente todo o buffer de 1s a cada candle recebido.
+    let low=0,high=rows.length;
+    while(low<high){const mid=(low+high)>>1;if(Number(rows[mid].from)<Number(c.from))low=mid+1;else high=mid;}
+    rows.splice(low,0,c);
+  }
   const cutoff = now() - 10 * M1;
   while (rows.length > 720 || (rows.length && Number(rows[0].from) < cutoff)) rows.shift();
 
@@ -6527,9 +6581,15 @@ function handleSocketMessage(raw) {
 
   if (name === "candle-generated") {
     const payload = root.msg || {};
-    const size = Number(payload.size ?? payload.params?.size ?? payload.candle?.size);
-    if (size === 1) handleRealtimeCandle(payload.candle || payload);
-    else handleLiveCandle(payload.candle || payload);
+    const candle = payload.candle && typeof payload.candle === "object" ? payload.candle : {};
+    const size = Number(payload.size ?? payload.params?.size ?? candle.size);
+    // Alguns envelopes IQ carregam active_id/size no pai e OHLC em msg.candle.
+    // Mesclar os dois evita descartar o candle de 1s por perder o active_id.
+    const normalized = Object.keys(candle).length
+      ? {...payload,...candle,active_id:candle.active_id ?? payload.active_id ?? payload.params?.active_id}
+      : payload;
+    if (size === 1) handleRealtimeCandle(normalized);
+    else handleLiveCandle(normalized);
   }
 }
 
