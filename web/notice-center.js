@@ -17,20 +17,23 @@ function style(){
  if(document.getElementById('nexusNoticeCenterStyle'))return;
  const s=document.createElement('style');s.id='nexusNoticeCenterStyle';
  s.textContent=`
- #nexusNoticeOverlay{position:fixed;inset:0;z-index:99990;display:none;background:rgba(0,0,0,.78);backdrop-filter:blur(9px);padding:calc(16px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));color:var(--text,#fff)}
+ #nexusNoticeOverlay{position:fixed;inset:0;z-index:99990;display:none;background:rgba(0,0,0,.82);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:calc(12px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));color:#f4f8f5}
  #nexusNoticeOverlay.open{display:flex;align-items:flex-start;justify-content:center}
- .nexus-notice-panel{width:min(100%,560px);max-height:100%;overflow:auto;background:var(--panel,#050b08);border:1px solid var(--green,#00e676);border-radius:18px;padding:13px;box-shadow:0 20px 70px #0009}
- .nexus-notice-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
- .nexus-notice-head h2{font-size:15px;margin:0;letter-spacing:.035em;color:#fff}
- .nexus-notice-head small{display:block;color:#fff;margin-top:3px;font-size:11px;opacity:.82}
- .nexus-notice-close{border:1px solid var(--line,#17452e);background:transparent;color:var(--text,#fff);border-radius:10px;padding:8px 11px;font-weight:800}
- .nexus-notice-list{display:grid;gap:9px}
- .nexus-notice-item{border:1px solid var(--line,#17452e);background:var(--panel2,#020705);border-radius:13px;padding:12px}
- .nexus-notice-item.unread{border-color:var(--green,#00e676);box-shadow:inset 3px 0 0 var(--green,#00e676)}
- .nexus-notice-item h3{margin:0 0 5px;font-size:12px;color:#fff}
- .nexus-notice-item p{margin:0;color:#fff;opacity:.94;font-size:11px;line-height:1.45;white-space:pre-wrap}
- .nexus-notice-item time{display:block;margin-top:7px;color:#c4ccc7;font-size:9px}
- .nexus-notice-empty,.nexus-notice-error{padding:18px 8px;text-align:center;color:#fff;font-size:11px;line-height:1.4}
+ .nexus-notice-panel{width:min(100%,620px);max-height:100%;overflow:auto;overscroll-behavior:contain;background:linear-gradient(155deg,#080e0a 0%,#040705 72%);border:1px solid rgba(0,230,118,.48);border-radius:22px;padding:clamp(15px,3.5vw,22px);box-shadow:0 28px 90px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.045)}
+ .nexus-notice-head{position:sticky;top:calc(-1 * clamp(15px,3.5vw,22px));z-index:2;display:flex;justify-content:space-between;align-items:center;gap:14px;margin:calc(-1 * clamp(15px,3.5vw,22px)) calc(-1 * clamp(15px,3.5vw,22px)) 17px;padding:clamp(15px,3.5vw,22px);background:rgba(6,11,8,.97);border-bottom:1px solid rgba(0,230,118,.13);border-radius:21px 21px 0 0}
+ .nexus-notice-head h2{font-size:clamp(15px,4vw,18px);margin:0;font-weight:900;letter-spacing:.055em;color:#f7fbf8}
+ .nexus-notice-head small{display:block;color:#9eada4;margin-top:5px;font-size:11px;letter-spacing:.01em}
+ .nexus-notice-close{flex:0 0 auto;min-height:40px;border:1px solid rgba(0,230,118,.25);background:rgba(0,230,118,.055);color:#dff9e9;border-radius:12px;padding:0 13px;font:800 10px/1 system-ui;letter-spacing:.07em;cursor:pointer;transition:background .16s,border-color .16s}.nexus-notice-close:active{background:rgba(0,230,118,.13);border-color:#00e676}
+ .nexus-notice-list{display:grid;gap:11px}
+ .nexus-notice-item{position:relative;min-width:0;border:1px solid rgba(255,255,255,.085);background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.012));border-radius:16px;padding:15px 15px 13px;transition:border-color .18s,background .18s}
+ .nexus-notice-item.unread{border-color:rgba(0,230,118,.52);background:linear-gradient(145deg,rgba(0,230,118,.075),rgba(255,255,255,.012));box-shadow:inset 3px 0 0 #00e676,0 8px 24px rgba(0,0,0,.16)}
+ .nexus-notice-item h3{margin:0 0 9px;font-size:clamp(13px,3.5vw,15px);font-weight:850;line-height:1.3;letter-spacing:.005em;color:#f5faf7}
+ .nexus-notice-item p{margin:0;color:#d5ded8;font-size:clamp(12px,3.2vw,13px);line-height:1.58;white-space:pre-wrap;overflow-wrap:anywhere}
+ .nexus-notice-item time{display:flex;align-items:center;gap:7px;margin-top:13px;padding-top:10px;border-top:1px solid rgba(255,255,255,.065);color:#829188;font-size:10px;font-weight:650;letter-spacing:.015em}.nexus-notice-item time:before{content:'';width:5px;height:5px;border-radius:50%;background:#617168;flex:0 0 auto}.nexus-notice-item.unread time:before{background:#00e676;box-shadow:0 0 9px rgba(0,230,118,.65)}
+ .nexus-notice-empty,.nexus-notice-error{padding:28px 14px;text-align:center;color:#9eada4;font-size:12px;line-height:1.55;border:1px dashed rgba(255,255,255,.12);border-radius:15px;background:rgba(255,255,255,.015)}
+ .nexus-notice-mark-read{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;margin-top:12px;padding:0 12px;border:1px solid rgba(0,230,118,.3);border-radius:10px;background:rgba(0,230,118,.09);color:#9af0bd;font:800 10px/1 system-ui;letter-spacing:.035em;cursor:pointer;transition:background .16s,border-color .16s,transform .16s}.nexus-notice-mark-read:before{content:'✓';font-size:12px}.nexus-notice-mark-read:active{transform:scale(.98);background:rgba(0,230,118,.16)}.nexus-notice-mark-read:disabled{opacity:.5;cursor:wait}
+ @media(max-width:380px){.nexus-notice-panel{border-radius:18px}.nexus-notice-head{align-items:flex-start}.nexus-notice-close{min-height:36px;padding:0 10px}.nexus-notice-item{padding:13px}}
+ @media(prefers-reduced-motion:reduce){.nexus-notice-close,.nexus-notice-mark-read{transition:none}}
  #nexusResultToast{position:fixed;z-index:100000;top:calc(12px + env(safe-area-inset-top));left:50%;width:min(92vw,440px);transform:translate(-50%,-18px);opacity:0;pointer-events:none;transition:opacity .22s ease,transform .22s ease;background:#07110b;border:1px solid #00e676;border-radius:15px;padding:13px 15px;box-shadow:0 14px 44px #000b;color:#fff;display:flex;align-items:flex-start;gap:11px}
  #nexusResultToast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
  #nexusResultToast.loss{border-color:#ff5364}
@@ -49,7 +52,7 @@ function style(){
 }
 function ensure(){
  if(overlay)return overlay;
- style();overlay=document.createElement('div');overlay.id='nexusNoticeOverlay';overlay.innerHTML='<section class="nexus-notice-panel" role="dialog" aria-modal="true" aria-label="Central de avisos"><header class="nexus-notice-head"><div><h2>CENTRAL DE AVISOS</h2><small id="nexusNoticeSub">Comunicados oficiais do NEXUS</small></div><button type="button" class="nexus-notice-close" id="nexusNoticeClose">FECHAR ✕</button></header><div class="nexus-notice-list" id="nexusNoticeList"><div class="nexus-notice-empty">Carregando avisos…</div></div></section>';
+ style();overlay=document.createElement('div');overlay.id='nexusNoticeOverlay';overlay.innerHTML='<section class="nexus-notice-panel" role="dialog" aria-modal="true" aria-label="Central de avisos"><header class="nexus-notice-head"><div><h2>CENTRAL DE AVISOS</h2><small id="nexusNoticeSub">Comunicados oficiais do NEXUS</small></div><button type="button" class="nexus-notice-close" id="nexusNoticeClose" aria-label="Fechar central de avisos">FECHAR&nbsp; ✕</button></header><div class="nexus-notice-list" id="nexusNoticeList" aria-live="polite"><div class="nexus-notice-empty">Carregando avisos…</div></div></section>';
  document.body.appendChild(overlay);
  overlay.addEventListener('click',e=>{if(e.target===overlay)close()});
  overlay.querySelector('#nexusNoticeClose').onclick=close;
@@ -68,7 +71,7 @@ function render(error){
  if(!items.length){list.innerHTML='<div class="nexus-notice-empty">Nenhum aviso publicado no momento.</div>';return}
  list.innerHTML=items.map(item=>{
   const unread=!readIds.has(String(item.id));
-  return '<article class="nexus-notice-item '+(unread?'unread':'')+'" data-notice="'+esc(item.id)+'"><h3>'+esc(item.title||'Aviso NEXUS')+'</h3><p>'+esc(item.message||'')+'</p><time>'+esc(date(item.createdAt))+(unread?' • NÃO LIDO':' • LIDO')+'</time>'+(unread?'<button type="button" class="nexus-notice-mark-read" data-mark-read="'+esc(item.id)+'">MARCAR COMO LIDO</button>':'')+'</article>';
+  return '<article class="nexus-notice-item '+(unread?'unread':'')+'" data-notice="'+esc(item.id)+'"><h3>'+esc(item.title||'Aviso NEXUS')+'</h3><p>'+esc(item.message||'')+'</p><time>'+esc(date(item.createdAt))+(unread?' • NÃO LIDO':' • LIDO')+'</time>'+(unread?'<button type="button" class="nexus-notice-mark-read" data-mark-read="'+esc(item.id)+'">Marcar como lido</button>':'')+'</article>';
  }).join('');
  list.querySelectorAll('[data-mark-read]').forEach(btn=>btn.addEventListener('click',async e=>{
   e.preventDefault();e.stopPropagation();const id=btn.getAttribute('data-mark-read');if(readIds.has(id))return;btn.disabled=true;
