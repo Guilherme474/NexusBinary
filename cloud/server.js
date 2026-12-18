@@ -1670,6 +1670,8 @@ function registerActive(activeId, asset) {
 
 const IQ_OPTION_PRODUCTS = ["turbo-option","binary-option","digital-option","blitz-option"];
 
+const iq1sFeedStats = new Map();
+let iq1sLastSummaryAt = 0;
 const iqRawDiagnostics = {
   initialization:null,
   digital:null,
@@ -6331,6 +6333,19 @@ function handleRealtimeCandle(msg) {
   };
   c.confirmed = c.to <= now();
   c.source = "IQ_REALTIME_1S";
+  const feedStat = iq1sFeedStats.get(asset) || {received:0,firstAt:now(),lastAt:0,lastFrom:0};
+  feedStat.received++;
+  feedStat.lastAt=now();
+  feedStat.lastFrom=from;
+  iq1sFeedStats.set(asset,feedStat);
+  if (feedStat.received === 1) {
+    console.log("NEXUS IQ 1S FEED ACTIVE",JSON.stringify({asset,activeId,from,receivedAt:now(),keys:Object.keys(msg||{}).slice(0,20)}));
+  }
+  if (now()-iq1sLastSummaryAt >= 30000) {
+    iq1sLastSummaryAt=now();
+    const stats=[...iq1sFeedStats.entries()].map(([symbol,v])=>({asset:symbol,received:v.received,lastAt:v.lastAt,lastFrom:v.lastFrom}));
+    console.log("NEXUS IQ 1S FEED SUMMARY",JSON.stringify({assets:stats.length,total:stats.reduce((n,x)=>n+x.received,0),sample:stats.slice(0,12)}));
+  }
   const rows = candles1s[asset] || (candles1s[asset] = []);
   const previous = rows.find(x => Number(x.from) === Number(c.from) - 1000);
   if (previous) {
@@ -6513,9 +6528,10 @@ function handleSocketMessage(raw) {
   }
 
   if (name === "candle-generated") {
-    const size = Number(root.msg?.size);
-    if (size === 1) handleRealtimeCandle(root.msg || {});
-    else handleLiveCandle(root.msg || {});
+    const payload = root.msg || {};
+    const size = Number(payload.size ?? payload.params?.size ?? payload.candle?.size);
+    if (size === 1) handleRealtimeCandle(payload.candle || payload);
+    else handleLiveCandle(payload.candle || payload);
   }
 }
 
