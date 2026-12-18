@@ -3716,6 +3716,7 @@ function startDirect(scan, o, options = {}) {
   }
   lastG1PreviewAt = 0;
   operation = buildDirectOperation(scan, o);
+  ensureIqOneSecondSubscription(operation.asset);
   if (options.schedulerGenerated) {
     operation.schedulerGenerated = true;
     operation.recoveryMode = "G1";
@@ -3750,6 +3751,7 @@ function queueNextDirect(scan, o) {
   if (history.some(row => String(row?.id || "") === id)) return true;
 
   queuedDirect = buildDirectOperation(scan, o);
+  ensureIqOneSecondSubscription(queuedDirect.asset);
   queuedDirect.internalRecovery = engines[activeEngineKey]?.recoveryPublicationBlocked === true;
   recordOperationObject(queuedDirect);
   lastTimedEntryAt = scan.entryAt;
@@ -3965,6 +3967,7 @@ function finalize(result, reason = null) {
 
   operation = null;
   lastG1PreviewAt = 0;
+  releaseIqOneSecondSubscriptionIfIdle(finishedAsset);
   // A persistência já foi enfileirada sem bloquear o event loop.
 }
 
@@ -5782,12 +5785,9 @@ function subscribeActive(activeId, asset) {
     request_id: `hist5-${activeId}-${asset.replace("/", "")}`
   });
 
-  // Feed de 1 segundo: captura o preço efetivamente entregue pela IQ no vencimento.
-  send({
-    name: "subscribeMessage",
-    msg: { name: "candle-generated", params: { routingFilters: { active_id: activeId, size: 1 } } },
-    request_id: `sub-1s-${activeId}`
-  });
+  // O feed de 1 segundo é assinado sob demanda apenas para ativos com
+  // operação ativa/na fila. Assinar os 48 ativos simultaneamente sobrecarregava
+  // o websocket da IQ e entregava candles antigos em lotes de ~15s.
   // H1 Reteste foi removido: não solicitar histórico dedicado.
 }
 
@@ -5825,6 +5825,53 @@ function subscribeMarket() {
   }
 }
 
+const iq1sSubscribedAssets = new Set();
+function ensureIqOneSecondSubscription(asset) {
+  const activeId = Number(ASSET_TO_ID.get(asset) ?? market[asset]?.activeId);
+  if (!asset || !Number.isFinite(activeId) || activeId <= 0 ||
+      !ws || ws.readyState !== WebSocket.OPEN) return false;
+  if (iq1sSubscribedAssets.has(activeId)) return true;
+  send({
+    name:"subscribeMessage",
+    msg:{name:"candle-generated",params:{routingFilters:{active_id:activeId,size:1}}},
+    request_id:"sub-1s-active-"+activeId
+  });
+  iq1sSubscribedAssets.add(activeId);
+  console.log("NEXUS IQ 1S ACTIVE ASSET SUBSCRIBED",JSON.stringify({asset,activeId,at:now()}));
+  return true;
+}
+function releaseIqOneSecondSubscriptionIfIdle(asset) {
+  if (!asset) return false;
+  const activeId = Number(ASSET_TO_ID.get(asset) ?? market[asset]?.activeId);
+  if (!Number.isFinite(activeId) || activeId <= 0 || !iq1sSubscribedAssets.has(activeId)) return false;
+  const inUse = Object.values(engines).some(profile => {
+    const op = profile?.operation;
+    const queued = profile?.queuedDirect;
+    return (op && op.asset === asset && op.status !== "FINALIZED") ||
+      (queued && queued.asset === asset);
+  });
+  if (inUse) return false;
+  send({
+    name:"unsubscribeMessage",
+    msg:{name:"candle-generated",params:{routingFilters:{active_id:activeId,size:1}}},
+    request_id:"unsub-1s-idle-"+activeId
+  });
+  iq1sSubscribedAssets.delete(activeId);
+  console.log("NEXUS IQ 1S ACTIVE ASSET UNSUBSCRIBED",JSON.stringify({asset,activeId,at:now()}));
+  return true;
+}
+function resubscribePendingIqOneSecondAssets() {
+  iq1sSubscribedAssets.clear();
+  const assets = new Set();
+  for (const profile of Object.values(engines)) {
+    const op = profile?.operation;
+    const queued = profile?.queuedDirect;
+    if (op?.asset && op.status !== "FINALIZED") assets.add(op.asset);
+    if (queued?.asset) assets.add(queued.asset);
+  }
+  for (const asset of assets) ensureIqOneSecondSubscription(asset);
+  return assets.size;
+}
 function send(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(obj));
@@ -6383,15 +6430,17 @@ function handleRealtimeCandle(msg) {
   c.source = "IQ_REALTIME_1S";
   const feedStat = iq1sFeedStats.get(asset) || {received:0,firstAt:now(),lastAt:0,lastFrom:0};
   feedStat.received++;
-  feedStat.lastAt=now();
+  feedStat.lastAt=receivedAt;
   feedStat.lastFrom=from;
+  feedStat.lastBrokerAt=normalizeEpochMs(msg?.at);
+  feedStat.lastCandleAgeMs=Math.max(0,receivedAt-(from+1000));
   iq1sFeedStats.set(asset,feedStat);
   if (feedStat.received === 1) {
     console.log("NEXUS IQ 1S FEED ACTIVE",JSON.stringify({asset,activeId,from,receivedAt:now(),keys:Object.keys(msg||{}).slice(0,20)}));
   }
   if (now()-iq1sLastSummaryAt >= 30000) {
     iq1sLastSummaryAt=now();
-    const stats=[...iq1sFeedStats.entries()].map(([symbol,v])=>({asset:symbol,received:v.received,lastAt:v.lastAt,lastFrom:v.lastFrom}));
+    const stats=[...iq1sFeedStats.entries()].map(([symbol,v])=>({asset:symbol,received:v.received,lastAt:v.lastAt,lastFrom:v.lastFrom,lastBrokerAt:v.lastBrokerAt,candleAgeMs:v.lastCandleAgeMs}));
     console.log("NEXUS IQ 1S FEED SUMMARY",JSON.stringify({assets:stats.length,total:stats.reduce((n,x)=>n+x.received,0),sample:stats.slice(0,12)}));
   }
   const rows = candles1s[asset] || (candles1s[asset] = []);
@@ -6558,6 +6607,7 @@ function handleSocketMessage(raw) {
     }
     lastFeedHealthLogAt = 0;
     subscribeMarket();
+    resubscribePendingIqOneSecondAssets();
     requestMarketMeta();
     subscribeCommission();
 
