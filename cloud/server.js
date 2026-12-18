@@ -3397,7 +3397,7 @@ function waitForResultData(stage) {
 let finalizedPersistenceQueue = Promise.resolve();
 function scheduleFinalizedPersistence(rec = null) {
   const record = rec && typeof rec === "object" ? JSON.parse(JSON.stringify(rec)) : null;
-  setImmediate(() => {
+  setTimeout(() => {
     finalizedPersistenceQueue = finalizedPersistenceQueue.then(async () => {
       if (record && record.id && !isHistoryDeletionTombstoned(record) && !isExplicitM5PendingRemoval20261123(record)) {
         const dateKey = historyRowDateKey(record);
