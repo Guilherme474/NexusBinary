@@ -56,6 +56,11 @@ jobs:
           node cloud/test-server.cjs
           node cloud/test-repair.cjs
           node cloud/test-rollback-preserve.cjs
+      - name: Playwright floating-result latency test
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium
+          node cloud/test-result-toast-playwright.cjs
       - name: Web history regression tests
         if: github.ref != 'refs/heads/codex/restore-m1-m5-5min' && github.ref != 'refs/heads/audit/nexus-cloud-m5-recovery-dec-2026' && github.ref != 'refs/heads/audit/nexus-result-latency-cloud-dec15' && github.base_ref != 'codex/restore-m1-m5-5min'
         run: |
