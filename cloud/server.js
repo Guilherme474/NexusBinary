@@ -755,7 +755,7 @@ const HISTORY_PAGE_MAX = 500;
 const SCAN_WATCHDOG_INTERVAL_MS = 2000;
 const FEED_STALE_MS = 75000;
 const FEED_RECONNECT_COOLDOWN_MS = 30000;
-const OPERATION_HISTORY_RETRY_AFTER_MS = 1000;
+const OPERATION_HISTORY_RETRY_AFTER_MS = 0;
 const OPERATION_HISTORY_RETRY_INTERVAL_MS = 500;
 const OPERATION_DATA_TIMEOUT_MS = 30000;
 const STALE_OPERATION_RELEASE_M1_MS = 3 * M1;
@@ -5595,7 +5595,7 @@ function tickConfirmedSettlement() {
 function startScanWatchdog() {
   clearInterval(scanWatchdog);
   clearInterval(settlementTimer);
-  settlementTimer=setInterval(()=>{try{tickConfirmedSettlement();}catch(e){console.error("NEXUS settlement:",e.message);}},500);
+  settlementTimer=setInterval(()=>{try{tickConfirmedSettlement();}catch(e){console.error("NEXUS settlement:",e.message);}},200);
   scanWatchdog = setInterval(scanWatchdogTick, SCAN_WATCHDOG_INTERVAL_MS);
   setTimeout(scanWatchdogTick, 700);
 }
