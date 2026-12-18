@@ -2928,6 +2928,58 @@ window.NexusCloud={
   }
 };
 
+// Browser mode has no native bridge to push Cloud snapshots into the page.
+// Poll the lightweight live snapshot directly so result toasts and operation
+// transitions are delivered immediately instead of waiting for a slow bridge cycle.
+let nexusBrowserLivePollTimer=null;
+let nexusBrowserLivePollBusy=false;
+let nexusBrowserLivePollLastErrorAt=0;
+async function nexusBrowserLivePoll(){
+  if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')return;
+  const user=nexusFirebaseAuth?.currentUser;
+  if(!user||!nexusCloudSessionAuthorized()||document.hidden||nexusBrowserLivePollBusy)return;
+  nexusBrowserLivePollBusy=true;
+  const startedAt=Date.now();
+  try{
+    const token=await user.getIdToken();
+    if(nexusFirebaseAuth?.currentUser!==user||!nexusCloudSessionAuthorized())return;
+    const params=new URLSearchParams({
+      timeframe:String(selectedTimeframe||'M1'),
+      marketMode:String(marketMode()||'REGULAR'),
+      recovery:String(selectedRecovery||'G1')
+    });
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),2500);
+    try{
+      const response=await fetch('/web-api/live-snapshot?'+params.toString(),{
+        method:'GET',
+        headers:{Authorization:'Bearer '+token,'Cache-Control':'no-cache'},
+        cache:'no-store',
+        signal:controller.signal
+      });
+      if(!response.ok)throw new Error('live_snapshot_http_'+response.status);
+      const payload=await response.json();
+      if(nexusFirebaseAuth?.currentUser!==user||!nexusCloudSessionAuthorized())return;
+      payload.__requestStartedAt=startedAt;
+      window.NexusCloud?.onSnapshot?.(payload);
+    }finally{clearTimeout(timeout);}
+  }catch(error){
+    const nowAt=Date.now();
+    if(nowAt-nexusBrowserLivePollLastErrorAt>10000){
+      nexusBrowserLivePollLastErrorAt=nowAt;
+      console.warn('[NEXUS Browser live sync]',String(error?.message||error));
+    }
+  }finally{nexusBrowserLivePollBusy=false;}
+}
+function startNexusBrowserLivePolling(){
+  if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')return false;
+  if(!nexusBrowserLivePollTimer){
+    nexusBrowserLivePollTimer=setInterval(nexusBrowserLivePoll,750);
+  }
+  void nexusBrowserLivePoll();
+  return true;
+}
+
 setTimeout(()=>{
   try{
     if(nexusCloudSessionAuthorized()&&window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
@@ -2947,6 +2999,7 @@ function nexusForegroundRefresh(){
     if(window.NexusAndroid&&typeof NexusAndroid.startCloud==='function')NexusAndroid.startCloud();
     if(window.NexusAndroid&&typeof NexusAndroid.requestCloudSync==='function')NexusAndroid.requestCloudSync();
   }catch(e){}
+  startNexusBrowserLivePolling();
   // Snapshot e histórico são atualizados já no primeiro frame de retorno.
   // Nada de aguardar 180/550 ms para repintar estado, resultado ou placar.
   try{
@@ -3056,7 +3109,7 @@ function accessUnlock({silent=false}={}){
   accessSetGate(true);
   accessSetAuthPending(true);
   const txt=$('accessAuthLoading')?.querySelector('.access-auth-text');if(txt)txt.textContent='Sincronizando NEXUS…';
-  accessPaintAccount();accessStartCloud();
+  accessPaintAccount();accessStartCloud();startNexusBrowserLivePolling();
   clearTimeout(nexusBootFallbackTimer);
   // O acesso já foi validado: abre com o último snapshot salvo e sincroniza
   // Radar/históricos em segundo plano, sem aguardar o prefetch inicial.
