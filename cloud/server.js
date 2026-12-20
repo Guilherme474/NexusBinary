@@ -5452,6 +5452,11 @@ function runSignalSchedulerTick() {
     // M1 confirma a direção também no M5 agregado; OTC recebe pisos próprios
     // de volatilidade/estrutura. M5 Mercado mantém exatamente seu filtro atual.
     const requiredCandles=80;
+    const activePostLossDirections = tf === "M1" && mode === "OTC"
+      ? Object.entries(state.postLossQuality || {})
+          .filter(([key,quality]) => key.startsWith(`${String(asset).toUpperCase()}|`) && quality?.active === true)
+          .map(([key]) => key.split("|")[1])
+      : [];
     const result=tf==="M5"
       ? SignalScheduler.analyzeM5Candles(rows,analysisBoundary,{
           isOtc:/-OTC$/i.test(asset),confirmationRows:candles[asset]||[],
@@ -5459,7 +5464,7 @@ function runSignalSchedulerTick() {
         })
       : SignalScheduler.analyzeM1Candles(rows,analysisBoundary,{
           isOtc:/-OTC$/i.test(asset),confirmationRows:candles[asset]||[],
-          postLossProtection:state.postLossMode === true,relaxed
+          postLossProtection:state.postLossMode === true,postLossDirections:activePostLossDirections,relaxed
         });
     if(result.sample>=requiredCandles)analysisDiagnostics.assetsWithHistory++;
     analysisDiagnostics.analyzed++;
