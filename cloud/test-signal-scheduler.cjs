@@ -168,10 +168,30 @@ assert.equal(m1OtcPostLoss.candidate?.direction,"CALL",
   "M1 post-loss validation must use M1 structure instead of the impossible M5-only gate");
 assert.ok(m1OtcPostLoss.score>=90&&m1OtcPostLoss.edge>=26,
   "M1 OTC post-loss candidates must clear the stricter score and edge floors");
+const m1OtcPairDirectionGate=S.analyzeM1Candles(rising,100*300000,{
+  confirmationRows:rising,isOtc:true,postLossDirections:["CALL"]
+});
+assert.equal(m1OtcPairDirectionGate.m1OtcPostLossProtection,true,
+  "M1 OTC post-loss quality applies only to the affected pair and direction");
+assert.equal(m1OtcPairDirectionGate.m1OtcPostLossQualityOk,false,
+  "M1 OTC post-loss must reject weak recent alignment/impulse");
+assert.equal(m1OtcPairDirectionGate.candidate,null,
+  "M1 OTC same-direction setup must not bypass the pair-direction recovery filter");
+const m1OtcOtherDirection=S.analyzeM1Candles(rising,100*300000,{
+  confirmationRows:rising,isOtc:true,postLossDirections:["PUT"]
+});
+assert.equal(m1OtcOtherDirection.m1OtcPostLossProtection,false,
+  "a loss on PUT must not tighten CALL on the same M1 OTC pair");
+assert.equal(m1OtcOtherDirection.candidate?.direction,"CALL");
 
 const m5OtcNormal=S.analyzeM5Candles(rising,100*300000,{confirmationRows:rising,isOtc:true});
 assert.equal(m5OtcNormal.m5OtcNormal,true,"normal M5 OTC must activate its dedicated quality gate");
 assert.equal(m5OtcNormal.m5OtcQualityOk,true,"a clean M5 OTC trend must pass the normal quality gate");
+const m5OtcRelaxedClean=S.analyzeM5Candles(rising,100*300000,{
+  confirmationRows:rising,isOtc:true,relaxed:true
+});
+assert.equal(m5OtcRelaxedClean.m5OtcQualityOk,true,
+  "M5 OTC fallback must preserve clean setups while relaxing only the entry-quality thresholds");
 const weakOtcLast=rising.map((c,i)=>i===rising.length-1
   ? {...c,close:c.open+.04,high:c.open+.1,low:c.open-.1} : c);
 const weakM5Otc=S.analyzeM5Candles(weakOtcLast,100*300000,{
