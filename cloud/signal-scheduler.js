@@ -433,9 +433,30 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
   const lastAligned=candleBias(last)===(direction==="CALL"?1:-1);
   const lastBodyRatio=candleBodyRatio(last);
   const extensionAtr=atr>0?Math.abs(Number(last.close)-e9)/atr:0;
+  const postLossDirections = Array.isArray(options.postLossDirections)
+    ? options.postLossDirections.map(value => String(value).toUpperCase()) : [];
+  const m1OtcPostLossProtection = tf === "M1" && isOtc && postLossDirections.includes(direction);
+  const postLossRecent = candles.slice(-6);
+  const postLossAligned = postLossRecent.filter(c => direction === "CALL"
+    ? Number(c.close) > Number(c.open) : Number(c.close) < Number(c.open)).length;
+  const postLossAlignment = postLossRecent.length ? postLossAligned / postLossRecent.length : 0;
+  const postLossImpulseRaw = postLossRecent.length >= 4
+    ? (direction === "CALL"
+      ? Number(last.close) - Number(postLossRecent.at(-4).close)
+      : Number(postLossRecent.at(-4).close) - Number(last.close)) : 0;
+  const postLossImpulse = atr > 0 ? postLossImpulseRaw / atr : 0;
+  const m1OtcPostLossQualityOk = !m1OtcPostLossProtection ||
+    (postLossRecent.length === 6 && postLossAlignment >= 5/6 &&
+      postLossImpulse >= .28 && lastAligned && lastBodyRatio >= .28);
+  // M5 OTC usa uma estrutura mais seletiva no modo normal e um fallback
+  // gradual após espera prolongada. O fallback nunca remove a confirmação M15,
+  // a direção da tendência nem a validação do candle de entrada.
   const m5OtcQualityOk=!m5OtcNormal || (
-    spread>=.12 && lastAligned && lastBodyRatio>=.28 &&
-    recentFlips<=6 && extensionAtr<=1.65
+    spread >= (relaxed ? .10 : .14) &&
+    lastAligned &&
+    lastBodyRatio >= (relaxed ? .24 : .32) &&
+    recentFlips <= (relaxed ? 7 : 5) &&
+    extensionAtr <= (relaxed ? 1.80 : 1.55)
   );
   const rsiOk=tf==="M1"
     ? (direction==="CALL"?rsi>=50&&rsi<=72:rsi>=28&&rsi<=50)
@@ -453,6 +474,10 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
   }
   else if(relaxed){minScore=isOtc?82:74;minEdge=isOtc?20:12;}
   else {minScore=isOtc?86:82;minEdge=isOtc?26:22;}
+  if (m1OtcPostLossProtection) {
+    minScore = Math.max(minScore, 92);
+    minEdge = Math.max(minEdge, 26);
+  }
   const postLossProtection = options.postLossProtection === true;
   if (postLossProtection && tf === "M1") {
     // Proteção global do perfil após LOSS, sem exigir condição exclusiva do M5.
@@ -470,6 +495,7 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
       trendStrength >= (isOtc?.20:.18) && structure.score >= (isOtc?65:62));
   const reason=!volatilityOk?"low_volatility":
     !postLossStructureOk?"post_loss_confirmation":
+    !m1OtcPostLossQualityOk?"m1_otc_post_loss_entry_quality":
     !m5OtcQualityOk?"m5_otc_entry_quality":
     !confirmOk?"higher_timeframe_confirmation":
     !regimeOk?"weak_trend_regime":
@@ -481,8 +507,9 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
     !recoveryValidation&&(confidence<minScore||edge<minEdge)?"score_or_edge_below_historical_floor":null;
   if(reason)return {candidate:null,reason,sample:candles.length,score:confidence,edge,
     structureScore:structure.score,reversalRisk:reversal.riskScore,trendStrength,postLossProtection,
-    m5OtcNormal,m5OtcQualityOk,recentFlips,lastBodyRatio:Number(lastBodyRatio.toFixed(3)),
-    extensionAtr:Number(extensionAtr.toFixed(3))};
+    m1OtcPostLossProtection,m1OtcPostLossQualityOk,postLossAlignment:Number(postLossAlignment.toFixed(3)),
+    postLossImpulse:Number(postLossImpulse.toFixed(3)),m5OtcNormal,m5OtcQualityOk,recentFlips,
+    lastBodyRatio:Number(lastBodyRatio.toFixed(3)),extensionAtr:Number(extensionAtr.toFixed(3))};
   const precisionRank=(confirmOk?35:0)+(trendAligned?25:0)+Math.min(15,trendStrength*10)+
     Math.max(0,1-Math.abs(rsi-(direction==="CALL"?60:40))/22)*10+
     Math.min(8,Math.abs(macd)/atr*4)+body*4+
@@ -494,8 +521,9 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
     trendStrength,qualityScore:confidence+edge+Math.min(20,trendStrength*40)},
     reason:null,sample:candles.length,score:confidence,edge,structureScore:structure.score,
     reversalRisk:reversal.riskScore,trendStrength,postLossProtection,
-    m5OtcNormal,m5OtcQualityOk,recentFlips,lastBodyRatio:Number(lastBodyRatio.toFixed(3)),
-    extensionAtr:Number(extensionAtr.toFixed(3))};
+    m1OtcPostLossProtection,m1OtcPostLossQualityOk,postLossAlignment:Number(postLossAlignment.toFixed(3)),
+    postLossImpulse:Number(postLossImpulse.toFixed(3)),m5OtcNormal,m5OtcQualityOk,recentFlips,
+    lastBodyRatio:Number(lastBodyRatio.toFixed(3)),extensionAtr:Number(extensionAtr.toFixed(3))};
 }
 function analyzeM1Candles(rows,boundary=Infinity,options={}) {
   return analyzePriceActionCandles(rows,boundary,260,{...options,timeframe:"M1"});
