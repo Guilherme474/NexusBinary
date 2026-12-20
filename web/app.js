@@ -102,10 +102,10 @@ function switchHistoryViewInstant(load=true){
   cloudHistoryStats=null;resetHistoryPaging();
   const restored=restoreHistoryViewCache();
   const cached=cloudHistoryViewCache.get(historyViewKey());
-  // O histórico é atualizado por eventos do Cloud. Ao abrir a aba,
-  // reutiliza o último estado persistido e consulta apenas se não houver cache.
+  // O histórico é atualizado por eventos do Cloud. Cache parcial não pode
+  // interromper a carga: ao abrir a aba, completar todas as páginas do dia.
   renderHistory();
-  if(load&&!restored)requestMoreHistory(true);
+  if(load&&(!restored||cloudHistoryHasMore))requestMoreHistory(!restored);
 }
 let nexusOperation=null;
 const CLOUD_SOURCE_OF_TRUTH=true;
@@ -1027,13 +1027,14 @@ function requestMoreHistory(refresh=false){
   if(signalSource()==='QUOTEX'||demoMode||cloudHistoryPageLoading)return;
   if(!window.NexusAndroid||typeof NexusAndroid.requestCloudHistoryPage!=='function'){toast('Atualize a página para carregar mais');return;}
   cloudHistoryPageLoading=true;const b=$('loadMoreHistory');if(b){b.disabled=true;b.textContent='Carregando...';}
-  try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,250,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
+  try{NexusAndroid.requestCloudHistoryPage(refresh===true?0:cloudHistoryPageOffset,500,selectedTimeframe,selectedRecovery,historyMarketFilter,historySelectedDate||cloudTodayKey||saoPauloDateKey());}catch(e){cloudHistoryPageLoading=false;if(b){b.disabled=false;b.textContent='Carregar mais';}}
 }
 function updateHistoryLoadUi(loadedCount){
   const b=$('loadMoreHistory'),m=$('historyLoadMeta');if(!b||!m)return;
   if(demoMode){b.hidden=true;m.textContent='';return;}
-  b.hidden=!cloudHistoryHasMore; b.disabled=cloudHistoryPageLoading;
-  m.textContent=cloudHistoryPageTotal?`${Math.min(loadedCount,cloudHistoryPageTotal)} de ${cloudHistoryPageTotal}`:'';
+  b.hidden=!cloudHistoryHasMore&&!cloudHistoryPageLoading; b.disabled=cloudHistoryPageLoading;
+  b.textContent=cloudHistoryPageLoading?'Carregando...':'Carregar mais';
+  m.textContent=cloudHistoryPageTotal?`${Math.min(loadedCount,cloudHistoryPageTotal)} de ${cloudHistoryPageTotal}${cloudHistoryPageLoading?' • buscando restante':''}`:(cloudHistoryPageLoading?'Buscando sinais do dia...':'');
 }
 
 function updateHistoryScoreCards(){
@@ -2395,6 +2396,10 @@ window.NexusCloud={
       saveHistoryViewCache();
       const b=$('loadMoreHistory');if(b){b.disabled=false;b.textContent='Carregar mais';}
       renderHistory();
+      // Busca páginas sequencialmente (até 500 registros por chamada) para
+      // exibir o dia completo sem exigir que o usuário toque em "Carregar mais".
+      // A próxima página só começa depois que a anterior terminou.
+      if(cloudHistoryHasMore&&!cloudHistoryPageLoading)requestMoreHistory(false);
     }catch(e){cloudHistoryPageLoading=false;}
   },
   onStatus(payload){
