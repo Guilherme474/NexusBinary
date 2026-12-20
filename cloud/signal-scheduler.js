@@ -455,7 +455,7 @@ function analyzePriceActionCandles(rows,boundary=Infinity,sampleSize=260,options
     spread >= (relaxed ? .10 : .14) &&
     lastAligned &&
     lastBodyRatio >= (relaxed ? .24 : .32) &&
-    recentFlips <= (relaxed ? 7 : 5) &&
+    recentFlips <= (relaxed ? 8 : 6) &&
     extensionAtr <= (relaxed ? 1.80 : 1.55)
   );
   const rsiOk=tf==="M1"
